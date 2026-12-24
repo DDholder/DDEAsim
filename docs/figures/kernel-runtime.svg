@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1178" viewBox="0 0 1340 1178" role="img" aria-labelledby="title desc">
+<title id="title">数值内核  /  单步运行框架</title><desc id="desc">实线表示执行路径，虚线表示从原状态重试或开启下一步。橙色路径不得向外发布试算结果。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style>
+<defs>
+<marker id="m0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="m4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="m5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1178" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">数值内核  /  单步运行框架</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">实线表示执行路径，虚线表示从原状态重试或开启下一步。橙色路径不得向外发布试算结果。</text>
+<text x="1300" y="43" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim   /   06.2</text>
+<rect x="343" y="113" width="654" height="90" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="370" y="150" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">01</text>
+<text x="670" y="150" font-size="22" fill="#123047" font-weight="700" text-anchor="middle">准备已提交状态</text>
+<text x="670" y="181" font-size="17" fill="#425e72" font-weight="400" text-anchor="middle">首次：编译与一致初始化　 /　 续步：读取上一右值</text>
+<rect x="343" y="246" width="654" height="90" rx="12" fill="#ffffff" stroke="#c9d8e2" stroke-width="1.5"/>
+<text x="370" y="283" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">02</text>
+<text x="670" y="283" font-size="22" fill="#123047" font-weight="700" text-anchor="middle">选择下一时间边界</text>
+<text x="670" y="314" font-size="17" fill="#425e72" font-weight="400" text-anchor="middle">误差建议、动态上限、最近预约、仿真终点取最早者</text>
+<rect x="343" y="383" width="654" height="90" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="370" y="420" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">03</text>
+<text x="670" y="420" font-size="22" fill="#123047" font-weight="700" text-anchor="middle">固定模式试算</text>
+<text x="670" y="451" font-size="17" fill="#425e72" font-weight="400" text-anchor="middle">整步与两个半步；阶段纯回调；检查指示器方向和裕量</text>
+<rect x="343" y="520" width="654" height="90" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="370" y="557" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">04</text>
+<text x="670" y="557" font-size="22" fill="#123047" font-weight="700" text-anchor="middle">定位最早根并检查候选步</text>
+<text x="670" y="588" font-size="17" fill="#425e72" font-weight="400" text-anchor="middle">有根则截步重积分；核对根、动态量误差与代数残差</text>
+<rect x="343" y="663" width="654" height="90" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="370" y="700" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">05</text>
+<text x="670" y="700" font-size="22" fill="#123047" font-weight="700" text-anchor="middle">接受物理时刻，固定左极限</text>
+<text x="670" y="731" font-size="17" fill="#425e72" font-weight="400" text-anchor="middle">到此才允许执行已接受的触发；禁止对该触发重复调用</text>
+<rect x="343" y="806" width="654" height="90" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="370" y="843" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">06</text>
+<text x="670" y="843" font-size="22" fill="#123047" font-weight="700" text-anchor="middle">按优先级推进同刻微步</text>
+<text x="670" y="874" font-size="17" fill="#425e72" font-weight="400" text-anchor="middle">硬件动作与自然换流 → 右极限 → 受影响器件复核</text>
+<rect x="343" y="949" width="654" height="90" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="370" y="986" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">07</text>
+<text x="670" y="986" font-size="22" fill="#123047" font-weight="700" text-anchor="middle">提交稳定右值与事件轨迹</text>
+<text x="670" y="1017" font-size="17" fill="#425e72" font-weight="400" text-anchor="middle">本步无事件则直接提交连续值；有事件则同时保留左右值</text>
+<path d="M670 203V244" stroke="#123047" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m0)"/>
+<path d="M670 336V381" stroke="#123047" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m0)"/>
+<path d="M670 473V518" stroke="#123047" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m0)"/>
+<path d="M670 610V661" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m1)"/>
+<path d="M670 753V804" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m1)"/>
+<path d="M670 896V947" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m1)"/>
+<text x="693" y="365" font-size="16" fill="#12675f" font-weight="700" text-anchor="start">正步长</text>
+<text x="693" y="642" font-size="16" fill="#12675f" font-weight="700" text-anchor="start">检查通过</text>
+<text x="693" y="786" font-size="16" fill="#12675f" font-weight="700" text-anchor="start">到期事件</text>
+<text x="693" y="931" font-size="16" fill="#12675f" font-weight="700" text-anchor="start">右值稳定</text>
+<path d="M343 291H183V706H341" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m1)"/>
+<rect x="65" y="424" width="236" height="116" rx="12" fill="#e1f3ee" stroke="none" stroke-width="1.5"/>
+<text x="183.0" y="457" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">预约就在当前时刻</text>
+<text x="183.0" y="487" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">不积分、不造零步长</text>
+<text x="183.0" y="515" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">直接处理当前触发</text>
+<path d="M997 565H1037" stroke="#904918" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m3)"/>
+<rect x="1039" y="494" width="259" height="144" rx="12" fill="#fdf0e3" stroke="none" stroke-width="1.5"/>
+<text x="1168.5" y="527" font-size="19" fill="#904918" font-weight="700" text-anchor="middle">候选步未通过</text>
+<text x="1168.5" y="557" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">丢弃试算并缩步</text>
+<text x="1168.5" y="585" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">队列与固件状态不变</text>
+<text x="1168.5" y="613" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">预算耗尽则停止并诊断</text>
+<path d="M1168 494V291H999" stroke="#904918" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m3)" stroke-dasharray="7 6"/>
+<text x="1152" y="385" font-size="17" fill="#904918" font-weight="700" text-anchor="end">重新选步</text>
+<path d="M997 707H1037V991H999" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m1)"/>
+<text x="1060" y="755" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">无到期事件</text>
+<path d="M343 850H305" stroke="#904918" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m3)"/>
+<rect x="65" y="787" width="238" height="144" rx="12" fill="#fdf0e3" stroke="none" stroke-width="1.5"/>
+<text x="184.0" y="820" font-size="19" fill="#904918" font-weight="700" text-anchor="middle">同刻处理失败</text>
+<text x="184.0" y="850" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">重复模式或无解：诊断</text>
+<text x="184.0" y="878" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">不可逆调用后不得重试</text>
+<text x="184.0" y="906" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">保留最后完整记录</text>
+<path d="M997 835H1015V787H907V804" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m1)"/>
+<text x="976" y="775" font-size="16" fill="#12675f" font-weight="700" text-anchor="end">继续微步</text>
+<path d="M343 993H34V156H341" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)" stroke-dasharray="7 6"/>
+<text x="177" y="138" font-size="17" fill="#295ba0" font-weight="700" text-anchor="middle">未结束：下一步</text>
+<path d="M670 1039V1080" stroke="#123047" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m0)"/>
+<rect x="343" y="1082" width="654" height="63" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="670" y="1122" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">结束或取消  /  刷出尾块并发布唯一终态</text>
+</svg>

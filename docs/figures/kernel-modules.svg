@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1012" viewBox="0 0 1340 1012" role="img" aria-labelledby="title desc">
+<title id="title">数值内核  /  模块与接口框架</title><desc id="desc">箭头表示主要数据传递或调用方向。蓝色为数值模块，绿色为运行时协调，紫色与棕色为协作方。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style>
+<defs>
+<marker id="m0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="m4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="m5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1012" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">数值内核  /  模块与接口框架</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">箭头表示主要数据传递或调用方向。蓝色为数值模块，绿色为运行时协调，紫色与棕色为协作方。</text>
+<text x="1300" y="43" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim   /   06.3</text>
+<rect x="40" y="114" width="280" height="91" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="180.0" y="150" font-size="21" fill="#654594" font-weight="700" text-anchor="middle">工程展开  /  P1、P3</text>
+<text x="180.0" y="183" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">锁定 IR、模型卡、实例路径</text>
+<rect x="402" y="114" width="536" height="91" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670.0" y="150" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">CircuitCompiler  /  电路编译</text>
+<text x="670.0" y="183" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">编号与印花槽分配、指示器与探针注册、保留来源映射</text>
+<rect x="1020" y="114" width="280" height="91" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="1160.0" y="150" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">只读 CircuitPlan</text>
+<text x="1160.0" y="183" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">共享布局，不共享运行状态</text>
+<path d="M320 159H400" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M938 159H1018" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M1160 205V236H670V273" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<text x="907" y="229" font-size="16" fill="#295ba0" font-weight="700" text-anchor="middle">为每次运行创建独立实例</text>
+<rect x="40" y="275" width="280" height="158" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="180.0" y="311" font-size="21" fill="#654594" font-weight="700" text-anchor="middle">控制与外设  /  C 线</text>
+<text x="180.0" y="344" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">阶段回调只读试算状态</text>
+<text x="180.0" y="374" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">提供预约、门极与故障</text>
+<text x="180.0" y="404" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">仅接受触发可执行 ISR</text>
+<rect x="402" y="275" width="536" height="158" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="670.0" y="311" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">Coordinator  /  唯一时间与提交入口</text>
+<text x="670.0" y="344" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">SimInstance 持有队列、参数、状态和数值缓存</text>
+<text x="670.0" y="374" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">调度试步、根定位、同刻微步和不可逆调用</text>
+<text x="670.0" y="404" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">提交后发布 CommitFrame，拒步丢弃工作副本</text>
+<rect x="1020" y="275" width="280" height="158" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1160.0" y="311" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">记录与分析  /  P、A 线</text>
+<text x="1160.0" y="344" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">Recorder 保留左右值</text>
+<text x="1160.0" y="374" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">Metrics 汇总误差与开销</text>
+<text x="1160.0" y="404" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">显示只读取已提交数据</text>
+<path d="M320 331H400" stroke="#654594" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m4)"/>
+<text x="361" y="320" font-size="16" fill="#654594" font-weight="700" text-anchor="middle">预约</text>
+<path d="M402 400H322" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m1)"/>
+<text x="361" y="387" font-size="16" fill="#12675f" font-weight="700" text-anchor="middle">触发</text>
+<path d="M938 362H1018" stroke="#904918" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m3)"/>
+<text x="978" y="350" font-size="16" fill="#904918" font-weight="700" text-anchor="middle">提交帧</text>
+<path d="M670 433V480 M240 480H1100" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M240 480V532" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m1)"/>
+<text x="257" y="514" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">启动与重建</text>
+<path d="M670 480V532" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m1)"/>
+<text x="687" y="514" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">光滑段试算</text>
+<path d="M1100 480V532" stroke="#12675f" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m1)"/>
+<text x="1117" y="514" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">切换与复核</text>
+<rect x="40" y="534" width="400" height="161" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="240.0" y="570" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">Assembler  /  Initializer</text>
+<text x="240.0" y="603" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">计划、模式和参数 → E、G、b</text>
+<text x="240.0" y="633" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">初值约束 → 一致状态</text>
+<text x="240.0" y="663" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">输出冲突行与元件 ID</text>
+<rect x="470" y="534" width="400" height="161" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670.0" y="570" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">Stepper</text>
+<text x="670.0" y="603" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">已提交状态、阶段输入、步长上限</text>
+<text x="670.0" y="633" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">TR-BDF2 整步与两个半步</text>
+<text x="670.0" y="663" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">返回候选状态、误差和阶段值</text>
+<rect x="900" y="534" width="400" height="161" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="1100.0" y="570" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">EventLocator  /  ModeResolver</text>
+<text x="1100.0" y="603" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">指示器与候选区间 → 最早根</text>
+<text x="1100.0" y="633" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">硬件动作与左极限 → 稳定右值</text>
+<text x="1100.0" y="663" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">失败返回触发源与模式序列</text>
+<path d="M240 695V758" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M670 695V758" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M1100 695V758" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<text x="257" y="735" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">约束求解</text>
+<text x="687" y="735" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">阶段方程</text>
+<text x="1117" y="735" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">代数量重求</text>
+<rect x="40" y="760" width="1260" height="100" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="670" y="801" font-size="22" fill="#ffffff" font-weight="700" text-anchor="middle">LinearSolver  /  实例内共享的线性求解服务</text>
+<text x="670" y="836" font-size="18" fill="#ffffff" font-weight="400" text-anchor="middle">稠密 LU 为基准，KLU 按工况评估   ·   结构、模式矩阵与数值分解分层复用   ·   返回残差、条件估计与统计</text>
+<text x="42" y="920" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">试算边界</text>
+<text x="160" y="920" font-size="18" fill="#123047" font-weight="400" text-anchor="start">连续控制通过纯函数参与阶段计算；试算期间不写外设、不调 ISR、不发布波形。</text>
+<text x="42" y="962" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">提交边界</text>
+<text x="160" y="962" font-size="18" fill="#123047" font-weight="400" text-anchor="start">确认物理时间后才执行离散触发；微步收敛后发布右值。不可逆调用后若失败，终止并保留证据。</text>
+</svg>

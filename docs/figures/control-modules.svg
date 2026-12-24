@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1012" viewBox="0 0 1340 1012" role="img" aria-labelledby="title desc">
+<title id="title">控制算法  /  模块接口框架</title><desc id="desc">上层生成只读计划，中层共用唯一运行时，下层分开连续试算与离散执行。虚线表示提交后的数据回传。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1012" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">控制算法  /  模块接口框架</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">上层生成只读计划，中层共用唯一运行时，下层分开连续试算与离散执行。虚线表示提交后的数据回传。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  07.2</text>
+<rect x="40" y="119" width="310" height="92" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="195.0" y="153" font-size="21" fill="#654594" font-weight="700" text-anchor="middle">工程服务  /  P1、P3</text>
+<text x="195.0" y="185" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">实例、端口、参数与时钟域</text>
+<rect x="413" y="119" width="514" height="92" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670.0" y="153" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">ControlCompiler  /  控制图编译</text>
+<text x="670.0" y="185" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">直接馈通、环检测、状态分配与触发路由</text>
+<rect x="990" y="119" width="310" height="92" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="1145.0" y="153" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">只读 ControlPlan</text>
+<text x="1145.0" y="185" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">执行顺序、索引与依赖映射</text>
+<path d="M350 165H411" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M927 165H988" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M1145 211V242H670V274" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<text x="896" y="235" font-size="16" fill="#295ba0" font-weight="700" text-anchor="middle">按实例分配独立状态</text>
+<rect x="40" y="276" width="310" height="155" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="195.0" y="310" font-size="21" fill="#654594" font-weight="700" text-anchor="middle">数值内核  /  N 线</text>
+<text x="195.0" y="342" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">输出电路测量与阶段状态</text>
+<text x="195.0" y="370" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">负责积分、过零与换流</text>
+<text x="195.0" y="398" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">接收已生效的门极差量</text>
+<rect x="435" y="276" width="470" height="155" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="670.0" y="310" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">Coordinator  /  运行时</text>
+<text x="670.0" y="342" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">唯一时间、队列、微步与提交序号</text>
+<text x="670.0" y="370" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">ClockPlanner 提供预约与版本</text>
+<text x="670.0" y="398" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">接受物理时间后才分派离散触发</text>
+<rect x="990" y="276" width="310" height="155" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1145.0" y="310" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">记录与分析  /  P、A 线</text>
+<text x="1145.0" y="342" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">事件与探针按提交序号对齐</text>
+<text x="1145.0" y="370" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">保存寄存器与实际门极</text>
+<text x="1145.0" y="398" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">展示响应、裕度和无效频点</text>
+<path d="M350 329H433" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+<text x="392" y="317" font-size="16" fill="#654594" font-weight="700" text-anchor="middle">测量</text>
+<path d="M435 397H352" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="392" y="385" font-size="16" fill="#12675f" font-weight="700" text-anchor="middle">门极</text>
+<path d="M905 353H988" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)" stroke-dasharray="7 6"/>
+<text x="947" y="341" font-size="16" fill="#904918" font-weight="700" text-anchor="middle">已提交</text>
+<path d="M670 431V473 M235 473H1105" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M235 473V533" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="251" y="510" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">纯阶段回调</text>
+<path d="M670 473V533" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="686" y="510" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">已接受触发</text>
+<path d="M1105 473V533" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="1121" y="510" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">外设事件</text>
+<rect x="40" y="535" width="390" height="156" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="235.0" y="569" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">StageEvaluator</text>
+<text x="235.0" y="601" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">输入：阶段状态、保持量</text>
+<text x="235.0" y="629" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">返回：输出、导数、线性耦合项</text>
+<text x="235.0" y="657" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">可重算，不执行 ISR</text>
+<rect x="475" y="535" width="390" height="156" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="670.0" y="569" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">TaskRunner + CBlockAdapter</text>
+<text x="670.0" y="601" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">输入：快照、触发身份、实际 dt</text>
+<text x="670.0" y="629" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">返回：暂存命令与写回事务</text>
+<text x="670.0" y="657" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">实例独占状态，已执行触发去重</text>
+<rect x="910" y="535" width="390" height="156" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1105.0" y="569" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">PeripheralBank</text>
+<text x="1105.0" y="601" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">ADC 结果与中断、影子与活动值</text>
+<text x="1105.0" y="629" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">比较、死区、故障与门极动作</text>
+<text x="1105.0" y="657" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">按规则生成下次预约</text>
+<path d="M865 605H908" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M910 642H867" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="885" y="724" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">两条短箭头：命令写回 → 外设　 /　 ADC 结果 → 任务</text>
+<rect x="40" y="754" width="1260" height="62" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="793" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">离线设计与分析</text>
+<text x="1275" y="793" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">控制参数按版本进入新实验，响应分析只读取已提交数据</text>
+<rect x="40" y="842" width="575" height="113" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="327.5" y="876" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">DesignModel  /  整定</text>
+<text x="327.5" y="908" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">工作点与连续对象 → 离散系数 → 参数版本</text>
+<text x="327.5" y="936" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">注明采样、保持和延迟，L0 与 L1 不重复计入</text>
+<rect x="725" y="842" width="575" height="113" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1012.5" y="876" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">ResponseAnalyzer  /  对照</text>
+<text x="1012.5" y="908" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">注入与返回轨迹 → 复频响、交越与有效性标记</text>
+<text x="1012.5" y="936" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">分别保留解析、仿真和样机来源</text>
+</svg>

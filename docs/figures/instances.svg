@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="808" viewBox="0 0 1200 808" role="img" aria-labelledby="title desc">
+<title id="title">跨工程引用与实例结构</title><desc id="desc">两个顶层工程分别装配同一组子工程。文件引用保持无环，运行时的反馈信号可以闭合。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style>
+<defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#123047" d="M0 0L10 5L0 10Z"/></marker><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#12675f" d="M0 0L10 5L0 10Z"/></marker><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#295ba0" d="M0 0L10 5L0 10Z"/></marker><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#904918" d="M0 0L10 5L0 10Z"/></marker><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#654594" d="M0 0L10 5L0 10Z"/></marker></defs>
+<rect x="0" y="0" width="1200" height="808" rx="0" fill="#f6f9fb" stroke="none"/>
+<rect x="0" y="0" width="10" height="108" rx="0" fill="#12675f" stroke="none"/>
+<text x="36" y="45" font-size="30" fill="#123047" font-weight="700" text-anchor="start">跨工程引用与实例结构</text>
+<text x="36" y="82" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">两个顶层工程分别装配同一组子工程。文件引用保持无环，运行时的反馈信号可以闭合。</text>
+<text x="1164" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim   /   02</text>
+<rect x="30" y="115" width="1140" height="285" rx="16" fill="white" stroke="#cedae3"/>
+<text x="55" y="152" font-size="20" fill="#123047" font-weight="700" text-anchor="start">01    文件依赖</text>
+<rect x="145" y="172" width="370" height="70" rx="12" fill="#e9f1ff" stroke="none"/>
+<text x="330" y="203" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">Bench.ddec</text>
+<text x="330" y="230" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">硬件侧测试工程</text>
+<rect x="685" y="172" width="370" height="70" rx="12" fill="#e9f1ff" stroke="none"/>
+<text x="870" y="203" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">Bench.ddea</text>
+<text x="870" y="230" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">算法侧测试工程</text>
+<path d="M270 242V303" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M930 242V303" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M410 242V262H790V303" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M830 242V284H375V303" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<rect x="145" y="304" width="370" height="74" rx="12" fill="#e3f5ef" stroke="none"/>
+<text x="330" y="337" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">Buck.ddec</text>
+<text x="330" y="364" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">公开 Vin、L、R_load 与探针</text>
+<rect x="685" y="304" width="370" height="74" rx="12" fill="#e3f5ef" stroke="none"/>
+<text x="870" y="337" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">PI.ddea</text>
+<text x="870" y="364" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">公开 Kp、Ki 与采样配置</text>
+<path d="M600 400V455" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a0)"/>
+<text x="620" y="433" font-size="17" fill="#123047" font-weight="400" text-anchor="start">任选一个入口展开并固定依赖</text>
+<rect x="30" y="456" width="1140" height="316" rx="16" fill="white" stroke="#cedae3"/>
+<text x="55" y="494" font-size="20" fill="#123047" font-weight="700" text-anchor="start">02    运行实例</text>
+<rect x="60" y="535" width="308" height="100" rx="12" fill="#e3f5ef" stroke="none"/>
+<text x="214" y="581" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">Plant[0]</text>
+<text x="214" y="608" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">Vin = 24 V · 独立储能状态</text>
+<rect x="446" y="535" width="308" height="100" rx="12" fill="#fff1df" stroke="none"/>
+<text x="600" y="581" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">ADC / ePWM</text>
+<text x="600" y="608" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">按时钟采样与装载</text>
+<rect x="832" y="535" width="308" height="100" rx="12" fill="#e9f1ff" stroke="none"/>
+<text x="986" y="581" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">Controller[0]</text>
+<text x="986" y="608" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">PI 积分量 · 影子写入指令</text>
+<path d="M368 554H444" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M754 554H830" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M832 616H756" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M446 616H370" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<text x="406" y="541" font-size="15" fill="#12675f" font-weight="700" text-anchor="middle">Vout</text>
+<text x="793" y="541" font-size="15" fill="#12675f" font-weight="700" text-anchor="middle">采样</text>
+<text x="406" y="642" font-size="15" fill="#295ba0" font-weight="700" text-anchor="middle">门极</text>
+<text x="793" y="642" font-size="15" fill="#295ba0" font-weight="700" text-anchor="middle">占空比</text>
+<path d="M214 635V685" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a0)" stroke-dasharray="7 6"/>
+<path d="M600 635V685" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a0)" stroke-dasharray="7 6"/>
+<path d="M986 635V685" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a0)" stroke-dasharray="7 6"/>
+<rect x="60" y="686" width="1080" height="60" rx="12" fill="#eaf0f5" stroke="none"/>
+<text x="600" y="723" font-size="21" fill="#123047" font-weight="700" text-anchor="middle">探针命名空间  /  Plant[0].iL  ·  PWM[0].cmp  ·  Controller[0].integrator</text>
+</svg>

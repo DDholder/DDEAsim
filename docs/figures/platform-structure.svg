@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="915" viewBox="0 0 1340 915" role="img" aria-labelledby="title desc">
+<title id="title">平台运行时  /  功能结构</title><desc id="desc">四组职责对应 P1–P4。每项 RT 子需求均可追踪到实施子任务与验收用例，连线表示职责包含关系。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="915" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">平台运行时  /  功能结构</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">四组职责对应 P1–P4。每项 RT 子需求均可追踪到实施子任务与验收用例，连线表示职责包含关系。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  08.1</text>
+<rect x="389" y="114" width="562" height="66" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="670" y="155" font-size="25" fill="#ffffff" font-weight="700" text-anchor="middle">DDEAsim  /  平台运行时</text>
+<path d="M670 180V206 M190 206H1150" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M190 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="40" y="232" width="300" height="482" rx="12" fill="#e9f1fc" stroke="none" stroke-width="1.5"/>
+<rect x="40" y="232" width="300" height="56" rx="12" fill="#295ba0" stroke="none" stroke-width="1.5"/>
+<text x="190" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">P1  工程与命令行</text>
+<rect x="51" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="336" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">RT01</text>
+<text x="129" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">工程读取</text>
+<text x="64" y="368" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">统一 IR、源位置与主版本检查</text>
+<rect x="51" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="439" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">RT02</text>
+<text x="129" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">静态校验</text>
+<text x="64" y="471" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">端口单位时钟、校验不执行代码</text>
+<rect x="51" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="542" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">RT03</text>
+<text x="129" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">快照与差异</text>
+<text x="64" y="574" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">依赖锁定、往返可比与逐项定位</text>
+<rect x="51" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="645" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">RT04</text>
+<text x="129" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">无头入口</text>
+<text x="64" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">校验运行重放共用、不覆盖原录</text>
+<path d="M510 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="360" y="232" width="300" height="482" rx="12" fill="#e1f3ee" stroke="none" stroke-width="1.5"/>
+<rect x="360" y="232" width="300" height="56" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="510" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">P2  执行与隔离</text>
+<rect x="371" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="336" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">RT05</text>
+<text x="449" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">作业与进程</text>
+<text x="384" y="368" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">启停暂停取消、去重与唯一终态</text>
+<rect x="371" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="439" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">RT06</text>
+<text x="449" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">信任与原生模块</text>
+<text x="384" y="471" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">依赖授权、缓存键与 ABI 核验</text>
+<rect x="371" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="542" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">RT07</text>
+<text x="449" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">提交与记录</text>
+<text x="384" y="574" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">已接受值、左右侧别与原始分块</text>
+<rect x="371" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="645" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">RT08</text>
+<text x="449" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">异常恢复</text>
+<text x="384" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">尾块刷出、连续前缀与残缺标记</text>
+<path d="M830 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="680" y="232" width="300" height="482" rx="12" fill="#f1edfa" stroke="none" stroke-width="1.5"/>
+<rect x="680" y="232" width="300" height="56" rx="12" fill="#654594" stroke="none" stroke-width="1.5"/>
+<text x="830" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">P3  工程实例化</text>
+<rect x="691" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="336" font-size="17" fill="#654594" font-weight="700" text-anchor="start">RT09</text>
+<text x="769" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">引用解析</text>
+<text x="704" y="368" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">模板复用、循环链与缺依赖定位</text>
+<rect x="691" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="439" font-size="17" fill="#654594" font-weight="700" text-anchor="start">RT10</text>
+<text x="769" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">覆盖与锁定</text>
+<text x="704" y="471" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">按路径覆盖、全树锁定不改模板</text>
+<rect x="691" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="542" font-size="17" fill="#654594" font-weight="700" text-anchor="start">RT11</text>
+<text x="769" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">实例与探针</text>
+<text x="704" y="574" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">独立状态槽、命名空间与重命名</text>
+<rect x="691" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="645" font-size="17" fill="#654594" font-weight="700" text-anchor="start">RT12</text>
+<text x="769" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">两端一致</text>
+<text x="704" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">双入口等价计划、单端独立运行</text>
+<path d="M1150 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="1000" y="232" width="300" height="482" rx="12" fill="#fdf0e3" stroke="none" stroke-width="1.5"/>
+<rect x="1000" y="232" width="300" height="56" rx="12" fill="#904918" stroke="none" stroke-width="1.5"/>
+<text x="1150" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">P4  器件级作业</text>
+<rect x="1011" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="336" font-size="17" fill="#904918" font-weight="700" text-anchor="start">RT13</text>
+<text x="1089" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">器件模型转换</text>
+<text x="1024" y="368" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">网表与差异清单、错脚冲突阻断</text>
+<rect x="1011" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="439" font-size="17" fill="#904918" font-weight="700" text-anchor="start">RT14</text>
+<text x="1089" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">独立器件求解</text>
+<text x="1024" y="471" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">独立 L2 进程、双脉冲与故障隔离</text>
+<rect x="1011" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="542" font-size="17" fill="#904918" font-weight="700" text-anchor="start">RT15</text>
+<text x="1089" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">短窗重放</text>
+<text x="1024" y="574" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">L1 门极初态、预运行与开环标记</text>
+<rect x="1011" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="645" font-size="17" fill="#904918" font-weight="700" text-anchor="start">RT16</text>
+<text x="1089" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">批量与资源</text>
+<text x="1024" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">并发额度、工况 ID 汇总与性能统计</text>
+<rect x="40" y="742" width="1260" height="62" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="781" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">共用底线</text>
+<text x="1275" y="781" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">打开不执行代码　 /　 崩溃不拖垮宿主　 /　 唯一终态发布　 /　 残缺不冒充成功</text>
+<text x="44" y="861" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">输入</text>
+<text x="104" y="861" font-size="18" fill="#123047" font-weight="400" text-anchor="start">工程文件、依赖与覆盖、配置、授权与源码</text>
+<text x="690" y="861" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">输出</text>
+<text x="750" y="861" font-size="18" fill="#123047" font-weight="400" text-anchor="start">锁定快照、唯一终态、可恢复轨迹与差异诊断</text>
+</svg>

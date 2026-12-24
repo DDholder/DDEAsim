@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1142" viewBox="0 0 1340 1142" role="img" aria-labelledby="title desc">
+<title id="title">平台运行时  /  作业生命周期与唯一终态</title><desc id="desc">展示只读检查、准备受理、运行、安全边界暂停与恢复、取消或故障收尾，以及唯一终态锁与三类序号分工。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1142" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">平台运行时  /  作业生命周期与唯一终态</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">宿主按运行 ID 串行裁决命令与退出通知；终态只发布一次，并与记录完整性分开标记。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  08.3</text>
+
+<!-- Row 1: Validate / Prepare / Pre-start Intercept -->
+<rect x="40" y="118" width="330" height="116" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="205" y="150" font-size="20" fill="#654594" font-weight="700" text-anchor="middle">只读检查  /  validate</text>
+<text x="205" y="180" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">读取版本、结构与静态依赖</text>
+<text x="205" y="206" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">返回定位报告即止，不执行代码</text>
+
+<rect x="435" y="118" width="445" height="116" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="657" y="150" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">01  准备受理  /  accepted</text>
+<text x="657" y="180" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">校验协议、runId 与消息序号，锁定快照</text>
+<text x="657" y="206" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">核准授权 → 受控构建 → 进程初始化</text>
+
+<rect x="950" y="118" width="350" height="116" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1125" y="150" font-size="20" fill="#904918" font-weight="700" text-anchor="middle">准备拦截  /  拒绝启动</text>
+<text x="1125" y="180" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">输入缺失、目录冲突、未授权</text>
+<text x="1125" y="206" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">ABI 不符或权限边界不足</text>
+
+<!-- Arrows Row 1 -->
+<path d="M880 176H948" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="914" y="165" font-size="15" fill="#904918" font-weight="700" text-anchor="middle">失败</text>
+<path d="M657 234V292" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="672" y="270" font-size="15" fill="#12675f" font-weight="700" text-anchor="start">就绪并启动</text>
+
+<!-- Row 2: Paused <-> Running -> Cancel/Fault -->
+<rect x="40" y="294" width="330" height="148" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="205" y="328" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">03  待暂停 → 已暂停</text>
+<text x="205" y="358" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">下一安全提交边界停步，不在半微步冻结</text>
+<text x="205" y="385" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">刷尾并确认记录可读后发 paused</text>
+<text x="205" y="412" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">resume 沿用原实例与队列续算</text>
+
+<rect x="435" y="294" width="445" height="148" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="657" y="328" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">02  运行中  /  running</text>
+<text x="657" y="358" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">唯一仿真时钟推进，仅已接受步发提交帧</text>
+<text x="657" y="385" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">按需发 progress；拒步不留波形不重调 ISR</text>
+<text x="657" y="412" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">调试断点不推进时钟，区分调试暂停与失联</text>
+
+<rect x="950" y="294" width="350" height="148" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1125" y="328" font-size="20" fill="#904918" font-weight="700" text-anchor="middle">取消或运行异常</text>
+<text x="1125" y="358" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">cancel：停止新工作，暂停态直接收尾</text>
+<text x="1125" y="385" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">崩溃 / 超时 / 写盘错误 / 不可恢复故障</text>
+<text x="1125" y="412" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">已受理取消不因迟到成功消息改判</text>
+
+<!-- Arrows Row 2 -->
+<path d="M435 344H372" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<text x="403" y="334" font-size="14" fill="#295ba0" font-weight="700" text-anchor="middle">pause</text>
+<path d="M370 398H433" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="403" y="420" font-size="14" fill="#12675f" font-weight="700" text-anchor="middle">resume</text>
+<path d="M880 368H948" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="914" y="357" font-size="14" fill="#904918" font-weight="700" text-anchor="middle">中断</text>
+
+<!-- Arrows to Teardown Barrier -->
+<path d="M205 442V506" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<text x="217" y="481" font-size="15" fill="#295ba0" font-weight="700" text-anchor="start">暂停态 cancel</text>
+
+<path d="M657 442V506" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="670" y="481" font-size="15" fill="#12675f" font-weight="700" text-anchor="start">到达结束条件</text>
+
+<path d="M1125 442V506" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="1137" y="481" font-size="15" fill="#904918" font-weight="700" text-anchor="start">终止与核验</text>
+
+<!-- Pre-start intercept -> down right edge -> Teardown -->
+<path d="M1300 176H1322V558H1302" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)" stroke-dasharray="7 6"/>
+
+<!-- Row 3: Teardown & Consistency Barrier -->
+<rect x="40" y="508" width="1260" height="102" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="670" y="546" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">04  收尾与完整性核验屏障（宿主按运行 ID 串行裁决）</text>
+<text x="670" y="582" font-size="17" fill="#e1f3ee" font-weight="400" text-anchor="middle">协作退出：释放资源、刷出尾块、确认清单覆盖末次提交　 ｜ 　强停或崩溃：终止残留、核对连续完整前缀 D、记录故障原因</text>
+
+<!-- Arrows Barrier -> Three Terminal States -->
+<path d="M235 610V668" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M670 610V668" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M1105 610V668" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="247" y="646" font-size="15" fill="#12675f" font-weight="700" text-anchor="start">落盘校验一致</text>
+<text x="682" y="646" font-size="15" fill="#295ba0" font-weight="700" text-anchor="start">显式取消归类</text>
+<text x="1117" y="646" font-size="15" fill="#904918" font-weight="700" text-anchor="start">拦截 / 崩溃 / 写盘错</text>
+
+<!-- Row 4: Three Mutually Exclusive Terminal States -->
+<rect x="40" y="670" width="390" height="134" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="235" y="704" font-size="20" fill="#12675f" font-weight="700" text-anchor="middle">completed  /  正常完成</text>
+<text x="235" y="734" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">覆盖最后提交点且索引一致</text>
+<text x="235" y="760" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">写入失败绝不报成功</text>
+<text x="235" y="786" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">正常收尾开始后拒绝过晚取消</text>
+
+<rect x="475" y="670" width="390" height="134" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="704" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">cancelled  /  已取消</text>
+<text x="670" y="734" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">协作取消刷尾释放；强停保留残缺标记</text>
+<text x="670" y="760" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">完整已运行前缀不等于完成全实验</text>
+<text x="670" y="786" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">写盘损坏单独报告，不被取消掩盖</text>
+
+<rect x="910" y="670" width="390" height="134" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1105" y="704" font-size="20" fill="#904918" font-weight="700" text-anchor="middle">failed  /  运行失败</text>
+<text x="1105" y="734" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">附最后已知提交点、前缀 D 与诊断</text>
+<text x="1105" y="760" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">残块与未提交数据绝不判成功</text>
+<text x="1105" y="786" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">宿主与已保存工程保持完整</text>
+
+<!-- Merge into Single Terminal Lock -->
+<path d="M235 804V830H1105V804 M670 804V854" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a0)"/>
+
+<rect x="40" y="856" width="1260" height="86" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="670" y="892" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">05  已终结（唯一终态锁）</text>
+<text x="670" y="924" font-size="17" fill="#ffffff" font-weight="400" text-anchor="middle">终态仅发布一次；重复取消复答既有结论，迟到心跳与重复退出忽略；旧运行消息不影响新运行</text>
+
+<!-- Row 5: Three Orthogonal Sequence Numbers -->
+<rect x="40" y="974" width="390" height="128" rx="12" fill="#ffffff" stroke="#c9d8e2" stroke-width="1.5"/>
+<text x="235" y="1008" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">消息序号（控制去重）</text>
+<text x="235" y="1038" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">同序号同内容返回已有应答</text>
+<text x="235" y="1064" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">同序号异内容直接拒绝</text>
+<text x="235" y="1088" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">不替代提交序号与块序号</text>
+
+<rect x="475" y="974" width="390" height="128" rx="12" fill="#ffffff" stroke="#c9d8e2" stroke-width="1.5"/>
+<text x="670" y="1008" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">提交序号 S（轨迹对齐）</text>
+<text x="670" y="1038" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">标识已接受物理步、微步与左右侧别</text>
+<text x="670" y="1064" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">对齐电路波形、事件与外设动作</text>
+<text x="670" y="1088" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">拒步试算不消耗提交序号</text>
+
+<rect x="910" y="974" width="390" height="128" rx="12" fill="#ffffff" stroke="#c9d8e2" stroke-width="1.5"/>
+<text x="1105" y="1008" font-size="19" fill="#904918" font-weight="700" text-anchor="middle">记录块序号 D（完整核验）</text>
+<text x="1105" y="1038" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">消费方按块序号发现缺档与残块</text>
+<text x="1105" y="1064" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">仅索引与数据双验通过才推进 D</text>
+<text x="1105" y="1088" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">记录开启时恒满足 D ≤ S</text>
+</svg>

@@ -1,0 +1,143 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1064" viewBox="0 0 1340 1064" role="img" aria-labelledby="title desc">
+<title id="title">平台运行时  /  模块框架与进程边界</title><desc id="desc">宿主管作业，工作进程算模型，记录器保存证据。虚线框表示独立进程边界，虚线箭头表示只读回传或预览。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1064" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">平台运行时  /  模块框架与进程边界</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">宿主管作业、工作进程算模型、记录器保存证据。虚线框表示独立进程边界，虚线箭头表示只读读取或回传。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  08.2</text>
+
+<!-- Row 1: Entry Layer (Desktop / CLI / Viewers) -->
+<rect x="40" y="116" width="380" height="90" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="230" y="150" font-size="20" fill="#654594" font-weight="700" text-anchor="middle">DDEACircuit  /  DDEAControl</text>
+<text x="230" y="182" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">编辑历史、视图、未保存改动冻结后提交</text>
+
+<rect x="460" y="116" width="380" height="90" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="650" y="150" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">ddea  无头命令行</text>
+<text x="650" y="182" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">validate / run / replay 共用准备链</text>
+
+<rect x="880" y="116" width="380" height="90" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1070" y="150" font-size="20" fill="#904918" font-weight="700" text-anchor="middle">应用展示与对照  /  A 线</text>
+<text x="1070" y="182" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">波形预览、事件差异、报告（只读消费）</text>
+
+<!-- Arrows Row 1 -> Row 2 -->
+<path d="M230 206V250" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+<text x="242" y="236" font-size="15" fill="#654594" font-weight="700" text-anchor="start">版本化请求</text>
+<path d="M650 206V250" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<text x="662" y="236" font-size="15" fill="#295ba0" font-weight="700" text-anchor="start">命令与配置</text>
+
+<!-- Row 2: Host & Project Service Boundary -->
+<rect x="40" y="252" width="1220" height="206" rx="12" fill="#ffffff" stroke="#295ba0" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="62" y="282" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">宿主与工程服务边界（控制作业、锁定输入与授权门禁；不推进仿真时钟）</text>
+
+<rect x="62" y="298" width="364" height="142" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="244" y="330" font-size="20" fill="#654594" font-weight="700" text-anchor="middle">ProjectReader / Resolver</text>
+<text x="244" y="361" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">只读解析 .ddec / .ddea 与引用图</text>
+<text x="244" y="388" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">应用路径覆盖与保真度，检查循环链</text>
+<text x="244" y="415" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">输出归一化 IR、依赖清单与来源映射</text>
+
+<rect x="468" y="298" width="364" height="142" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="650" y="330" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">SnapshotStore / TrustGate</text>
+<text x="650" y="361" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">锁定模型、源码、头文件与工具链摘要</text>
+<text x="650" y="388" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">区分内容一致与执行授权，拒静默替身</text>
+<text x="650" y="415" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">受限资源存摘要；缺权限边界退回只读</text>
+
+<rect x="874" y="298" width="364" height="142" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1056" y="330" font-size="20" fill="#12675f" font-weight="700" text-anchor="middle">RunSupervisor / BatchRunner</text>
+<text x="1056" y="361" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">分配 runId、独立目录与并发额度</text>
+<text x="1056" y="388" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">按 runId 串行裁决命令，发布唯一终态</text>
+<text x="1056" y="415" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">监视超时、异常退出与外部强停回收</text>
+
+<!-- Internal arrows inside Row 2 -->
+<path d="M426 369H466" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M832 369H872" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+
+<!-- Dispatch bus from Row 2 -> Row 3 (two separated horizontal levels: y=474 purple, y=492 teal/orange) -->
+<path d="M650 440V474H185V514" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+<text x="415" y="492" font-size="14" fill="#654594" font-weight="700" text-anchor="middle">已授权源码与编译参数</text>
+<path d="M1056 440V492H640V514" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="845" y="486" font-size="14" fill="#12675f" font-weight="700" text-anchor="middle">锁定输入与控制消息</text>
+<path d="M1056 492H1105V514" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<circle cx="1056" cy="492" r="4" fill="#12675f"/>
+<text x="1116" y="502" font-size="14" fill="#904918" font-weight="700" text-anchor="start">工况与短窗</text>
+
+<!-- Row 3: Three Isolated Execution Processes -->
+<!-- Process 1: Controlled Build -->
+<rect x="40" y="516" width="286" height="242" rx="12" fill="#ffffff" stroke="#654594" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="58" y="545" font-size="16" fill="#654594" font-weight="700" text-anchor="start">受控构建进程</text>
+<rect x="56" y="560" width="254" height="182" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="183" y="592" font-size="20" fill="#654594" font-weight="700" text-anchor="middle">BuildAdapter</text>
+<text x="183" y="624" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">构建不进入编辑器进程</text>
+<text x="183" y="652" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">缓存键覆盖源码、传递头、</text>
+<text x="183" y="678" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">生成接口、工具链与选项</text>
+<text x="183" y="708" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">输出动态库、符号与描述符</text>
+
+<!-- Process 2: L0/L1 Sim Worker Process (Native Loader on left next to BuildAdapter, Coordinator on right) -->
+<rect x="366" y="516" width="556" height="242" rx="12" fill="#ffffff" stroke="#12675f" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="384" y="545" font-size="16" fill="#12675f" font-weight="700" text-anchor="start">L0 / L1 仿真工作进程（单作业独立进程，隔离崩溃与调试）</text>
+<rect x="382" y="560" width="524" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="644" y="590" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">Compiler  →  只读运行计划</text>
+<text x="644" y="615" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">汇合电路布局、控制序、时钟与探针索引；每次运行分配独立实例状态</text>
+
+<rect x="382" y="642" width="246" height="100" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="505" y="672" font-size="18" fill="#12675f" font-weight="700" text-anchor="middle">Native Loader</text>
+<text x="505" y="698" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">复核授权与 C ABI 布局</text>
+<text x="505" y="723" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">不符拒绝绑定，支持附加调试</text>
+
+<rect x="646" y="642" width="260" height="100" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="776" y="672" font-size="18" fill="#12675f" font-weight="700" text-anchor="middle">Coordinator / Runtime</text>
+<text x="776" y="698" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">唯一时钟、队列与提交序号</text>
+<text x="776" y="723" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">接入 N 线求解与 C 线外设</text>
+
+<!-- Build -> Loader direct horizontal arrow (zero crossing) -->
+<path d="M310 692H380" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+<text x="346" y="681" font-size="13" fill="#654594" font-weight="700" text-anchor="middle">产物/ABI</text>
+
+<!-- Process 3: L2 Device Worker Process -->
+<rect x="950" y="516" width="310" height="242" rx="12" fill="#ffffff" stroke="#904918" stroke-width="2" stroke-dasharray="8 6"/>
+<text x="968" y="545" font-size="16" fill="#904918" font-weight="700" text-anchor="start">L2 器件求解进程（逐作业隔离）</text>
+<rect x="966" y="560" width="278" height="182" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1105" y="592" font-size="20" fill="#904918" font-weight="700" text-anchor="middle">SpiceAdapter</text>
+<text x="1105" y="624" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">模型卡校验、网表与差异清单</text>
+<text x="1105" y="652" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">独立加载 libngspice 执行双脉冲</text>
+<text x="1105" y="680" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">读取 L1 已提交短窗开环重放</text>
+<text x="1105" y="708" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">不与高频闭环逐步通信</text>
+
+<!-- Row 3 -> Row 4 arrows (zero crossing) -->
+<path d="M710 742V802" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="698" y="786" font-size="15" fill="#12675f" font-weight="700" text-anchor="end">CommitFrame</text>
+
+<path d="M1105 742V782H760V802" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="935" y="775" font-size="15" fill="#904918" font-weight="700" text-anchor="middle">L2 时标波形、单位与模型来源</text>
+
+<!-- Row 4: Data Service & Archive Contract -->
+<rect x="40" y="804" width="760" height="148" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="420" y="838" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">Recorder / ResultReader  /  数据服务</text>
+<text x="420" y="870" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">SPSC 有界队列写入原始波形（含事件左右值）、事件流、指标与诊断</text>
+<text x="420" y="898" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">按作业目录隔离写入，校验完整后推进连续前缀 D ≤ S；共享内存只提供只读块</text>
+<text x="420" y="926" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">记录满队时背压或报错；预览可按需构建包络与跳帧，不改变原始记录</text>
+
+<rect x="836" y="804" width="424" height="148" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="1048" y="838" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">独立运行记录契约（02 §4）</text>
+<text x="1048" y="870" font-size="16" fill="#e1f3ee" font-weight="400" text-anchor="middle">manifest.json  ·  snapshot/  ·  waves/</text>
+<text x="1048" y="898" font-size="16" fill="#e1f3ee" font-weight="400" text-anchor="middle">events.jsonl  ·  metrics.json  ·  diagnostics.jsonl</text>
+<text x="1048" y="926" font-size="15" fill="#ffffff" font-weight="400" text-anchor="middle">replay 核对摘要后写入独立新目录，不覆盖原记录</text>
+
+<path d="M800 878H834" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+
+<!-- Return path: ResultReader -> Right channel -> A line viewer (dashed) -->
+<path d="M1260 878H1308V161H1262" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)" stroke-dasharray="7 6"/>
+<text x="1287" y="495" font-size="15" fill="#904918" font-weight="700" text-anchor="middle" transform="rotate(-90 1287 495)">只读索引、已提交快照与预览</text>
+
+<!-- Footer -->
+<rect x="40" y="980" width="1220" height="58" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="64" y="1016" font-size="19" fill="#ffffff" font-weight="700" text-anchor="start">权限与隔离说明</text>
+<text x="1238" y="1016" font-size="17" fill="#ffffff" font-weight="400" text-anchor="end">工作进程隔离崩溃，不等同于文件或网络沙箱；系统权限边界不足时保持只读检查</text>
+</svg>

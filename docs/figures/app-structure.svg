@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="915" viewBox="0 0 1340 915" role="img" aria-labelledby="title desc">
+<title id="title">桌面应用  /  功能结构</title><desc id="desc">四组职责对应 A1–A4。每项 AP 子需求均可追踪到实施子任务与验收用例，连线表示职责包含关系。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="915" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">桌面应用  /  功能结构</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">四组职责对应 A1–A4。每项 AP 子需求均可追踪到实施子任务与验收用例，连线表示职责包含关系。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  09.1</text>
+<rect x="339" y="114" width="662" height="66" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="670" y="155" font-size="24" fill="#ffffff" font-weight="700" text-anchor="middle">桌面应用（DDEACircuit  ·  DDEAControl）</text>
+<path d="M670 180V206 M190 206H1150" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M190 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="40" y="232" width="300" height="482" rx="12" fill="#e9f1fc" stroke="none" stroke-width="1.5"/>
+<rect x="40" y="232" width="300" height="56" rx="12" fill="#295ba0" stroke="none" stroke-width="1.5"/>
+<text x="190" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">A1  结果与夹具</text>
+<rect x="51" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="336" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">AP01</text>
+<text x="129" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">参考波形与夹具</text>
+<text x="64" y="368" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">解析参考、单位时标与侧别校验</text>
+<rect x="51" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="439" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">AP02</text>
+<text x="129" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">事件差异定位</text>
+<text x="64" y="471" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">按拍次微步定位首次分歧</text>
+<rect x="51" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="542" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">AP03</text>
+<text x="129" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">波形视图原型</text>
+<text x="64" y="574" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">左右值阶跃、缩放与双游标</text>
+<rect x="51" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="645" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">AP04</text>
+<text x="129" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">原始导出与复算</text>
+<text x="64" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">附字典单位、支持外部复算</text>
+<path d="M510 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="360" y="232" width="300" height="482" rx="12" fill="#e1f3ee" stroke="none" stroke-width="1.5"/>
+<rect x="360" y="232" width="300" height="56" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="510" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">A2  波形与回归</text>
+<rect x="371" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="336" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">AP05</text>
+<text x="449" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">记录格式接入</text>
+<text x="384" y="368" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">只读消费、检出断档与残缺标</text>
+<rect x="371" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="439" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">AP06</text>
+<text x="449" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">实时预览与包络</text>
+<text x="384" y="471" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">Min-Max 包络、跳帧不改原块</text>
+<rect x="371" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="542" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">AP07</text>
+<text x="449" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">无界面指标引擎</text>
+<text x="384" y="574" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">变步长积分 RMS、THD 与能耗</text>
+<rect x="371" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="645" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">AP08</text>
+<text x="449" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">回归报告与对比</text>
+<text x="384" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">先事件后容差、附证据路径</text>
+<path d="M830 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="680" y="232" width="300" height="482" rx="12" fill="#f1edfa" stroke="none" stroke-width="1.5"/>
+<rect x="680" y="232" width="300" height="56" rx="12" fill="#654594" stroke="none" stroke-width="1.5"/>
+<text x="830" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">A3  双编辑器（关键路径）</text>
+<rect x="691" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="336" font-size="17" fill="#654594" font-weight="700" text-anchor="start">AP09</text>
+<text x="769" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">共用画布与编辑</text>
+<text x="704" y="368" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">撤销重做、布局与求解摘要分离</text>
+<rect x="691" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="439" font-size="17" fill="#654594" font-weight="700" text-anchor="start">AP10</text>
+<text x="769" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">电气与信号双图</text>
+<text x="704" y="471" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">网表/信号连线校验与 Bode 整定</text>
+<rect x="691" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="542" font-size="17" fill="#654594" font-weight="700" text-anchor="start">AP11</text>
+<text x="769" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">互引覆盖与同步</text>
+<text x="704" y="574" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">实例覆盖、端口迁移与探针保绑</text>
+<rect x="691" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="645" font-size="17" fill="#654594" font-weight="700" text-anchor="start">AP12</text>
+<text x="769" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">联动调试与只读</text>
+<text x="704" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">跨端跳转、断点观察与禁用代码</text>
+<path d="M1150 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="1000" y="232" width="300" height="482" rx="12" fill="#fdf0e3" stroke="none" stroke-width="1.5"/>
+<rect x="1000" y="232" width="300" height="56" rx="12" fill="#904918" stroke="none" stroke-width="1.5"/>
+<text x="1150" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">A4  模型与对照</text>
+<rect x="1011" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="336" font-size="17" fill="#904918" font-weight="700" text-anchor="start">AP13</text>
+<text x="1089" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">模型绑定与差异</text>
+<text x="1024" y="368" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">L1/L2 同图切换与错脚寄生预览</text>
+<rect x="1011" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="439" font-size="17" fill="#904918" font-weight="700" text-anchor="start">AP14</text>
+<text x="1089" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">短窗选取与对照</text>
+<text x="1024" y="471" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">框选门极发 L2、开环角标叠图</text>
+<rect x="1011" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="542" font-size="17" fill="#904918" font-weight="700" text-anchor="start">AP15</text>
+<text x="1089" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">扫频叠图与报告</text>
+<text x="1024" y="574" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">L0/L1/样机叠加与无效频点标</text>
+<rect x="1011" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="645" font-size="17" fill="#904918" font-weight="700" text-anchor="start">AP16</text>
+<text x="1089" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">批量视图与安装包</text>
+<text x="1024" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">工况看板与双端独立编译调试</text>
+<rect x="40" y="742" width="1260" height="62" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="781" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">共用底线</text>
+<text x="1275" y="781" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">布局不改求解摘要　 /　 打开不执行代码　 /　 界面不推仿真时钟　 /　 残缺显式标注</text>
+<text x="44" y="861" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">输入</text>
+<text x="104" y="861" font-size="18" fill="#123047" font-weight="400" text-anchor="start">工程文档、覆盖配置、已提交记录与样机数据</text>
+<text x="670" y="861" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">输出</text>
+<text x="730" y="861" font-size="18" fill="#123047" font-weight="400" text-anchor="start">冻结输入、包络视图、分歧扫频报告与独立安装包</text>
+</svg>

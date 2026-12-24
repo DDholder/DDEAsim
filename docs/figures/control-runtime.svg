@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1148" viewBox="0 0 1340 1148" role="img" aria-labelledby="title desc">
+<title id="title">控制算法  /  从试算到门极生效</title><desc id="desc">以 100 kHz 控制为例。理想采样与硬件采样是二选一的运行模式，不是同一拍内串接的两层延时。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1148" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">控制算法  /  从试算到门极生效</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">以 100 kHz 控制为例。理想采样与硬件采样是二选一的运行模式，不是同一拍内串接的两层延时。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  07.3</text>
+<rect x="40" y="115" width="366" height="95" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="223.0" y="149" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">01  数值阶段试算</text>
+<text x="223.0" y="181" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">只读控制状态，允许反复求值</text>
+<rect x="487" y="115" width="366" height="95" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670.0" y="149" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">02  时间是否接受？</text>
+<text x="670.0" y="181" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">确认最早事件、积分与约束</text>
+<rect x="934" y="115" width="366" height="95" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1117.0" y="149" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">拒步  /  缩步重试</text>
+<text x="1117.0" y="181" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">不消费触发，不调用 ISR</text>
+<path d="M406 162H485" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M853 162H932" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="894" y="152" font-size="17" fill="#904918" font-weight="700" text-anchor="middle">否</text>
+<path d="M1117 115V99H223V113" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)" stroke-dasharray="7 6"/>
+<path d="M670 210V256" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="692" y="241" font-size="16" fill="#12675f" font-weight="700" text-anchor="start">是：进入到期事件的微步</text>
+<rect x="40" y="258" width="1260" height="62" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="62" y="297" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">03  先处理同刻优先级</text>
+<text x="1275" y="297" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">故障先封波；载波边界先装载已有影子值，再触发采样</text>
+<path d="M330 320V367" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M1010 320V367" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<rect x="40" y="369" width="580" height="120" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="330.0" y="403" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">理想模式  /  采样点 t</text>
+<text x="330.0" y="435" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">按配置的左值或右值读取测量</text>
+<text x="330.0" y="463" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">不模拟 ADC 转换与 ISR 写回偏移</text>
+<rect x="720" y="369" width="580" height="120" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="1010.0" y="403" font-size="21" fill="#654594" font-weight="700" text-anchor="middle">硬件模式  /  0 → 0.1 → 0.3 µs</text>
+<text x="1010.0" y="435" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">0 触发采样，0.1 µs 锁存，0.3 µs 结果有效</text>
+<text x="1010.0" y="463" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">仅在转换完成后允许本次 ISR 读到新值</text>
+<path d="M330 489V531" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M1010 489V531" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<rect x="40" y="533" width="1260" height="116" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="670" y="570" font-size="22" fill="#ffffff" font-weight="700" text-anchor="middle">04  按已接受的触发身份执行一次  /  内置算法或 C 模块</text>
+<text x="670" y="603" font-size="18" fill="#ffffff" font-weight="400" text-anchor="middle">同相位任务读取同一快照 → 独立计算 → 暂存输出；显式先后依赖分属不同微步</text>
+<text x="670" y="632" font-size="17" fill="#ffffff" font-weight="400" text-anchor="middle">忙时按配置丢弃或合并并计数；不可逆调用后若失败则终止，不重放调用</text>
+<path d="M330 649V694" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M1010 649V694" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+<rect x="40" y="696" width="580" height="123" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="330.0" y="730" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">理想模式  /  下一微步</text>
+<text x="330.0" y="762" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">直接发布理想控制输出，进入约定的命令适配器</text>
+<text x="330.0" y="790" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">不额外等待硬件影子装载</text>
+<rect x="720" y="696" width="580" height="123" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="1010.0" y="730" font-size="21" fill="#654594" font-weight="700" text-anchor="middle">硬件模式  /  1.1 → 10 µs</text>
+<text x="1010.0" y="762" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">1.1 µs 只写入影子值，10 µs 才更新活动比较值</text>
+<text x="1010.0" y="790" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">与装载同 tick 写入的新值留到下次合格装载</text>
+<path d="M330 819V865" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M1010 819V865" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<rect x="40" y="867" width="1260" height="95" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="670.0" y="901" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">05  从命令到动作：按选定模型处理比较、互补死区与保护</text>
+<text x="670.0" y="933" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">门极请求不等于实际开通。封波优先，旧变频边沿作废；门极变化交数值内核复核换流与右极限。</text>
+<path d="M670 962V1009" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<rect x="40" y="1011" width="1260" height="62" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="1050" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">06  每个接受时刻分别提交</text>
+<text x="1275" y="1050" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">保存测量侧别、触发序号、活动值与实际门极；回到下一预约</text>
+<text x="670" y="1115" font-size="17" fill="#425e72" font-weight="400" text-anchor="middle">图示串起一次命令的因果链。跨时刻动作由统一队列分别调度，不在一个微步内跳过中间事件。</text>
+</svg>

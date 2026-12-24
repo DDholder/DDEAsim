@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1060" viewBox="0 0 1340 1060" role="img" aria-labelledby="title desc">
+<title id="title">平台运行时  /  提交、落盘与恢复边界</title><desc id="desc">展示提交帧经有界队列分流至无损记录与预览两条路径，演示 S=105 崩溃时仅承诺 D=100 的恢复原则，以及四类续行重放边界。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1060" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">平台运行时  /  提交、落盘与恢复边界</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">“求解已接受（S）”不等于“崩溃后可恢复（D）”。无损记录背压或报错，预览可跳帧且不反向修改轨迹。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  08.4</text>
+
+<!-- Band 1: Producer -> SPSC Queue -> Lossless Recorder & Preview -->
+<rect x="40" y="156" width="290" height="156" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="185" y="190" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">01  协调器生产提交帧</text>
+<text x="185" y="222" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">同刻稳定后分配提交序号 S</text>
+<text x="185" y="249" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">左右值与微步共用提交身份</text>
+<text x="185" y="276" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">拒步试算绝不进入提交队列</text>
+
+<rect x="388" y="156" width="284" height="156" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="530" y="190" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">02  SPSC 有界分块队列</text>
+<text x="530" y="222" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">单生产者向记录器移交只读块</text>
+<text x="530" y="249" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">满队在安全边界背压或明确失败</text>
+<text x="530" y="276" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">等待可被取消或写盘错误唤醒</text>
+
+<rect x="760" y="118" width="540" height="114" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1030" y="150" font-size="19" fill="#904918" font-weight="700" text-anchor="middle">03a  无损记录路径（Recorder）</text>
+<text x="1030" y="180" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">先写数据块 → 校验范围、长度与完整性 → 再发布索引推进 D</text>
+<text x="1030" y="206" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">覆盖 waves/、events.jsonl、metrics、diagnostics；结束或暂停刷尾块</text>
+
+<rect x="760" y="250" width="540" height="114" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="1030" y="282" font-size="19" fill="#654594" font-weight="700" text-anchor="middle">03b  实时预览路径（Scope / UI）</text>
+<text x="1030" y="312" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">共享内存只暴露已提交块与只读索引，消费方以序号检测断档</text>
+<text x="1030" y="338" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">按需构建 Min-Max 包络，可合并跳帧；绝不改变原始块或步长</text>
+
+<!-- Band 1 Arrows -->
+<path d="M330 234H386" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M672 214H714V175H758" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="716" y="164" font-size="14" fill="#904918" font-weight="700" text-anchor="middle">无损落盘</text>
+<path d="M672 254H714V307H758" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)" stroke-dasharray="7 6"/>
+<text x="716" y="328" font-size="14" fill="#654594" font-weight="700" text-anchor="middle">允许跳帧</text>
+
+<!-- Band 2: Recovery Drill (S=105 vs D=100) -->
+<rect x="40" y="394" width="1260" height="314" rx="12" fill="#ffffff" stroke="#c9d8e2" stroke-width="1.5"/>
+<text x="64" y="430" font-size="20" fill="#123047" font-weight="700" text-anchor="start">04  恢复演练：进程在 S = 105 崩溃时，为何只能向用户承诺连续前缀 D = 100</text>
+
+<!-- Shaded regions inside the timeline area (x=250..1240, representing 0..105 -> scale ~9.14px per unit: 100 at x=1164, 105 at x=1210 -> let's use 0 at x=250, 95 at x=730, 100 at x=980, 105 at x=1230 for crystal visual zoom!) -->
+<!-- Wait: let's label a zoomed tail axis: 0 ... 98, 99, 100, 101, 102, 103, 104, 105 so the gap between 100, 102, 104, 105 is super clear and unmistakable! -->
+<rect x="250" y="448" width="710" height="206" rx="6" fill="#e1f3ee" fill-opacity="0.45" stroke="none"/>
+<rect x="960" y="448" width="310" height="206" rx="6" fill="#fdf0e3" fill-opacity="0.7" stroke="none"/>
+<line x1="960" y1="444" x2="960" y2="660" stroke="#904918" stroke-width="2.5" stroke-dasharray="7 5"/>
+
+<text x="605" y="470" font-size="15" fill="#12675f" font-weight="700" text-anchor="middle">连续可核验前缀（0 … 100）：完整可读、可复算</text>
+<text x="1115" y="470" font-size="15" fill="#904918" font-weight="700" text-anchor="middle">101 … 105：未齐或半写，禁止判完整</text>
+
+<!-- Track 1: S=105 (x=250..1210) -->
+<text x="64" y="508" font-size="16" fill="#123047" font-weight="700" text-anchor="start">协调器已提交 S</text>
+<rect x="250" y="488" width="960" height="28" rx="6" fill="#295ba0" stroke="none"/>
+<text x="1220" y="508" font-size="16" fill="#295ba0" font-weight="700" text-anchor="start">105</text>
+
+<!-- Track 2: Waves verified=104 (x=250..1160) -->
+<text x="64" y="548" font-size="16" fill="#123047" font-weight="700" text-anchor="start">波形块校验通过</text>
+<rect x="250" y="528" width="910" height="28" rx="6" fill="#12675f" stroke="none"/>
+<text x="1170" y="548" font-size="16" fill="#12675f" font-weight="700" text-anchor="start">104</text>
+
+<!-- Track 3: Events covered=102 (x=250..1060) -->
+<text x="64" y="588" font-size="16" fill="#123047" font-weight="700" text-anchor="start">事件流连续覆盖</text>
+<rect x="250" y="568" width="810" height="28" rx="6" fill="#654594" stroke="none"/>
+<text x="1070" y="588" font-size="16" fill="#654594" font-weight="700" text-anchor="start">102</text>
+
+<!-- Track 4: Joint index D=100 (x=250..960) -->
+<text x="64" y="628" font-size="16" fill="#904918" font-weight="700" text-anchor="start">共同发布完整索引 D</text>
+<rect x="250" y="608" width="710" height="28" rx="6" fill="#904918" stroke="none"/>
+<text x="970" y="628" font-size="16" fill="#904918" font-weight="700" text-anchor="start">D = 100（唯一可承诺边界）</text>
+
+<!-- Gap Rule Note -->
+<text x="64" y="688" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">缺口禁越规则：若第 2 块损坏，即使第 3 块完好也不得跳过缺口延长前缀；无法确认 S 时报告未知，保留异常材料并在新目录重放。</text>
+
+<!-- Band 3: Four Recovery / Replay Operations -->
+<rect x="40" y="734" width="1260" height="56" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="64" y="769" font-size="20" fill="#ffffff" font-weight="700" text-anchor="start">05  四类续行与重放边界</text>
+<text x="1276" y="769" font-size="17" fill="#e1f3ee" font-weight="400" text-anchor="end">材料不齐禁止降级替代；无输出性能测试须显式注明未启用原始记录</text>
+
+<rect x="40" y="808" width="300" height="214" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="842" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">暂停后继续</text>
+<text x="58" y="878" font-size="15" fill="#12675f" font-weight="700" text-anchor="start">必需材料</text>
+<text x="58" y="903" font-size="15" fill="#123047" font-weight="400" text-anchor="start">仍存活的工作进程、实例与队列</text>
+<text x="58" y="941" font-size="15" fill="#904918" font-weight="700" text-anchor="start">禁止替代</text>
+<text x="58" y="966" font-size="15" fill="#123047" font-weight="400" text-anchor="start">不得从已保存波形反推内部状态</text>
+<text x="58" y="1002" font-size="14" fill="#425e72" font-weight="400" text-anchor="start">从上一右值续算，不补造时钟事件</text>
+
+<rect x="360" y="808" width="300" height="214" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="510" y="842" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">从头重放（replay）</text>
+<text x="378" y="878" font-size="15" fill="#12675f" font-weight="700" text-anchor="start">必需材料</text>
+<text x="378" y="903" font-size="15" fill="#123047" font-weight="400" text-anchor="start">冻结输入、依赖版本、配置与现授权</text>
+<text x="378" y="941" font-size="15" fill="#904918" font-weight="700" text-anchor="start">禁止替代</text>
+<text x="378" y="966" font-size="15" fill="#123047" font-weight="400" text-anchor="start">不得沿用旧授权或覆盖原记录目录</text>
+<text x="378" y="1002" font-size="14" fill="#425e72" font-weight="400" text-anchor="start">缺失或摘要变化逐项报告，不静默替换</text>
+
+<rect x="680" y="808" width="300" height="214" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="830" y="842" font-size="19" fill="#654594" font-weight="700" text-anchor="middle">中途续算</text>
+<text x="698" y="878" font-size="15" fill="#12675f" font-weight="700" text-anchor="start">必需材料</text>
+<text x="698" y="903" font-size="15" fill="#123047" font-weight="400" text-anchor="start">同提交点全量数值/控制/固件/队列</text>
+<text x="698" y="941" font-size="15" fill="#904918" font-weight="700" text-anchor="start">禁止替代</text>
+<text x="698" y="966" font-size="15" fill="#123047" font-weight="400" text-anchor="start">仅有最后一帧波形不能作为续算点</text>
+<text x="698" y="1002" font-size="14" fill="#425e72" font-weight="400" text-anchor="start">须验兼容性；首期不承诺任意崩点续算</text>
+
+<rect x="1000" y="808" width="300" height="214" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1150" y="842" font-size="19" fill="#904918" font-weight="700" text-anchor="middle">L2 短窗重放</text>
+<text x="1018" y="878" font-size="15" fill="#12675f" font-weight="700" text-anchor="start">必需材料</text>
+<text x="1018" y="903" font-size="15" fill="#123047" font-weight="400" text-anchor="start">已提交实际门极、初态、模型与预运行</text>
+<text x="1018" y="941" font-size="15" fill="#904918" font-weight="700" text-anchor="start">禁止替代</text>
+<text x="1018" y="966" font-size="15" fill="#123047" font-weight="400" text-anchor="start">不得作为闭环续算或向 L1 反向反馈</text>
+<text x="1018" y="1002" font-size="14" fill="#425e72" font-weight="400" text-anchor="start">统一时标并显式标记开环重放属性</text>
+</svg>

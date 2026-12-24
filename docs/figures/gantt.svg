@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1420" height="1065" viewBox="0 0 1420 1065" role="img" aria-labelledby="title desc">
+<title id="title">实施甘特图与关键路径</title><desc id="desc">周次从项目启动计算。深蓝为关键分支，浅灰为有浮动时间的分支，绿色为团队共同工作。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style>
+<defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#123047" d="M0 0L10 5L0 10Z"/></marker><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#12675f" d="M0 0L10 5L0 10Z"/></marker><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#295ba0" d="M0 0L10 5L0 10Z"/></marker><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#904918" d="M0 0L10 5L0 10Z"/></marker><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#654594" d="M0 0L10 5L0 10Z"/></marker></defs>
+<rect x="0" y="0" width="1420" height="1065" rx="0" fill="#f6f9fb" stroke="none"/>
+<rect x="0" y="0" width="10" height="108" rx="0" fill="#12675f" stroke="none"/>
+<text x="36" y="45" font-size="30" fill="#123047" font-weight="700" text-anchor="start">实施甘特图与关键路径</text>
+<text x="36" y="82" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">周次从项目启动计算。深蓝为关键分支，浅灰为有浮动时间的分支，绿色为团队共同工作。</text>
+<text x="1384" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim   /   05</text>
+<rect x="28" y="118" width="1364" height="912" rx="14" fill="#ffffff" stroke="none"/>
+<text x="50" y="157" font-size="18" fill="#123047" font-weight="700" text-anchor="start">任务</text>
+<text x="282" y="157" font-size="17" fill="#123047" font-weight="700" text-anchor="middle">时差</text>
+<text x="357" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">1</text>
+<path d="M337 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="397" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">2</text>
+<path d="M377 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="437" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">3</text>
+<path d="M417 173V1011" stroke="#96bcbb" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="477" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">4</text>
+<path d="M457 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="517" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">5</text>
+<path d="M497 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="557" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">6</text>
+<path d="M537 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="597" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">7</text>
+<path d="M577 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="637" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">8</text>
+<path d="M617 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="677" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">9</text>
+<path d="M657 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="717" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">10</text>
+<path d="M697 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="757" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">11</text>
+<path d="M737 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="797" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">12</text>
+<path d="M777 173V1011" stroke="#96bcbb" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="837" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">13</text>
+<path d="M817 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="877" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">14</text>
+<path d="M857 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="917" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">15</text>
+<path d="M897 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="957" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">16</text>
+<path d="M937 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="997" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">17</text>
+<path d="M977 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="1037" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">18</text>
+<path d="M1017 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="1077" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">19</text>
+<path d="M1057 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="1117" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">20</text>
+<path d="M1097 173V1011" stroke="#96bcbb" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="1157" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">21</text>
+<path d="M1137 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="1197" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">22</text>
+<path d="M1177 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="1237" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">23</text>
+<path d="M1217 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="1277" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">24</text>
+<path d="M1257 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="1317" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">25</text>
+<path d="M1297 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="1357" y="157" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">26</text>
+<path d="M1337 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<path d="M1377 173V1011" stroke="#e2eaf0" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<rect x="38" y="179" width="285" height="35" rx="5" fill="#e3f5ef" stroke="none"/>
+<text x="52" y="203" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">B0</text>
+<text x="104" y="203" font-size="17" fill="#123047" font-weight="400" text-anchor="start">契约与测试基线</text>
+<text x="282" y="203" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="338" y="181" width="78" height="30" rx="5" fill="#12675f" stroke="none"/>
+<text x="377" y="202" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">1–2</text>
+<text x="52" y="244.5" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">N1</text>
+<text x="104" y="244.5" font-size="17" fill="#123047" font-weight="400" text-anchor="start">线性电路</text>
+<text x="282" y="244.5" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="418" y="222.5" width="118" height="30" rx="5" fill="#295ba0" stroke="none"/>
+<text x="477" y="243.5" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">3–5</text>
+<text x="52" y="286" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">C1</text>
+<text x="104" y="286" font-size="17" fill="#123047" font-weight="400" text-anchor="start">时钟与控制图</text>
+<text x="282" y="286" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="418" y="264" width="118" height="30" rx="5" fill="#295ba0" stroke="none"/>
+<text x="477" y="285" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">3–5</text>
+<text x="52" y="327.5" font-size="17" fill="#123047" font-weight="700" text-anchor="start">P1</text>
+<text x="104" y="327.5" font-size="17" fill="#123047" font-weight="400" text-anchor="start">工程与命令行</text>
+<text x="282" y="327.5" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">1 周</text>
+<rect x="418" y="305.5" width="78" height="30" rx="5" fill="#d7e3ed" stroke="none"/>
+<text x="457" y="326.5" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">3–4</text>
+<text x="52" y="369" font-size="17" fill="#123047" font-weight="700" text-anchor="start">A1</text>
+<text x="104" y="369" font-size="17" fill="#123047" font-weight="400" text-anchor="start">结果与夹具</text>
+<text x="282" y="369" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">1 周</text>
+<rect x="418" y="347" width="118" height="30" rx="5" fill="#d7e3ed" stroke="none"/>
+<text x="477" y="368" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">3–5</text>
+<text x="52" y="410.5" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">N2</text>
+<text x="104" y="410.5" font-size="17" fill="#123047" font-weight="400" text-anchor="start">开关与换流</text>
+<text x="282" y="410.5" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="538" y="388.5" width="158" height="30" rx="5" fill="#295ba0" stroke="none"/>
+<text x="617" y="409.5" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">6–9</text>
+<text x="52" y="452" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">C2</text>
+<text x="104" y="452" font-size="17" fill="#123047" font-weight="400" text-anchor="start">固件与外设</text>
+<text x="282" y="452" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="538" y="430" width="158" height="30" rx="5" fill="#295ba0" stroke="none"/>
+<text x="617" y="451" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">6–9</text>
+<text x="52" y="493.5" font-size="17" fill="#123047" font-weight="700" text-anchor="start">P2</text>
+<text x="104" y="493.5" font-size="17" fill="#123047" font-weight="400" text-anchor="start">执行与隔离</text>
+<text x="282" y="493.5" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">1 周</text>
+<rect x="498" y="471.5" width="158" height="30" rx="5" fill="#d7e3ed" stroke="none"/>
+<text x="577" y="492.5" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">5–8</text>
+<text x="52" y="535" font-size="17" fill="#123047" font-weight="700" text-anchor="start">A2</text>
+<text x="104" y="535" font-size="17" fill="#123047" font-weight="400" text-anchor="start">波形与回归</text>
+<text x="282" y="535" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">1 周</text>
+<rect x="538" y="513" width="118" height="30" rx="5" fill="#d7e3ed" stroke="none"/>
+<text x="597" y="534" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">6–8</text>
+<rect x="38" y="552.5" width="285" height="35" rx="5" fill="#e3f5ef" stroke="none"/>
+<text x="52" y="576.5" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">G1</text>
+<text x="104" y="576.5" font-size="17" fill="#123047" font-weight="400" text-anchor="start">闭环原型</text>
+<text x="282" y="576.5" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="698" y="554.5" width="78" height="30" rx="5" fill="#12675f" stroke="none"/>
+<text x="737" y="575.5" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">10–11</text>
+<text x="52" y="618" font-size="17" fill="#123047" font-weight="700" text-anchor="start">N3</text>
+<text x="104" y="618" font-size="17" fill="#123047" font-weight="400" text-anchor="start">谐振与磁性</text>
+<text x="282" y="618" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">1 周</text>
+<rect x="778" y="596" width="198" height="30" rx="5" fill="#d7e3ed" stroke="none"/>
+<text x="877" y="617" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">12–16</text>
+<text x="52" y="659.5" font-size="17" fill="#123047" font-weight="700" text-anchor="start">C3</text>
+<text x="104" y="659.5" font-size="17" fill="#123047" font-weight="400" text-anchor="start">算法设计</text>
+<text x="282" y="659.5" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">2 周</text>
+<rect x="778" y="637.5" width="158" height="30" rx="5" fill="#d7e3ed" stroke="none"/>
+<text x="857" y="658.5" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">12–15</text>
+<text x="52" y="701" font-size="17" fill="#123047" font-weight="700" text-anchor="start">P3</text>
+<text x="104" y="701" font-size="17" fill="#123047" font-weight="400" text-anchor="start">工程实例化</text>
+<text x="282" y="701" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">3 周</text>
+<rect x="778" y="679" width="118" height="30" rx="5" fill="#d7e3ed" stroke="none"/>
+<text x="837" y="700" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">12–14</text>
+<text x="52" y="742.5" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">A3</text>
+<text x="104" y="742.5" font-size="17" fill="#123047" font-weight="400" text-anchor="start">双编辑器</text>
+<text x="282" y="742.5" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="778" y="720.5" width="238" height="30" rx="5" fill="#295ba0" stroke="none"/>
+<text x="897" y="741.5" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">12–17</text>
+<rect x="38" y="760" width="285" height="35" rx="5" fill="#e3f5ef" stroke="none"/>
+<text x="52" y="784" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">G2</text>
+<text x="104" y="784" font-size="17" fill="#123047" font-weight="400" text-anchor="start">桌面联调版</text>
+<text x="282" y="784" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="1018" y="762" width="78" height="30" rx="5" fill="#12675f" stroke="none"/>
+<text x="1057" y="783" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">18–19</text>
+<text x="52" y="825.5" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">N4</text>
+<text x="104" y="825.5" font-size="17" fill="#123047" font-weight="400" text-anchor="start">长时电路</text>
+<text x="282" y="825.5" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="1098" y="803.5" width="198" height="30" rx="5" fill="#295ba0" stroke="none"/>
+<text x="1197" y="824.5" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">20–24</text>
+<text x="52" y="867" font-size="17" fill="#123047" font-weight="700" text-anchor="start">C4</text>
+<text x="104" y="867" font-size="17" fill="#123047" font-weight="400" text-anchor="start">控制与扫频</text>
+<text x="282" y="867" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">1 周</text>
+<rect x="1098" y="845" width="158" height="30" rx="5" fill="#d7e3ed" stroke="none"/>
+<text x="1177" y="866" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">20–23</text>
+<text x="52" y="908.5" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">P4</text>
+<text x="104" y="908.5" font-size="17" fill="#123047" font-weight="400" text-anchor="start">器件级作业</text>
+<text x="282" y="908.5" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="1098" y="886.5" width="198" height="30" rx="5" fill="#295ba0" stroke="none"/>
+<text x="1197" y="907.5" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">20–24</text>
+<text x="52" y="950" font-size="17" fill="#123047" font-weight="700" text-anchor="start">A4</text>
+<text x="104" y="950" font-size="17" fill="#123047" font-weight="400" text-anchor="start">模型与对照</text>
+<text x="282" y="950" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">1 周</text>
+<rect x="1098" y="928" width="158" height="30" rx="5" fill="#d7e3ed" stroke="none"/>
+<text x="1177" y="949" font-size="16" fill="#123047" font-weight="700" text-anchor="middle">20–23</text>
+<rect x="38" y="967.5" width="285" height="35" rx="5" fill="#e3f5ef" stroke="none"/>
+<text x="52" y="991.5" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">G3</text>
+<text x="104" y="991.5" font-size="17" fill="#123047" font-weight="400" text-anchor="start">工程验证版</text>
+<text x="282" y="991.5" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">0 周</text>
+<rect x="1298" y="969.5" width="78" height="30" rx="5" fill="#12675f" stroke="none"/>
+<text x="1337" y="990.5" font-size="16" fill="#ffffff" font-weight="700" text-anchor="middle">25–26</text>
+</svg>

@@ -1,0 +1,29 @@
+# DDEAsim · 电力电子与数字控制联合仿真
+
+DDEACircuit 用于设计功率电路，DDEAControl 用于设计和验证控制算法。两端共享模型、原生 C 控制器和无头运行时。工程师可以从平均模型整定参数，切换到开关电路验证闭环，再选取短时间窗检查器件波形。
+
+| 阅读入口 | 解决的问题 |
+|---|---|
+| [01 产品需求](01_产品需求.md) | 用户能完成什么任务，哪个版本交付，如何追踪到测试 |
+| [02 系统架构与工程接口](02_系统架构与工程接口.md) | 进程、模块、工程互引、编译产物和 C ABI 如何协作 |
+| [03 仿真内核与控制规范](03_仿真内核与控制规范.md) | 电路方程、换流、外设时序与分析指标如何计算 |
+| [04 实施计划](04_实施计划.md) | 哪些任务能并行，何时集成，哪些延误影响交付 |
+| [05 验收规范](05_验收规范.md) | 如何建立基准、复现实验和判定通过 |
+| [06 数值内核详细设计](06_数值内核详细设计.md) | N1–N4 的子需求、求解与换流框架、模块契约和集成证据 |
+| [07 控制算法详细设计](07_控制算法详细设计.md) | C1–C4 的控制图、固件与外设、算法整定、双环与扫频如何实现和验证 |
+| [08 平台运行时详细设计](08_平台运行时详细设计.md) | P1–P4 如何锁定工程、隔离执行、保存与恢复记录、调度器件和批量作业 |
+| [09 桌面应用详细设计](09_桌面应用详细设计.md) | A1–A4 如何实现波形与差异回归、双端共用画布与互引联动、模型扫频对照与独立打包 |
+
+![系统框架与进程边界](figures/system.svg)
+
+**图纸**　[实例结构](figures/instances.svg) · [控制时序](figures/timing.svg) · [依赖网络](figures/dependencies.svg) · [甘特图](figures/gantt.svg)
+
+**数值内核**　[功能结构](figures/kernel-structure.svg) · [模块接口](figures/kernel-modules.svg) · [单步运行](figures/kernel-runtime.svg) · [子任务依赖](figures/kernel-plan.svg) · [分工与排期](04_实施计划.md#数值内核子计划)
+
+**控制算法**　[功能结构](figures/control-structure.svg) · [模块接口](figures/control-modules.svg) · [触发与提交](figures/control-runtime.svg) · [PFC 双环](figures/control-pfc.svg) · [子任务依赖](figures/control-plan.svg) · [分工与排期](04_实施计划.md#控制算法子计划)
+
+**平台运行时**　[功能结构](figures/platform-structure.svg) · [进程与接口](figures/platform-modules.svg) · [作业生命周期](figures/platform-runtime.svg) · [记录与恢复](figures/platform-recording.svg) · [子任务依赖](figures/platform-plan.svg) · [分工与排期](04_实施计划.md#平台运行时子计划)
+
+**桌面应用**　[功能结构](figures/app-structure.svg) · [模块与接口](figures/app-modules.svg) · [交互闭环](figures/app-runtime.svg) · [双端与对照](figures/app-workbench.svg) · [子任务依赖](figures/app-plan.svg) · [分工与排期](04_实施计划.md#桌面应用子计划)
+
+**追踪规则**　产品需求用 R 编号，数值、控制、平台、应用子需求分别用 K、CA、RT、AP 编号，实施用工作包编号，集成用 G 编号，验收用 V 编号。产品范围以 01 为准，接口与执行语义分别由 02、03 定义，工期只在 04 维护，判定阈值只在 05 维护。文档描述产品目标，当前可独立执行的数值基准见 [TR-BDF2 算例](review/trbdf2_check.cpp)。

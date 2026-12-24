@@ -1,0 +1,146 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1550" viewBox="0 0 1340 1550" role="img" aria-labelledby="title desc">
+<title id="title">控制算法  /  实施依赖网络</title><desc id="desc">阶段从上到下，任务从左到右。分叉可并行，汇合须等所有前置；绿色横条列出集成时必须到齐的四线交付。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1550" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">控制算法  /  实施依赖网络</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">阶段从上到下，任务从左到右。分叉可并行，汇合须等所有前置；绿色横条列出集成时必须到齐的四线交付。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  04.C</text>
+<rect x="40" y="111" width="1260" height="62" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="150" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">C1  时钟与控制图   /   前置 B0</text>
+<text x="1275" y="150" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">W3–5　·　控制图和时钟分支在 C1f 汇合</text>
+<rect x="60" y="248" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="279" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C1a  计划与状态</text>
+<text x="190" y="306" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W3 上</text>
+<rect x="380" y="196" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="227" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C1b  端口依赖图</text>
+<text x="510" y="254" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W3 下 – W4 上</text>
+<rect x="380" y="300" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="331" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C1c  时钟队列</text>
+<text x="510" y="358" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W3 下 – W4 上</text>
+<rect x="700" y="196" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="830" y="227" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C1d  离散 PI</text>
+<text x="830" y="254" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W4 下</text>
+<rect x="700" y="300" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="830" y="331" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C1e  计数器表</text>
+<text x="830" y="358" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W4 下</text>
+<rect x="1020" y="248" width="260" height="72" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="279" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">C1f  逐拍回归</text>
+<text x="1150" y="306" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W5  /  V03、V05 分项</text>
+<path d="M320 284H350" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M350 232V336" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M350 232H378" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M350 336H378" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M640 232H670" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M670 232H698" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M640 336H670" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M670 336H698" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M960 232H990" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M960 336H990" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M990 232V336" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M990 284H1018" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<rect x="40" y="404" width="1260" height="62" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="443" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">C2  固件与外设   /   前置 C1f ＋ P1</text>
+<text x="1275" y="443" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">W6–9　·　内存回调可先行，G1 必须接入真实 P2</text>
+<rect x="60" y="489" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="520" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C2a  固件适配</text>
+<text x="190" y="547" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W6</text>
+<rect x="60" y="583" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="614" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C2b  ADC 采样</text>
+<text x="190" y="641" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W6</text>
+<rect x="60" y="677" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="708" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C2c  PWM 与变频</text>
+<text x="190" y="735" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W6</text>
+<rect x="540" y="536" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="567" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C2d  ISR 与写回</text>
+<text x="670" y="594" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W7</text>
+<rect x="540" y="677" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="708" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C2e  死区与保护</text>
+<text x="670" y="735" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W7</text>
+<rect x="1020" y="606" width="260" height="72" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="637" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">C2f  双模式联测</text>
+<text x="1150" y="664" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W8–9  /  V03、V04 分项</text>
+<path d="M320 525H430" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M320 619H430" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M430 525V619" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M430 572H538" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M320 713H430" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M430 713H538" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M800 572H910" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M800 713H910" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M910 572V713" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M910 642H1018" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<rect x="40" y="778" width="1260" height="62" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="62" y="817" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">G1  闭环原型   /   W10–11</text>
+<text x="1275" y="817" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">N2f ＋ C2f ＋ P2 ＋ A2　→　放行 C3 算法设计</text>
+<rect x="60" y="871" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="902" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C3a  连续与平均对象</text>
+<text x="190" y="929" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W12</text>
+<rect x="380" y="871" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="902" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C3c  离散化</text>
+<text x="510" y="929" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W13</text>
+<rect x="700" y="871" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="830" y="902" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C3d  Bode 对照</text>
+<text x="830" y="929" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W14</text>
+<rect x="60" y="976" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="1007" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C3b  多速率</text>
+<text x="190" y="1034" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W12</text>
+<rect x="540" y="976" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="1007" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C3e  LLC 变频接口</text>
+<text x="670" y="1034" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W13–14</text>
+<rect x="1020" y="923" width="260" height="72" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="954" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">C3f  整定与运行</text>
+<text x="1150" y="981" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W15  /  V07、V08 分项</text>
+<path d="M320 907H350" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M350 907H378" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M640 907H670" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M670 907H698" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M320 1012H430" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M430 1012H538" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M800 1012H960" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M960 907H990" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M960 1012H990" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M990 907V1012" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M990 959H1018" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<rect x="40" y="1081" width="1260" height="62" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="62" y="1120" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">G2  桌面联调版   /   W18–19</text>
+<text x="1275" y="1120" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">N3e ＋ C3f ＋ P3 ＋ A3　→　放行 C4 控制与扫频</text>
+<rect x="60" y="1168" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="1199" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C4a  PFC 双环</text>
+<text x="190" y="1226" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W20</text>
+<rect x="60" y="1262" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="1293" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C4b  PR、PLL 与调制</text>
+<text x="190" y="1320" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W20</text>
+<rect x="60" y="1356" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="1387" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C4c  小扰动注入</text>
+<text x="190" y="1414" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W20–21</text>
+<rect x="540" y="1215" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="1246" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C4d  双环联调</text>
+<text x="670" y="1273" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W21–22</text>
+<rect x="540" y="1356" width="260" height="72" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="1387" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">C4e  实测关联</text>
+<text x="670" y="1414" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W22</text>
+<rect x="1020" y="1285" width="260" height="72" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="1316" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">C4f  双环与扫频</text>
+<text x="1150" y="1343" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W23  /  V10、V11 分项</text>
+<path d="M320 1204H430" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M320 1298H430" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M430 1204V1298" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M430 1251H538" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M320 1392H430" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M430 1392H538" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M800 1251H910" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M800 1392H910" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M910 1251V1392" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M910 1321H1018" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<rect x="40" y="1452" width="1260" height="62" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="62" y="1491" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">G3  工程验证版   /   W25–26</text>
+<text x="1275" y="1491" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">N4e ＋ C4f ＋ P4 ＋ A4　→　全量回归</text>
+</svg>

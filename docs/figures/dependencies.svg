@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="967" viewBox="0 0 1340 967" role="img" aria-labelledby="title desc">
+<title id="title">工作包依赖网络</title><desc id="desc">箭头指向后续任务。每个集成节点须等本阶段四条支线全部交付。深蓝为总时差为零的任务。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style>
+<defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#123047" d="M0 0L10 5L0 10Z"/></marker><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#12675f" d="M0 0L10 5L0 10Z"/></marker><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#295ba0" d="M0 0L10 5L0 10Z"/></marker><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#904918" d="M0 0L10 5L0 10Z"/></marker><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#654594" d="M0 0L10 5L0 10Z"/></marker></defs>
+<rect x="0" y="0" width="1340" height="967" rx="0" fill="#f6f9fb" stroke="none"/>
+<rect x="0" y="0" width="10" height="108" rx="0" fill="#12675f" stroke="none"/>
+<text x="36" y="45" font-size="30" fill="#123047" font-weight="700" text-anchor="start">工作包依赖网络</text>
+<text x="36" y="82" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">箭头指向后续任务。每个集成节点须等本阶段四条支线全部交付。深蓝为总时差为零的任务。</text>
+<text x="1304" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim   /   04</text>
+<rect x="56" y="113" width="1228" height="52" rx="11" fill="#12675f"/><text x="670" y="147" font-size="20" fill="white" font-weight="700" text-anchor="middle">B0　契约与测试基线　 /　 W1–2</text>
+<path d="M220 165V192" stroke="#12675f" stroke-width="2.5" marker-end="url(#a1)"/><path d="M520 165V192" stroke="#12675f" stroke-width="2.5" marker-end="url(#a1)"/><path d="M820 165V192" stroke="#12675f" stroke-width="2.5" marker-end="url(#a1)"/><path d="M1120 165V192" stroke="#12675f" stroke-width="2.5" marker-end="url(#a1)"/>
+<g transform="translate(0 77)"><text x="220" y="162" font-size="20" fill="#123047" font-weight="700" text-anchor="middle">数值内核</text>
+<rect x="98" y="197" width="244" height="65" rx="11" fill="#295ba0" stroke="none"/>
+<text x="220" y="226.5" font-size="18" fill="#ffffff" font-weight="700" text-anchor="middle">N1  线性电路</text>
+<text x="220" y="251.5" font-size="15" fill="#ffffff" font-weight="400" text-anchor="middle">W3–5  /  3 周</text>
+<rect x="98" y="338" width="244" height="65" rx="11" fill="#295ba0" stroke="none"/>
+<text x="220" y="367.5" font-size="18" fill="#ffffff" font-weight="700" text-anchor="middle">N2  开关与换流</text>
+<text x="220" y="392.5" font-size="15" fill="#ffffff" font-weight="400" text-anchor="middle">W6–9  /  4 周</text>
+<rect x="98" y="553" width="244" height="65" rx="11" fill="#eaf0f5" stroke="none"/>
+<text x="220" y="582.5" font-size="18" fill="#123047" font-weight="700" text-anchor="middle">N3  谐振与磁性</text>
+<text x="220" y="607.5" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">W12–16  /  5 周</text>
+<rect x="98" y="703" width="244" height="65" rx="11" fill="#295ba0" stroke="none"/>
+<text x="220" y="732.5" font-size="18" fill="#ffffff" font-weight="700" text-anchor="middle">N4  长时电路</text>
+<text x="220" y="757.5" font-size="15" fill="#ffffff" font-weight="400" text-anchor="middle">W20–24  /  5 周</text>
+<text x="520" y="162" font-size="20" fill="#123047" font-weight="700" text-anchor="middle">控制算法</text>
+<rect x="398" y="197" width="244" height="65" rx="11" fill="#295ba0" stroke="none"/>
+<text x="520" y="226.5" font-size="18" fill="#ffffff" font-weight="700" text-anchor="middle">C1  时钟与控制图</text>
+<text x="520" y="251.5" font-size="15" fill="#ffffff" font-weight="400" text-anchor="middle">W3–5  /  3 周</text>
+<rect x="398" y="338" width="244" height="65" rx="11" fill="#295ba0" stroke="none"/>
+<text x="520" y="367.5" font-size="18" fill="#ffffff" font-weight="700" text-anchor="middle">C2  固件与外设</text>
+<text x="520" y="392.5" font-size="15" fill="#ffffff" font-weight="400" text-anchor="middle">W6–9  /  4 周</text>
+<rect x="398" y="553" width="244" height="65" rx="11" fill="#eaf0f5" stroke="none"/>
+<text x="520" y="582.5" font-size="18" fill="#123047" font-weight="700" text-anchor="middle">C3  算法设计</text>
+<text x="520" y="607.5" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">W12–15  /  4 周</text>
+<rect x="398" y="703" width="244" height="65" rx="11" fill="#eaf0f5" stroke="none"/>
+<text x="520" y="732.5" font-size="18" fill="#123047" font-weight="700" text-anchor="middle">C4  控制与扫频</text>
+<text x="520" y="757.5" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">W20–23  /  4 周</text>
+<text x="820" y="162" font-size="20" fill="#123047" font-weight="700" text-anchor="middle">平台运行时</text>
+<rect x="698" y="197" width="244" height="65" rx="11" fill="#eaf0f5" stroke="none"/>
+<text x="820" y="226.5" font-size="18" fill="#123047" font-weight="700" text-anchor="middle">P1  工程与命令行</text>
+<text x="820" y="251.5" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">W3–4  /  2 周</text>
+<rect x="698" y="338" width="244" height="65" rx="11" fill="#eaf0f5" stroke="none"/>
+<text x="820" y="367.5" font-size="18" fill="#123047" font-weight="700" text-anchor="middle">P2  执行与隔离</text>
+<text x="820" y="392.5" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">W5–8  /  4 周</text>
+<rect x="698" y="553" width="244" height="65" rx="11" fill="#eaf0f5" stroke="none"/>
+<text x="820" y="582.5" font-size="18" fill="#123047" font-weight="700" text-anchor="middle">P3  工程实例化</text>
+<text x="820" y="607.5" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">W12–14  /  3 周</text>
+<rect x="698" y="703" width="244" height="65" rx="11" fill="#295ba0" stroke="none"/>
+<text x="820" y="732.5" font-size="18" fill="#ffffff" font-weight="700" text-anchor="middle">P4  器件级作业</text>
+<text x="820" y="757.5" font-size="15" fill="#ffffff" font-weight="400" text-anchor="middle">W20–24  /  5 周</text>
+<text x="1120" y="162" font-size="20" fill="#123047" font-weight="700" text-anchor="middle">桌面应用</text>
+<rect x="998" y="197" width="244" height="65" rx="11" fill="#eaf0f5" stroke="none"/>
+<text x="1120" y="226.5" font-size="18" fill="#123047" font-weight="700" text-anchor="middle">A1  结果与夹具</text>
+<text x="1120" y="251.5" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">W3–5  /  3 周</text>
+<rect x="998" y="338" width="244" height="65" rx="11" fill="#eaf0f5" stroke="none"/>
+<text x="1120" y="367.5" font-size="18" fill="#123047" font-weight="700" text-anchor="middle">A2  波形与回归</text>
+<text x="1120" y="392.5" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">W6–8  /  3 周</text>
+<rect x="998" y="553" width="244" height="65" rx="11" fill="#295ba0" stroke="none"/>
+<text x="1120" y="582.5" font-size="18" fill="#ffffff" font-weight="700" text-anchor="middle">A3  双编辑器</text>
+<text x="1120" y="607.5" font-size="15" fill="#ffffff" font-weight="400" text-anchor="middle">W12–17  /  6 周</text>
+<rect x="998" y="703" width="244" height="65" rx="11" fill="#eaf0f5" stroke="none"/>
+<text x="1120" y="732.5" font-size="18" fill="#123047" font-weight="700" text-anchor="middle">A4  模型与对照</text>
+<text x="1120" y="757.5" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">W20–23  /  4 周</text>
+<path d="M220 262V337" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a0)"/>
+<path d="M520 262V337" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a0)"/>
+<path d="M820 262V337" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a0)"/>
+<path d="M1120 262V337" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a0)"/>
+<path d="M785 262V293H285V337" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M585 293V337" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M855 262V293H1055V337" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<rect x="56" y="452" width="1228" height="52" rx="11" fill="#12675f" stroke="none"/>
+<text x="670" y="485" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">G1    闭环原型     /     W10–11</text>
+<path d="M220 403V451" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M220 504V552" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M520 403V451" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M520 504V552" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M820 403V451" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M820 504V552" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M1120 403V451" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M1120 504V552" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<rect x="56" y="634.5" width="1228" height="52" rx="11" fill="#12675f" stroke="none"/>
+<text x="670" y="667.5" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">G2    桌面联调版     /     W18–19</text>
+<path d="M220 618V633.5" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M220 686.5V702" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M520 618V633.5" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M520 686.5V702" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M820 618V633.5" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M820 686.5V702" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M1120 618V633.5" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M1120 686.5V702" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<rect x="56" y="791" width="1228" height="52" rx="11" fill="#12675f" stroke="none"/>
+<text x="670" y="824" font-size="20" fill="#ffffff" font-weight="700" text-anchor="middle">G3    工程验证版     /     W25–26</text>
+<path d="M220 768V790" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M520 768V790" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M820 768V790" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M1120 768V790" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+</g></svg>

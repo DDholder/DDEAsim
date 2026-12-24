@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="915" viewBox="0 0 1340 915" role="img" aria-labelledby="title desc">
+<title id="title">控制算法  /  功能结构</title><desc id="desc">四组功能对应 C1–C4。每项 CA 子需求均可追踪到实施任务与验收用例，连线表示职责包含关系。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="915" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">控制算法  /  功能结构</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">四组功能对应 C1–C4。每项 CA 子需求均可追踪到实施任务与验收用例，连线表示职责包含关系。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  07.1</text>
+<rect x="389" y="114" width="562" height="66" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="670" y="155" font-size="25" fill="#ffffff" font-weight="700" text-anchor="middle">DDEAControl  /  控制算法</text>
+<path d="M670 180V206 M190 206H1150" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M190 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="40" y="232" width="300" height="482" rx="12" fill="#e9f1fc" stroke="none" stroke-width="1.5"/>
+<rect x="40" y="232" width="300" height="56" rx="12" fill="#295ba0" stroke="none" stroke-width="1.5"/>
+<text x="190" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">C1  时钟与控制图</text>
+<rect x="51" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="336" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">CA01</text>
+<text x="129" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">端口与控制图</text>
+<text x="64" y="368" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">瞬时依赖、判环、执行顺序</text>
+<rect x="51" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="439" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">CA02</text>
+<text x="129" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">周期与边沿</text>
+<text x="64" y="471" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">相位、微步、触发方向</text>
+<rect x="51" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="542" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">CA03</text>
+<text x="129" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">离散 PI</text>
+<text x="64" y="574" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">积分、限幅与抗饱和</text>
+<rect x="51" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="64" y="645" font-size="17" fill="#295ba0" font-weight="700" text-anchor="start">CA04</text>
+<text x="129" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">计数器基准</text>
+<text x="64" y="677" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">比较、采样与装载对照</text>
+<path d="M510 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="360" y="232" width="300" height="482" rx="12" fill="#e1f3ee" stroke="none" stroke-width="1.5"/>
+<rect x="360" y="232" width="300" height="56" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="510" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">C2  固件与外设</text>
+<rect x="371" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="336" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">CA05</text>
+<text x="449" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">原生 C 适配</text>
+<text x="384" y="368" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">多输入输出、实例与复位</text>
+<rect x="371" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="439" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">CA06</text>
+<text x="449" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">ADC 与采样</text>
+<text x="384" y="471" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">窗口、量化与结果有效</text>
+<rect x="371" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="542" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">CA07</text>
+<text x="449" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">中断与写回</text>
+<text x="384" y="574" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">执行去重、忙时与截止期</text>
+<rect x="371" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="384" y="645" font-size="17" fill="#12675f" font-weight="700" text-anchor="start">CA08</text>
+<text x="449" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">调制与保护</text>
+<text x="384" y="677" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">PWM、死区、封波与变频</text>
+<path d="M830 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="680" y="232" width="300" height="482" rx="12" fill="#f1edfa" stroke="none" stroke-width="1.5"/>
+<rect x="680" y="232" width="300" height="56" rx="12" fill="#654594" stroke="none" stroke-width="1.5"/>
+<text x="830" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">C3  算法设计</text>
+<rect x="691" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="336" font-size="17" fill="#654594" font-weight="700" text-anchor="start">CA09</text>
+<text x="769" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">平均与连续对象</text>
+<text x="704" y="368" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">工作点、状态空间与耦合</text>
+<rect x="691" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="439" font-size="17" fill="#654594" font-weight="700" text-anchor="start">CA10</text>
+<text x="769" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">多速率信号</text>
+<text x="704" y="471" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">保持、抽取与可见时刻</text>
+<rect x="691" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="542" font-size="17" fill="#654594" font-weight="700" text-anchor="start">CA11</text>
+<text x="769" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">离散化与整定</text>
+<text x="704" y="574" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">ZOH、Tustin、PID 与 Bode</text>
+<rect x="691" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="704" y="645" font-size="17" fill="#654594" font-weight="700" text-anchor="start">CA12</text>
+<text x="769" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">LLC 变频接口</text>
+<text x="704" y="677" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">频率限制与周期生效</text>
+<path d="M1150 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<rect x="1000" y="232" width="300" height="482" rx="12" fill="#fdf0e3" stroke="none" stroke-width="1.5"/>
+<rect x="1000" y="232" width="300" height="56" rx="12" fill="#904918" stroke="none" stroke-width="1.5"/>
+<text x="1150" y="268" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">C4  控制与扫频</text>
+<rect x="1011" y="300" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="336" font-size="17" fill="#904918" font-weight="700" text-anchor="start">CA13</text>
+<text x="1089" y="336" font-size="19" fill="#123047" font-weight="700" text-anchor="start">PFC 双环</text>
+<text x="1024" y="368" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">电压外环、电流内环</text>
+<rect x="1011" y="403" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="439" font-size="17" fill="#904918" font-weight="700" text-anchor="start">CA14</text>
+<text x="1089" y="439" font-size="19" fill="#123047" font-weight="700" text-anchor="start">谐振与同步库</text>
+<text x="1024" y="471" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">PR、PLL 与调制组件</text>
+<rect x="1011" y="506" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="542" font-size="17" fill="#904918" font-weight="700" text-anchor="start">CA15</text>
+<text x="1089" y="542" font-size="19" fill="#123047" font-weight="700" text-anchor="start">小扰动注入</text>
+<text x="1024" y="574" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">稳定窗、复幅比与复测</text>
+<rect x="1011" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
+<text x="1024" y="645" font-size="17" fill="#904918" font-weight="700" text-anchor="start">CA16</text>
+<text x="1089" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">实测关联</text>
+<text x="1024" y="677" font-size="17" fill="#425e72" font-weight="400" text-anchor="start">单位、交越点与有效频带</text>
+<rect x="40" y="742" width="1260" height="62" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="781" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">共用约束</text>
+<text x="1275" y="781" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">一个仿真时钟　 /　 实例状态隔离　 /　 试算无副作用　 /　 接受后再触发</text>
+<text x="44" y="861" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">输入</text>
+<text x="109" y="861" font-size="19" fill="#123047" font-weight="400" text-anchor="start">工程端口、控制参数、测量值与时钟</text>
+<text x="693" y="861" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">输出</text>
+<text x="758" y="861" font-size="19" fill="#123047" font-weight="400" text-anchor="start">控制命令、实际门极、事件与频率响应</text>
+</svg>

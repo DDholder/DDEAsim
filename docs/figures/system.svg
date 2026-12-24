@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="870" viewBox="0 0 1200 870" role="img" aria-labelledby="title desc">
+<title id="title">系统框架与进程边界</title><desc id="desc">三个入口共用模型编译链。单个高频闭环由同一运行时推进，界面异步读取已提交结果。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style>
+<defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#123047" d="M0 0L10 5L0 10Z"/></marker><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#12675f" d="M0 0L10 5L0 10Z"/></marker><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#295ba0" d="M0 0L10 5L0 10Z"/></marker><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#904918" d="M0 0L10 5L0 10Z"/></marker><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#654594" d="M0 0L10 5L0 10Z"/></marker></defs>
+<rect x="0" y="0" width="1200" height="870" rx="0" fill="#f6f9fb" stroke="none"/>
+<rect x="0" y="0" width="10" height="108" rx="0" fill="#12675f" stroke="none"/>
+<text x="36" y="45" font-size="30" fill="#123047" font-weight="700" text-anchor="start">系统框架与进程边界</text>
+<text x="36" y="82" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">三个入口共用模型编译链。单个高频闭环由同一运行时推进，界面异步读取已提交结果。</text>
+<text x="1164" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim   /   01</text>
+<rect x="30" y="114" width="1140" height="216" rx="18" fill="white" stroke="#cbd9e3"/>
+<rect x="55" y="132" width="340" height="76" rx="12" fill="#e9f1ff" stroke="none"/>
+<text x="225" y="166" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">DDEACircuit</text>
+<text x="225" y="193" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">电路画布 · 器件库 · .ddec</text>
+<rect x="430" y="132" width="340" height="76" rx="12" fill="#e9f1ff" stroke="none"/>
+<text x="600" y="166" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">DDEAControl</text>
+<text x="600" y="193" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">控制框图 · 参数整定 · .ddea</text>
+<rect x="805" y="132" width="340" height="76" rx="12" fill="#e9f1ff" stroke="none"/>
+<text x="975" y="166" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">ddea CLI</text>
+<text x="975" y="193" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">无头运行 · 批量回归</text>
+<path d="M225 208v32" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M600 208v32" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M975 208v32" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<rect x="55" y="241" width="1090" height="67" rx="12" fill="#eaf0f5" stroke="none"/>
+<text x="600" y="281.5" font-size="21" fill="#123047" font-weight="700" text-anchor="middle">工程服务    /    引用解析 · 参数覆盖 · 版本锁定 · 执行授权</text>
+<path d="M540 308V434" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="522" y="364" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">模型快照与运行命令</text>
+<path d="M1015 435V310" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="1031" y="364" font-size="17" fill="#904918" font-weight="700" text-anchor="start">状态与波形</text>
+<rect x="30" y="384" width="1140" height="450" rx="18" fill="white" stroke="#a9ceca"/>
+<text x="58" y="419" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">独立仿真进程    /    每次运行独立持有状态</text>
+<rect x="55" y="435" width="790" height="67" rx="12" fill="#e3f5ef" stroke="none"/>
+<text x="450" y="475.5" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">混合模型编译器    /    拓扑 · 瞬时依赖 · 时钟</text>
+<path d="M450 502V545" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<rect x="55" y="546" width="790" height="80" rx="12" fill="#e3f5ef" stroke="none"/>
+<text x="450" y="582" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">混合事件协调器    /    唯一仿真时钟</text>
+<text x="450" y="609" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">连续试算 → 事件定位 → 同刻处理 → 状态提交</text>
+<rect x="884" y="435" width="261" height="80" rx="12" fill="#fff1df" stroke="none"/>
+<text x="1014.5" y="471" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">结果通道</text>
+<text x="1014.5" y="498" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">数据块 · 事件 · 诊断</text>
+<rect x="884" y="546" width="261" height="80" rx="12" fill="#fff1df" stroke="none"/>
+<text x="1014.5" y="582" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">记录与计量</text>
+<text x="1014.5" y="609" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">原始数据 · RMS · THD</text>
+<path d="M845 586H883" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<path d="M1015 546V516" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<path d="M172 626V676" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M188 677V628" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M442 626V676" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M458 677V628" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M712 626V676" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M728 677V628" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<rect x="55" y="678" width="250" height="88" rx="12" fill="#e9f1ff" stroke="none"/>
+<text x="180" y="718" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">系统模型</text>
+<text x="180" y="745" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">L0 平均 · L1 开关</text>
+<rect x="325" y="678" width="250" height="88" rx="12" fill="#e9f1ff" stroke="none"/>
+<text x="450" y="718" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">控制图与外设</text>
+<text x="450" y="745" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">连续块 · ADC · ePWM</text>
+<rect x="595" y="678" width="250" height="88" rx="12" fill="#e9f1ff" stroke="none"/>
+<text x="720" y="718" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">原生 C 模块</text>
+<text x="720" y="745" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">实例状态 · 离散触发</text>
+<rect x="884" y="678" width="261" height="88" rx="12" fill="#f2edff" stroke="none"/>
+<text x="1014.5" y="718" font-size="21" fill="#654594" font-weight="700" text-anchor="middle">L2 · libngspice</text>
+<text x="1014.5" y="745" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">短窗重放 · 独立时间步</text>
+<path d="M1085 627V676" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)" stroke-dasharray="7 6"/>
+<path d="M945 678V628" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+<text x="600" y="810" font-size="18" fill="#123047" font-weight="400" text-anchor="middle">虚线表示已记录的激励。L2 从快照和门极记录构造独立作业，结果回到同一计量通道。</text>
+</svg>

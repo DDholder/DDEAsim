@@ -1,0 +1,188 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1736" viewBox="0 0 1340 1736" role="img" aria-labelledby="title desc">
+<title id="title">桌面应用  /  实施依赖网络</title><desc id="desc">阶段从上到下，任务从左到右。分叉表示可并行，汇合表示须等全部前置；A3 处于 G1 到 G2 唯一零总时差关键路径，绿条为四线集成硬关口。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1736" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">桌面应用  /  实施依赖网络</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">阶段从上到下，任务从左到右。分叉可并行，汇合须等全部前置；A3 为 G1→G2 唯一零总时差关键路径。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  04.A</text>
+
+<!-- ==================== Stage A1 ==================== -->
+<rect x="40" y="112" width="1260" height="60" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="150" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">A1  结果与夹具   /   前置 B0</text>
+<text x="1276" y="150" font-size="17" fill="#ffffff" font-weight="400" text-anchor="end">W3–5　·　与 A2 共用 1 周总时差；差异导出支路与示波器支路并联汇合于 A1e</text>
+
+<rect x="60" y="236" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="266" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A1a  视图模型与夹具</text>
+<text x="190" y="291" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W3 上</text>
+
+<rect x="380" y="190" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="220" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A1b  事件首次分歧</text>
+<text x="510" y="245" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W3 下 – W4 上</text>
+
+<rect x="700" y="190" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="830" y="220" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A1d  导出与复算对照</text>
+<text x="830" y="245" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W4 下 · 等 b</text>
+
+<rect x="540" y="282" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="312" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A1c  示波器原型</text>
+<text x="670" y="337" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W3 下 – W4 下</text>
+
+<rect x="1020" y="236" width="260" height="68" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="266" font-size="18" fill="#12675f" font-weight="700" text-anchor="middle">A1e  夹具与差异验证</text>
+<text x="1150" y="291" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W5  /  V01 分项</text>
+
+<path d="M320 270H350 M350 224V316" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M350 224H378" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M350 316H538" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M640 224H698" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M960 224H990 M800 316H990 M990 224V316" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M990 270H1018" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+
+<!-- ==================== Stage A2 ==================== -->
+<rect x="40" y="376" width="1260" height="60" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="414" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">A2  波形与回归   /   前置 A1e ＋ P1</text>
+<text x="1276" y="414" font-size="17" fill="#ffffff" font-weight="400" text-anchor="end">W6–8　·　与 P2 并行（依据 B0/P1 契约）；P1 晚于 W5 将吞噬本线 1 周缓冲</text>
+
+<rect x="60" y="456" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="486" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A2a  正式记录接入</text>
+<text x="190" y="511" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W6</text>
+
+<rect x="60" y="544" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="574" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A2b  变步长计量引擎</text>
+<text x="190" y="599" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W6</text>
+
+<rect x="60" y="632" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="662" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A2c  共享内存包络</text>
+<text x="190" y="687" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W6–7</text>
+
+<rect x="540" y="500" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="530" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A2d  无界面回归比对</text>
+<text x="670" y="555" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W7 · 等 a＋b</text>
+
+<rect x="1020" y="544" width="260" height="68" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="574" font-size="18" fill="#12675f" font-weight="700" text-anchor="middle">A2e  波形与回归验证</text>
+<text x="1150" y="599" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W8  /  V05 分项</text>
+
+<path d="M320 490H430 M320 578H430 M430 490V578" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M430 534H538" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M800 534H910 M320 666H910 M910 534V666" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M910 578H1018" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+
+<!-- ==================== Gate G1 ==================== -->
+<rect x="40" y="724" width="1260" height="60" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="62" y="762" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">G1  闭环原型   /   W10–11</text>
+<text x="1276" y="762" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">N2f ＋ C2f ＋ P2f ＋ A2e　→　V00–V05 通过后放行 A3 双编辑器</text>
+
+<!-- ==================== Stage A3 (Critical Path) ==================== -->
+<rect x="40" y="804" width="1260" height="60" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="842" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">A3  双编辑器   /   前置 G1（唯一关键路径 · 零总时差）</text>
+<text x="1276" y="842" font-size="17" fill="#ffffff" font-weight="400" text-anchor="end">W12–17（6 周）· 固定实例树起步，W15 接 P3e、W16 接 C3f 提前联调</text>
+
+<rect x="50" y="974" width="212" height="68" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="156" y="1004" font-size="17" fill="#654594" font-weight="700" text-anchor="middle">A3a  共用画布底座</text>
+<text x="156" y="1029" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">W12</text>
+
+<rect x="307" y="884" width="212" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="413" y="914" font-size="17" fill="#295ba0" font-weight="700" text-anchor="middle">A3d  示波器嵌入</text>
+<text x="413" y="939" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">W13–14</text>
+
+<rect x="307" y="974" width="212" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="413" y="1004" font-size="17" fill="#295ba0" font-weight="700" text-anchor="middle">A3b  电路编辑器</text>
+<text x="413" y="1029" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">W13–14</text>
+
+<rect x="307" y="1064" width="212" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="413" y="1094" font-size="17" fill="#295ba0" font-weight="700" text-anchor="middle">A3c  控制编辑器</text>
+<text x="413" y="1119" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">W13–14</text>
+
+<rect x="564" y="974" width="212" height="68" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="670" y="1004" font-size="17" fill="#904918" font-weight="700" text-anchor="middle">A3e  互引与探针树</text>
+<text x="670" y="1029" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">W15 · 等 b＋c · 接 P3e</text>
+
+<rect x="821" y="914" width="212" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="927" y="944" font-size="17" fill="#295ba0" font-weight="700" text-anchor="middle">A3g  联动调试与只读</text>
+<text x="927" y="969" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">W16 · 等 d＋e</text>
+
+<rect x="821" y="1064" width="212" height="68" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="927" y="1094" font-size="17" fill="#904918" font-weight="700" text-anchor="middle">A3f  整定与 Bode 视图</text>
+<text x="927" y="1119" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">W15–16 · 等 c · 接 C3f</text>
+
+<rect x="1078" y="974" width="212" height="68" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1184" y="1004" font-size="17" fill="#12675f" font-weight="700" text-anchor="middle">A3h  双端联调回归</text>
+<text x="1184" y="1029" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">W17 / V06、V07</text>
+
+<!-- A3 connectors (zero crossing planar layout) -->
+<path d="M262 1008H284 M284 918V1098" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M284 918H305" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+<path d="M284 1008H305" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+<path d="M284 1098H305" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+
+<path d="M519 1008H562" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M519 1098H819" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M542 1098V1008" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<circle cx="542" cy="1098" r="4.5" fill="#295ba0"/>
+<circle cx="542" cy="1008" r="4.5" fill="#295ba0"/>
+
+<path d="M519 918H798V948" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M776 1008H798V948" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<circle cx="798" cy="948" r="4.5" fill="#295ba0"/>
+<path d="M798 948H819" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+
+<path d="M1033 948H1056 M1033 1098H1056 M1056 948V1098" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M1056 1008H1076" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+
+<!-- Critical path callout strip under A3 -->
+<rect x="50" y="1150" width="1240" height="36" rx="8" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="670" y="1174" font-size="15" fill="#904918" font-weight="700" text-anchor="middle">关键路径提醒：A3 主干（a→b/c→e→g→h）零总时差；利用 P3（W14）与 C3（W15）提前交付完成真实联调，严防拖延 G2</text>
+
+<!-- ==================== Gate G2 ==================== -->
+<rect x="40" y="1204" width="1260" height="60" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="62" y="1242" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">G2  桌面联调版   /   W18–19</text>
+<text x="1276" y="1242" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">N3e ＋ C3f ＋ P3e ＋ A3h　→　V06–V08 与前序回归通过后放行 A4</text>
+
+<!-- ==================== Stage A4 ==================== -->
+<rect x="40" y="1284" width="1260" height="60" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="62" y="1322" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">A4  模型与对照   /   前置 G2</text>
+<text x="1276" y="1322" font-size="17" fill="#ffffff" font-weight="400" text-anchor="end">W20–23　·　共享 1 周总时差（最迟 W24）；三条并行支路汇合于 A4f</text>
+
+<rect x="60" y="1364" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="1394" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A4a  模型绑定与差异</text>
+<text x="190" y="1419" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W20–21</text>
+
+<rect x="60" y="1452" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="1482" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A4b  扫频与样机叠图</text>
+<text x="190" y="1507" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W20–21</text>
+
+<rect x="60" y="1540" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="1570" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A4c  双端独立安装包</text>
+<text x="190" y="1595" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W20–21</text>
+
+<rect x="540" y="1364" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="1394" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A4d  短窗与批量看板</text>
+<text x="670" y="1419" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W22 · 等 a</text>
+
+<rect x="540" y="1452" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="1482" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A4e  频域与批量报告</text>
+<text x="670" y="1507" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W22 · 等 b</text>
+
+<rect x="1020" y="1452" width="260" height="68" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="1482" font-size="18" fill="#12675f" font-weight="700" text-anchor="middle">A4f  安装与对照验证</text>
+<text x="1150" y="1507" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W23 / V09、V11、R12</text>
+
+<path d="M320 1398H538" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M320 1486H538" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M800 1398H910 M800 1486H910 M320 1574H910 M910 1398V1574" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M910 1486H1018" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+
+<!-- ==================== Gate G3 ==================== -->
+<rect x="40" y="1644" width="1260" height="60" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="62" y="1682" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">G3  工程验证版   /   W25–26</text>
+<text x="1276" y="1682" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">N4e ＋ C4f ＋ P4g ＋ A4f　→　V04、V06、V09–V11 与全量回归</text>
+</svg>

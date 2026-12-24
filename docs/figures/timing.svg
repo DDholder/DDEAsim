@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="790" viewBox="0 0 1200 790" role="img" aria-labelledby="title desc">
+<title id="title">硬件时序与事件提交</title><desc id="desc">100 kHz 边沿对齐 PWM 示例  /  采样窗 0.1 µs，转换耗时 0.2 µs，ISR 写回偏移 0.8 µs。纵向按事件排序。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style>
+<defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#123047" d="M0 0L10 5L0 10Z"/></marker><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#12675f" d="M0 0L10 5L0 10Z"/></marker><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#295ba0" d="M0 0L10 5L0 10Z"/></marker><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#904918" d="M0 0L10 5L0 10Z"/></marker><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#654594" d="M0 0L10 5L0 10Z"/></marker></defs>
+<rect x="0" y="0" width="1200" height="790" rx="0" fill="#f6f9fb" stroke="none"/>
+<rect x="0" y="0" width="10" height="108" rx="0" fill="#12675f" stroke="none"/>
+<text x="36" y="45" font-size="30" fill="#123047" font-weight="700" text-anchor="start">硬件时序与事件提交</text>
+<text x="36" y="82" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">100 kHz 边沿对齐 PWM 示例  /  采样窗 0.1 µs，转换耗时 0.2 µs，ISR 写回偏移 0.8 µs。纵向按事件排序。</text>
+<text x="1164" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim   /   03</text>
+<rect x="28" y="114" width="1144" height="643" rx="16" fill="white" stroke="#cedae3"/>
+<rect x="142" y="134" width="206" height="54" rx="12" fill="#e9f1ff" stroke="none"/>
+<text x="245" y="168" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">PWM 定时器</text>
+<path d="M245 188V702" stroke="#bccbd8" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<rect x="382" y="134" width="206" height="54" rx="12" fill="#e3f5ef" stroke="none"/>
+<text x="485" y="168" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">电路 / ADC</text>
+<path d="M485 188V702" stroke="#bccbd8" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<rect x="622" y="134" width="206" height="54" rx="12" fill="#f2edff" stroke="none"/>
+<text x="725" y="168" font-size="21" fill="#654594" font-weight="700" text-anchor="middle">C-Block</text>
+<path d="M725 188V702" stroke="#bccbd8" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<rect x="862" y="134" width="206" height="54" rx="12" fill="#fff1df" stroke="none"/>
+<text x="965" y="168" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">影子寄存器</text>
+<path d="M965 188V702" stroke="#bccbd8" stroke-width="2.5" fill="none" stroke-linejoin="round" stroke-dasharray="7 6"/>
+<text x="95" y="169" font-size="17" fill="#123047" font-weight="700" text-anchor="middle">仿真时间</text>
+<text x="95" y="261" font-size="18" fill="#904918" font-weight="700" text-anchor="middle">0 µs</text>
+<rect x="443" y="218" width="324" height="33" rx="4" fill="white" stroke="none"/>
+<text x="605" y="241" font-size="17" fill="#904918" font-weight="700" text-anchor="middle">装载上次已写入的比较值</text>
+<path d="M965 256H245" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="95" y="329" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">0 µs</text>
+<rect x="203" y="286" width="324" height="33" rx="4" fill="white" stroke="none"/>
+<text x="365" y="309" font-size="17" fill="#295ba0" font-weight="700" text-anchor="middle">触发采样 SOC</text>
+<path d="M245 324H485" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<text x="95" y="398" font-size="18" fill="#12675f" font-weight="700" text-anchor="middle">0.1 µs</text>
+<rect x="443" y="355" width="324" height="33" rx="4" fill="white" stroke="none"/>
+<text x="643" y="378" font-size="17" fill="#12675f" font-weight="700" text-anchor="middle">锁存采样值，等待转换</text>
+<path d="M485 371h-68v22h68" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="95" y="467" font-size="18" fill="#12675f" font-weight="700" text-anchor="middle">0.3 µs</text>
+<rect x="443" y="424" width="324" height="33" rx="4" fill="white" stroke="none"/>
+<text x="605" y="447" font-size="17" fill="#12675f" font-weight="700" text-anchor="middle">转换完成，触发 ISR</text>
+<path d="M485 462H725" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="95" y="536" font-size="18" fill="#654594" font-weight="700" text-anchor="middle">1.1 µs</text>
+<rect x="683" y="493" width="324" height="33" rx="4" fill="white" stroke="none"/>
+<text x="845" y="516" font-size="17" fill="#654594" font-weight="700" text-anchor="middle">写入新比较值</text>
+<path d="M725 531H965" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+<text x="95" y="626" font-size="18" fill="#904918" font-weight="700" text-anchor="middle">10 µs</text>
+<rect x="443" y="583" width="324" height="33" rx="4" fill="white" stroke="none"/>
+<text x="605" y="606" font-size="17" fill="#904918" font-weight="700" text-anchor="middle">下一次归零，新比较值生效</text>
+<path d="M965 621H245" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="95" y="693" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">10 µs</text>
+<rect x="203" y="650" width="324" height="33" rx="4" fill="white" stroke="none"/>
+<text x="365" y="673" font-size="17" fill="#295ba0" font-weight="700" text-anchor="middle">启动下一轮采样</text>
+<path d="M245 688H485" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<text x="600" y="735" font-size="18" fill="#123047" font-weight="400" text-anchor="middle">装载依据仿真时钟。宿主计算耗时只影响运行速度。</text>
+</svg>

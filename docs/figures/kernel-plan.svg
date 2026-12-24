@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1500" viewBox="0 0 1340 1500" role="img" aria-labelledby="title desc">
+<title id="title">数值内核  /  实施依赖网络</title><desc id="desc">从上到下读阶段，每阶段从左到右读。分叉可并行，汇合须全部完成；深色横条列出跨线前置。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style>
+<defs>
+<marker id="m0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="m1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="m2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="m3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="m4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="m5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1500" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">数值内核  /  实施依赖网络</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">从上到下读阶段，每阶段从左到右读。分叉可并行，汇合须全部完成；深色横条列出跨线前置。</text>
+<text x="1300" y="43" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim   /   04.N</text>
+<rect x="40" y="111" width="1260" height="64" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="63" y="151" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">N1  线性电路     /     前置 B0</text>
+<text x="1275" y="151" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">内存样例起步，平台 P1 同时开发</text>
+<rect x="60" y="263" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="295" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N1a  变量布局</text>
+<text x="190" y="322" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W3 上</text>
+<rect x="380" y="206" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="238" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N1b  元件印花</text>
+<text x="510" y="265" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W3 下 – W4 上</text>
+<rect x="380" y="320" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="352" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N1c  稠密 LU</text>
+<text x="510" y="379" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W3 下 – W4 上</text>
+<rect x="700" y="206" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="830" y="238" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N1d  一致初值</text>
+<text x="830" y="265" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W4 下 · 等 b 和 c</text>
+<rect x="700" y="320" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="830" y="352" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N1e  积分估差</text>
+<text x="830" y="379" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W4 下 · 等 b 和 c</text>
+<rect x="1020" y="263" width="260" height="74" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="295" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">N1f  线性回归</text>
+<text x="1150" y="322" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W5  /  V01</text>
+<path d="M320 300H350" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M350 243V357" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M350 243H378" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M350 357H378" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M640 243H670" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M640 357H670" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M670 243V357" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M670 243H698" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M670 357H698" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<circle cx="670" cy="243" r="5" fill="#295ba0"/>
+<circle cx="670" cy="357" r="5" fill="#295ba0"/>
+<path d="M960 243H990" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M960 357H990" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M990 243V357" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M990 300H1018" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<rect x="40" y="426" width="1260" height="64" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="63" y="466" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">N2  开关与换流     /     前置 N1f ＋ P1</text>
+<text x="1275" y="466" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">两条支路独立开发，在 N2e 接入同一推进循环</text>
+<rect x="60" y="521" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="553" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N2a  器件模式</text>
+<text x="190" y="580" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W6</text>
+<rect x="380" y="521" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="553" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N2d  右值一致性</text>
+<text x="510" y="580" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W7</text>
+<path d="M320 558H350V558H378" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<rect x="60" y="633" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="665" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N2b  事件候选</text>
+<text x="190" y="692" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W6</text>
+<rect x="380" y="633" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="665" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N2c  定位与重算</text>
+<text x="510" y="692" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W7</text>
+<path d="M320 670H350V670H378" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<rect x="700" y="577" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="830" y="609" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N2e  微步与提交</text>
+<text x="830" y="636" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W8</text>
+<rect x="1020" y="577" width="260" height="74" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="609" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">N2f  开环 Buck</text>
+<text x="1150" y="636" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W9  /  V02</text>
+<path d="M640 558H670" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M640 670H670" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M670 558V670" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M670 614H698" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M960 614H990V614H1018" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<rect x="40" y="740" width="1260" height="64" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="63" y="780" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">G1  闭环原型     /     W10–11</text>
+<text x="1275" y="780" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">N2f ＋ C2 ＋ P2 ＋ A2     →     放行 N3</text>
+<rect x="60" y="939" width="260" height="74" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="190" y="971" font-size="19" fill="#654594" font-weight="700" text-anchor="middle">N3  谐振与磁性</text>
+<text x="190" y="998" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">G1 通过后</text>
+<rect x="380" y="834" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="866" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N3a  磁性元件</text>
+<text x="510" y="893" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W12–13</text>
+<rect x="380" y="939" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="971" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N3b  分段电荷</text>
+<text x="510" y="998" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W12–13</text>
+<rect x="380" y="1044" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="1076" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N3c  变频边沿</text>
+<text x="510" y="1103" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W13</text>
+<rect x="700" y="939" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="830" y="971" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N3d  半桥 LLC</text>
+<text x="830" y="998" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W14–15</text>
+<rect x="1020" y="939" width="260" height="74" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="971" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">N3e  ZVS 边界</text>
+<text x="1150" y="998" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W16  /  V08</text>
+<path d="M320 976H350" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M350 871V1081" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M350 871H378" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M350 976H378" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M350 1081H378" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M640 871H670" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M640 976H670" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M640 1081H670" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M670 871V1081" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M670 976H698" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M960 976H990V976H1018" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<rect x="40" y="1147" width="1260" height="64" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="63" y="1187" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">G2  桌面联调版     /     W18–19</text>
+<text x="1275" y="1187" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">N3e ＋ C3 ＋ P3 ＋ A3     →     放行 N4</text>
+<rect x="60" y="1233" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="190" y="1265" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N4a  PFC 功率级</text>
+<text x="190" y="1292" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W20</text>
+<rect x="380" y="1233" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="1265" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N4b  过零与计量</text>
+<text x="510" y="1292" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W21</text>
+<path d="M320 1270H350V1270H378" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<rect x="380" y="1328" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="510" y="1360" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N4c  回放与计时</text>
+<text x="510" y="1387" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W20–21</text>
+<text x="60" y="1371" font-size="18" fill="#295ba0" font-weight="700" text-anchor="start">G2 后独立启动</text>
+<path d="M218 1365H378" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<rect x="700" y="1280" width="260" height="74" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="830" y="1312" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">N4d  后端对照</text>
+<text x="830" y="1339" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W22–23</text>
+<rect x="1020" y="1280" width="260" height="74" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1150" y="1312" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">N4e  长时报告</text>
+<text x="1150" y="1339" font-size="16" fill="#425e72" font-weight="400" text-anchor="middle">W24  /  V10</text>
+<path d="M640 1270H670" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M640 1365H670" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M670 1270V1365" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round"/>
+<path d="M670 1317H698" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<path d="M960 1317H990V1317H1018" stroke="#295ba0" fill="none" stroke-width="2.5" stroke-linejoin="round" marker-end="url(#m2)"/>
+<rect x="40" y="1423" width="1260" height="64" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="63" y="1463" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">G3  工程验证版     /     W25–26</text>
+<text x="1275" y="1463" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">N4e ＋ C4 ＋ P4 ＋ A4     →     全量回归</text>
+</svg>

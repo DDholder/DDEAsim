@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1010" viewBox="0 0 1340 1010" role="img" aria-labelledby="title desc">
+<title id="title">控制算法  /  图腾柱 PFC 双环信号图</title><desc id="desc">实线是信号或执行依赖，虚线是已测反馈。蓝色两条支路可独立计算；快速电流环必须等参考值按约定相位可见。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1010" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">控制算法  /  图腾柱 PFC 双环信号图</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">实线是信号或执行依赖，虚线是已测反馈。蓝色两条支路可独立计算；快速电流环必须等参考值按约定相位可见。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  07.4</text>
+<rect x="65" y="145" width="274" height="111" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="202.0" y="179" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">母线误差</text>
+<text x="202.0" y="211" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">参考电压 − 实测母线电压</text>
+<text x="202.0" y="239" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">慢速任务采样</text>
+<rect x="415" y="145" width="300" height="111" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="565.0" y="179" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">电压外环 PI</text>
+<text x="565.0" y="211" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">限幅与抗积分饱和</text>
+<text x="565.0" y="239" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">输出电流幅值指令 I*</text>
+<rect x="65" y="323" width="274" height="111" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="202.0" y="357" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">输入电压测量</text>
+<text x="202.0" y="389" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">按声明方向取得电网电压</text>
+<text x="202.0" y="417" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">同步任务独立更新</text>
+<rect x="415" y="323" width="300" height="111" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="565.0" y="357" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">单相 PLL</text>
+<text x="565.0" y="389" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">输出相位 θ 与锁定标志</text>
+<text x="565.0" y="417" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">失锁时走配置的安全策略</text>
+<path d="M339 200H413" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M339 378H413" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<rect x="835" y="214" width="430" height="151" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1050.0" y="248" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">参考合成与跨速率保持</text>
+<text x="1050.0" y="280" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">示例：i* = I* · sin(θ)</text>
+<text x="1050.0" y="308" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">锁定有效时才使用相位</text>
+<text x="1050.0" y="336" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">同相位默认读取上次已发布的幅值</text>
+<path d="M715 200H773V253H833" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M715 378H773V325H833" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<text x="774" y="186" font-size="16" fill="#295ba0" font-weight="700" text-anchor="middle">幅值</text>
+<text x="776" y="409" font-size="16" fill="#295ba0" font-weight="700" text-anchor="middle">相位</text>
+<path d="M1050 365V478H202V541" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="632" y="465" font-size="17" fill="#12675f" font-weight="700" text-anchor="middle">发布至快环的瞬时电流参考 i*</text>
+<rect x="65" y="543" width="274" height="112" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="202.0" y="577" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">电流误差</text>
+<text x="202.0" y="609" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">i* − 实测输入电流</text>
+<text x="202.0" y="637" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">快速任务采样</text>
+<rect x="415" y="543" width="300" height="112" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="565.0" y="577" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">电流内环</text>
+<text x="565.0" y="609" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">PI 或 PR、前馈与限幅</text>
+<text x="565.0" y="637" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">生成调制命令</text>
+<rect x="835" y="543" width="430" height="112" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="1050.0" y="577" font-size="21" fill="#12675f" font-weight="700" text-anchor="middle">调制与定时器</text>
+<text x="1050.0" y="609" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">影子写入 → 合格装载 → 比较</text>
+<text x="1050.0" y="637" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">根据极性换向并处理互补死区</text>
+<path d="M339 599H413" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M715 599H833" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="774" y="586" font-size="16" fill="#12675f" font-weight="700" text-anchor="middle">命令</text>
+<rect x="65" y="754" width="274" height="116" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="202.0" y="788" font-size="21" fill="#654594" font-weight="700" text-anchor="middle">L1 功率级</text>
+<text x="202.0" y="820" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">按实际门极求解与换流</text>
+<text x="202.0" y="848" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">返回电压、电流与故障量</text>
+<rect x="415" y="754" width="300" height="116" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="565.0" y="788" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">门极仲裁</text>
+<text x="565.0" y="820" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">封波覆盖开通请求</text>
+<text x="565.0" y="848" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">解除后复核死区与使能</text>
+<rect x="835" y="754" width="430" height="116" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1050.0" y="788" font-size="21" fill="#904918" font-weight="700" text-anchor="middle">独立保护通道</text>
+<text x="1050.0" y="820" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">监视过流、过压等已配置的故障</text>
+<text x="1050.0" y="848" font-size="17" fill="#123047" font-weight="400" text-anchor="middle">异步锁存，不等待下一次 PI 计算</text>
+<path d="M1050 655V700H565V752" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="820" y="688" font-size="17" fill="#12675f" font-weight="700" text-anchor="middle">门极请求</text>
+<path d="M835 812H717" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="774" y="799" font-size="16" fill="#904918" font-weight="700" text-anchor="middle">故障</text>
+<path d="M415 812H341" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="377" y="799" font-size="15" fill="#904918" font-weight="700" text-anchor="middle">门极</text>
+<path d="M65 812H25V200H63" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)" stroke-dasharray="7 6"/>
+<path d="M25 378H63" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)" stroke-dasharray="7 6"/>
+<path d="M25 599H63" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)" stroke-dasharray="7 6"/>
+<path d="M202 870V914H1050V872" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)" stroke-dasharray="7 6"/>
+<text x="628" y="902" font-size="16" fill="#654594" font-weight="700" text-anchor="middle">测量与故障量反馈</text>
+<text x="670" y="972" font-size="17" fill="#425e72" font-weight="400" text-anchor="middle">示例按有符号电流与峰值幅值约定。控制器先计算请求，最终开通由保护、死区和电路状态共同决定。</text>
+</svg>

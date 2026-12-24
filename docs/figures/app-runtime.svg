@@ -1,0 +1,108 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1116" viewBox="0 0 1340 1116" role="img" aria-labelledby="title desc">
+<title id="title">桌面应用  /  交互闭环与只读消费流程</title><desc id="desc">展示从安全只读打开、编辑态版本冻结、命令控制与并行调试预览、终态与连续前缀核验，到离线回归、短窗重放与报告导出的完整闭环。</desc>
+<style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
+<marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
+<marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
+<marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#295ba0"/></marker>
+<marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#904918"/></marker>
+<marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#654594"/></marker>
+<marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#425e72"/></marker>
+</defs>
+<rect x="0" y="0" width="1340" height="1116" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
+<rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">桌面应用  /  交互闭环与只读消费流程</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">打开工程绝不自动执行代码；编辑冻结后运行；界面刷新与断点均不推进仿真时钟，残缺前缀强制显式标注。</text>
+<text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  09.3</text>
+
+<!-- Row 1: Open -> Edit/Freeze -> Pre-check Intercept -->
+<rect x="40" y="118" width="366" height="126" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="223" y="150" font-size="20" fill="#654594" font-weight="700" text-anchor="middle">01  只读安全打开</text>
+<text x="223" y="180" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">浏览原理图、端口表、覆盖与历史记录</text>
+<text x="223" y="206" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">严禁自动编译、加载或运行脚本</text>
+<text x="223" y="230" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">外部工程在禁用代码模式下可完整审查</text>
+
+<rect x="474" y="118" width="392" height="126" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="670" y="150" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">02  编辑与未保存冻结</text>
+<text x="670" y="180" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">画布坐标与窗口布局只写视图节，不改摘要</text>
+<text x="670" y="206" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">点击运行前先冻结版本，不静默覆写原文件</text>
+<text x="670" y="230" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">运行期间继续编辑不影响已启动作业</text>
+
+<rect x="934" y="118" width="366" height="126" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1117" y="150" font-size="20" fill="#904918" font-weight="700" text-anchor="middle">前置拦截与图元高亮</text>
+<text x="1117" y="180" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">删端口、类型/时钟冲突、未授权代码</text>
+<text x="1117" y="206" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">阻断启动并高亮受影响实例与连线</text>
+<text x="1117" y="230" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">磁盘变更只弹窗提示，按稳定 ID 迁移</text>
+
+<path d="M406 181H472" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M866 181H932" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+<text x="899" y="170" font-size="14" fill="#904918" font-weight="700" text-anchor="middle">校验失败</text>
+<path d="M670 244V296" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<text x="684" y="277" font-size="15" fill="#12675f" font-weight="700" text-anchor="start">校验与授权通过</text>
+
+<!-- Row 2: Command Control Bar -->
+<rect x="40" y="298" width="1260" height="84" rx="12" fill="#12675f" stroke="none" stroke-width="1.5"/>
+<text x="670" y="334" font-size="21" fill="#ffffff" font-weight="700" text-anchor="middle">03  版本化本地消息控制（validate / run / pause / resume / cancel）</text>
+<text x="670" y="366" font-size="16" fill="#e1f3ee" font-weight="400" text-anchor="middle">一个作业只有一个仿真时钟；UI 刷新、波形缩放、磁盘写入与调试断点停留均不推进仿真时间</text>
+
+<!-- Fork to 2 parallel live runtime channels -->
+<path d="M350 382V434" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<text x="364" y="415" font-size="15" fill="#295ba0" font-weight="700" text-anchor="start">附加调试与状态观察</text>
+<path d="M990 382V434" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)" stroke-dasharray="7 6"/>
+<text x="1004" y="415" font-size="15" fill="#654594" font-weight="700" text-anchor="start">只读共享内存流</text>
+
+<!-- Row 3: Two parallel live channels -->
+<rect x="40" y="436" width="600" height="148" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="340" y="470" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">04a  联动调试与探针观察</text>
+<text x="340" y="502" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">调试器附加至隔离仿真进程，命中 C 断点时查看变量与层级探针</text>
+<text x="340" y="530" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">暂停在安全提交边界生效；双击引用块跨端跳转（缺对端给出提示）</text>
+<text x="340" y="558" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">始终保留外部强停取消入口，故障不拖垮编辑器</text>
+
+<rect x="700" y="436" width="600" height="148" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
+<text x="1000" y="470" font-size="20" fill="#654594" font-weight="700" text-anchor="middle">04b  示波器 Min-Max 实时预览</text>
+<text x="1000" y="502" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">只读消费已提交块与只读索引，按块序号持续检出断档</text>
+<text x="1000" y="530" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">按视口构建 Min-Max 多分辨率包络；事件左右值精确绘制垂直跳变</text>
+<text x="1000" y="558" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">高吞吐下预览允许跳帧合并，绝不阻塞或修改原始数据块</text>
+
+<!-- Merge into Integrity Gate -->
+<path d="M340 584V634" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M1000 584V634" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
+
+<!-- Row 4: Terminal & Prefix Integrity Check -->
+<rect x="40" y="636" width="1260" height="114" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="670" y="672" font-size="20" fill="#904918" font-weight="700" text-anchor="middle">05  唯一终态与连续前缀 D 核验（界面显性区分完整与残缺）</text>
+<text x="670" y="704" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">completed 且覆盖末次提交 → 正常解锁全量分析与导出　｜　cancelled / failed / 块断档 → 强制横幅标出“不完整前缀（截至 D）”与诊断定位</text>
+<text x="670" y="732" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">原始数据只读保存于独立目录；任何后处理、缩放或导出均不覆盖原记录</text>
+
+<!-- Fork to 3 Post-Run Analysis Branches -->
+<path d="M670 750V784 M235 784H1105" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
+<path d="M235 784V826" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>
+<path d="M670 784V826" stroke="#12675f" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a1)"/>
+<path d="M1105 784V826" stroke="#904918" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a3)"/>
+
+<!-- Row 5: Three Parallel Post-Analysis Cards -->
+<rect x="40" y="828" width="390" height="162" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
+<text x="235" y="862" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">06a  首次分歧与无界面回归</text>
+<text x="235" y="894" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">先对齐事件、微步、拍次与寄存器</text>
+<text x="235" y="922" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">再按 atol/rtol 比对连续轨迹</text>
+<text x="235" y="950" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">导出带字典与单位的原始复算数据</text>
+<text x="235" y="976" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">禁止用屏幕包络点冒充原始样本</text>
+
+<rect x="475" y="828" width="390" height="162" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
+<text x="670" y="862" font-size="19" fill="#12675f" font-weight="700" text-anchor="middle">06b  L1 短窗框选 → L2 对照</text>
+<text x="670" y="894" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">在 L1 波形上框选实际门极与窗口</text>
+<text x="670" y="922" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">核对模型卡差异与预运行配置后发起</text>
+<text x="670" y="950" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">回传按统一时标叠图与开关能量表</text>
+<text x="670" y="976" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">永久标注“开环重放（不向 L1 反馈）”</text>
+
+<rect x="910" y="828" width="390" height="162" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
+<text x="1105" y="862" font-size="19" fill="#904918" font-weight="700" text-anchor="middle">06c  计量、扫频与批量报告</text>
+<text x="1105" y="894" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">变步长按时间积分求均值/RMS/THD</text>
+<text x="1105" y="922" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">L0/L1/样机扫频统一单位并灰显无效点</text>
+<text x="1105" y="950" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">按 caseId 汇总批量状态与性能资源</text>
+<text x="1105" y="976" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">报告逐条标明曲线来源、工况与有效带</text>
+
+<!-- Footer Bar -->
+<rect x="40" y="1024" width="1260" height="58" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
+<text x="64" y="1060" font-size="19" fill="#ffffff" font-weight="700" text-anchor="start">可复现与安全原则</text>
+<text x="1276" y="1060" font-size="17" fill="#e1f3ee" font-weight="400" text-anchor="end">所有离线工具均支持无界面命令行复跑；缺实测数据或模型授权时按验收规范显式标为待验证</text>
+</svg>
