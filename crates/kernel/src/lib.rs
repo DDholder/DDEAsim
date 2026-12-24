@@ -32,6 +32,7 @@ mod devices;
 mod events;
 mod initial;
 mod llc;
+pub mod llc_reference;
 mod magnetics;
 mod pfm;
 mod project;

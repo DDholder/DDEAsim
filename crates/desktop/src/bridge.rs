@@ -344,6 +344,11 @@ impl Bridge {
                 .arg(&resolved)
                 .arg("--mode")
                 .arg(target_kind);
+            // A smoke session must never open an interactive window or reuse the
+            // user's WebView profile when it follows an instance into its editor.
+            if config.smoke {
+                cmd.arg("--smoke");
+            }
             if let Some(ui) = &config.ui {
                 cmd.arg("--ui-dir").arg(ui);
             } else if !config.url.is_empty() {
@@ -379,7 +384,7 @@ impl Bridge {
         report: &mut Report,
         text: &str,
     ) -> Result<bool> {
-        let msg: Value = match serde_json::from_str(text) {
+        let mut msg: Value = match serde_json::from_str(text) {
             Ok(msg) => msg,
             Err(e) => {
                 return LoadError::new(false, "ipc", "ipc.parse_error", &e.to_string())
@@ -403,6 +408,11 @@ impl Bridge {
                 "Expected protocolVersion 1.0",
             )
             .send(host, config, report);
+        }
+        if let Some(kind) = msg["type"].as_str().map(str::to_owned)
+            && let Some(payload) = msg.get_mut("payload")
+        {
+            self.project_ops.restore_editor_numbers(&kind, payload);
         }
         let p = &msg["payload"];
         let kind = msg["type"].as_str().unwrap_or_default();

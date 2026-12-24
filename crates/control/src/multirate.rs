@@ -1,6 +1,93 @@
 //! Periodic scalar tasks. A step commits one physical tick, not one callback.
 use crate::{Event, PeriodicClock, Result, Signals, Tick};
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Read-only clock preview shared by the CLI and editor. No model callbacks.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Schedule {
+    pub window_s: f64,
+    pub rates: Vec<Rate>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Rate {
+    pub id: String,
+    pub period_s: f64,
+    #[serde(default)]
+    pub phase_s: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Triggers {
+    pub id: String,
+    pub period_s: f64,
+    pub ticks_ps: Vec<Tick>,
+}
+
+fn picoseconds(time: f64) -> Result<Tick> {
+    let ps = time * 1e12;
+    if !(0.0..=9_007_199_254_740_991.).contains(&ps)
+        || (ps - ps.round()).abs() > 4. * f64::EPSILON * ps
+    {
+        return Err(format!(
+            "expected a nonnegative integer number of picoseconds: {time} s"
+        ));
+    }
+    Ok(ps.round() as Tick)
+}
+
+impl Schedule {
+    /// Record actual trigger instants on [0, window), not a rounded rate ratio.
+    pub fn preview(&self) -> Result<Vec<Triggers>> {
+        let end = picoseconds(self.window_s)?;
+        if end == 0 || self.rates.len() > 64 {
+            return Err("expected positive window and at most 64 clocks".into());
+        }
+        let mut triggers = Vec::new();
+        let mut tasks = Vec::new();
+        let mut remaining = 8192;
+        for rate in &self.rates {
+            let period = picoseconds(rate.period_s)?;
+            let phase = picoseconds(rate.phase_s)?;
+            let clock = PeriodicClock::new(period, phase)?;
+            let count = end.saturating_sub(phase).div_ceil(period);
+            if count > remaining {
+                return Err("clock preview exceeds 8192 events".into());
+            }
+            remaining -= count;
+            tasks.push(Task {
+                id: rate.id.clone(),
+                clock,
+                microstep: 0,
+                priority: triggers.len() as u32,
+                inputs: BTreeMap::new(),
+                output: rate.id.clone(),
+                initial: 0.,
+                state: (),
+            });
+            triggers.push(Triggers {
+                id: rate.id.clone(),
+                period_s: rate.period_s,
+                ticks_ps: Vec::with_capacity(count as usize),
+            });
+        }
+        if !tasks.is_empty() {
+            let plan = RatePlan::new(tasks)?;
+            let mut run = plan.start();
+            while run.next_tick().is_some_and(|tick| tick < end) {
+                for frame in run.step(|_, _, _| Ok(0.))? {
+                    triggers[frame.event.priority as usize]
+                        .ticks_ps
+                        .push(frame.event.tick);
+                }
+            }
+        }
+        Ok(triggers)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Filter {

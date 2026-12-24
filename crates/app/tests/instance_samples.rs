@@ -118,3 +118,42 @@ fn instance_samples_reject_display_keys_wrong_units_and_unbound_events() {
         assert!(run.diagnostics.iter().any(|d| d.code == "run.p2_invalid"));
     }
 }
+
+#[test]
+fn coupled_buck_preview_binds_frozen_probe_names_at_commit_rate() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut project = ddea_project::read_project(
+        root.join("../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec"),
+    )
+    .unwrap();
+    project.document["probes"][0]["name"] = json!("Output A");
+    let snapshot = ddea_project::lock_project(&project).unwrap();
+    project.document["probes"][0]["name"] = json!("Output B");
+    let tmp = tempfile::tempdir_in(root).unwrap();
+    let mut writer = Recorder::new(tmp.path(), 1, 4).unwrap();
+    for i in 0..=2 {
+        let start = if i == 0 { 0 } else { (i - 1) * 100 + 1 };
+        let trace: Vec<_> = (start..=i * 100)
+            .map(|k| json!([k as f64 * 1e-7, 12. + k as f64 / 100., 1., 0.]))
+            .collect();
+        writer
+            .push(json!({
+                "s":i+1, "time":i as f64 * 100. * 1e-7, "microstep":0, "events":[],
+                "values":{"vout":12+i,"iL":1,"gate":0,"duty":0.5 - 0.01 * i as f64},
+                "units":{"vout":"V","iL":"A","gate":"1","duty":"1"},"trace":trace
+            }))
+            .unwrap();
+    }
+    writer.flush().unwrap();
+    let run =
+        ddea_app::load_live_run_prefix(tmp.path(), &snapshot, "coupled", "paused", Some(3), 2);
+    assert!(run.ok, "{:?}", run.diagnostics);
+    let probe = run.dataset.find_signal("p_vout").unwrap();
+    assert_eq!(probe.descriptor.name, "Output A");
+    assert_eq!(probe.samples.len(), 2);
+    assert_eq!(probe.samples[1].value, 13.);
+    let duty = run.dataset.find_signal("ctrl_pi/p_duty").unwrap();
+    assert_eq!(duty.samples.len(), 2);
+    assert_eq!(duty.samples[1].value, 0.49);
+    assert_eq!(run.dataset.find_signal("vout").unwrap().samples.len(), 101);
+}

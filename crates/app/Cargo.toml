@@ -7,6 +7,7 @@ edition = "2024"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "raw_value"] }
 ddea-project = { path = "../project" }
+ddea-control = { path = "../control" }
 ddea-record = { path = "../record" }
 anyhow = "1"
 

@@ -76,6 +76,34 @@ pub fn template_digest(doc: &Value) -> String {
     sha256(canonical_json(&without_view(doc.clone())).as_bytes())
 }
 
+// JSON.stringify(10.0) sends 10, but the record format distinguishes the two.
+// Recover only unchanged, exactly representable integral floats from the loaded
+// root. Never copy missing fields, changed parameters or edited array contents.
+fn restore_float_kinds(original: &Value, incoming: &mut Value) {
+    match (original, incoming) {
+        (Value::Object(a), Value::Object(b)) => {
+            for (key, value) in b {
+                if let Some(old) = a.get(key) {
+                    restore_float_kinds(old, value);
+                }
+            }
+        }
+        (Value::Array(a), Value::Array(b)) => {
+            for (old, value) in a.iter().zip(b) {
+                restore_float_kinds(old, value);
+            }
+        }
+        (Value::Number(old), Value::Number(value))
+            if old.is_f64()
+                && value.as_i64().is_some_and(|n| n.unsigned_abs() < (1 << 53))
+                && old.as_f64() == value.as_f64() =>
+        {
+            *value = old.clone();
+        }
+        _ => {}
+    }
+}
+
 fn canonical_dir(path: &Path) -> Result<PathBuf> {
     let abs = absolute(path)?;
     Ok(abs.canonicalize().unwrap_or(abs))
@@ -359,6 +387,22 @@ fn compute_native_cache_key(
 }
 
 impl ProjectOps {
+    pub fn restore_editor_numbers(&self, kind: &str, payload: &mut Value) {
+        let (path_key, doc_key) = match kind {
+            "job.run" => ("sourcePath", "frozenDocument"),
+            "project.save" | "project.validateTree" | "project.checkExternalDiff" => {
+                ("path", "document")
+            }
+            _ => return,
+        };
+        if let (Some(root), Some(doc)) = (&self.root_path, &self.root_document)
+            && payload[path_key].as_str().map(Path::new) == Some(root.as_path())
+            && let Some(input) = payload.get_mut(doc_key)
+        {
+            restore_float_kinds(doc, input);
+        }
+    }
+
     /// Open and inspect a `.ddec` or `.ddea` project in read-only native-trust state.
     /// Returns `(project_loaded_payload, trust_status_payload, document_is_null)`.
     pub fn open_path(&mut self, path: &Path) -> (Value, Value, bool) {
@@ -378,7 +422,7 @@ impl ProjectOps {
         self.root_document = if doc_null {
             None
         } else if report.redirected_from_entry {
-            read_json(&report.root_path).ok()
+            report.root_document.clone()
         } else {
             Some(report.document.clone())
         };
@@ -390,6 +434,7 @@ impl ProjectOps {
         let loaded = json!({
             "sourcePath": report.source_path,
             "document": report.document,
+            "rootDocument": report.root_document,
             "tree": report.tree,
             "probeTree": report.probe_tree,
             "normalizedPlan": report.normalized_plan,
@@ -529,7 +574,10 @@ impl ProjectOps {
         let eff_path = path
             .map(|p| absolute(p).unwrap_or_else(|_| p.to_path_buf()))
             .or_else(|| self.entry_path.clone());
-        self.current_document = Some(document.clone());
+        // Keep the alias paired with entry_path when validating the editable root.
+        if !self.redirected_from_entry || eff_path == self.entry_path {
+            self.current_document = Some(document.clone());
+        }
         if document.get("experimentRoot").is_none() {
             if eff_path.as_ref() == self.root_path.as_ref() || !self.redirected_from_entry {
                 self.root_document = Some(document.clone());
@@ -619,7 +667,7 @@ impl ProjectOps {
         let mut report = diff_composite_project(&self.known_digests, &root_path, doc);
 
         // If opened via an experimentRoot alias, also detect external changes to the alias file itself.
-        if is_alias_context
+        if self.redirected_from_entry
             && let (Some(ep), Some(known_entry)) = (&self.entry_path, &self.entry_digest)
             && ep.is_file()
             && let Ok(disk_entry) = read_json(ep)
@@ -785,10 +833,9 @@ impl ProjectOps {
             ));
             return self.trust.to_status_payload();
         }
-        let (Some(entry_or_root), Some(doc)) = (
-            self.entry_path.as_ref().or(self.root_path.as_ref()),
-            self.current_document.as_ref(),
-        ) else {
+        let (Some(entry_or_root), Some(doc)) =
+            (self.root_path.as_ref(), self.root_document.as_ref())
+        else {
             self.trust.revoke("No project is open");
             return self.trust.to_status_payload();
         };
@@ -1041,6 +1088,14 @@ mod tests {
         let p = dir.join("buck.ddec");
         fs::write(&p, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
         p
+    }
+
+    #[test]
+    fn webview_round_trip_preserves_integral_floats_without_undoing_edits() {
+        let original = json!({"gains": [10.0, 1.0, 2, 3.5], "dropped": true});
+        let mut input = json!({"gains": [10, 4, 2, 3], "added": 7});
+        restore_float_kinds(&original, &mut input);
+        assert_eq!(input, json!({"gains": [10.0, 4, 2, 3], "added": 7}));
     }
 
     #[test]
@@ -1449,6 +1504,7 @@ mod tests {
         let (loaded, _, doc_null) = ops.open_path(&alias_path);
         assert!(!doc_null);
         assert_eq!(loaded["document"]["projectId"], "buck-control-entry");
+        assert_eq!(loaded["rootDocument"]["projectId"], "buck-coupled");
         let orig_root_digest = ops.known_digests[""].clone();
 
         // Saving the alias (even viewOnly=false) must NOT overwrite known_digests[""].

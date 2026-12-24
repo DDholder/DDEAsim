@@ -1,9 +1,11 @@
 //! G1 Buck workload: one isolated run, committed at PWM period boundaries.
 
+pub mod continuous;
+
 use std::path::Path;
 
 use anyhow::{Context, Error, Result, bail, ensure};
-use ddea_control::{ControlOutput, Controller};
+use ddea_control::{ControlOutput, Controller, PiConfig};
 use ddea_kernel::{
     DeviceKind, Gates, Kind, Network, SwitchOptions, Transient, network_from_snapshot,
 };
@@ -128,7 +130,12 @@ impl BuckRun {
     pub fn start_variant(stored: &Value, root: &Path, variant: Variant) -> Result<(Self, Value)> {
         // Never trust the parent process's authorization or its source bytes.
         let snapshot = ddea_project::verify_snapshot(stored, root)?;
-        ddea_record::authorize_builtin(&snapshot)?;
+        let coupled = if snapshot["model"].get("templates").is_some() {
+            Some(ddea_record::authorize_coupled_buck(&snapshot)?)
+        } else {
+            ddea_record::authorize_builtin(&snapshot)?;
+            None
+        };
         let net = network_from_snapshot(&snapshot, root)?;
         let model = &snapshot["model"];
         check_profile(model, &net)?;
@@ -136,13 +143,26 @@ impl BuckRun {
             .as_str()
             .context("Missing G1 mode")?;
         let plant = Transient::new(net, variant.solver_options())?;
+        let mut info = json!({"steps": COMMITS, "workload": "buck-g1", "mode": mode});
+        let rejected = matches!(variant, Variant::UncachedWithRejections);
         let controller = match mode {
             "open" => None,
+            "pi" if let Some(pi) = coupled => {
+                let config = PiConfig {
+                    kp: pi.kp,
+                    ki: pi.ki,
+                    bias: pi.bias,
+                    lower: 0.05,
+                    upper: 0.95,
+                };
+                info["pi"] = json!({"kp": pi.kp, "ki": pi.ki, "bias": pi.bias});
+                Some(Controller::with_pi(config, rejected).map_err(Error::msg)?)
+            }
             "pi" | "hardware" | "native" | "native-hardware" => Some(
                 Controller::new(
                     matches!(mode, "hardware" | "native-hardware"),
                     matches!(mode, "native" | "native-hardware"),
-                    matches!(variant, Variant::UncachedWithRejections),
+                    rejected,
                     0,
                 )
                 .map_err(Error::msg)?,
@@ -168,10 +188,7 @@ impl BuckRun {
             current: 0.0,
             square_sum: 0.0,
         };
-        Ok((
-            run,
-            json!({"steps": COMMITS, "workload": "buck-g1", "mode": mode}),
-        ))
+        Ok((run, info))
     }
 
     fn sample(&mut self, events: &mut Vec<Value>) -> Result<Value> {

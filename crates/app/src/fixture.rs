@@ -1,6 +1,8 @@
 use super::*;
 use std::collections::BTreeSet;
 
+mod llc;
+
 pub(crate) fn project_error(e: anyhow::Error) -> Diagnostic {
     if let Some(ds) = e.downcast_ref::<ddea_project::Diagnostics>() {
         let mut items =
@@ -213,6 +215,9 @@ fn schema_version(doc: &Value) -> Result<()> {
 fn decode_fixture(mut doc: Value) -> Result<WaveformDataset> {
     if !doc.is_object() {
         return Err(invalid("field.object", ""));
+    }
+    if doc["schema"] == "ddea.llc/1" {
+        return llc::decode(&doc);
     }
     let mut issues = Issues::default();
     issues.check(schema_version(&doc));

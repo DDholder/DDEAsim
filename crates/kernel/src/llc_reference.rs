@@ -5,14 +5,22 @@ use std::f64::consts::TAU;
 pub struct Reference {
     pub gain: f64,
     pub phase_deg: f64,
+    pub high: Probe,
+    pub low: Probe,
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Probe {
     pub vds: f64,
+    pub current: f64,
     pub charge: f64,
+    pub required: f64,
     pub clamp: f64,
 }
 
 const CR: f64 = 100e-9;
 const Q_BUS: f64 = 185e-9;
-const MAX_STEP: f64 = 0.5e-9;
+pub const MAX_STEP: f64 = 0.5e-9;
 
 // q(v) = Qoss(v) + Qoss(100) - Qoss(100-v) + Cstray*v. Integrate q,
 // not v, to conserve charge across the two changes of differential C.
@@ -52,22 +60,41 @@ pub fn simulate(hz: f64, load: f64, dead: f64, cycles: usize) -> Reference {
 fn integrate(hz: f64, load: f64, dead: f64, cycles: usize, max_step: f64) -> Reference {
     let half = 0.5 / hz;
     assert!(cycles > 0 && load > 0.0 && half.is_finite() && dead >= 0.0 && dead < half);
+    integrate_windows(
+        load,
+        &vec![[dead, half - dead, dead, half - dead]; cycles],
+        max_step,
+    )
+}
+
+/// Last cycle from zero energy, using four interval lengths (seconds) per
+/// cycle: both off, high, both off, low. Only for the synthetic V08 fixture.
+/// Inputs must be finite, with positive load, drive spans and step size.
+pub fn simulate_windows(load: f64, windows: &[[f64; 4]]) -> Reference {
+    integrate_windows(load, windows, MAX_STEP)
+}
+
+fn integrate_windows(load: f64, windows: &[[f64; 4]], max_step: f64) -> Reference {
+    assert!(!windows.is_empty() && load.is_finite() && load > 0.);
     let primary_r = 4.0 * load;
     let mut x = [0.0; 4];
-    let (mut vds, mut charge, mut clamp) = (0.0, 0.0, 0.0);
+    let mut probes = [Probe::default(); 2];
     let (mut sr, mut si, mut pr, mut pi) = (0.0, 0.0, 0.0, 0.0);
 
     // Subdivide each interval separately so no RK stage straddles a gate edge.
-    for cycle in 0..cycles {
-        let last = cycle + 1 == cycles;
-        for (start, span, gate) in [
-            (0.0, dead, None),
-            (dead, half - dead, Some(100.0)),
-            (half, dead, None),
-            (half + dead, half - dead, Some(0.0)),
-        ] {
-            let rising = last && start == 0.0 && gate.is_none();
+    for (cycle, spans) in windows.iter().enumerate() {
+        assert!(spans.iter().all(|s| s.is_finite() && *s >= 0.) && spans[1] > 0. && spans[3] > 0.);
+        let last = cycle + 1 == windows.len();
+        let hz = spans.iter().sum::<f64>().recip();
+        let mut start = 0.;
+        for (j, &span) in spans.iter().enumerate() {
+            let gate = [None, Some(100.), None, Some(0.)][j];
+            let measuring = last && gate.is_none();
+            // Signed distance in charge to the incoming rail, before projection.
+            let remaining = |q: f64| if j == 0 { Q_BUS - q } else { q };
+            let required = remaining(x[3]);
             let vcr_start = x[1];
+            let mut clamp = 0.;
             let n = ((span / max_step).ceil() as usize).max(1);
             let h = span / n as f64;
             for i in 0..=n {
@@ -86,32 +113,39 @@ fn integrate(hz: f64, load: f64, dead: f64, cycles: usize, max_step: f64) -> Ref
                     break;
                 }
                 let mut next = rk4(x, h, primary_r, gate);
-                if rising {
+                if measuring {
                     // Use the unprojected increment for a fractional rail hit.
                     // Losing contact resets the *continuous* pre-turn-on dwell.
-                    if next[3] < Q_BUS {
+                    let (before, after) = (remaining(x[3]), remaining(next[3]));
+                    if after > 0. {
                         clamp = 0.0;
-                    } else if x[3] == Q_BUS {
+                    } else if before == 0. {
                         clamp += h;
                     } else {
-                        clamp = h * (next[3] - Q_BUS) / (next[3] - x[3]);
+                        clamp = h * (-after) / (before - after);
                     }
                 }
                 next[3] = next[3].clamp(0.0, Q_BUS); // body diodes discard excess q
                 x = next;
             }
-            if rising {
-                vds = 100.0 - sw(x[3]);
-                charge = CR * (vcr_start - x[1]); // integral of -ir, even while clamped
+            if measuring {
+                let sign = if j == 0 { -1. } else { 1. };
+                probes[j / 2] = Probe {
+                    vds: if j == 0 { 100. - sw(x[3]) } else { sw(x[3]) },
+                    current: sign * x[0],
+                    charge: sign * CR * (x[1] - vcr_start),
+                    required,
+                    clamp,
+                };
             }
+            start += span;
         }
     }
     Reference {
         gain: pr.hypot(pi) / sr.hypot(si),
         phase_deg: (pi * sr - pr * si).atan2(pr * sr + pi * si).to_degrees(),
-        vds,
-        charge,
-        clamp,
+        high: probes[0],
+        low: probes[1],
     }
 }
 
@@ -146,18 +180,20 @@ fn zvs_boundary_is_stable_under_step_halving() {
             (a.phase_deg + im.atan2(re).to_degrees()).abs() < 1e-4,
             "{a:?}"
         );
-        assert!((a.vds - b.vds).abs() < 1e-4);
-        assert!((a.charge - b.charge).abs() < 1e-12);
-        assert!((a.clamp - b.clamp).abs() < 1e-12);
-        assert_eq!(a.vds == 0.0, zvs, "{a:?}");
-        assert_eq!(a.clamp > 0.0, zvs, "{a:?}");
-        assert!((181e-9..183e-9).contains(&a.charge));
+        for (a, b) in [(a.high, b.high), (a.low, b.low)] {
+            assert!((a.vds - b.vds).abs() < 1e-4);
+            assert!((a.charge - b.charge).abs() < 1e-12);
+            assert!((a.clamp - b.clamp).abs() < 1e-12);
+            assert_eq!(a.vds == 0.0, zvs, "{a:?}");
+            assert_eq!(a.clamp > 0.0, zvs, "{a:?}");
+            assert!((181e-9..183e-9).contains(&a.charge));
+        }
     }
 }
 
 #[test]
 fn rail_contact_can_end_before_turn_on() {
-    let a = simulate(90e3, 5.0, 500e-9, 12);
+    let a = simulate(90e3, 5.0, 500e-9, 12).high;
     // Current reverses after contact: even excess net charge cannot prove ZVS.
     assert!(a.charge > Q_BUS);
     assert!((14.0..15.0).contains(&a.vds));

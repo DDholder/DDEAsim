@@ -99,6 +99,38 @@ fn initial_boundary_and_first_period_respect_controller_timing() -> Result<()> {
 }
 
 #[test]
+fn coupled_pi_uses_each_effective_gain_in_the_actual_closed_loop() -> Result<()> {
+    use ddea_project::{prepare_input, read_project};
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec");
+    let trajectory = |kp: f64, ki: f64, bias: f64| -> Result<Vec<f64>> {
+        let mut project = read_project(&path)?;
+        project.document["instances"][0]["overrides"] = json!({"kp":kp,"ki":ki,"bias":0.25});
+        project.document["pathOverrides"] = json!([{"path":"ctrl_pi","overrides":{"bias":bias}}]);
+        let (dir, snapshot) = prepare_input(&project)?;
+        let (mut run, info) = BuckRun::start(&snapshot, &dir)?;
+        assert_eq!(info["pi"], json!({"kp":kp,"ki":ki,"bias":bias}));
+        let mut integral = 0.;
+        let mut voltages = Vec::new();
+        for _ in 0..80 {
+            let frame = run.step()?;
+            let measured = frame["values"]["vout"].as_f64().unwrap();
+            let error = 12. - measured;
+            integral += ki * 1e-5 * error;
+            let expected = bias + kp * error + integral;
+            assert!((frame["values"]["duty"].as_f64().unwrap() - expected).abs() < 1e-12);
+            voltages.push(measured);
+        }
+        Ok(voltages)
+    };
+    let base = trajectory(0.01, 10., 0.5)?;
+    assert_ne!(base, trajectory(0.03, 10., 0.5)?);
+    assert_ne!(base, trajectory(0.01, 90., 0.5)?);
+    assert_ne!(base, trajectory(0.01, 10., 0.52)?);
+    Ok(())
+}
+
+#[test]
 #[cfg(feature = "variants")]
 #[cfg_attr(
     debug_assertions,

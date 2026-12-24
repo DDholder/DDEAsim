@@ -1,0 +1,285 @@
+"""Windows x64 G2 software gate. Run after building the Web workbench.
+
+All modified inputs are private copies. No installed editor, saved trust grant,
+external firmware, or hardware data is assumed. A failed gate keeps its evidence.
+"""
+
+import argparse
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from verify_rust import ROOT, TESTS, UI, check, frames
+
+
+BIN = ROOT / "target/release"
+CLI = BIN / "ddea.exe"
+DIFF = BIN / "ddea_diff.exe"
+HOST = BIN / "desktop_host.exe"
+BUCK = TESTS / "app/fixtures/a3/v06_buck_coupled"
+
+
+def write(path, value):
+    path.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+
+
+def read(path):
+    return json.loads(path.read_bytes())
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def copy_case(source, destination):
+    shutil.copytree(source, destination, ignore=shutil.ignore_patterns(".ddea_runs"))
+
+
+class Gate:
+    def __init__(self, work):
+        self.work = work
+        self.report = {"ok": False, "scope": "Windows x64 software only", "hardware": "unverified",
+                       "commands": [], "evidence": str(work)}
+
+    def command(self, *args, expected=0, env=None):
+        cmd = subprocess.list2cmdline(args)
+        print(">", cmd, flush=True)
+        commands = self.report["commands"]
+        prefix = f"{len(commands) + 1:02d}"
+        entry = {"command": cmd, "expected": expected, "stdout": prefix + ".out", "stderr": prefix + ".err"}
+        commands.append(entry)
+        with (self.work / entry["stdout"]).open("wb") as out, (self.work / entry["stderr"]).open("wb") as err:
+            p = subprocess.run(args, cwd=ROOT, env=dict(env or os.environ, PYTHONUTF8="1"),
+                               stdout=out, stderr=err, timeout=1800)
+        entry["exit"] = p.returncode
+        check(p.returncode == expected, f"exit {p.returncode}: {cmd}; see {self.work / prefix}.out / .err")
+        return self.work / entry["stdout"]
+
+    def invoke(self, *args):
+        return read(self.command(*args))
+
+    def negative_cases(self):
+        case = self.work / "negative"
+        copy_case(BUCK, case)
+        root = case / "buck_coupled.ddec"
+        child = case / "buck_pi.ddea"
+        failures = {}
+        for code in ("reference.cycle", "connection.port", "connection.unit", "trust.denied"):
+            doc = read(BUCK / child.name)
+            if code == "reference.cycle":
+                doc["instances"] = [dict(instanceId="nested", targetProjectId="buck-coupled",
+                                         relativePath=root.name, interfaceVersion="1.0")]
+            elif code == "connection.port":
+                doc["ports"].pop()  # remove PI duty output, leave the parent's connection
+            elif code == "connection.unit":
+                doc["ports"][0]["unit"] = "A"
+            else:
+                doc["components"][0]["type"] = "UnknownController"
+            write(child, doc)
+            denied = code == "trust.denied"
+            output = self.work / "denied-run"
+            command = ("run", root, "--out", output) if denied else ("validate", root)
+            log = self.command(CLI, *command, expected=5 if denied else 2)
+            result = json.loads(log.read_bytes() or log.with_suffix(".err").read_bytes())
+            check(not output.exists() and any(d["code"] == code and d["pointer"] for d in result["diagnostics"]),
+                  f"missing {code} rejection: {result}")
+            failures[code] = result["diagnostics"]
+        return failures
+
+    def siblings(self):
+        case = self.work / "siblings"
+        copy_case(TESTS / "platform/p3", case)
+        template = case / "block.ddea"
+        before = digest(template)
+        out = self.work / "accumulator"
+        run = self.invoke(CLI, "run", case / "entry.ddea", "--out", out)
+        data = [f["values"] for f in frames(out)]
+        check(run["S"] == run["D"] == 4 and not run["simulated"] and before == digest(template),
+              "sibling source or execution identity changed")
+        check(data == [{"left/out": x, "right/out": y} for x, y in [(3, 2), (9, 6), (6, 4), (6, 4)]],
+              "accumulator states were not isolated")
+        return {"templateSHA256": before, "samples": data, "digest": run["digest"]}
+
+    def buck(self, case, tag, pi):
+        baseline = None
+        paths = []
+        for side, ext in [("circuit", "ddec"), ("control", "ddea")]:
+            source = case / f"buck_{side}_entry.{ext}"
+            plan = self.invoke(CLI, "validate", source)
+            check(plan["plan"]["instances"][1]["effective"]["parameters"] == pi, "PI override discarded")
+            out = self.work / f"{tag}-{side}"
+            run = self.invoke(CLI, "run", source, "--out", out)
+            check(run["executor"] == "worker" and run["simulated"] and run["mode"] == "pi"
+                  and run["S"] == run["D"] == 2001 and run["digest"] == plan["digest"] and run["pi"] == pi,
+                  f"incorrect L1 execution: {run}")
+            check(read(out / "manifest.json")["worker"]["pi"] == pi, "worker used a different PI")
+            if baseline:
+                check(plan["plan"] == baseline["plan"] and plan["digest"] == baseline["digest"],
+                      "entry plans diverged")
+            baseline = plan
+            paths.append(out)
+        a, b = paths
+        check((a / "events.jsonl").read_bytes() == (b / "events.jsonl").read_bytes(), "event log mismatch")
+        diff = self.invoke(DIFF, a, b, "--check-metrics", "--json")
+        counts = {x["signalId"]: x["comparedPoints"] for x in diff["waveformSummary"]}
+        check(diff["passed"] and diff["equivalent"] and diff["eventCount"]["baseline"] == 12001
+              and counts["p_vout"] == counts["ctrl_pi/p_duty"] == 2001 and counts["vout"] == 200001
+              and all(x["maxAbsError"] == 0 for x in diff["waveformSummary"]), "entry waveforms differ")
+        replay = self.invoke(CLI, "replay", b, "--out", self.work / f"{tag}-replay")
+        check(replay["match"] and replay["S"] == replay["D"] == 2001 and replay["pi"] == pi,
+              "frozen replay failed")
+        return {"digest": baseline["digest"], "pi": pi, "points": counts, "events": diff["eventCount"],
+                "maxAbsError": 0, "replay": replay, "signals": diff["metricsComparison"]["signals"]}
+
+    def v06(self):
+        case = self.work / "coupled"
+        copy_case(BUCK, case)
+        self.report["V06"] = dict(negative=self.negative_cases(), siblings=self.siblings(),
+                                  baseline=self.buck(case, "base", dict(kp=0.01, ki=10., bias=0.5)))
+
+    def v07(self, cases):
+        design = read(TESTS / "control/c3/buck.json")
+        del design["derivative"], design["prewarp_rad_s"]
+        design.update(kp=0.02, method="zoh", multirate={"window_s": 0.001, "rates": [
+            {"id": "pwm", "period_s": 1e-5}, {"id": "outer", "period_s": 2e-4}]})
+        source = self.work / "design.json"
+        write(source, design)
+        result = self.invoke(CLI, "tune", source)
+        pi = result["l1_pi"]
+        check(math.isclose(pi["kp"], 0.0199, abs_tol=1e-14) and math.isclose(pi["ki"], 10.) and pi["bias"] == .5,
+              "incorrect ZOH to integrate-first PI mapping")
+        rates = {r["id"]: r["ticks_ps"] for r in result["multirate"]["rates"]}
+        check(rates == {"pwm": list(range(0, 10**9, 10**7)), "outer": list(range(0, 10**9, 2 * 10**8))},
+              "wrong half-open clock schedule")
+        case = self.work / "coupled"
+        root = case / "buck_coupled.ddec"
+        project = read(root)
+        project["instances"][0]["overrides"] = pi
+        write(root, project)
+        tuned = self.buck(case, "tuned", pi)
+        check(tuned["digest"] != self.report["V06"]["baseline"]["digest"], "PI edit had no effect")
+        check(digest(case / "buck_pi.ddea") == digest(BUCK / "buck_pi.ddea"), "PI template was overwritten")
+        # Recompute the unsaturated ZOH command from actual L1 samples using
+        # output-before-update (not the solver's integrate-first convention).
+        integral = max_error = voltage_delta = 0.
+        calls = 0
+        for old, new in zip(frames(self.work / "base-circuit"), frames(self.work / "tuned-circuit"), strict=True):
+            v = new["values"]
+            voltage_delta = max(voltage_delta, abs(old["values"]["vout"] - v["vout"]))
+            if calls == v["calls"]:
+                continue
+            check(v["calls"] == calls + 1, "missing ISR call")
+            calls += 1
+            error = 12 - v["vout"]
+            duty = design["duty"] + design["kp"] * error + integral
+            check(0.05 < duty < 0.95, "L1 reached a nonlinear limit")
+            max_error = max(max_error, abs(v["duty"] - duty))
+            integral += design["ki"] * error / design["switching_hz"]
+        check(calls == 2000 and max_error < 1e-12 and voltage_delta > 1e-3, "L0 to L1 transfer failed")
+        self.report["V07"] = dict(tuned=tuned, triggers={k: len(v) for k, v in rates.items()}, calls=calls,
+                                  input=source.name, maxDutyError=max_error, maxVoltageChange=voltage_delta)
+        self.report["V07"]["cases"] = cases
+
+    def v08(self):
+        log = self.command(BIN / "ddea_llc.exe")
+        output = self.work / "llc.json"
+        shutil.copyfile(log, output)
+        result = read(output)
+        # The independent reader checks the complete grid, both gate sides,
+        # every error bound and all observed edges against actual loads.
+        audit = self.invoke(sys.executable, "-B", TESTS / "g2/llc/check.py", output)
+        for side in ("high", "low"):
+            verdicts = {p["fine"][side]["verdict"] for p in result["points"]}
+            check(verdicts == {"Established", "Critical", "Failed"}, f"missing {side} ZVS class")
+        smoke = self.work / "llc-scope.json"
+        self.command(HOST, "--smoke", "--ui-dir", UI, "--fixture", output, "--smoke-report", smoke)
+        view = read(smoke)
+        check(view["ok"] and view["scopeRendered"] and view["fixtureId"] == "llc_pfm_synthetic"
+              and view["signalCount"] == 10 and view["renderedVertexCount"] > 0
+              and view["rawSampleCount"] >= 10 * audit["waveform"], "LLC scope not rendered")
+        self.report["V08"] = dict(source=output.name, sha256=digest(output), **audit,
+                                  boundaries=result["boundaries"], scope=view)
+
+    def rust_tests(self, *args, env=None):
+        log = self.command("cargo", "test", "--release", "--locked", *args, env=env)
+        text = log.read_text(encoding="utf-8")
+        counts = re.findall(r"test result: ok\. (\d+) passed; 0 failed; (\d+) ignored", text)
+        check(counts, "no Rust test results")
+        passed, ignored = (sum(int(n) for n in part) for part in zip(*counts))
+        return passed, ignored, text
+
+    def run(self, cpp_cli):
+        # Desktop tests need a real worker. Cargo may relink the product bins
+        # with dev dependencies, so restore Release before recording identities.
+        build = ("cargo", "build", "--workspace", "--release", "--locked")
+        self.command(*build)
+        passed, ignored, text = self.rust_tests("--workspace", "--", "--show-output")
+        check(ignored == 1 and "cpp_round_trip ... ignored" in text, "unexpected ignored tests")
+        cases = [json.loads(line.removeprefix("V07 ")) for line in text.splitlines() if line.startswith("V07 {")]
+        required = {"first_order", "algebraic", "buck_pid", "tr_bdf2_rc_pi"}
+        check(required <= {c["case"] for c in cases} and
+              {c["method"] for c in cases if c["case"] == "buck_pi"} == {"zoh", "tustin"},
+              "missing V07 numerical evidence")
+        self.command(*build)
+        artifacts = [CLI, DIFF, HOST, BIN / "ddea_worker.exe", BIN / "ddea_llc.exe", BIN / "ddea_g1_firmware.dll",
+                     BIN / "g1_variants.exe", BIN / "app_snapshot_seed.exe"]
+        self.report["binaries"] = {p.name: digest(p) for p in artifacts}
+        self.v06()
+        self.v07(cases)
+        self.v08()
+        for suite in ("webview2_a3", "webview2_g2"):
+            log = self.command(sys.executable, "-B", ROOT / f"crates/desktop/tests/{suite}.py", "-v",
+                               env=dict(os.environ, DDEA_DESKTOP_HOST=str(HOST)))
+            text = log.with_suffix(".err").read_text(encoding="utf-8")
+            count = re.search(r"Ran ([1-9]\d*) tests? in", text)
+            check(count and text.strip().endswith("OK"), f"empty or skipped UI suite: {suite}")
+            self.report[suite] = int(count[1])
+        extra = ["--cpp-cli", cpp_cli] if cpp_cli else []
+        log = self.command(sys.executable, "-B", ROOT / "tools/verify_rust.py", *extra)
+        path = next(line.removeprefix("Evidence: ") for line in log.read_text(encoding="utf-8").splitlines()
+                    if line.startswith("Evidence: "))
+        report, = Path(path).glob("g1-*/report.json")
+        check(read(report)["ok"], "G1 did not pass")
+        self.report["G1"] = str(report)
+        if cpp_cli:
+            cross = report.parent / "cross-check.json"
+            check(len(read(cross)) == 5, "incomplete C++ mode comparison")
+            self.report["crossCheck"] = str(cross)
+            env = dict(os.environ, DDEA_CPP_RECORD=str(report.parent / "cpp-pi"))
+            extra_passed, skipped, text = self.rust_tests("-p", "ddea-record", "--test", "interop", "--", "--ignored", env=env)
+            check((extra_passed, skipped) == (1, 0) and "cpp_round_trip ... ok" in text, "missing C++ replay")
+            passed += extra_passed
+            ignored -= extra_passed
+        self.report["rust"] = {"passed": passed, "ignored": ignored}
+        for p in artifacts:
+            check(digest(p) == self.report["binaries"][p.name], f"binary changed during acceptance: {p}")
+        self.report["ok"] = True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--cpp-cli", type=Path, help="also check original G1 binaries and legacy records")
+    args = parser.parse_args()
+    base = ROOT / "target/acceptance"
+    base.mkdir(parents=True, exist_ok=True)
+    gate = Gate(Path(tempfile.mkdtemp(prefix="g2-", dir=base)))
+    print("Evidence:", gate.work, flush=True)
+    try:
+        gate.run(args.cpp_cli.resolve() if args.cpp_cli else None)
+    except Exception as error:
+        gate.report["failure"] = str(error)
+        raise
+    finally:
+        write(gate.work / "report.json", gate.report)
+    print("PASS: G2 software gate", gate.work)
+
+
+if __name__ == "__main__":
+    main()

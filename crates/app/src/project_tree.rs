@@ -6,8 +6,8 @@ use crate::{
 };
 use ddea_project::{
     AffectedConnection, ClockPlan, Effective, ExternalDiffReport, ProbeTreeNode, Project,
-    ResolvedTree, Snapshot, diff_project_tree, inspect_project_tree, lock_project, read_json,
-    read_project, resolve_project_tree,
+    ResolvedTree, Snapshot, diff_project_tree, inspect_project_tree, lock_project, prepare_input,
+    read_json, read_project, resolve_project_tree,
     tree::{Instance, InstancePlan, Probe},
 };
 use ddea_record::{Recorder, authorize_builtin};
@@ -39,6 +39,9 @@ pub struct CompositeProjectReport {
     pub root_path: PathBuf,
     pub redirected_from_entry: bool,
     pub document: Value,
+    /// The editable root from the same resolution as the plan, only for entry aliases.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub root_document: Option<Value>,
     pub tree: Option<CompositeTreeSummary>,
     pub probe_tree: Option<ProbeTreeNode>,
     pub normalized_plan: Option<InstancePlan>,
@@ -68,6 +71,9 @@ fn from_resolved(
         root_path: resolved.root_path,
         redirected_from_entry: resolved.redirected_from_entry,
         document,
+        root_document: resolved
+            .redirected_from_entry
+            .then(|| resolved.templates[""].clone()),
         tree: Some(tree),
         probe_tree: Some(resolved.plan.probe_tree.clone()),
         normalized_plan: Some(resolved.plan),
@@ -93,6 +99,7 @@ pub fn inspect_composite_project(path: &Path) -> CompositeProjectReport {
                 root_path: path.to_path_buf(),
                 redirected_from_entry: false,
                 document: Value::Null,
+                root_document: None,
                 tree: None,
                 probe_tree: None,
                 normalized_plan: None,
@@ -111,6 +118,7 @@ pub fn inspect_composite_project(path: &Path) -> CompositeProjectReport {
             root_path: path.to_path_buf(),
             redirected_from_entry: false,
             document: doc,
+            root_document: None,
             tree: None,
             probe_tree: None,
             normalized_plan: None,
@@ -145,6 +153,7 @@ pub fn validate_composite_document(
             root_path: fallback,
             redirected_from_entry: false,
             document: document.clone(),
+            root_document: None,
             tree: None,
             probe_tree: None,
             normalized_plan: None,
@@ -283,85 +292,44 @@ pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
         .ok_or_else(|| unsupported_topology("Missing experiment.workload.kind"))?;
 
     match workload_kind {
-        "buck-g1" => {
-            // Find the circuit document containing the Buck power stage (root or child circuit).
-            let buck_inst = resolved
-                .plan
-                .instances
-                .iter()
-                .find(|inst| {
-                    inst.kind == "circuit"
-                        && resolved.templates[&inst.source]["components"]
-                            .as_array()
-                            .is_some_and(|c| {
-                                c.iter().any(|x| x["id"] == "Q1" && x["type"] == "Switch")
-                            })
-                })
-                .ok_or_else(|| {
-                    unsupported_topology("No Buck circuit power stage found in composite")
-                })?;
-
-            let mut model = resolved.templates[&buck_inst.source].clone();
-            strip_composite_fields(&mut model);
-            check_buck_profile_shape(&model)?;
-
-            // Ensure experiment comes from the experiment root and has only built-in fields.
-            let mut experiment = root_doc["experiment"].clone();
-            if let Some(obj) = experiment.as_object_mut() {
-                obj.remove("view");
+        "buck-g1" | "instance-samples" => {
+            // The editor plan is for inspection only. Freeze and authorize the complete
+            // executable graph exactly as the CLI does, never just its power stage.
+            let workload_kind = workload_kind.to_owned();
+            let buck = workload_kind == "buck-g1";
+            if buck {
+                check_buck_profile_shape(root_doc)?;
             }
-            model["experiment"] = experiment;
-
-            // Prefix relative resource paths if the circuit template lives in a subdirectory.
-            if let Some((subdir, _)) = buck_inst.source.rsplit_once('/') {
-                if let Some(res_arr) = model["resources"].as_array_mut() {
-                    for r in res_arr.iter_mut() {
-                        if let Some(rel) = r["relativePath"].as_str() {
-                            r["relativePath"] = json!(format!("{subdir}/{rel}"));
-                        }
-                    }
-                }
-                if let Some(comps) = model["components"].as_array_mut() {
-                    for c in comps.iter_mut() {
-                        if let Some(m) = c["model"].as_str() {
-                            c["model"] = json!(format!("{subdir}/{m}"));
-                        }
-                    }
+            let (base, snapshot) = prepare_input(project).map_err(project_error)?;
+            // Resolution and freezing can observe different disk revisions. Compare
+            // all model fields (not view data) before pairing a plan with a snapshot.
+            let mut templates = resolved.templates;
+            for doc in templates.values_mut() {
+                if let Some(fields) = doc.as_object_mut() {
+                    fields.remove("view");
                 }
             }
-
-            // Validate any PI controller instances present in the composite don't introduce unsupported blocks.
-            for inst in &resolved.plan.instances {
-                if inst.kind == "control" {
-                    let cdoc = &resolved.templates[&inst.source];
-                    for comp in cdoc["components"].as_array().into_iter().flatten() {
-                        if comp["type"] != "PI" {
-                            return Err(unsupported_topology(format!(
-                                "Unsupported control component '{}' in Buck-G1 composite",
-                                comp["type"]
-                            )));
-                        }
-                    }
-                }
+            let mut inspected = templates.remove("").expect("resolved root");
+            if !templates.is_empty() {
+                inspected["templates"] = Value::Object(templates.into_iter().collect());
             }
-
-            // Ensure canonical circuit filename for lock_project / authorize_builtin.
-            let canonical_source = root_dir.join("buck_lowered.ddec");
-            let standalone = Project {
-                source: canonical_source,
-                document: model,
-            };
-            let snapshot = lock_project(&standalone).map_err(project_error)?;
+            if base != root_dir || inspected != snapshot["model"] {
+                return Err(unsupported_topology("Project changed during preparation"));
+            }
             authorize_builtin(&snapshot).map_err(project_error)?;
-            let worker_payload = json!({
-                "format": "ddea.buck-start/1",
-                "snapshot": snapshot,
-                "projectRoot": portable(&root_dir),
-            });
+            let format = if buck {
+                "ddea.buck-start/1"
+            } else {
+                "ddea.instance-start/1"
+            };
+            let mut worker_payload = json!({"format": format, "snapshot": snapshot});
+            if buck {
+                worker_payload["projectRoot"] = json!(portable(&root_dir));
+            }
 
             Ok(LoweredRunPayload {
-                format: "ddea.buck-start/1".into(),
-                workload_kind: "buck-g1".into(),
+                format: format.into(),
+                workload_kind,
                 project_root: root_dir,
                 snapshot,
                 worker_payload,
@@ -602,108 +570,78 @@ mod tests {
     }
 
     #[test]
-    fn lower_composite_run_rejects_cblock_and_lowers_dual_entry_identically() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let tmp = tempfile::tempdir_in(root).unwrap();
+    fn buck_freezes_the_cli_snapshot_and_never_discards_the_controller() {
+        let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/app/fixtures/a3/v06_buck_coupled");
+        let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
+        for name in [
+            "buck-model.json",
+            "buck_pi.ddea",
+            "buck_coupled.ddec",
+            "buck_circuit_entry.ddec",
+            "buck_control_entry.ddea",
+        ] {
+            fs::copy(fixture.join(name), dir.join(name)).unwrap();
+        }
+        let mut root = read_project(dir.join("buck_coupled.ddec")).unwrap();
+        let cli = ddea_project::prepare_entry(&root.source).unwrap();
+        for name in ["buck_circuit_entry.ddec", "buck_control_entry.ddea"] {
+            let run = lower_composite_run(&read_project(dir.join(name)).unwrap()).unwrap();
+            assert_eq!(run.project_root, cli.0);
+            assert_eq!(run.snapshot, cli.1);
+            assert_eq!(run.worker_payload["snapshot"], cli.1);
+            assert!(run.snapshot["model"]["templates"]["buck_pi.ddea"].is_object());
+        }
+        root.document["instances"][0]["overrides"]["kp"] = json!(0.0199);
+        let edited = lower_composite_run(&root).unwrap();
+        assert_eq!(
+            edited.snapshot["model"]["instances"][0]["overrides"]["kp"],
+            0.0199
+        );
+        assert_ne!(edited.snapshot["digest"], cli.1["digest"]);
+        assert_eq!(ddea_project::prepare_entry(&root.source).unwrap(), cli);
 
-        fs::copy(
-            root.join("../../tests/platform/fixtures/buck-model.json"),
-            dir.join("buck-model.json"),
-        )
-        .unwrap();
-
-        let pi_doc = json!({
-            "schemaVersion": "1.0",
-            "interfaceVersion": "1.0",
-            "projectId": "buck-pi",
-            "kind": "control",
-            "clocks": [{"clockId": "sample", "period": 1e-5}],
-            "parameters": [
-                {"parameterId": "kp", "default": 0.01, "min": 0.0, "max": 1.0, "unit": "1"},
-                {"parameterId": "ki", "default": 10.0, "min": 0.0, "max": 100.0, "unit": "1"}
-            ],
-            "ports": [
-                {"portId": "vout", "name": "Vout", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample"},
-                {"portId": "duty", "name": "Duty", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample", "directInputs": ["vout"]}
-            ],
-            "components": [{"id": "PI1", "type": "PI", "kp": 0.01, "ki": 10.0}]
-        });
-        fs::write(dir.join("buck_pi.ddea"), pi_doc.to_string()).unwrap();
-
-        let coupled = json!({
-            "schemaVersion": "1.0",
-            "interfaceVersion": "1.0",
-            "projectId": "buck-coupled",
-            "kind": "circuit",
-            "clocks": [{"clockId": "sample", "period": 1e-5}],
-            "ports": [
-                {"portId": "duty", "name": "Duty", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample"},
-                {"portId": "vout", "name": "Vout", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample", "directInputs": []}
-            ],
-            "instances": [
-                {"instanceId": "ctrl_pi", "targetProjectId": "buck-pi", "relativePath": "buck_pi.ddea", "interfaceVersion": "1.0", "overrides": {"kp": 0.01, "ki": 10.0}}
-            ],
-            "connections": [
-                {"from": {"instanceId": "self", "portId": "vout"}, "to": {"instanceId": "ctrl_pi", "portId": "vout"}},
-                {"from": {"instanceId": "ctrl_pi", "portId": "duty"}, "to": {"instanceId": "self", "portId": "duty"}}
-            ],
-            "components": [
-                {"id": "Vin", "type": "Voltage", "p": "in", "n": "0", "value": 24},
-                {"id": "Q1", "type": "Switch", "p": "in", "n": "sw", "model": "buck-model.json", "drive": "duty"},
-                {"id": "D1", "type": "Diode", "p": "0", "n": "sw", "model": "buck-model.json"},
-                {"id": "L1", "type": "L", "p": "sw", "n": "out", "value": 0.0001, "initialCurrent": 1},
-                {"id": "C1", "type": "C", "p": "out", "n": "0", "value": 0.00022, "initialVoltage": 12},
-                {"id": "load", "type": "R", "p": "out", "n": "0", "value": 12}
-            ],
-            "resources": [{"relativePath": "buck-model.json"}],
-            "experiment": {
-                "endTime": 0.02,
-                "switchFrequency": 100000,
-                "workload": {"kind": "buck-g1", "mode": "pi"},
-                "step": {"time": 0.005, "component": "load", "value": 6}
-            }
-        });
-        fs::write(dir.join("buck_coupled.ddec"), coupled.to_string()).unwrap();
-
-        let ctrl_entry = json!({
-            "schemaVersion": "1.0",
-            "interfaceVersion": "1.0",
-            "projectId": "buck-control-entry",
-            "kind": "control",
-            "ports": [],
-            "experimentRoot": {
-                "targetProjectId": "buck-coupled",
-                "relativePath": "buck_coupled.ddec",
-                "interfaceVersion": "1.0"
-            }
-        });
-        fs::write(dir.join("buck_control_entry.ddea"), ctrl_entry.to_string()).unwrap();
-
-        let from_circuit = lower_composite_run(&Project {
-            source: dir.join("buck_coupled.ddec"),
-            document: coupled.clone(),
-        })
-        .unwrap();
-        let from_control = lower_composite_run(&Project {
-            source: dir.join("buck_control_entry.ddea"),
-            document: ctrl_entry,
-        })
-        .unwrap();
-        assert_eq!(from_circuit.worker_payload, from_control.worker_payload);
-        assert_eq!(from_circuit.plan, from_control.plan);
-        assert_eq!(from_circuit.format, "ddea.buck-start/1");
-
-        // CBlock rejection
-        let mut cblock_ctrl = pi_doc.clone();
+        let mut cblock_ctrl = read_json(dir.join("buck_pi.ddea")).unwrap();
         cblock_ctrl["components"] = json!([{"id": "CB1", "type": "CBlock"}]);
         fs::write(dir.join("buck_pi.ddea"), cblock_ctrl.to_string()).unwrap();
-        let err = lower_composite_run(&Project {
-            source: dir.join("buck_coupled.ddec"),
-            document: coupled,
-        })
-        .unwrap_err();
+        let err = lower_composite_run(&root).unwrap_err();
         assert_eq!(err.code, "execution.unsupported_topology");
+
+        // A valid graph with an unimplemented PI component must not run a default PI.
+        cblock_ctrl["components"][0] = json!({"id": "PI1", "type": "Gain"});
+        fs::write(dir.join("buck_pi.ddea"), cblock_ctrl.to_string()).unwrap();
+        assert!(validate_composite_document(Some(&root.source), &root.document).valid);
+        assert!(lower_composite_run(&root).is_err());
+    }
+
+    #[test]
+    fn sibling_instances_keep_cli_slots_overrides_and_resource_restrictions() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/platform/p3");
+        let (base, snapshot) = ddea_project::prepare_entry(dir.join("root.ddec")).unwrap();
+        for name in ["entry.ddea", "root.ddec"] {
+            let input = read_project(dir.join(name)).unwrap();
+            let run = lower_composite_run(&input).unwrap();
+            assert_eq!(run.project_root, base);
+            assert_eq!(run.plan.instances.len(), 3);
+            assert_eq!(
+                run.worker_payload,
+                json!({"format":"ddea.instance-start/1", "snapshot": snapshot})
+            );
+            for (inst, (path, gain)) in run.plan.instances[1..]
+                .iter()
+                .zip([("left", 3.), ("right", 2.)])
+            {
+                assert_eq!(inst.path, path);
+                assert_eq!(inst.effective.parameters["gain"], gain);
+            }
+        }
+        let mut invalid = read_project(dir.join("root.ddec")).unwrap();
+        invalid.document["resources"] = json!([{"relativePath": "block.ddea"}]);
+        assert_eq!(
+            lower_composite_run(&invalid).unwrap_err().code,
+            "trust.denied"
+        );
     }
 
     #[test]

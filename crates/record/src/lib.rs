@@ -10,7 +10,7 @@ use std::path::Path;
 
 pub use recorder::Recorder;
 pub use trust::authorize_builtin;
-pub use trust::profile::{InstanceSamples, Operation};
+pub use trust::profile::{InstanceSamples, Operation, authorize_coupled_buck};
 
 const FORMAT: &str = "ddea.p2/1";
 const BUCK_FRAMES: usize = 2001; // initial state plus 2000 periods
@@ -39,10 +39,21 @@ fn engine(buck: bool) -> &'static str {
 fn matches_worker(snapshot: &Value, info: &Value, count: u64) -> bool {
     let model = &snapshot["model"];
     let work = &model["experiment"]["workload"];
-    if authorize_builtin(snapshot).is_err()
-        || info["workload"] != work["kind"]
-        || info["steps"].as_u64() != Some(count)
-    {
+    if info["workload"] != work["kind"] || info["steps"].as_u64() != Some(count) {
+        return false;
+    }
+    if is_buck(snapshot) && model.get("templates").is_some() {
+        let Ok(compiled) = authorize_coupled_buck(snapshot) else {
+            return false;
+        };
+        let pi = &info["pi"];
+        if pi["kp"].as_f64() != Some(compiled.kp)
+            || pi["ki"].as_f64() != Some(compiled.ki)
+            || pi["bias"].as_f64() != Some(compiled.bias)
+        {
+            return false;
+        }
+    } else if authorize_builtin(snapshot).is_err() {
         return false;
     }
     match (model["kind"].as_str(), work["kind"].as_str()) {

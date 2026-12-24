@@ -31,6 +31,46 @@ export interface HostTuningCompileOutput {
   selectedNodeIds: string[];
 }
 
+export interface BuckPiInput {
+  kp: number;
+  ki: number;
+  method: 'zoh' | 'tustin';
+  prewarpRadS?: number;
+  windowS: number;
+}
+
+/** No PI input selects the fixed CLI reference case, not a PID-to-PI conversion. */
+export function buckDesign(pi?: BuckPiInput): Record<string, unknown> {
+  return {
+    format: 'ddea.buck-tuning/1',
+    vin_v: 24, l_h: 0.0001, c_f: 0.00022, load_ohm: 12, switching_hz: 100000,
+    duty: 0.5, limits: [0.05, 0.95],
+    omega_rad_s: [10, 100, 300, 1000, 3000, 6000, 10000, 30000, 100000],
+    reference_step_v: 0.2, periods: 100, ticks_per_period: 100,
+    ...(pi ? {
+      kp: pi.kp, ki: pi.ki, method: pi.method,
+      ...(pi.method === 'tustin' && pi.prewarpRadS !== undefined ? { prewarp_rad_s: pi.prewarpRadS } : {}),
+      multirate: {
+        window_s: pi.windowS,
+        rates: [{ id: 'pwm', period_s: 1e-5 }, { id: 'outer', period_s: 2e-4 }],
+      },
+    } : {
+      kp: 0.01, ki: 10, derivative: { kd: 1e-6, filter_rad_s: 20000 },
+      method: 'tustin', prewarp_rad_s: 1000,
+    }),
+  };
+}
+
+/** Rust serializes object keys in sorted order. Compare the entire echoed design
+ * so delayed replies and edits made after analysis cannot apply stale gains. */
+export function matchingL1Pi(design: Record<string, unknown>, result: TuningAnalyzeResult | null) {
+  if (!result?.ok || !result.l1Pi || !result.buckAnalysis || design.derivative) return null;
+  const canonical = (obj: unknown) => JSON.stringify(obj, (_, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map((key) => [key, v[key]])) : v);
+  return canonical(design) === canonical(result.buckAnalysis.design) ? result.l1Pi : null;
+}
+
 function buildLogGrid(minRadS: number, maxRadS: number, count: number): number[] {
   const n = Math.max(8, Math.min(400, Math.floor(count)));
   const lo = Math.log10(Math.max(1e-3, minRadS));
@@ -164,18 +204,25 @@ export function toHostTuningRequest(
       };
     }
     const comp = compById.get(node.id);
-    const nodeKp = (node as { kp?: unknown }).kp;
-    const rawGain =
-      typeof node.gain === 'number' && Number.isFinite(node.gain)
-        ? node.gain
-        : typeof nodeKp === 'number' && Number.isFinite(nodeKp)
-          ? nodeKp
-          : (node.kind === 'pi' || node.kind === 'pid') &&
-              typeof comp?.kp === 'number' &&
-              Number.isFinite(comp.kp)
-            ? comp.kp
-            : undefined;
-    const nodeGain = rawGain ?? 1;
+    // Only D belongs in the instantaneous graph. A strictly proper plant
+    // still depends on its input in dx/dt, not in the present output.
+    let nodeGain = node.gain ?? 1;
+    switch (comp?.type.toLowerCase()) {
+      case 'buckaverageplant':
+      case 'firstorderplant': nodeGain = 0; break;
+      case 'state_space':
+      case 'statespace': nodeGain = Number(comp.d ?? comp.D ?? 0); break;
+      case 'pi': nodeGain = Number(comp.kp ?? 0.01); break;
+      case 'pid': nodeGain = Number(comp.kp ?? 0.01) + Number(comp.kd ?? 0) * Number(comp.nFilter ?? 100); break;
+      case 'transferfn':
+      case 'transfer_fn': {
+        const num = Array.isArray(comp.num) ? comp.num.map(Number) : [1];
+        const den = Array.isArray(comp.den) ? comp.den.map(Number) : [0.001, 1];
+        const start = num.findIndex((v) => v !== 0);
+        nodeGain = start >= 0 && num.length - start === den.length ? num[start] / den[0] : 0;
+        break;
+      }
+    }
 
     const terms: Record<string, number> = {};
     const diSet = new Set(node.directInputs);
@@ -313,6 +360,13 @@ function computeMarginsLocal(points: BodePoint[]): StabilityMargins {
  * When `desktop_host.exe` is attached, `tuning.analyze` runs on Rust `crates/app/src/tuning.rs`.
  */
 export function computeLocalTuningFallback(req: HostTuningAnalyzeRequest): TuningAnalyzeResult {
+  if (req.buckDesign) {
+    return {
+      ok: false, continuous: null, discrete: null, discretePoles: [],
+      margins: { continuous: null, discrete: null }, multirate: null, algebraicLoop: null,
+      diagnostics: [{ code: 'tuning.host_required', message: 'C3 Buck analysis requires the desktop host.' }],
+    };
+  }
   const grid =
     req.omegaRadS && req.omegaRadS.length > 0 ? req.omegaRadS : buildLogGrid(1, 1e6, 121);
   const ts = req.ts ?? null;

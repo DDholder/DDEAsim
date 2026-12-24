@@ -1,7 +1,6 @@
-#[path = "support/llc_reference.rs"]
-mod reference;
 use Zvs::{Critical, Established, Failed, Unverified};
 use anyhow::{Context, Result};
+use ddea_kernel::llc_reference as reference;
 use ddea_kernel::{
     BridgeGate, ChargeCurve, LlcCycle, LlcModel, Zvs, pfm_edges, run_llc, run_llc_with_samples,
 };
@@ -13,9 +12,7 @@ fn close(label: &str, a: f64, b: f64, atol: f64) {
 fn compare(a: &LlcCycle, b: &reference::Reference) {
     close("gain", a.gain, b.gain, 3e-5);
     close("phase (deg)", a.phase_deg, b.phase_deg, 0.002);
-    for edge in [a.high, a.low] {
-        // In periodic steady state this symmetric fixture is invariant to a
-        // half-period shift and inversion. Check *both* incoming switches.
+    for (edge, b) in [(a.high, b.high), (a.low, b.low)] {
         close("pre-turn-on Vds", edge.vds, b.vds, 0.01);
         close("charge (C)", edge.available, b.charge, 5e-11);
         close("clamp (s)", edge.clamp, b.clamp, 2e-11);
@@ -71,9 +68,9 @@ fn scan() -> Result<()> {
                 a.verdict,
                 r.gain,
                 r.phase_deg,
-                r.vds,
-                r.charge * 1e9,
-                r.clamp * 1e9
+                r.high.vds,
+                r.high.charge * 1e9,
+                r.high.clamp * 1e9
             );
             let previous = run.cycles[N - 2];
             close("settled gain", y.gain, previous.gain, 1e-7);
@@ -90,10 +87,10 @@ fn scan() -> Result<()> {
             }
             coarse = Some(y);
             if ns == 145.1 {
-                assert!(a.vds > 0. && r.vds > 0. && a.clamp == 0.);
+                assert!(a.vds > 0. && r.high.vds > 0. && a.clamp == 0.);
             }
             if ns == 145.2 {
-                assert!(a.clamp > 0. && r.clamp > 0. && a.vds == 0.);
+                assert!(a.clamp > 0. && r.high.clamp > 0. && a.vds == 0.);
             }
             if ns == 500. {
                 assert!(
@@ -178,4 +175,60 @@ fn invalid_model_and_timing_are_not_soft_switching_evidence() {
     model.limits = None;
     model.bus = 101.;
     assert!(run_llc(&model, &table, 50e-9, 4).is_err());
+}
+
+#[test]
+fn external_edges_are_not_resynthesized_from_period_and_first_dead_time() -> Result<()> {
+    use ddea_kernel::run_llc_edges;
+    let model = LlcModel::synthetic();
+    let mut edges = pfm_edges(&[(100e3, 200e-9); 2])?;
+    let original = run_llc_edges(&model, &edges, 25e-9, 16, 1, |_| {})?;
+    // Same period and high turn-on. Delay only the low turn-on; controller
+    // versions need not increase when a period is reloaded unchanged.
+    for edge in &mut edges {
+        edge.version = 0;
+    }
+    edges[3].time += 150e-9;
+    let mut trace = vec![];
+    let delayed = run_llc_edges(&model, &edges, 25e-9, 16, 1, |s| trace.push(s))?;
+    assert_eq!(delayed.cycles[0].high, original.cycles[0].high);
+    assert_eq!(delayed.cycles[0].low.time, edges[3].time);
+    assert_ne!(
+        delayed.cycles[1].high.current,
+        original.cycles[1].high.current
+    );
+    let i = trace.partition_point(|s| s.time < edges[3].time);
+    assert_eq!(trace[i].gate, BridgeGate::Off);
+    assert_eq!(trace[i].switch_voltage, delayed.cycles[0].low.vds);
+    assert_eq!(trace[i + 1].gate, BridgeGate::Low);
+    Ok(())
+}
+
+#[test]
+fn malformed_or_suppressed_edges_are_rejected_before_emitting() -> Result<()> {
+    let model = LlcModel::synthetic();
+    let edges = pfm_edges(&[(100e3, 200e-9); 2])?;
+    let reject = |edges: &[_]| {
+        assert!(
+            ddea_kernel::run_llc_edges(&model, edges, 25e-9, 16, 1, |_| panic!(
+                "invalid schedule emitted samples"
+            ))
+            .is_err()
+        );
+    };
+    reject(&[]);
+    reject(&edges[..7]);
+    for i in 0..6 {
+        let mut bad = edges.clone();
+        match i {
+            0 => bad[4].time += 10e-9,
+            1 => bad[5].version += 1,
+            2 => bad[6].gate = BridgeGate::High,
+            3 => bad[7].time = bad[6].time,
+            4 => bad[7].dead_time_start = None,
+            _ => bad[7].cycle_end = f64::NAN,
+        }
+        reject(&bad);
+    }
+    Ok(())
 }

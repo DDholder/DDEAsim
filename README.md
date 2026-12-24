@@ -1,6 +1,6 @@
-# DDEAsim · G2 联调准备
+# DDEAsim · G2 桌面联调版
 
-当前工作区在 G1 Rust 基线 `2470dae` 上合入 N3、C3、P3、A3。[G2 交接清单](docs/G2-prep.md)列出各线提交、双入口示例、回归结果和 V06–V08 待验项。**合并完成不代表 G2 联合验收通过。**
+从电路或控制入口打开同一组合 Buck，在桌面完成 L0 整定并将 PI 参数应用到 L1 开关闭环；也可以运行变频半桥 LLC 扫描，在示波器查看实际装载的门极和开通前电压。见 [G2 示例与验收范围](docs/G2.md)及[合并历史](docs/G2-prep.md)。LLC 使用合成模型，不是样机校准结果。
 
 原生实现使用 Rust 2024 和 Cargo，不需要先构建或安装 C++ 版。`ui/` 使用 React / TypeScript 和 WebView2 协议。C 仍是固件边界；构建脚本只编译仓库内锁定的 G1 固件，不从工程读取可执行路径。
 
@@ -15,6 +15,22 @@ cargo build --release --workspace --locked
 ```
 
 只运行仿真、不构建桌面与分析工具：`cargo build --release --locked -p ddea-cli`。请一起保留同目录的 `ddea.exe`、`ddea_worker.exe` 和 `ddea_g1_firmware.dll`。只执行 `cargo run --bin ddea` 不会替你构建工作进程。若部署文件丢失，重新执行构建命令即可，不要混用不同构建的固件与工作进程。
+
+## 试用 G2 双编辑器与 LLC
+
+以下命令复制样例后再打开，避免编辑和保存改动仓库原件。将 `buck_control_entry.ddea` 换成 `buck_circuit_entry.ddec` 可从电路入口打开同一实验。控制入口的 **Tuning → Buck L0 Average + PI → Analyze Bode & Loops → Apply PI to L1** 将当前分析结果写到实例覆盖，再点运行。
+
+```powershell
+$bin = './target/release'
+$case = 'target/buck-' + [guid]::NewGuid().ToString('N')
+Copy-Item -Recurse tests/app/fixtures/a3/v06_buck_coupled $case
+& "$bin/desktop_host.exe" --ui-dir ui/packages/workbench/dist --project "$case/buck_control_entry.ddea"
+
+# PowerShell 7：扫描结果本身可直接打开，不需要转成静态图片。
+& "$bin/ddea_llc.exe" > "$case/llc.json"
+if ($LASTEXITCODE -ne 0) { throw 'LLC scan failed' }
+& "$bin/desktop_host.exe" --ui-dir ui/packages/workbench/dist --fixture "$case/llc.json"
+```
 
 ## 运行一个 20 ms 闭环并查看波形
 
@@ -36,14 +52,14 @@ $out = "target/pi-$([guid]::NewGuid().ToString('N'))"
 ```powershell
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --release --locked -- -D warnings
-cargo test --release --workspace --locked
 pnpm -r --if-present typecheck
 pnpm -r --if-present test
-python -B tools/verify_rust.py
-python -B crates/desktop/tests/webview2_a3.py -v
+python -B tools/verify_g2.py
 ```
 
-`verify_rust.py` 复用原版命令行、旧记录、独立复算和 [G1 联合验收脚本](tests/g1/acceptance/joint.py)，并运行真实 WebView2 共享内存冒烟。每次在 `target/acceptance/` 下新建证据目录。`--suite cli` 和 `--suite joint` 可分开定位故障；`--headless` 跳过该脚本的桌面测试，不能替代全量验收。最后一条命令单独检查 A3 双入口、授权、断点与恢复。
+[G2 联合入口](tools/verify_g2.py)执行 Cargo Release 构建、双入口运行与重放、V07 数值核验、V08 扫描及示波器渲染、两套 WebView2 联调、G1 全回归和 Rust 工作区测试。首次构建请先按上文生成 Web 产物。`--cpp-cli` 可选，指定后增加原版对照并启用旧记录互操作测试。每次在 `target/acceptance/g2-*/report.json` 保留命令、实测和关联证据；只有 `ok=true` 才通过。
+
+其中 [verify_rust.py](tools/verify_rust.py) 复用原版命令行、旧记录、独立复算和 [G1 联合验收脚本](tests/g1/acceptance/joint.py)，并运行真实 WebView2 共享内存冒烟。每次在 `target/acceptance/` 下新建证据目录。`--suite cli` 和 `--suite joint` 可分开定位故障；`--headless` 跳过该脚本的桌面测试，不能替代全量验收。
 
 需要单独导出控制前联调门极和采样向量时，设置 `DDEA_G1_TRACE_DIR` 为尚不存在的绝对目录，再运行 `cargo test -p ddea-g1 --release --test ideal hardware_feedback_rejection_and_uncached_gate_only_replay`。此夹具使用理想开关，不能替代正式的五模式验收。
 
@@ -83,10 +99,10 @@ cargo test --release --locked -p ddea-record --test interop -- --include-ignored
 | [ddea-project](crates/project) | JSON 解析、校验、跨工程引用、参数覆盖、实例计划与冻结快照 |
 | [ddea-kernel](crates/kernel) | 电路编译、TR-BDF2、开关换流、磁耦合、分段电荷、PFM 与半桥 LLC |
 | [ddea-control](crates/control) | 连续与离散控制、ADC / ISR / PWM、C ABI、多速率调度、Bode 与整定 |
-| [ddea-g1](crates/g1) | Buck 工况与提交边界；`g1_variants` 仅供扰动、细化和背压验证 |
+| [ddea-g1](crates/g1) | 组合 Buck 闭环与提交边界、连续控制块接入电路矩阵；`g1_variants` 仅供扰动、细化和背压验证 |
 | [ddea-runtime](crates/runtime) | 进程通道、命令序号、作业状态、授权和受控原生测试 |
 | [ddea-record](crates/record) | 有界异步记录、正式发布、记录校验、连续前缀恢复、内置工作负载准入 |
-| [ddea-cli](crates/cli) | `ddea` 宿主、只读 `tune`、实例采样、`ddea_worker` 与测试用 `app_snapshot_seed` |
+| [ddea-cli](crates/cli) | `ddea` 宿主、只读 `tune`、实例采样、`ddea_worker`、`ddea_llc` 扫描与测试用 `app_snapshot_seed` |
 | [ddea-app](crates/app) | 工程树、调参、暂停预览、示波器包络、指标、导出与 `ddea_diff` |
 | [ddea-desktop](crates/desktop) | `desktop_host`，双编辑器入口、工程操作、作业控制与 WebView2 共享缓冲区桥接 |
 

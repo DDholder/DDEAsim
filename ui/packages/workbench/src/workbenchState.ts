@@ -4,6 +4,7 @@ import {
   createEmptyDocument,
   createRenameProbeCommand,
   createUpdateComponentPropsCommand,
+  createUpdateOverridesCommand,
   ensureDocumentView,
   pushCommand,
   redo,
@@ -25,6 +26,7 @@ import type {
   InstancePlan,
   JobStatusPayload,
   JobStatusValue,
+  L1PiParameters,
   PeerUnavailablePayload,
   ProbeItem,
   ProbeTreeNode,
@@ -76,6 +78,7 @@ export interface WorkbenchState {
   surfaceMode: SurfaceMode;
   projectLoaded: boolean;
   sourcePath: string | null;
+  entryProjectId: string | null;
   history: HistoryState;
   savedRevision: number;
   savedDigest: string;
@@ -405,6 +408,7 @@ export function createInitialWorkbenchState(
     surfaceMode: initialSurfaceMode,
     projectLoaded: Boolean(initialDoc),
     sourcePath: null,
+    entryProjectId: null,
     history,
     savedRevision: history.modelRevision,
     savedDigest: digest,
@@ -555,7 +559,7 @@ export function applyProjectLoaded(
   if (!payload.document) {
     return {
       ...state,
-      sourcePath: payload.sourcePath || state.sourcePath,
+      // Keep the existing draft paired with its own save target when opening fails.
       projectDiagnostics: [...(payload.diagnostics ?? [])],
       trust: {
         trustGranted: false,
@@ -566,18 +570,22 @@ export function applyProjectLoaded(
     };
   }
 
-  const doc = ensureDocumentView(payload.document);
+  // The alias selects an experiment; edits, save and freeze must all use its root.
+  const rootPath = payload.tree?.redirectedFromEntry && payload.rootDocument ? payload.tree.rootPath : null;
+  const doc = ensureDocumentView(rootPath && payload.rootDocument ? payload.rootDocument : payload.document);
   const history = new CommandHistory(doc).getState();
   const digest = computeModelDigest(doc);
   const probeTree = payload.probeTree ?? buildFallbackProbeTree(doc);
   const allKeys = flattenProbeTreeItems(probeTree).map((p) => p.key);
-  const nextMode: SurfaceMode = doc.kind === 'control' ? 'control' : 'circuit';
+  const nextMode: SurfaceMode = payload.document.kind === 'control' ? 'control' : 'circuit';
 
   return {
     ...state,
     surfaceMode: nextMode,
     projectLoaded: true,
-    sourcePath: payload.sourcePath || null,
+    sourcePath: rootPath || payload.sourcePath || null,
+    entryProjectId: rootPath ? payload.document.projectId : null,
+    tuningResult: null,
     history,
     savedRevision: history.modelRevision,
     savedDigest: digest,
@@ -702,6 +710,29 @@ export function renameProbeInWorkbench(
   if (!trimmed) return state;
   // Persistent keys in selectedProbeKeys remain untouched!
   return applyCanvasCommand(state, createRenameProbeCommand(probeId, trimmed));
+}
+
+export function canApplyBuckTuning(state: WorkbenchState): boolean {
+  const doc = state.history.present;
+  const workload = doc.experiment?.workload as { kind?: string; mode?: string } | undefined;
+  const controller = doc.instances?.[0];
+  return (
+    !isJobActive(state.job.status) && !state.externalDiff?.breaking &&
+    state.projectDiagnostics.length === 0 && doc.kind === 'circuit' &&
+    workload?.kind === 'buck-g1' && workload.mode === 'pi' &&
+    doc.instances?.length === 1 && controller?.instanceId === 'ctrl_pi' &&
+    controller.targetProjectId === 'buck-pi' && controller.fidelity === 'L1' &&
+    // A higher-priority path override could silently mask the exported coefficients.
+    !doc.pathOverrides?.some((item) => item.path === controller.instanceId)
+  );
+}
+
+export function applyBuckTuning(state: WorkbenchState, pi: L1PiParameters): WorkbenchState {
+  if (!canApplyBuckTuning(state) || ![pi.kp, pi.ki, pi.bias].every(Number.isFinite)) return state;
+  const controller = state.history.present.instances![0];
+  return applyCanvasCommand(state, createUpdateOverridesCommand(controller.instanceId, {
+    ...controller.overrides, kp: pi.kp, ki: pi.ki, bias: pi.bias,
+  }));
 }
 
 export function toggleProbeSelection(state: WorkbenchState, persistentKey: string): WorkbenchState {

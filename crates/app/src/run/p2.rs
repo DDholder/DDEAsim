@@ -240,6 +240,41 @@ pub(crate) fn decode(
             });
         }
     }
+    if buck && snapshot["model"].get("templates").is_some() {
+        // Resolve probe IDs and labels from the frozen graph, even in paused
+        // previews. Never replace the original high-rate solver channels.
+        let compiled = ddea_project::compile_coupled_buck(snapshot).map_err(project_error)?;
+        for (instance, channel) in compiled.plan.instances.iter().zip(["vout", "duty"]) {
+            let probe = &instance.probes[0];
+            let mut descriptor = ds
+                .find_signal(channel)
+                .ok_or_else(|| bad("Missing Buck commit channel"))?
+                .descriptor
+                .clone();
+            require(
+                descriptor.unit == probe.unit && ds.find_signal(&probe.key).is_none(),
+                "Conflicting Buck commit probe",
+            )?;
+            descriptor.id = probe.key.clone();
+            descriptor.name = probe.name.clone();
+            // The commit already contains the sampled capacitor voltage and
+            // the resulting command. These are single values, not jump pairs.
+            let samples = frames
+                .iter()
+                .map(|frame| {
+                    Ok(WaveformSample {
+                        time: number(&frame["time"])?,
+                        value: number(&frame["values"][channel])?,
+                        ..Default::default()
+                    })
+                })
+                .collect::<Result<_>>()?;
+            ds.signals.push(SignalSeries {
+                descriptor,
+                samples,
+            });
+        }
+    }
     Ok(ds)
 }
 

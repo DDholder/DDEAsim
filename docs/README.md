@@ -1,6 +1,6 @@
 # DDEAsim · 电力电子与数字控制联合仿真
 
-当前分支：[Rust 工作区构建与回归](../README.md) · [G2 合并清单、双编辑器与待验项](G2-prep.md)。原 [C++ G1 基线](G1.md) 保留供对照。
+当前分支：[Rust 工作区构建与回归](../README.md) · [G2 桌面联调、示例与验收](G2.md) · [G2 合并历史](G2-prep.md)。原 [C++ G1 基线](G1.md) 保留供对照。
 
 **G1 性能**　[实测报告](G1-performance.md) · [问题与优化待办](G1-optimization-todo.md)
 

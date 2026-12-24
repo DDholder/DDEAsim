@@ -1,10 +1,11 @@
 //! Read-only L0 design probe. No project execution, firmware or record publication.
 use crate::bode::{self, BodeCurve, Timing};
-use crate::continuous::{BuckCcm, StateSpace};
-use crate::discrete::{Method, discretize};
-use crate::tuning::DutyDesign;
+use crate::continuous::{BuckCcm, BuckPoint, StateSpace};
+use crate::discrete::{DiscreteModel, Method, discretize};
+use crate::multirate::{Schedule, Triggers};
+use crate::tuning::{DutyDesign, DutyPlan};
 use crate::{AdcConfig, ChannelConfig, ChannelInput, Result, TimeDecision};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 #[derive(Deserialize)]
@@ -27,6 +28,7 @@ struct Design {
     reference_step_v: f64,
     periods: usize,
     ticks_per_period: u64,
+    multirate: Option<Schedule>,
 }
 
 #[derive(Deserialize)]
@@ -40,7 +42,7 @@ fn coefficients(s: &StateSpace) -> Value {
     json!({"a": s.a, "b": s.b, "c": s.c, "d": s.d})
 }
 
-fn curve(response: BodeCurve) -> Value {
+fn curve(response: &BodeCurve) -> Value {
     Value::Array(
         response
             .points
@@ -57,6 +59,30 @@ fn curve(response: BodeCurve) -> Value {
 /// Shared CLI/editor entry for `ddea.buck-tuning/1`. Only return a complete
 /// result: no partial Bode curves or truncated traces on a failed sample.
 pub fn analyze(source: Value) -> Result<Value> {
+    Ok(analyze_design(source)?.output)
+}
+
+/// Keep typed results for the desktop; `output` is exactly the CLI payload.
+pub struct Analysis {
+    pub output: Value,
+    pub l1_pi: Option<L1Pi>,
+    pub buck: BuckCcm,
+    pub op: BuckPoint,
+    pub held: DiscreteModel,
+    pub plan: DutyPlan,
+    pub continuous: (BodeCurve, BodeCurve),
+    pub sampled: (BodeCurve, BodeCurve),
+    pub schedule: Option<(f64, Vec<Triggers>)>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct L1Pi {
+    pub kp: f64,
+    pub ki: f64,
+    pub bias: f64,
+}
+
+pub fn analyze_design(source: Value) -> Result<Analysis> {
     let design = Design::deserialize(&source).map_err(|e| e.to_string())?;
     if design.format != "ddea.buck-tuning/1" {
         return Err("unsupported tuning format".into());
@@ -73,12 +99,36 @@ pub fn analyze(source: Value) -> Result<Value> {
         );
     }
     let mut result = design.evaluate()?;
-    result["design"] = source;
+    result.output["design"] = source;
     Ok(result)
 }
 
 impl Design {
-    fn evaluate(&self) -> Result<Value> {
+    // C3 outputs Cx + De, then advances x += Be. G1 first integrates,
+    // so its unsaturated output is I_old + (kp + ki*Ts)e. Never silently
+    // truncate a PID or change the supported G1 sample time or limits.
+    fn l1_pi(&self, plan: &DutyPlan) -> Option<L1Pi> {
+        if self.derivative.is_some() || self.switching_hz != 100_000. || self.limits != [0.05, 0.95]
+        {
+            return None;
+        }
+        let model = plan.sampled();
+        let cb = model.system.c[0] * model.system.b[0];
+        let kp = model.system.d - cb;
+        let ki = cb / model.ts;
+        ((0.0..=1.).contains(&kp) && (0.0..=100.).contains(&ki)).then_some(L1Pi {
+            kp,
+            ki,
+            bias: self.duty,
+        })
+    }
+
+    fn evaluate(&self) -> Result<Analysis> {
+        let schedule = self
+            .multirate
+            .as_ref()
+            .map(|s| s.preview().map(|rates| (s.window_s, rates)))
+            .transpose()?;
         let method = match (self.method.as_str(), self.prewarp_rad_s) {
             ("zoh", None) => Method::Zoh,
             ("tustin", prewarp_rad_s) => Method::Tustin { prewarp_rad_s },
@@ -160,15 +210,32 @@ impl Design {
             }));
             average.step(cmd.duty - self.duty)?;
         }
-        Ok(json!({"ok":true,"scope":"buck-ccm-l0-and-ideal-pwm-replay",
+        let l1_pi = self
+            .l1_pi(&plan)
+            .filter(|_| trace.iter().all(|p| p["linearization_valid"] == true));
+        let mut output = json!({"ok":true,"scope":"buck-ccm-l0-and-ideal-pwm-replay", "l1_pi":l1_pi,
             "ts_s":ts, "upper_exclusive_rad_s":controller_z.upper_exclusive_rad_s,
             "operating_point":{"voltage_v":op.voltage_v,"current_a":op.current_a,
                 "valley_current_a":op.valley_current_a},
             "plant":{"method":"zoh","sampled":coefficients(&held.system),
-                "continuous_bode":curve(plant_s),"sampled_bode":curve(plant_z)},
+                "continuous_bode":curve(&plant_s),"sampled_bode":curve(&plant_z)},
             "controller":{"initial_state":vec![0.;plan.sampled().system.a.len()],
                 "sampled":coefficients(&plan.sampled().system),
-                "continuous_bode":curve(controller_s),"sampled_bode":curve(controller_z)},
-            "trace":trace}))
+                "continuous_bode":curve(&controller_s),"sampled_bode":curve(&controller_z)},
+            "trace":trace});
+        if let Some((window, rates)) = &schedule {
+            output["multirate"] = json!({"window_s":window, "rates":rates});
+        }
+        Ok(Analysis {
+            output,
+            l1_pi,
+            buck,
+            op,
+            held,
+            plan,
+            continuous: (plant_s, controller_s),
+            sampled: (plant_z, controller_z),
+            schedule,
+        })
     }
 }

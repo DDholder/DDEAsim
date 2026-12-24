@@ -2,6 +2,7 @@
 //! Reading a document never authorizes, loads, or executes its contents.
 mod canonical;
 mod composition;
+mod coupled_buck;
 mod input;
 mod instances;
 mod overrides;
@@ -21,6 +22,7 @@ use std::{
 
 pub use canonical::canonical_json;
 pub use composition::{prepare_entry, prepare_input};
+pub use coupled_buck::{CoupledBuck, compile_coupled_buck};
 pub use input::{parse_json, read_json};
 pub use instances::*;
 pub use snapshot::{

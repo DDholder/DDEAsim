@@ -3,19 +3,21 @@ import type { SchematicDocument } from '@ddea/canvas';
 import type {
   BodePoint,
   HostTuningAnalyzeRequest,
+  L1PiParameters,
   TuningAnalyzeResult,
 } from '../bridge.js';
-import { toHostTuningRequest } from '../tuningAdapter.js';
+import { buckDesign, matchingL1Pi, toHostTuningRequest } from '../tuningAdapter.js';
 
 export interface TuningBodePanelProps {
   document: SchematicDocument;
   selectedIds: readonly string[];
   result: TuningAnalyzeResult | null;
   onAnalyze: (request: HostTuningAnalyzeRequest) => void;
+  onApplyL1?: (pi: L1PiParameters) => void;
   onHighlightLoopNodes?: (nodeIds: string[]) => void;
 }
 
-type PresetSource = 'subgraph' | 'v07_first_order' | 'buck_l0';
+type PresetSource = 'subgraph' | 'v07_first_order' | 'buck_l0' | 'buck_c3';
 
 function formatNum(v: number | null | undefined, digits = 3): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return '—';
@@ -52,6 +54,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
   selectedIds,
   result,
   onAnalyze,
+  onApplyL1,
   onHighlightLoopNodes,
 }) => {
   const [preset, setPreset] = useState<PresetSource>('subgraph');
@@ -59,29 +62,44 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
   const [tsText, setTsText] = useState<string>('0.0001');
   const [prewarpText, setPrewarpText] = useState<string>('');
   const [windowText, setWindowText] = useState<string>('0.001');
+  const [kpText, setKpText] = useState('0.02');
+  const [kiText, setKiText] = useState('10');
   const [compileErrors, setCompileErrors] = useState<string[]>([]);
+  const isBuck = preset === 'buck_l0' || preset === 'buck_c3';
+  const prewarp = prewarpText.trim() && method === 'tustin' ? Number(prewarpText) : undefined;
+  const piDesign = buckDesign({
+    kp: kpText.trim() ? Number(kpText) : NaN,
+    ki: kiText.trim() ? Number(kiText) : NaN,
+    method, prewarpRadS: prewarp, windowS: Number(windowText),
+  });
+  const l1Pi = preset === 'buck_l0' ? matchingL1Pi(piDesign, result) : null;
 
   const handleRunAnalyze = () => {
     const ts = Number(tsText);
     const windowS = Number(windowText);
-    const prewarp = prewarpText.trim() ? Number(prewarpText) : undefined;
+    if (preset === 'buck_c3') {
+      setCompileErrors([]);
+      onAnalyze({ buckDesign: buckDesign() });
+      return;
+    }
+    if (!(windowS > 0 && Number.isFinite(windowS)) || (!isBuck && !(ts > 0 && Number.isFinite(ts))) ||
+        (prewarp !== undefined && !(Number.isFinite(prewarp) && prewarp > 0))) {
+      setCompileErrors(['Sampling time, window and optional prewarp must be positive finite numbers.']);
+      return;
+    }
 
     if (preset === 'v07_first_order') {
       const req: HostTuningAnalyzeRequest = {
         plant: { kind: 'firstOrder', gain: 1.0, tau: 0.001 },
-        ts: Number.isFinite(ts) ? ts : 0.001,
+        ts,
         method:
           method === 'tustin'
             ? { kind: 'tustin', ...(prewarp !== undefined ? { prewarpRadS: prewarp } : {}) }
             : { kind: 'zoh' },
         omegaRadS: Array.from({ length: 121 }, (_, i) => 10 ** ((6 * i) / 120)),
         multirate: {
-          windowS: Number.isFinite(windowS) && windowS > 0 ? windowS : 0.001,
-          rates: (document.clocks ?? []).map((c) => ({
-            id: c.clockId,
-            periodS: c.period,
-            phaseS: 0,
-          })),
+          windowS,
+          rates: [{ id: 'inner', periodS: 1e-5 }, { id: 'outer', periodS: 2e-4 }],
         },
       };
       setCompileErrors([]);
@@ -90,33 +108,12 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
     }
 
     if (preset === 'buck_l0') {
-      const req: HostTuningAnalyzeRequest = {
-        plant: {
-          kind: 'buckAverage',
-          vin: 24,
-          l: 0.0001,
-          c: 0.00022,
-          rLoad: 12,
-          switchingHz: 100000,
-          duty: 0.5,
-        },
-        controller: { kind: 'pi', kp: 0.01, ki: 10 },
-        ts: Number.isFinite(ts) ? ts : 1e-5,
-        method:
-          method === 'tustin'
-            ? { kind: 'tustin', ...(prewarp !== undefined ? { prewarpRadS: prewarp } : {}) }
-            : { kind: 'zoh' },
-        omegaRadS: Array.from({ length: 121 }, (_, i) => 10 ** ((6 * i) / 120)),
-        multirate: {
-          windowS: Number.isFinite(windowS) && windowS > 0 ? windowS : 0.001,
-          rates: [
-            { id: 'pwm', periodS: 1e-5, phaseS: 0 },
-            { id: 'outer', periodS: 2e-4, phaseS: 0 },
-          ],
-        },
-      };
+      if (!Number.isFinite(piDesign.kp) || !Number.isFinite(piDesign.ki)) {
+        setCompileErrors(['Enter finite PI gains.']);
+        return;
+      }
       setCompileErrors([]);
-      onAnalyze(req);
+      onAnalyze({ buckDesign: piDesign });
       return;
     }
 
@@ -211,17 +208,30 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
           <span>Source</span>
           <select
             className="a3-input a3-input-sm"
+            data-testid="tuning-source"
             value={preset}
-            onChange={(e) => setPreset(e.target.value as PresetSource)}
+            onChange={(e) => { setPreset(e.target.value as PresetSource); setCompileErrors([]); }}
           >
             <option value="subgraph">
               Selected Control Subgraph ({selectedIds.length > 0 ? selectedIds.join(', ') : 'all'})
             </option>
             <option value="v07_first_order">V07 First-Order (K=1, τ=1ms)</option>
             <option value="buck_l0">Buck L0 Average + PI</option>
+            <option value="buck_c3">C3 Buck PID · CLI reference</option>
           </select>
         </label>
 
+        {preset === 'buck_l0' && <>
+          <label className="tuning-ctl">
+            <span>Kp (1/V)</span>
+            <input className="a3-input a3-input-sm" data-testid="tuning-kp" value={kpText} onChange={(e) => setKpText(e.target.value)} />
+          </label>
+          <label className="tuning-ctl">
+            <span>Ki (1/V·s)</span>
+            <input className="a3-input a3-input-sm" data-testid="tuning-ki" value={kiText} onChange={(e) => setKiText(e.target.value)} />
+          </label>
+        </>}
+        {preset === 'buck_c3' ? <span>PID · Tustin · ωp = 1000 rad/s · Ts = 10 µs</span> : <>
         <label className="tuning-ctl">
           <span>Method</span>
           <select
@@ -239,7 +249,8 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
           <input
             type="text"
             className="a3-input a3-input-sm"
-            value={tsText}
+            value={isBuck ? '0.00001' : tsText}
+            readOnly={isBuck}
             onChange={(e) => setTsText(e.target.value)}
           />
         </label>
@@ -266,6 +277,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
             onChange={(e) => setWindowText(e.target.value)}
           />
         </label>
+        </>}
 
         <button
           type="button"
@@ -275,7 +287,20 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
         >
           Analyze Bode &amp; Loops
         </button>
+        {preset === 'buck_l0' && (
+          <button type="button" className="btn" data-testid="tuning-apply-l1"
+            disabled={!l1Pi || !onApplyL1} onClick={() => l1Pi && onApplyL1?.(l1Pi)}>
+            Apply PI to L1
+          </button>
+        )}
       </div>
+
+      {preset === 'buck_l0' && <div className="empty-hint" data-testid="tuning-l1-summary">
+        {l1Pi
+          ? `L1 · Kp ${l1Pi.kp}, Ki ${l1Pi.ki}, bias ${l1Pi.bias}. Equivalent before saturation; G1 integrates first.`
+          : 'Analyze a compatible unsaturated PI to derive L1 gains.'}
+        {!onApplyL1 && ' Open an editable coupled Buck root to apply.'}
+      </div>}
 
       {allDiags.length > 0 && (
         <div className="error-banner" data-testid="tuning-diagnostics">
@@ -298,7 +323,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
                 <span className="legend-line solid-sky" /> Continuous
               </span>
               <span className="legend-item">
-                <span className="legend-line dashed-emerald" /> Discrete ({method.toUpperCase()})
+                <span className="legend-line dashed-emerald" /> Discrete ({result.discrete?.method?.kind.toUpperCase() ?? '—'})
               </span>
               {chart.nyquistRadS && (
                 <span className="legend-item">
@@ -458,6 +483,13 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
           </div>
 
           <div className="bode-metrics-col">
+            {result.buckAnalysis && <div className="a3-card" data-testid="tuning-c3-result">
+              <div className="panel-title">C3 · open loop · ZOH plant</div>
+              <details>
+                <summary>Design, sampled ABCD, Bode &amp; PWM replay</summary>
+                <pre style={{ maxWidth: 260, maxHeight: 240, overflow: 'auto' }}>{JSON.stringify(result.buckAnalysis, null, 2)}</pre>
+              </details>
+            </div>}
             <div className="a3-card">
               <div className="panel-title">Stability Margins</div>
               <table className="data-table">

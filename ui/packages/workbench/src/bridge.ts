@@ -205,6 +205,7 @@ export interface CompositeTreeSummary {
 export interface ProjectLoadedPayload {
   sourcePath: string;
   document: SchematicDocument | null;
+  rootDocument?: SchematicDocument | null;
   tree: CompositeTreeSummary | null;
   probeTree: ProbeTreeNode | null;
   normalizedPlan: InstancePlan | null;
@@ -360,6 +361,7 @@ export interface HostAlgebraicEquationSpec {
 }
 
 export interface HostTuningAnalyzeRequest {
+  buckDesign?: Record<string, unknown>;
   plant?: HostPlantModelSpec;
   controller?: HostPlantModelSpec;
   ts?: number;
@@ -416,6 +418,7 @@ export interface RateTriggerResult {
   periodS: number;
   frequencyHz: number;
   triggerCount: number;
+  ticksPs?: number[];
 }
 
 export interface MultirateResult {
@@ -430,8 +433,12 @@ export interface AlgebraicLoopResult {
   values: Record<string, number>;
 }
 
+export type L1PiParameters = { kp: number; ki: number; bias: number };
+
 export interface TuningAnalyzeResult {
   ok?: boolean;
+  buckAnalysis?: Record<string, unknown> | null;
+  l1Pi?: L1PiParameters | null;
   buckOperatingPoint?: BuckOperatingPoint | null;
   continuous: BodeCurveResult | null;
   discrete: BodeCurveResult | null;

@@ -26,16 +26,17 @@ fn make_pi(native: bool) -> Result<Callback<'static>> {
         #[cfg(not(all(windows, target_arch = "x86_64", target_env = "msvc")))]
         return Err("Native G1 firmware requires Windows x64 MSVC".into());
     }
-    let mut pi = DiscretePi::new(
-        PiConfig {
-            kp: 0.01,
-            ki: 10.,
-            bias: 0.5,
-            lower: 0.05,
-            upper: 0.95,
-        },
-        0.,
-    )?;
+    pi_callback(PiConfig {
+        kp: 0.01,
+        ki: 10.,
+        bias: 0.5,
+        lower: 0.05,
+        upper: 0.95,
+    })
+}
+
+fn pi_callback(config: PiConfig) -> Result<Callback<'static>> {
+    let mut pi = DiscretePi::new(config, 0.)?;
     Ok(Box::new(move |_, dt, v| Ok(pi.step(12., v, dt)?.duty)))
 }
 
@@ -50,6 +51,25 @@ impl Controller {
         native_firmware: bool,
         inject_rejected: bool,
         dead_ticks: Tick,
+    ) -> Result<Self> {
+        Self::channel(
+            hardware,
+            inject_rejected,
+            dead_ticks,
+            make_pi(native_firmware)?,
+        )
+    }
+
+    /// Ideal G1 channel with a per-run PI. A project cannot select firmware.
+    pub fn with_pi(config: PiConfig, inject_rejected: bool) -> Result<Self> {
+        Self::channel(false, inject_rejected, 0, pi_callback(config)?)
+    }
+
+    fn channel(
+        hardware: bool,
+        inject_rejected: bool,
+        dead_ticks: Tick,
+        callback: Callback<'static>,
     ) -> Result<Self> {
         let config = ChannelConfig {
             trigger_id: "buck/pi/ready".into(),
@@ -69,7 +89,7 @@ impl Controller {
             write_delay: 8,
             ..Default::default()
         };
-        let channel = ControlChannel::new(config, make_pi(native_firmware)?)?;
+        let channel = ControlChannel::new(config, callback)?;
         Ok(Self {
             channel,
             inject_rejected,

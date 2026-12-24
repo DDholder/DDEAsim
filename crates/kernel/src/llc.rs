@@ -2,7 +2,7 @@
 //! The secondary termination is an AC resistance, not a rectifier or a DC load.
 //! SI units. Positive tank current leaves the switch node. See `docs/N3.md`.
 mod bridge;
-use crate::{BridgeGate, ChargeCurve, SolverStats, pfm_edges, positive};
+use crate::{BridgeGate, ChargeCurve, PfmEdge, SolverStats, pfm_edges, positive};
 use anyhow::{Result, ensure};
 use bridge::Tank;
 use std::f64::consts::TAU;
@@ -257,20 +257,67 @@ pub fn run_llc_with_samples(
     periods: &[(f64, f64)],
     max_step: f64,
     cache_capacity: usize,
-    mut emit: impl FnMut(LlcSample),
+    emit: impl FnMut(LlcSample),
 ) -> Result<LlcRun> {
-    model.validate()?;
     ensure!(
         positive(max_step) && !periods.is_empty() && periods.iter().all(|p| positive(p.1)),
         "LLC: expected positive step, dead times and a nonempty frequency table"
     );
     let edges = pfm_edges(periods)?;
+    run_llc_edges(model, &edges, max_step, cache_capacity, 1, emit)
+}
+
+/// Integrate the physical gate transitions of an external timer, without
+/// regenerating edges from a frequency command. Each cycle must cover exactly
+/// Off, High, Off, Low from its load to the next load. Suppressed pulses and
+/// fault gaps are not valid ZVS measurement windows. Versions may repeat.
+/// `dead_subdivisions` also bounds the step by the duration of each actual
+/// commutation window divided by this count, independently of the on-time.
+pub fn run_llc_edges(
+    model: &LlcModel,
+    edges: &[PfmEdge],
+    max_step: f64,
+    cache_capacity: usize,
+    dead_subdivisions: usize,
+    mut emit: impl FnMut(LlcSample),
+) -> Result<LlcRun> {
+    use BridgeGate::{High, Low, Off};
+    model.validate()?;
+    ensure!(
+        positive(max_step)
+            && dead_subdivisions > 0
+            && !edges.is_empty()
+            && edges.len().is_multiple_of(4),
+        "LLC: expected positive step and complete gate cycles"
+    );
+    let mut boundary = 0.;
+    for (i, e) in edges.chunks_exact(4).enumerate() {
+        ensure!(
+            e[0].time == boundary
+                && e[0].cycle_end.is_finite()
+                && e[3].time < e[0].cycle_end
+                && e.windows(2).all(|w| w[0].time < w[1].time)
+                && e.iter().zip([Off, High, Off, Low]).all(|(edge, gate)| {
+                    edge.gate == gate
+                        && edge.cycle_end == e[0].cycle_end
+                        && edge.version == e[0].version
+                        && edge.dead_time_start
+                            == match gate {
+                                Off => None,
+                                High => Some(e[0].time),
+                                Low => Some(e[2].time),
+                            }
+                }),
+            "LLC: invalid gate sequence or dead-time window in cycle {i}"
+        );
+        boundary = e[0].cycle_end;
+    }
     let mut tank = Tank::new(model, cache_capacity)?;
-    let mut cycles = Vec::with_capacity(periods.len());
-    for (i, &(hz, _)) in periods.iter().enumerate() {
-        let e = &edges[4 * i..4 * i + 4];
+    let mut cycles = Vec::with_capacity(edges.len() / 4);
+    for e in edges.chunks_exact(4) {
         let start = e[0].time;
         let end = e[0].cycle_end;
+        let hz = (end - start).recip();
         let mut fundamental = Fundamental::default();
         let mut half = |j: usize, stop: f64| -> Result<TurnOn> {
             let gate = e[j + 1].gate;
@@ -282,7 +329,7 @@ pub fn run_llc_with_samples(
             tank.advance(
                 e[j].gate,
                 e[j + 1].time,
-                max_step,
+                max_step.min((e[j + 1].time - e[j].time) / dead_subdivisions as f64),
                 &mut emit,
                 |t, w, v, p, current, rail| {
                     sample(t, w, v, p);

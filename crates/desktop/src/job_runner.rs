@@ -877,7 +877,7 @@ fn drive_session(
         transitions.push("failed".into());
     }
 
-    let _ = publish_record(
+    if let Err(error) = publish_record(
         out_dir,
         run_id,
         project_root_str,
@@ -885,7 +885,11 @@ fn drive_session(
         &terminal,
         &started,
         &transitions,
-    );
+    ) {
+        terminal.complete = false;
+        terminal.status = "failed".into();
+        terminal.error = format!("Cannot publish run record: {error:#}. {}", terminal.error);
+    }
 
     let (_, time_s) = commit_tick_and_time(is_buck, period_s, terminal.last_seen);
     notify.push(JobEvent::Terminal {
@@ -951,6 +955,99 @@ mod tests {
             false
         );
         assert!(!tmp.path().join(".ddea_runs").exists());
+    }
+
+    #[test]
+    fn sibling_instances_pause_and_resume_from_both_entries() {
+        if resolve_worker_executable().is_err() {
+            return; // Like the Buck tests, requires a separately built worker.
+        }
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/platform/p3");
+        let tmp = tempdir().unwrap();
+        for name in ["entry.ddea", "root.ddec", "block.ddea"] {
+            fs::copy(fixtures.join(name), tmp.path().join(name)).unwrap();
+        }
+        let expected = ddea_project::prepare_project(tmp.path().join("root.ddec")).unwrap();
+        for entry in ["entry.ddea", "root.ddec"] {
+            let mut ops = ProjectOps::default();
+            let path = tmp.path().join(entry);
+            let (loaded, _, _) = ops.open_path(&path);
+            let mut runner = JobRunner::default();
+            let outcome = runner.start_job(
+                &mut ops,
+                None,
+                &json!({
+                    "frozenDocument": loaded["document"], "sourcePath": path,
+                    "frozenRevision": 0, "breakpoints": [2],
+                }),
+            );
+            let initial = outcome.initial_job_status;
+            assert_eq!(initial["status"], "accepted", "{initial}");
+            let mut paused = false;
+            loop {
+                match runner
+                    .event_rx
+                    .recv_timeout(Duration::from_secs(15))
+                    .unwrap()
+                {
+                    JobEvent::Paused {
+                        run_id,
+                        out_dir,
+                        snapshot,
+                        s,
+                        d,
+                        time_s,
+                        ..
+                    } => {
+                        assert_eq!((s, d, time_s), (2, 2, 0.001));
+                        assert_eq!(snapshot, expected);
+                        let live = load_live_run_prefix(
+                            &out_dir,
+                            &snapshot,
+                            &run_id,
+                            "paused",
+                            Some(s),
+                            d,
+                        );
+                        assert!(live.ok && !live.is_complete, "{:?}", live.diagnostics);
+                        for (id, value) in [("left/out", 9.), ("right/out", 6.)] {
+                            let samples = &live.dataset.find_signal(id).unwrap().samples;
+                            assert_eq!(samples.len(), 2);
+                            assert_eq!(samples[1].value, value);
+                        }
+                        paused = true;
+                        assert!(runner.resume(&run_id));
+                    }
+                    JobEvent::Terminal {
+                        status,
+                        error,
+                        out_dir,
+                        s,
+                        d,
+                        ..
+                    } => {
+                        assert_eq!(status, "completed", "{error}");
+                        assert!(paused);
+                        assert_eq!((s, d), (4, 4));
+                        let run = load_run_directory(&out_dir);
+                        assert!(
+                            run.ok && run.is_complete && !run.simulated,
+                            "{:?}",
+                            run.diagnostics
+                        );
+                        assert_eq!(run.dataset.events.len(), 4);
+                        for (id, value) in [("left/out", 6.), ("right/out", 4.)] {
+                            assert_eq!(
+                                run.dataset.find_signal(id).unwrap().samples[3].value,
+                                value
+                            );
+                        }
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
     }
 
     #[test]

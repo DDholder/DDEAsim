@@ -137,6 +137,9 @@ fn experiment(experiment: &Value, circuit: bool) -> Result<()> {
 /// execution only. Native modes identify bundled firmware, never a file path.
 pub fn authorize_builtin(snapshot: &Value) -> Result<()> {
     let model = &snapshot["model"];
+    if model.get("templates").is_some() && model["experiment"]["workload"]["kind"] == "buck-g1" {
+        return profile::authorize_coupled_buck(snapshot).map(|_| ());
+    }
     if model.get("templates").is_some()
         || model["experiment"]["workload"]["kind"] == "instance-samples"
     {

@@ -42,6 +42,7 @@ import {
 } from './bridge.js';
 import type { BuiltinFixtureId } from './fixtures.js';
 import {
+  applyBuckTuning,
   applyCanvasCommand,
   applyCBlockSpecConfirmation,
   applyDockLayoutChange,
@@ -53,6 +54,7 @@ import {
   applyProjectSaved,
   applyProjectTreeValidated,
   applyTrustStatus,
+  canApplyBuckTuning,
   createDemoCircuitDocument,
   createDemoControlDocument,
   createInitialWorkbenchState,
@@ -485,12 +487,13 @@ export const App: React.FC = () => {
   // Emit `a3.rendered` once A3 workbench panels mount in `circuit` or `control` surfaceMode.
   useEffect(() => {
     if (wb.surfaceMode === 'scope') return;
-    const key = `${wb.surfaceMode}|${doc.projectId}|${wb.sourcePath ?? 'demo'}|${wb.projectLoaded}`;
+    const projectId = wb.entryProjectId ?? doc.projectId;
+    const key = `${wb.surfaceMode}|${projectId}|${wb.sourcePath ?? 'demo'}|${wb.projectLoaded}`;
     if (lastA3RenderedKeyRef.current === key) return;
     lastA3RenderedKeyRef.current = key;
     bridgeRef.current?.notifyA3Rendered({
       mode,
-      projectId: doc.projectId,
+      projectId,
       surfaceMode: wb.surfaceMode,
       panels: [
         'dockLayout',
@@ -504,7 +507,7 @@ export const App: React.FC = () => {
       probeCount: flattenProbeTreeItems(wb.probeTree).length,
       trustGranted: wb.trust.trustGranted,
     });
-  }, [wb.surfaceMode, doc.projectId, wb.sourcePath, wb.projectLoaded, wb.trust.trustGranted, mode]);
+  }, [wb.surfaceMode, doc.projectId, wb.entryProjectId, wb.sourcePath, wb.projectLoaded, wb.trust.trustGranted, mode]);
 
   const bounds = useMemo(
     () => (dataset ? computeDatasetBounds(dataset, runBounds) : { minTime: 0, maxTime: 1e-3 }),
@@ -1530,8 +1533,8 @@ export const App: React.FC = () => {
                 <span>Digest</span>
                 <code>{computeModelDigest(doc).slice(0, 12)}…</code>
               </div>
-              {wb.treeSummary?.redirectedFromEntry && (
-                <div className="badge badge-shm">Redirected via experimentRoot</div>
+              {wb.entryProjectId && (
+                <div className="empty-hint">Entry: {wb.entryProjectId} · Editing and saving {wb.sourcePath}</div>
               )}
 
               <div className="panel-title" style={{ marginTop: 8 }}>
@@ -1543,6 +1546,7 @@ export const App: React.FC = () => {
                 (doc.instances ?? []).map((inst) => (
                   <div
                     key={inst.instanceId}
+                    data-instance-id={inst.instanceId}
                     className={`signal-card ${wb.selectedIds.includes(inst.instanceId) ? 'selected-card' : ''}`}
                     onClick={() => setWb((prev) => ({ ...prev, selectedIds: [inst.instanceId] }))}
                     onDoubleClick={() => handleOpenPeerInstance(inst)}
@@ -1664,6 +1668,12 @@ export const App: React.FC = () => {
               selectedIds={wb.selectedIds}
               result={wb.tuningResult}
               onAnalyze={handleAnalyzeTuning}
+              onApplyL1={hostAvailable && canApplyBuckTuning(wb) ? (pi) => {
+                const next = applyBuckTuning(wb, pi);
+                setWb(next);
+                bridgeRef.current?.validateProjectTree({ path: next.sourcePath, document: next.history.present });
+                setStatusMessage(`Applied L1 PI to ctrl_pi · kp=${pi.kp}, ki=${pi.ki}, bias=${pi.bias}`);
+              } : undefined}
               onHighlightLoopNodes={(nodeIds) =>
                 setWb((prev) => ({
                   ...prev,

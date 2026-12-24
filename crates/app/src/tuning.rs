@@ -2,12 +2,15 @@
 //! multi-rate trigger counts, control canvas compilation, and linear/ISR
 //! algebraic loop solver (A3f, V07).
 use crate::Diagnostic;
+pub use ddea_control::continuous::StateSpace;
+use ddea_control::{
+    bode, buck_tuning,
+    continuous::{BuckCcm, BuckPoint},
+    discrete, feedthrough, multirate,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
-    f64::consts::{PI, TAU},
-};
+use std::{collections::BTreeMap, f64::consts::PI};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -59,6 +62,15 @@ pub enum DiscretizationMethod {
     },
 }
 
+impl From<DiscretizationMethod> for discrete::Method {
+    fn from(method: DiscretizationMethod) -> Self {
+        match method {
+            DiscretizationMethod::Zoh => Self::Zoh,
+            DiscretizationMethod::Tustin { prewarp_rad_s } => Self::Tustin { prewarp_rad_s },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum TimingTerm {
@@ -79,10 +91,11 @@ impl TimingTerm {
             Self::Equivalent { seconds } | Self::InL1 { seconds } => Some(seconds),
         }
     }
-    fn applied(self) -> f64 {
+    fn term(self) -> bode::Term {
         match self {
-            Self::Equivalent { seconds } => seconds,
-            _ => 0.0,
+            Self::None => bode::Term::None,
+            Self::Equivalent { seconds } => bode::Term::Equivalent(seconds),
+            Self::InL1 { seconds } => bode::Term::InL1(seconds),
         }
     }
 }
@@ -132,6 +145,8 @@ fn default_affine_kind() -> String {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct TuningAnalyzeRequest {
+    /// The complete ddea.buck-tuning/1 input; never merge it with another model.
+    pub buck_design: Option<Value>,
     pub plant: Option<PlantModelSpec>,
     pub controller: Option<PlantModelSpec>,
     pub ts: Option<f64>,
@@ -208,6 +223,8 @@ pub struct RateTriggerResult {
     pub period_s: f64,
     pub frequency_hz: f64,
     pub trigger_count: u64,
+    #[serde(default)]
+    pub ticks_ps: Vec<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -230,6 +247,8 @@ pub struct AlgebraicLoopResult {
 #[serde(rename_all = "camelCase")]
 pub struct TuningAnalyzeResult {
     pub ok: bool,
+    pub buck_analysis: Option<Value>,
+    pub l1_pi: Option<buck_tuning::L1Pi>,
     pub buck_operating_point: Option<BuckOperatingPoint>,
     pub continuous: Option<BodeCurveResult>,
     pub discrete: Option<BodeCurveResult>,
@@ -240,247 +259,56 @@ pub struct TuningAnalyzeResult {
     pub diagnostics: Vec<Diagnostic>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct StateSpace {
-    pub a: Vec<Vec<f64>>,
-    pub b: Vec<f64>,
-    pub c: Vec<f64>,
-    pub d: f64,
+fn invalid_model(message: String) -> Diagnostic {
+    Diagnostic::new("tuning.invalid_transfer", message)
 }
 
-impl StateSpace {
-    fn validate(&self) -> std::result::Result<(), Diagnostic> {
-        let n = self.a.len();
-        if self.b.len() != n || self.c.len() != n || self.a.iter().any(|r| r.len() != n) {
-            return Err(Diagnostic::new(
-                "tuning.invalid_transfer",
-                "State space requires square A and matching B, C",
-            ));
-        }
-        if !self.d.is_finite()
-            || self
-                .a
-                .iter()
-                .flatten()
-                .chain(&self.b)
-                .chain(&self.c)
-                .any(|v| !v.is_finite())
-        {
-            return Err(Diagnostic::new(
-                "tuning.non_finite",
-                "State-space coefficients must be finite",
-            ));
-        }
-        Ok(())
-    }
-
-    pub fn from_transfer(
-        numerator: &[f64],
-        denominator: &[f64],
-    ) -> std::result::Result<Self, Diagnostic> {
-        if numerator.iter().chain(denominator).any(|v| !v.is_finite()) {
-            return Err(Diagnostic::new(
-                "tuning.non_finite",
-                "Transfer function coefficients must be finite",
-            ));
-        }
-        if numerator.is_empty() || denominator.is_empty() || denominator[0] == 0.0 {
-            return Err(Diagnostic::new(
-                "tuning.invalid_transfer",
-                "Transfer requires nonempty polynomials and a nonzero leading denominator",
-            ));
-        }
-        let start = numerator
-            .iter()
-            .position(|&v| v != 0.0)
-            .unwrap_or(numerator.len());
-        let numerator = &numerator[start..];
-        if numerator.len() > denominator.len() {
-            return Err(Diagnostic::new(
-                "tuning.invalid_transfer",
-                "Improper transfer function requires input derivatives",
-            ));
-        }
-        let n = denominator.len() - 1;
-        let normalize = |v: f64| -> std::result::Result<f64, Diagnostic> {
-            let scaled = v / denominator[0];
-            if !scaled.is_finite() || (v != 0.0 && scaled == 0.0) {
-                return Err(Diagnostic::new(
-                    "tuning.non_finite",
-                    "Transfer normalization outside numerical range",
-                ));
-            }
-            Ok(scaled)
-        };
-        let mut padded = vec![0.0; n + 1];
-        padded[denominator.len() - numerator.len()..].copy_from_slice(numerator);
-        let d = normalize(padded[0])?;
-        let mut a = vec![vec![0.0; n]; n];
-        let mut b = vec![0.0; n];
-        let mut c = Vec::with_capacity(n);
-        if n > 0 {
-            b[0] = 1.0;
-            for j in 0..n {
-                a[0][j] = -normalize(denominator[j + 1])?;
-                c.push(normalize(padded[j + 1])? + d * a[0][j]);
-            }
-            for (i, row) in a.iter_mut().enumerate().skip(1) {
-                row[i - 1] = 1.0;
-            }
-        }
-        let model = Self { a, b, c, d };
-        model.validate()?;
-        Ok(model)
-    }
-
-    fn series(&self, next: &Self) -> std::result::Result<Self, Diagnostic> {
-        // Series connection: u -> self -> next -> y.
-        // x_dot = [A1 0; B2*C1 A2] x + [B1; B2*D1] u
-        // y = [D2*C1 C2] x + (D2*D1) u
-        let n1 = self.a.len();
-        let n2 = next.a.len();
-        let n = n1 + n2;
-        let mut a = vec![vec![0.0; n]; n];
-        for (dst, src) in a.iter_mut().zip(&self.a) {
-            dst[..n1].copy_from_slice(src);
-        }
-        for (i, dst) in a.iter_mut().skip(n1).enumerate() {
-            for (d, &cj) in dst[..n1].iter_mut().zip(&self.c) {
-                *d = next.b[i] * cj;
-            }
-            dst[n1..].copy_from_slice(&next.a[i]);
-        }
-        let mut b = Vec::with_capacity(n);
-        b.extend_from_slice(&self.b);
-        for &bi in &next.b {
-            b.push(bi * self.d);
-        }
-        let mut c = Vec::with_capacity(n);
-        for &ci in &self.c {
-            c.push(next.d * ci);
-        }
-        c.extend_from_slice(&next.c);
-        let d = next.d * self.d;
-        let s = Self { a, b, c, d };
-        s.validate()?;
-        Ok(s)
+fn operating_point(buck: BuckCcm, op: BuckPoint) -> BuckOperatingPoint {
+    BuckOperatingPoint {
+        ccm: true,
+        duty: op.duty,
+        vin: buck.vin,
+        l: buck.l,
+        c: buck.c,
+        r_load: buck.r,
+        switching_hz: buck.switching_hz,
+        voltage_v: op.voltage_v,
+        current_a: op.current_a,
+        valley_current_a: op.valley_current_a,
     }
 }
 
-fn solve_dense_with_det(
-    mut a: Vec<Vec<f64>>,
-    mut rhs: Vec<Vec<f64>>,
-) -> std::result::Result<(Vec<Vec<f64>>, f64), String> {
-    let n = a.len();
-    let m = rhs.first().map_or(0, Vec::len);
-    if rhs.len() != n || a.iter().any(|r| r.len() != n) || rhs.iter().any(|r| r.len() != m) {
-        return Err("invalid dense system dimensions".into());
+fn series(first: &StateSpace, next: &StateSpace) -> Result<StateSpace, Diagnostic> {
+    // Series connection: u -> first -> next -> y.
+    // x_dot = [A1 0; B2*C1 A2] x + [B1; B2*D1] u
+    // y = [D2*C1 C2] x + (D2*D1) u
+    let n1 = first.a.len();
+    let n2 = next.a.len();
+    let n = n1 + n2;
+    let mut a = vec![vec![0.0; n]; n];
+    for (dst, src) in a.iter_mut().zip(&first.a) {
+        dst[..n1].copy_from_slice(src);
     }
-    if a.iter().chain(&rhs).flatten().any(|x| !x.is_finite()) {
-        return Err("non-finite dense system input".into());
+    for (i, dst) in a.iter_mut().skip(n1).enumerate() {
+        for (d, &cj) in dst[..n1].iter_mut().zip(&first.c) {
+            *d = next.b[i] * cj;
+        }
+        dst[n1..].copy_from_slice(&next.a[i]);
     }
-    if n == 0 {
-        return Ok((rhs, 1.0));
+    let mut b = Vec::with_capacity(n);
+    b.extend_from_slice(&first.b);
+    for &bi in &next.b {
+        b.push(bi * first.d);
     }
-
-    // Compute raw determinant magnitude first (without equilibration distorting |det|)
-    // for small dense algebraic loop singularity checks.
-    let mut det_mat = a.clone();
-    let mut det = 1.0_f64;
-    for k in 0..n {
-        let mut piv = k;
-        for i in k + 1..n {
-            if det_mat[i][k].abs() > det_mat[piv][k].abs() {
-                piv = i;
-            }
-        }
-        if det_mat[piv][k].abs() == 0.0 {
-            det = 0.0;
-            break;
-        }
-        if piv != k {
-            det_mat.swap(k, piv);
-            det = -det;
-        }
-        let diag = det_mat[k][k];
-        det *= diag;
-        let (top, rest) = det_mat.split_at_mut(k + 1);
-        let pivot_tail = &top[k][k + 1..];
-        for row in rest {
-            let f = row[k] / diag;
-            for (cell, &p) in row[k + 1..].iter_mut().zip(pivot_tail) {
-                *cell -= f * p;
-            }
-        }
+    let mut c = Vec::with_capacity(n);
+    for &ci in &first.c {
+        c.push(next.d * ci);
     }
-
-    // Equilibrated Gaussian elimination for accurate solve.
-    let mut scales = vec![0.0_f64; n];
-    for (row, b) in a.iter_mut().zip(&mut rhs) {
-        let scale = row.iter().map(|v| v.abs()).fold(0.0, f64::max);
-        if scale == 0.0 {
-            return Err("singular linear system (zero row)".into());
-        }
-        for (v, s) in row.iter_mut().zip(&mut scales) {
-            *v /= scale;
-            *s = s.max(v.abs());
-        }
-        for v in b {
-            *v /= scale;
-        }
-    }
-    if scales.contains(&0.0) {
-        return Err("singular linear system (zero column)".into());
-    }
-    for row in &mut a {
-        for (v, s) in row.iter_mut().zip(&scales) {
-            *v /= s;
-        }
-    }
-    for k in 0..n {
-        let mut pivot = k;
-        for i in k + 1..n {
-            if a[i][k].abs() > a[pivot][k].abs() {
-                pivot = i;
-            }
-        }
-        if a[pivot][k].abs() <= f64::EPSILON * n as f64 {
-            return Err(format!("singular linear system at pivot {k}"));
-        }
-        a.swap(k, pivot);
-        rhs.swap(k, pivot);
-        let (top, rest) = a.split_at_mut(k + 1);
-        let (solved, tail) = rhs.split_at_mut(k + 1);
-        for (row, b) in rest.iter_mut().zip(tail) {
-            let factor = row[k] / top[k][k];
-            for (v, p) in row[k + 1..].iter_mut().zip(&top[k][k + 1..]) {
-                *v = (-factor).mul_add(*p, *v);
-            }
-            for (v, p) in b.iter_mut().zip(&solved[k]) {
-                *v = (-factor).mul_add(*p, *v);
-            }
-        }
-    }
-    for k in (0..n).rev() {
-        let (head, solved) = rhs.split_at_mut(k + 1);
-        for (gain, x) in a[k][k + 1..].iter().zip(solved) {
-            for (v, p) in head[k].iter_mut().zip(x) {
-                *v = (-*gain).mul_add(*p, *v);
-            }
-        }
-        for v in &mut head[k] {
-            *v /= a[k][k];
-        }
-    }
-    for (row, scale) in rhs.iter_mut().zip(scales) {
-        for v in row {
-            *v /= scale;
-            if !v.is_finite() {
-                return Err("non-finite linear solution".into());
-            }
-        }
-    }
-    Ok((rhs, det))
+    c.extend_from_slice(&next.c);
+    let d = next.d * first.d;
+    let s = StateSpace { a, b, c, d };
+    s.validate().map_err(invalid_model)?;
+    Ok(s)
 }
 
 fn build_state_space(
@@ -500,7 +328,10 @@ fn build_state_space(
                     "Time constant tau must be > 0",
                 ));
             }
-            Ok((StateSpace::from_transfer(&[*gain], &[*tau, 1.0])?, None))
+            Ok((
+                StateSpace::from_transfer(&[*gain], &[*tau, 1.0]).map_err(invalid_model)?,
+                None,
+            ))
         }
         PlantModelSpec::BuckAverage {
             vin,
@@ -510,101 +341,36 @@ fn build_state_space(
             switching_hz,
             duty,
         } => {
-            if [vin, l, c, r_load, switching_hz, duty]
-                .iter()
-                .any(|v| !v.is_finite())
-            {
-                return Err(Diagnostic::new(
-                    "tuning.non_finite",
-                    "Buck average parameters must be finite",
-                ));
-            }
-            if *vin <= 0.0 || *l <= 0.0 || *c <= 0.0 || *r_load <= 0.0 || *switching_hz <= 0.0 {
-                return Err(Diagnostic::new(
-                    "tuning.invalid_transfer",
-                    "Buck parameters Vin, L, C, R, switchingHz must be > 0",
-                ));
-            }
-            if !(*duty > 0.0 && *duty < 1.0) {
-                return Err(Diagnostic::new(
-                    "tuning.invalid_transfer",
-                    "Buck duty must be strictly in (0, 1)",
-                ));
-            }
-            let voltage_v = duty * vin;
-            let current_a = voltage_v / r_load;
-            let ripple = duty * vin * (1.0 - duty) / l / switching_hz;
-            let valley_current_a = current_a - 0.5 * ripple;
-            let ccm = valley_current_a > 4.0 * f64::EPSILON * current_a.abs();
-            let op = BuckOperatingPoint {
-                ccm,
-                duty: *duty,
+            let buck = BuckCcm {
                 vin: *vin,
-                r_load: *r_load,
                 l: *l,
                 c: *c,
+                r: *r_load,
                 switching_hz: *switching_hz,
-                voltage_v,
-                current_a,
-                valley_current_a,
             };
-            let ss = StateSpace {
-                a: vec![vec![0.0, -1.0 / l], vec![1.0 / c, -1.0 / (c * r_load)]],
-                b: vec![vin / l, 0.0],
-                c: vec![0.0, 1.0],
-                d: 0.0,
-            };
-            ss.validate()?;
-            Ok((ss, Some(op)))
+            let op = buck.operating_point(*duty).map_err(invalid_model)?;
+            Ok((
+                buck.small_signal(*duty).map_err(invalid_model)?,
+                Some(operating_point(buck, op)),
+            ))
         }
         PlantModelSpec::TransferFn {
             numerator,
             denominator,
-        } => Ok((StateSpace::from_transfer(numerator, denominator)?, None)),
-        PlantModelSpec::Pi { kp, ki } => {
-            if !kp.is_finite() || !ki.is_finite() {
-                return Err(Diagnostic::new(
-                    "tuning.non_finite",
-                    "PI gains must be finite",
-                ));
-            }
-            let ss = StateSpace {
-                a: vec![vec![0.0]],
-                b: vec![*ki],
-                c: vec![1.0],
-                d: *kp,
-            };
-            ss.validate()?;
-            Ok((ss, None))
-        }
+        } => Ok((
+            StateSpace::from_transfer(numerator, denominator).map_err(invalid_model)?,
+            None,
+        )),
+        PlantModelSpec::Pi { kp, ki } => Ok((discrete::pi(*kp, *ki).map_err(invalid_model)?, None)),
         PlantModelSpec::Pid {
             kp,
             ki,
             kd,
             filter_rad_s,
-        } => {
-            if [kp, ki, kd, filter_rad_s].iter().any(|v| !v.is_finite()) {
-                return Err(Diagnostic::new(
-                    "tuning.non_finite",
-                    "PID parameters must be finite",
-                ));
-            }
-            if *filter_rad_s <= 0.0 {
-                return Err(Diagnostic::new(
-                    "tuning.invalid_tau",
-                    "PID derivative filter pole frequency must be > 0",
-                ));
-            }
-            let w = *filter_rad_s;
-            let ss = StateSpace {
-                a: vec![vec![0.0, 0.0], vec![0.0, -w]],
-                b: vec![*ki, w],
-                c: vec![1.0, -kd * w],
-                d: kp + kd * w,
-            };
-            ss.validate()?;
-            Ok((ss, None))
-        }
+        } => Ok((
+            discrete::filtered_pid(*kp, *ki, *kd, *filter_rad_s).map_err(invalid_model)?,
+            None,
+        )),
         PlantModelSpec::StateSpace { a, b, c, d } => {
             let ss = StateSpace {
                 a: a.clone(),
@@ -612,69 +378,10 @@ fn build_state_space(
                 c: c.clone(),
                 d: *d,
             };
-            ss.validate()?;
+            ss.validate().map_err(invalid_model)?;
             Ok((ss, None))
         }
     }
-}
-
-fn identity(n: usize) -> Vec<Vec<f64>> {
-    let mut rows = vec![vec![0.0; n]; n];
-    for (i, row) in rows.iter_mut().enumerate() {
-        row[i] = 1.0;
-    }
-    rows
-}
-
-fn product(a: &[Vec<f64>], b: &[Vec<f64>]) -> Vec<Vec<f64>> {
-    let cols = b.first().map_or(0, Vec::len);
-    let mut rows = vec![vec![0.0; cols]; a.len()];
-    for (out, row) in rows.iter_mut().zip(a) {
-        for (v, rhs) in row.iter().zip(b) {
-            for (sum, w) in out.iter_mut().zip(rhs) {
-                *sum = v.mul_add(*w, *sum);
-            }
-        }
-    }
-    rows
-}
-
-fn augmented_exp(mut m: Vec<Vec<f64>>) -> std::result::Result<Vec<Vec<f64>>, Diagnostic> {
-    let n = m.len() - 1;
-    let mut norm2 = 0.0_f64;
-    for row in product(&m, &m).iter().take(n) {
-        let sum = row[..n].iter().map(|x| x.abs()).sum::<f64>();
-        if !sum.is_finite() {
-            return Err(Diagnostic::new(
-                "tuning.non_finite",
-                "ZOH matrix exponential exceeds numeric range",
-            ));
-        }
-        norm2 = norm2.max(sum);
-    }
-    let mut squares = 0;
-    while norm2 > 1.0 {
-        norm2 *= 0.25;
-        squares += 1;
-    }
-    let scale = 0.5_f64.powi(squares);
-    for v in m.iter_mut().flatten() {
-        *v *= scale;
-    }
-    let mut result = identity(m.len());
-    for k in (1..=20).rev() {
-        result = product(&m, &result);
-        for (i, row) in result.iter_mut().enumerate() {
-            for v in &mut *row {
-                *v /= f64::from(k);
-            }
-            row[i] += 1.0;
-        }
-    }
-    for _ in 0..squares {
-        result = product(&result, &result);
-    }
-    Ok(result)
 }
 
 pub fn discretize_state_space(
@@ -682,7 +389,7 @@ pub fn discretize_state_space(
     ts: f64,
     method: DiscretizationMethod,
 ) -> std::result::Result<StateSpace, Diagnostic> {
-    model.validate()?;
+    model.validate().map_err(invalid_model)?;
     if !ts.is_finite() {
         return Err(Diagnostic::new(
             "tuning.non_finite",
@@ -695,82 +402,19 @@ pub fn discretize_state_space(
             "Sampling period Ts must be > 0",
         ));
     }
-    match method {
-        DiscretizationMethod::Zoh => {
-            let n = model.a.len();
-            let mut aug = vec![vec![0.0; n + 1]; n + 1];
-            for (i, row) in model.a.iter().enumerate() {
-                for (v, a) in aug[i].iter_mut().zip(row) {
-                    *v = ts * a;
-                }
-                aug[i][n] = ts * model.b[i];
-            }
-            let mut a = augmented_exp(aug)?;
-            a.truncate(n);
-            let b = a.iter_mut().map(|r| r.remove(n)).collect();
-            let s = StateSpace {
-                a,
-                b,
-                c: model.c.clone(),
-                d: model.d,
-            };
-            s.validate()?;
-            Ok(s)
-        }
-        DiscretizationMethod::Tustin { prewarp_rad_s } => {
-            let mut h = 0.5 * ts;
-            if let Some(w) = prewarp_rad_s {
-                if !w.is_finite() {
-                    return Err(Diagnostic::new(
-                        "tuning.non_finite",
-                        "Prewarp frequency must be finite",
-                    ));
-                }
-                if w <= 0.0 || w >= PI / ts {
-                    return Err(Diagnostic::new(
-                        "tuning.invalid_prewarp",
-                        "Prewarp frequency must satisfy 0 < wp < pi/Ts (rad/s)",
-                    ));
-                }
-                let x = w * h;
-                h *= x.tan() / x;
-            }
-            if !h.is_finite() || h == 0.0 {
-                return Err(Diagnostic::new(
-                    "tuning.invalid_ts",
-                    "Unrepresentable Tustin half-step",
-                ));
-            }
-            let n = model.a.len();
-            let mut lhs = identity(n);
-            let mut rhs = identity(n);
-            for i in 0..n {
-                for (v, a) in lhs[i].iter_mut().zip(&model.a[i]) {
-                    *v -= h * a;
-                }
-                rhs[i].push(h * model.b[i]);
-            }
-            let (mut a, _) = solve_dense_with_det(lhs, rhs).map_err(|e| {
-                Diagnostic::new("tuning.invalid_transfer", format!("Tustin I-hA: {e}"))
-            })?;
-            let mut b = Vec::with_capacity(n);
-            let mut c = vec![0.0; n];
-            let mut d = model.d;
-            for (i, row) in a.iter_mut().enumerate() {
-                let half_b = row.remove(n);
-                d += model.c[i] * half_b;
-                b.push(2.0 * half_b);
-                for (cj, p) in c.iter_mut().zip(&mut *row) {
-                    *cj += model.c[i] * *p;
-                    *p *= 2.0;
-                }
-                row[i] -= 1.0;
-            }
-            let s = StateSpace { a, b, c, d };
-            s.validate()?;
-            Ok(s)
-        }
+    if let DiscretizationMethod::Tustin {
+        prewarp_rad_s: Some(w),
+    } = method
+        && !(w > 0.0 && w < PI / ts)
+    {
+        return Err(Diagnostic::new(
+            "tuning.invalid_prewarp",
+            "Prewarp must satisfy 0 < omega < pi/Ts",
+        ));
     }
+    discrete::discretize(model, ts, method.into())
+        .map(|m| m.system)
+        .map_err(invalid_model)
 }
 
 /// Compute eigenvalues of a square matrix A (exact for n<=2, Francis implicit
@@ -1051,32 +695,6 @@ pub fn matrix_eigenvalues(a: &[Vec<f64>]) -> Vec<ComplexPole> {
     }
 }
 
-fn eval_response(model: &StateSpace, re: f64, im: f64) -> std::result::Result<(f64, f64), String> {
-    let n = model.b.len();
-    if n == 0 {
-        return Ok((model.d, 0.0));
-    }
-    let mut lhs = vec![vec![0.0; 2 * n]; 2 * n];
-    let mut rhs = vec![vec![0.0]; 2 * n];
-    for (i, row) in model.a.iter().enumerate() {
-        for (j, &a) in row.iter().enumerate() {
-            let entry = if i == j { re - a } else { -a };
-            lhs[i][j] = entry;
-            lhs[i + n][j + n] = entry;
-        }
-        lhs[i][i + n] = -im;
-        lhs[i + n][i] = im;
-        rhs[i][0] = model.b[i];
-    }
-    let (x, _) = solve_dense_with_det(lhs, rhs)?;
-    let (mut real, mut imag) = (model.d, 0.0);
-    for (i, c) in model.c.iter().enumerate() {
-        real += c * x[i][0];
-        imag += c * x[i + n][0];
-    }
-    Ok((real, imag))
-}
-
 fn compute_margins(points: &[BodePoint]) -> StabilityMargins {
     let mut margins = StabilityMargins::default();
     let valid: Vec<&BodePoint> = points
@@ -1144,89 +762,50 @@ fn sweep_bode(
         }
     }
     let nyquist = ts.into_iter().chain(hold).reduce(f64::max).map(|t| PI / t);
+    if grid.iter().any(|w| !w.is_finite() || *w < 0.) || grid.windows(2).any(|w| w[0] >= w[1]) {
+        return Err(Diagnostic::new(
+            "tuning.invalid_frequency",
+            "Expected finite, nonnegative, strictly increasing frequencies",
+        ));
+    }
+    // Retain explicit gaps for out-of-band editor points; C3 receives only the
+    // valid half-open band and never extrapolates or evaluates an aliased point.
+    let count = grid.partition_point(|&w| nyquist.is_none_or(|limit| w < limit));
+    let timing = bode::Timing {
+        hold: timing.hold.term(),
+        computation: timing.computation.term(),
+        pwm_update: timing.pwm_update.term(),
+    };
     let mut points = Vec::with_capacity(grid.len());
-    let mut last_phase: Option<f64> = None;
-
-    for &omega in grid {
-        if !omega.is_finite() {
-            return Err(Diagnostic::new(
-                "tuning.non_finite",
-                "Frequency grid must contain only finite numbers",
-            ));
+    if count > 0 {
+        let response = match sampling {
+            Some((ts, method)) => bode::discrete(
+                &discrete::DiscreteModel {
+                    system: model.clone(),
+                    ts,
+                    method: method.into(),
+                },
+                &grid[..count],
+                timing,
+            ),
+            None => bode::continuous(model, &grid[..count], timing),
         }
-        if omega < 0.0 {
-            return Err(Diagnostic::new(
-                "tuning.invalid_frequency",
-                "Frequency grid must be nonnegative",
-            ));
-        }
-        if let Some(limit) = nyquist
-            && omega >= limit
-        {
-            points.push(BodePoint {
-                omega_rad_s: omega,
-                gain_db: 0.0,
-                phase_deg: 0.0,
-                valid: false,
-                reason: Some("above_nyquist".into()),
-            });
-            continue;
-        }
-        let (im, re) = ts.map_or((omega, 0.0), |t| (omega * t).sin_cos());
-        let Ok((real, imag)) = eval_response(model, re, im) else {
-            points.push(BodePoint {
-                omega_rad_s: omega,
-                gain_db: 0.0,
-                phase_deg: 0.0,
-                valid: false,
-                reason: Some("pole_or_singular".into()),
-            });
-            continue;
-        };
-        let mag = real.hypot(imag);
-        if !mag.is_finite() || mag == 0.0 {
-            points.push(BodePoint {
-                omega_rad_s: omega,
-                gain_db: 0.0,
-                phase_deg: 0.0,
-                valid: false,
-                reason: Some("zero_magnitude".into()),
-            });
-            continue;
-        }
-        let mut phase = imag.atan2(real);
-        if let Some(last) = last_phase {
-            phase += TAU * ((last - phase) / TAU).round();
-        }
-        last_phase = Some(phase);
-
-        let half = omega * timing.hold.applied() / 2.0;
-        let sinc = if half == 0.0 { 1.0 } else { half.sin() / half };
-        let gain_db = 20.0 * (mag.log10() + sinc.log10());
-        let phase_deg = (phase
-            - half
-            - omega * timing.computation.applied()
-            - omega * timing.pwm_update.applied())
-        .to_degrees();
-        if !gain_db.is_finite() || !phase_deg.is_finite() {
-            points.push(BodePoint {
-                omega_rad_s: omega,
-                gain_db: 0.0,
-                phase_deg: 0.0,
-                valid: false,
-                reason: Some("non_finite_correction".into()),
-            });
-            continue;
-        }
-        points.push(BodePoint {
-            omega_rad_s: omega,
-            gain_db,
-            phase_deg,
+        .map_err(|e| Diagnostic::new("tuning.invalid_frequency", e))?;
+        points.extend(response.points.into_iter().map(|p| BodePoint {
+            omega_rad_s: p.omega_rad_s,
+            gain_db: p.gain_db,
+            phase_deg: p.phase_deg,
             valid: true,
             reason: None,
-        });
+        }));
     }
-
+    points.extend(grid[count..].iter().map(|&omega_rad_s| BodePoint {
+        omega_rad_s,
+        gain_db: 0.,
+        phase_deg: 0.,
+        valid: false,
+        reason: Some("above_nyquist".into()),
+    }));
     let margins = compute_margins(&points);
     Ok(BodeCurveResult {
         points,
@@ -1247,382 +826,116 @@ fn default_omega_grid() -> Vec<f64> {
 pub fn analyze_multirate(
     req: &MultirateRequest,
 ) -> std::result::Result<MultirateResult, Diagnostic> {
-    if !req.window_s.is_finite() {
-        return Err(Diagnostic::new(
-            "tuning.non_finite",
-            "Multirate windowS must be finite",
-        ));
-    }
-    if req.window_s <= 0.0 {
-        return Err(Diagnostic::new(
-            "tuning.invalid_ts",
-            "Multirate windowS must be > 0",
-        ));
-    }
-    let mut rates = Vec::with_capacity(req.rates.len());
-    for r in &req.rates {
-        if !r.period_s.is_finite() || !r.phase_s.is_finite() {
-            return Err(Diagnostic::new(
-                "tuning.non_finite",
-                format!("Rate '{}' period/phase must be finite", r.id),
-            ));
-        }
-        if r.period_s <= 0.0 {
-            return Err(Diagnostic::new(
-                "tuning.invalid_ts",
-                format!("Rate '{}' period must be > 0", r.id),
-            ));
-        }
-        if r.phase_s < 0.0 {
-            return Err(Diagnostic::new(
-                "tuning.invalid_ts",
-                format!("Rate '{}' phase must be >= 0", r.id),
-            ));
-        }
-        let trigger_count = if r.phase_s >= req.window_s {
-            0
-        } else {
-            let ratio = (req.window_s - r.phase_s) / r.period_s;
-            let rounded = ratio.round();
-            let exact = if (ratio - rounded).abs() <= 1e-12 * ratio.max(1.0) {
-                rounded
-            } else {
-                ratio.ceil()
-            };
-            exact.max(0.0) as u64
-        };
-        rates.push(RateTriggerResult {
-            id: r.id.clone(),
-            period_s: r.period_s,
-            frequency_hz: 1.0 / r.period_s,
-            trigger_count,
-        });
-    }
-    Ok(MultirateResult {
+    let schedule = multirate::Schedule {
         window_s: req.window_s,
-        rates,
-    })
+        rates: req
+            .rates
+            .iter()
+            .map(|r| multirate::Rate {
+                id: r.id.clone(),
+                period_s: r.period_s,
+                phase_s: r.phase_s,
+            })
+            .collect(),
+    };
+    let rates = schedule
+        .preview()
+        .map_err(|e| Diagnostic::new("tuning.invalid_ts", e))?;
+    Ok(trigger_result(req.window_s, rates))
+}
+
+fn trigger_result(window_s: f64, rates: Vec<multirate::Triggers>) -> MultirateResult {
+    MultirateResult {
+        window_s,
+        rates: rates
+            .into_iter()
+            .map(|r| RateTriggerResult {
+                id: r.id,
+                period_s: r.period_s,
+                frequency_hz: 1. / r.period_s,
+                trigger_count: r.ticks_ps.len() as u64,
+                ticks_ps: r.ticks_ps,
+            })
+            .collect(),
+    }
 }
 
 pub fn solve_algebraic_loop(
     equations: &[AlgebraicEquationSpec],
 ) -> std::result::Result<AlgebraicLoopResult, Diagnostic> {
-    if equations.is_empty() {
-        return Ok(AlgebraicLoopResult {
-            solved: true,
-            ..Default::default()
-        });
-    }
-
-    let n = equations.len();
-    let mut ids = BTreeMap::new();
-    for (i, eq) in equations.iter().enumerate() {
-        if eq.id.trim().is_empty() {
-            return Err(Diagnostic::new(
-                "control.algebraic_invalid",
-                "Algebraic node ID cannot be empty",
-            ));
-        }
-        if ids.insert(eq.id.as_str(), i).is_some() {
-            return Err(Diagnostic::new(
-                "control.algebraic_invalid",
-                format!("Duplicate algebraic node '{}'", eq.id),
-            ));
-        }
-    }
-
-    let mut deps_of: Vec<Vec<(usize, f64)>> = vec![Vec::new(); n];
-    let mut consumers: Vec<Vec<usize>> = vec![Vec::new(); n];
-    let mut inputs: Vec<Vec<usize>> = vec![Vec::new(); n];
-
-    for (i, eq) in equations.iter().enumerate() {
-        if !eq.bias.is_finite() {
+    // Canvas IDs identify a scalar output; C3 uses qualified instance.port IDs.
+    let mut stage = Vec::with_capacity(equations.len());
+    for eq in equations {
+        if !eq.bias.is_finite() || eq.terms.values().any(|v| !v.is_finite()) {
             return Err(Diagnostic::new(
                 "tuning.non_finite",
-                format!("Non-finite bias on '{}'", eq.id),
+                format!("Non-finite coefficient on '{}'", eq.id),
             ));
         }
-        match eq.kind.as_str() {
+        let id = format!("canvas.{}", eq.id);
+        let inputs: Vec<_> = eq
+            .direct_inputs
+            .iter()
+            .map(|s| format!("canvas.{s}"))
+            .collect();
+        let inputs: Vec<_> = inputs.iter().map(String::as_str).collect();
+        stage.push(match eq.kind.as_str() {
             "affine" => {
-                for (dep, &gain) in &eq.terms {
-                    if !gain.is_finite() {
-                        return Err(Diagnostic::new(
-                            "tuning.non_finite",
-                            format!("Non-finite gain from '{dep}' to '{}'", eq.id),
-                        ));
-                    }
-                    if gain == 0.0 {
-                        continue;
-                    }
-                    let &j = ids.get(dep.as_str()).ok_or_else(|| {
-                        Diagnostic::new(
-                            "control.algebraic_invalid",
-                            format!("Unknown dependency '{dep}' on '{}'", eq.id),
-                        )
-                    })?;
-                    deps_of[i].push((j, gain));
-                    consumers[j].push(i);
-                    inputs[i].push(j);
-                }
+                let terms: Vec<_> = eq
+                    .terms
+                    .iter()
+                    .map(|(dep, &gain)| (format!("canvas.{dep}"), gain))
+                    .collect();
+                let terms: Vec<_> = terms
+                    .iter()
+                    .map(|(dep, gain)| (dep.as_str(), *gain))
+                    .collect();
+                feedthrough::Equation::affine(&id, eq.bias, &terms)
             }
-            "nonlinear" | "isr" => {
-                for dep in &eq.direct_inputs {
-                    let &j = ids.get(dep.as_str()).ok_or_else(|| {
-                        Diagnostic::new(
-                            "control.algebraic_invalid",
-                            format!("Unknown dependency '{dep}' on '{}'", eq.id),
-                        )
-                    })?;
-                    consumers[j].push(i);
-                    inputs[i].push(j);
-                }
-            }
+            "nonlinear" => feedthrough::Equation::nonlinear(&id, &inputs),
+            "isr" => feedthrough::Equation::isr(&id, &inputs),
             other => {
                 return Err(Diagnostic::new(
                     "control.algebraic_invalid",
                     format!("Unsupported algebraic node kind '{other}'"),
                 ));
             }
-        }
+        });
     }
-
-    // Iterative Kosaraju SCC.
-    let mut seen = vec![false; n];
-    let mut order = Vec::with_capacity(n);
-    let mut dfs_stack = Vec::new();
-    for &root in ids.values() {
-        if seen[root] {
-            continue;
-        }
-        seen[root] = true;
-        dfs_stack.push((root, 0usize));
-        while let Some((v, idx)) = dfs_stack.last_mut() {
-            if *idx < consumers[*v].len() {
-                let w = consumers[*v][*idx];
-                *idx += 1;
-                if !seen[w] {
-                    seen[w] = true;
-                    dfs_stack.push((w, 0));
-                }
-            } else {
-                order.push(*v);
-                dfs_stack.pop();
-            }
-        }
-    }
-
-    let mut group_of = vec![n; n];
-    let mut parent = vec![0usize; n];
-    let mut groups: Vec<(Vec<usize>, Vec<usize>)> = Vec::new();
-    for &root in order.iter().rev() {
-        if group_of[root] != n {
-            continue;
-        }
-        let g = groups.len();
-        group_of[root] = g;
-        let mut stack = vec![root];
-        let mut members = vec![root];
-        while let Some(v) = stack.pop() {
-            for &w in &inputs[v] {
-                if group_of[w] == n {
-                    group_of[w] = g;
-                    parent[w] = v;
-                    stack.push(w);
-                    members.push(w);
-                }
-            }
-        }
-        members.sort_by(|&a, &b| equations[a].id.cmp(&equations[b].id));
-        let mut cycle = Vec::new();
-        if let Some(&start) = consumers[root].iter().find(|&&w| group_of[w] == g) {
-            cycle.push(root);
-            let mut w = start;
-            while w != root {
-                cycle.push(w);
-                w = parent[w];
-            }
-            cycle.push(root);
-        }
-        groups.push((members, cycle));
-    }
-
-    let format_cycle = |cycle: &[usize]| -> String {
-        cycle
-            .iter()
-            .map(|&idx| equations[idx].id.as_str())
-            .collect::<Vec<_>>()
-            .join(" -> ")
-    };
-
-    let find_cycle_through = |members: &[usize], target: usize| -> String {
-        let member_set: BTreeSet<usize> = members.iter().copied().collect();
-        let mut succ = BTreeMap::new();
-        let mut q = VecDeque::from([target]);
-        while let Some(cur) = q.pop_front() {
-            for &dep in &inputs[cur] {
-                if !member_set.contains(&dep) {
-                    continue;
-                }
-                if dep == target {
-                    let mut path = vec![target, cur];
-                    let mut p = cur;
-                    while p != target {
-                        p = succ[&p];
-                        path.push(p);
-                    }
-                    return format_cycle(&path);
-                }
-                if let std::collections::btree_map::Entry::Vacant(e) = succ.entry(dep) {
-                    e.insert(cur);
-                    q.push_back(dep);
-                }
-            }
-        }
-        format_cycle(&[target, target])
-    };
-
-    // Topological order of condensed SCCs.
-    let g_count = groups.len();
-    let mut pending = vec![0usize; g_count];
-    for i in 0..n {
-        for &j in &inputs[i] {
-            if group_of[j] != group_of[i] {
-                pending[group_of[i]] += 1;
-            }
-        }
-    }
-    let mut ready = BTreeSet::new();
-    for (g, (members, _)) in groups.iter().enumerate() {
-        if pending[g] == 0 {
-            ready.insert((equations[members[0]].id.as_str(), g));
-        }
-    }
-
-    let mut topo_groups = Vec::with_capacity(g_count);
-    while let Some((_, g)) = ready.pop_first() {
-        topo_groups.push(g);
-        for &i in &groups[g].0 {
-            for &j in &consumers[i] {
-                let ng = group_of[j];
-                if ng != g {
-                    pending[ng] -= 1;
-                    if pending[ng] == 0 {
-                        ready.insert((equations[groups[ng].0[0]].id.as_str(), ng));
-                    }
-                }
-            }
-        }
-    }
-
-    // Check forbidden loops first.
-    let mut cycle_paths = Vec::new();
-    for &g in &topo_groups {
-        let (members, cycle) = &groups[g];
-        if cycle.is_empty() {
-            continue;
-        }
-        let path = format_cycle(cycle);
-        cycle_paths.push(path);
-        for &idx in members {
-            match equations[idx].kind.as_str() {
-                "isr" => {
-                    let specific = if cycle.contains(&idx) {
-                        format_cycle(cycle)
-                    } else {
-                        find_cycle_through(members, idx)
-                    };
-                    return Err(Diagnostic::new(
-                        "control.algebraic_isr",
-                        format!("Algebraic feedback loop crosses ISR block: {specific}"),
-                    ));
-                }
-                "nonlinear" => {
-                    let specific = if cycle.contains(&idx) {
-                        format_cycle(cycle)
-                    } else {
-                        find_cycle_through(members, idx)
-                    };
-                    return Err(Diagnostic::new(
-                        "control.algebraic_nonlinear",
-                        format!("Algebraic feedback loop crosses nonlinear block: {specific}"),
-                    ));
-                }
-                _ => {}
-            }
-        }
-    }
-
-    let mut values: BTreeMap<String, f64> = BTreeMap::new();
-    for &g in &topo_groups {
-        let (members, cycle) = &groups[g];
-        let cyclic = !cycle.is_empty();
-        let m = members.len();
-        let mut a = if cyclic {
-            vec![vec![0.0; m]; m]
+    let values = feedthrough::solve(&stage).map_err(|message| {
+        let code = if message.starts_with("unsupported ISR") {
+            "control.algebraic_isr"
+        } else if message.starts_with("unsupported nonlinear") {
+            "control.algebraic_nonlinear"
+        } else if message.contains(" in feedthrough loop:") {
+            "control.algebraic_singular"
         } else {
-            Vec::new()
+            "control.algebraic_invalid"
         };
-        let mut rhs = Vec::with_capacity(m);
-        for (row, &i) in members.iter().enumerate() {
-            let eq = &equations[i];
-            if eq.kind != "affine" {
-                return Err(Diagnostic::new(
-                    "control.algebraic_invalid",
-                    format!("Non-affine node '{}' requires external value", eq.id),
-                ));
-            }
-            if cyclic {
-                a[row][row] = 1.0;
-            }
-            let mut r = eq.bias;
-            for &(dep_idx, gain) in &deps_of[i] {
-                if let Some(&val) = values.get(&equations[dep_idx].id) {
-                    r = gain.mul_add(val, r);
-                } else {
-                    let col = members.binary_search(&dep_idx).expect("local SCC member");
-                    a[row][col] -= gain;
-                }
-            }
-            if !r.is_finite() {
-                return Err(Diagnostic::new(
-                    "tuning.non_finite",
-                    format!("Non-finite RHS at '{}'", eq.id),
-                ));
-            }
-            if cyclic {
-                rhs.push(vec![r]);
-            } else {
-                values.insert(eq.id.clone(), r);
-            }
-        }
-        if cyclic {
-            let path = format_cycle(cycle);
-            let (sol, det) = solve_dense_with_det(a, rhs).map_err(|e| {
-                Diagnostic::new(
-                    "control.algebraic_singular",
-                    format!("Singular algebraic loop ({e}): {path}"),
-                )
-            })?;
-            if det.abs() < 1e-12 {
-                return Err(Diagnostic::new(
-                    "control.algebraic_singular",
-                    format!(
-                        "Singular algebraic loop (|det(I-F)| = {:.3e} < 1e-12): {path}",
-                        det.abs()
-                    ),
-                ));
-            }
-            for (&i, row) in members.iter().zip(sol) {
-                values.insert(equations[i].id.clone(), row[0]);
-            }
-        }
-    }
-
+        Diagnostic::new(code, message.replace("canvas.", ""))
+    })?;
+    let outputs: Vec<_> = stage.iter().map(|e| e.output().clone()).collect();
+    let groups = ddea_control::analyze_graph(&outputs)
+        .map_err(|e| Diagnostic::new("control.algebraic_invalid", e))?;
+    let cycle_paths: Vec<_> = groups
+        .iter()
+        .filter(|g| !g.cycle.is_empty())
+        .map(|g| {
+            g.cycle
+                .iter()
+                .map(|&i| equations[i].id.as_str())
+                .collect::<Vec<_>>()
+                .join(" -> ")
+        })
+        .collect();
     Ok(AlgebraicLoopResult {
         solved: true,
         has_cycle: !cycle_paths.is_empty(),
         cycle_paths,
-        values,
+        values: values
+            .into_iter()
+            .map(|(id, value)| (id["canvas.".len()..].to_owned(), value))
+            .collect(),
     })
 }
 
@@ -1847,6 +1160,7 @@ pub fn compile_control_canvas(
 
     Ok(CompiledControlCanvas {
         request: TuningAnalyzeRequest {
+            buck_design: None,
             plant,
             controller,
             ts: subgraph.ts,
@@ -1858,6 +1172,106 @@ pub fn compile_control_canvas(
         },
         direct_inputs,
     })
+}
+
+fn open_loop((plant, controller): (bode::BodeCurve, bode::BodeCurve)) -> BodeCurveResult {
+    let points: Vec<_> = plant
+        .points
+        .into_iter()
+        .zip(controller.points)
+        .map(|(p, c)| BodePoint {
+            omega_rad_s: p.omega_rad_s,
+            gain_db: p.gain_db + c.gain_db,
+            phase_deg: p.phase_deg + c.phase_deg,
+            valid: true,
+            reason: None,
+        })
+        .collect();
+    let method = controller.method.map(|m| match m {
+        discrete::Method::Zoh => DiscretizationMethod::Zoh,
+        discrete::Method::Tustin { prewarp_rad_s } => {
+            DiscretizationMethod::Tustin { prewarp_rad_s }
+        }
+    });
+    BodeCurveResult {
+        margins: compute_margins(&points),
+        points,
+        ts: controller.ts,
+        method,
+        nyquist_rad_s: controller.upper_exclusive_rad_s,
+    }
+}
+
+fn analyze_models(
+    req: &TuningAnalyzeRequest,
+    result: &mut TuningAnalyzeResult,
+    grid: &[f64],
+) -> Result<(), Diagnostic> {
+    if let Some(source) = &req.buck_design {
+        if req.plant.is_some()
+            || req.controller.is_some()
+            || req.ts.is_some()
+            || req.method.is_some()
+            || !req.omega_rad_s.is_empty()
+            || req.timing != TimingConfig::default()
+            || req.multirate.is_some()
+        {
+            return Err(Diagnostic::new(
+                "control.design",
+                "buckDesign must supply its own model, sampling, frequency grid and timing",
+            ));
+        }
+        let a = buck_tuning::analyze_design(source.clone())
+            .map_err(|e| Diagnostic::new("control.design", e))?;
+        result.buck_operating_point = Some(operating_point(a.buck, a.op));
+        result.discrete_poles = matrix_eigenvalues(&a.held.system.a);
+        result
+            .discrete_poles
+            .extend(matrix_eigenvalues(&a.plan.sampled().system.a));
+        result.continuous = Some(open_loop(a.continuous));
+        result.discrete = Some(open_loop(a.sampled));
+        result.multirate = a.schedule.map(|(w, r)| trigger_result(w, r));
+        result.l1_pi = a.l1_pi;
+        result.buck_analysis = Some(a.output);
+        return Ok(());
+    }
+    let Some(spec) = req.plant.as_ref().or(req.controller.as_ref()) else {
+        return Ok(());
+    };
+    let (plant, op) = build_state_space(spec)?;
+    result.buck_operating_point = op;
+    let controller = req
+        .plant
+        .as_ref()
+        .and(req.controller.as_ref())
+        .map(build_state_space)
+        .transpose()?
+        .map(|(ss, _)| ss);
+    let combined = match &controller {
+        Some(c) => series(c, &plant)?,
+        None => plant.clone(),
+    };
+    result.continuous = Some(sweep_bode(&combined, None, grid, req.timing)?);
+    if let Some(ts) = req.ts {
+        let method = req.method.unwrap_or(DiscretizationMethod::Zoh);
+        // Sampled feedback uses a held plant, not a discretized continuous cascade.
+        let sampled = if let Some(controller) = controller {
+            if matches!(req.timing.hold, TimingTerm::Equivalent { .. }) {
+                return Err(Diagnostic::new(
+                    "tuning.invalid_timing",
+                    "Plant ZOH already accounts for input hold",
+                ));
+            }
+            let held = discretize_state_space(&plant, ts, DiscretizationMethod::Zoh)?;
+            let control = discretize_state_space(&controller, ts, method)?;
+            series(&control, &held)?
+        } else {
+            discretize_state_space(&plant, ts, method)?
+        };
+        result.discrete_poles = matrix_eigenvalues(&sampled.a);
+        result.discrete = Some(sweep_bode(&sampled, Some((ts, method)), grid, req.timing)?);
+    }
+    Ok(())
 }
 
 /// Execute complete L0 continuous/discrete/Bode/margins/multirate/algebraic-loop analysis.
@@ -1891,71 +1305,18 @@ pub fn analyze_tuning(req: &TuningAnalyzeRequest) -> TuningAnalyzeResult {
         }
     }
 
-    let combined_ss = match (&req.plant, &req.controller) {
-        (Some(p), Some(c)) => match (build_state_space(p), build_state_space(c)) {
-            (Ok((ps, op)), Ok((cs, _))) => {
-                result.buck_operating_point = op;
-                match cs.series(&ps) {
-                    Ok(comb) => Some(comb),
-                    Err(d) => {
-                        result.diagnostics.push(d);
-                        None
-                    }
-                }
-            }
-            (Err(d), _) | (_, Err(d)) => {
-                result.diagnostics.push(d);
-                None
-            }
-        },
-        (Some(p), None) => match build_state_space(p) {
-            Ok((ps, op)) => {
-                result.buck_operating_point = op;
-                Some(ps)
-            }
-            Err(d) => {
-                result.diagnostics.push(d);
-                None
-            }
-        },
-        (None, Some(c)) => match build_state_space(c) {
-            Ok((cs, _)) => Some(cs),
-            Err(d) => {
-                result.diagnostics.push(d);
-                None
-            }
-        },
-        (None, None) => None,
-    };
-
-    if let Some(ss) = combined_ss {
-        match sweep_bode(&ss, None, &grid, req.timing) {
-            Ok(curve) => {
-                result.margins.continuous = Some(curve.margins.clone());
-                result.continuous = Some(curve);
-            }
-            Err(d) => result.diagnostics.push(d),
-        }
-
-        if let Some(ts) = req.ts {
-            let method = req.method.unwrap_or(DiscretizationMethod::Zoh);
-            match discretize_state_space(&ss, ts, method) {
-                Ok(disc_ss) => {
-                    result.discrete_poles = matrix_eigenvalues(&disc_ss.a);
-                    match sweep_bode(&disc_ss, Some((ts, method)), &grid, req.timing) {
-                        Ok(curve) => {
-                            result.margins.discrete = Some(curve.margins.clone());
-                            result.discrete = Some(curve);
-                        }
-                        Err(d) => result.diagnostics.push(d),
-                    }
-                }
-                Err(d) => result.diagnostics.push(d),
-            }
-        }
+    if let Err(diag) = analyze_models(req, &mut result, &grid) {
+        result.diagnostics.push(diag);
     }
-
+    result.margins.continuous = result
+        .continuous
+        .as_ref()
+        .map(|curve| curve.margins.clone());
+    result.margins.discrete = result.discrete.as_ref().map(|curve| curve.margins.clone());
     result.ok = result.diagnostics.is_empty();
+    if !result.ok {
+        result.l1_pi = None;
+    }
     result
 }
 

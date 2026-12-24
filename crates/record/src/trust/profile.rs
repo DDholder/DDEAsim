@@ -23,7 +23,7 @@ fn each<'a>(doc: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     doc[key].as_array().into_iter().flatten()
 }
 
-fn check_template(doc: &Value, root: bool, clock: &Value) -> Result<()> {
+fn tree_fields(doc: &Value) -> Result<()> {
     fields(
         doc,
         "",
@@ -49,6 +49,35 @@ fn check_template(doc: &Value, root: bool, clock: &Value) -> Result<()> {
         ],
     )?;
     interfaces(doc)?;
+    for (i, param) in each(doc, "parameters").enumerate() {
+        fields(
+            param,
+            &format!("/parameters/{i}"),
+            &[
+                "parameterId",
+                "default",
+                "unit",
+                "min",
+                "max",
+                "structural",
+                "visible",
+            ],
+            &[],
+        )?;
+    }
+    for (i, probe) in each(doc, "probes").enumerate() {
+        fields(
+            probe,
+            &format!("/probes/{i}"),
+            &["probeId", "unit", "name", "dtype", "policy", "side"],
+            &[],
+        )?;
+    }
+    bindings(doc)
+}
+
+fn check_template(doc: &Value, root: bool, clock: &Value) -> Result<()> {
+    tree_fields(doc)?;
     if !doc["clocks"]
         .as_array()
         .is_some_and(|a| a.len() == 1 && a[0] == *clock)
@@ -104,20 +133,6 @@ fn check_template(doc: &Value, root: bool, clock: &Value) -> Result<()> {
         {
             return Err(deny("/parameters", "Expected a dimensionless gain"));
         }
-        fields(
-            param,
-            "/parameters/0",
-            &[
-                "parameterId",
-                "default",
-                "unit",
-                "min",
-                "max",
-                "structural",
-                "visible",
-            ],
-            &[],
-        )?;
         let probe = &doc["probes"][0];
         if each(doc, "probes").count() != 1
             || probe["probeId"] != "out"
@@ -128,13 +143,11 @@ fn check_template(doc: &Value, root: bool, clock: &Value) -> Result<()> {
         {
             return Err(deny("/probes", "Expected a right-side out sample"));
         }
-        fields(
-            probe,
-            "/probes/0",
-            &["probeId", "unit", "name", "dtype", "policy", "side"],
-            &[],
-        )?;
     }
+    Ok(())
+}
+
+fn bindings(doc: &Value) -> Result<()> {
     for item in each(doc, "instances") {
         fields(
             item,
@@ -166,6 +179,48 @@ fn check_template(doc: &Value, root: bool, clock: &Value) -> Result<()> {
     Ok(())
 }
 
+fn buck_fields(doc: &Value, circuit: bool) -> Result<()> {
+    tree_fields(doc)?;
+    super::components(doc, circuit)?;
+    if circuit {
+        super::experiment(&doc["experiment"], true)?;
+    } else if doc.get("experiment").is_some() || each(doc, "resources").next().is_some() {
+        return Err(deny(
+            "",
+            "PI child may not declare experiments or resources",
+        ));
+    }
+    Ok(())
+}
+
+/// The circuit and every reachable template must independently satisfy the
+/// built-in data allowlist. Never strip fields in order to authorize a tree.
+pub fn authorize_coupled_buck(snapshot: &Value) -> Result<ddea_project::CoupledBuck> {
+    let compiled = ddea_project::compile_coupled_buck(snapshot)?;
+    let model = &snapshot["model"];
+    buck_fields(model, true)?;
+    let source = &compiled.plan.instances[1].source;
+    if let Err(error) = buck_fields(&model["templates"][source], false) {
+        return Err(in_template(error, source));
+    }
+    Ok(compiled)
+}
+
+fn in_template(error: anyhow::Error, source: &str) -> anyhow::Error {
+    let mut diagnostics = match error.downcast::<ddea_project::Diagnostics>() {
+        Ok(diagnostics) => diagnostics,
+        Err(error) => return error,
+    };
+    let prefix = format!(
+        "/templates/{}",
+        source.replace('~', "~0").replace('/', "~1")
+    );
+    for entry in &mut diagnostics.0 {
+        entry.pointer.insert_str(0, &prefix);
+    }
+    diagnostics.into()
+}
+
 impl InstanceSamples {
     pub fn compile(snapshot: &Value) -> Result<Self> {
         let plan = instance_plan(snapshot)?;
@@ -180,15 +235,7 @@ impl InstanceSamples {
         check_template(model, true, clock)?;
         for (source, doc) in model["templates"].as_object().unwrap() {
             if let Err(error) = check_template(doc, false, clock) {
-                let mut diagnostics = error.downcast::<ddea_project::Diagnostics>()?;
-                let prefix = format!(
-                    "/templates/{}",
-                    source.replace('~', "~0").replace('/', "~1")
-                );
-                for entry in &mut diagnostics.0 {
-                    entry.pointer.insert_str(0, &prefix);
-                }
-                return Err(diagnostics.into());
+                return Err(in_template(error, source));
             }
         }
         let experiment = &model["experiment"];

@@ -69,6 +69,7 @@ name = "ddea-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ddea-control",
  "ddea-project",
  "ddea-record",
  "serde",
@@ -84,6 +85,7 @@ dependencies = [
  "anyhow",
  "ddea-control",
  "ddea-g1",
+ "ddea-kernel",
  "ddea-project",
  "ddea-record",
  "ddea-runtime",

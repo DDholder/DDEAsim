@@ -5,6 +5,7 @@ import {
   createUpdateOverridesCommand,
 } from '@ddea/canvas';
 import {
+  applyBuckTuning,
   applyCanvasCommand,
   applyCBlockSpecConfirmation,
   applyDockLayoutChange,
@@ -15,6 +16,7 @@ import {
   applyProjectLoaded,
   applyProjectSaved,
   applyTrustStatus,
+  canApplyBuckTuning,
   createDemoCircuitDocument,
   createDemoControlDocument,
   createInitialWorkbenchState,
@@ -24,6 +26,7 @@ import {
   renameProbeInWorkbench,
   resolveDockLayout,
   toggleProbeSelection,
+  undoWorkbench,
 } from '../src/workbenchState.js';
 import type { ProjectLoadedPayload } from '../src/bridge.js';
 
@@ -113,6 +116,39 @@ function makeLoadedCompositePayload(): ProjectLoadedPayload {
 }
 
 describe('workbenchState A3 invariants', () => {
+  it('edits and freezes the resolved root, never the entry or controller template', () => {
+    const payload = makeLoadedCompositePayload();
+    payload.rootDocument = payload.document;
+    payload.document = {
+      schemaVersion: '1.0', interfaceVersion: '1.0', kind: 'control', ports: [], projectId: 'entry',
+      experimentRoot: { relativePath: 'buck_coupled.ddec', targetProjectId: 'buck-coupled', interfaceVersion: '1.0' },
+    };
+    payload.sourcePath = 'D:/projects/buck/entry.ddea';
+    payload.tree!.entryPath = payload.sourcePath;
+    payload.tree!.redirectedFromEntry = true;
+    const opened = applyProjectLoaded(createInitialWorkbenchState(), payload);
+    expect(opened.sourcePath).toBe(payload.tree!.rootPath);
+    expect(opened.surfaceMode).toBe('control');
+    expect(opened.entryProjectId).toBe('entry');
+    expect(canApplyBuckTuning(opened)).toBe(true);
+    const pi = { kp: 0.0199, ki: 10, bias: 0.5 };
+    const tuned = applyBuckTuning(opened, pi);
+    expect(tuned.history.modelRevision).toBe(1);
+    expect(undoWorkbench(tuned).history.present.instances).toEqual(opened.history.present.instances);
+    const run = prepareJobRun(tuned);
+    expect(run.frozenDocument.instances?.[0].overrides).toEqual(pi);
+    expect(applyBuckTuning(run.state, { ...pi, kp: 0 })).toBe(run.state);
+    const renamed = renameProbeInWorkbench(run.state, 'p_vout', 'Measured voltage');
+    expect(renamed.history.present.probes?.[0].name).toBe('Measured voltage');
+    expect(renamed.job.frozenDocument?.probes?.[0].name).toBe('Output Voltage');
+    expect(renamed.selectedProbeKeys).toContain('p_vout');
+    expect(payload.rootDocument?.instances?.[0].overrides?.kp).toBe(0.01);
+    expect(payload.document.instances).toBeUndefined();
+    payload.rootDocument!.pathOverrides = [{ path: 'ctrl_pi', overrides: { kp: 0.015 } }];
+    expect(canApplyBuckTuning(applyProjectLoaded(opened, payload))).toBe(false);
+    expect(applyProjectLoaded(renamed, { ...payload, document: null }).sourcePath).toBe(opened.sourcePath);
+  });
+
   it('enforces freeze-on-run and save-during-run without unfreezing active job', () => {
     let state = applyProjectLoaded(createInitialWorkbenchState('circuit'), makeLoadedCompositePayload());
     expect(isWorkbenchDirty(state)).toBe(false);

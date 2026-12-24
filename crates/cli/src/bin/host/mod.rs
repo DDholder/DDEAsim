@@ -108,8 +108,12 @@ fn dispatch(args: &[OsString]) -> Reply {
     let mut reply = json!({"ok":true,"source":portable(input),"digest":snapshot["digest"],
         "projectId":snapshot["model"]["projectId"],"scope":"single-project"});
     if snapshot["model"].get("templates").is_some() {
-        let plan = instance_plan(&snapshot)
-            .map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
+        let plan = if ddea_g1::is_buck(&snapshot) {
+            ddea_record::authorize_coupled_buck(&snapshot).map(|compiled| compiled.plan)
+        } else {
+            instance_plan(&snapshot)
+        }
+        .map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
         reply["scope"] = "project-tree".into();
         reply["plan"] = json!(plan);
     }
@@ -265,6 +269,9 @@ fn execute(
         "digest":snapshot["digest"],"output":portable(out)});
     if buck {
         result["mode"] = info["mode"].clone();
+        if let Some(pi) = info.get("pi") {
+            result["pi"] = pi.clone();
+        }
     }
     if let Some(frames) = expected {
         if Recorder::read_verified(out) != frames {
