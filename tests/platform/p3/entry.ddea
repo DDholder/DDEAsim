@@ -1,0 +1,8 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "p3-entry",
+  "kind": "control",
+  "ports": [],
+  "experimentRoot": {"relativePath": "root.ddec", "targetProjectId": "p3-root", "interfaceVersion": "1.0"}
+}

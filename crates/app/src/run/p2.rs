@@ -22,13 +22,14 @@ fn require(condition: bool, msg: &str) -> Result<()> {
 
 /// The first Buck commit contains one sample; later commits contribute exactly
 /// one switching cycle. Frame-rate channels must not be upsampled to this grid.
-fn decode(frames: &[Value], info: &RunManifestInfo, model: &Value) -> Result<WaveformDataset> {
+fn decode(frames: &[Value], info: &RunManifestInfo, snapshot: &Value) -> Result<WaveformDataset> {
     let buck = info.workload == "buck-g1";
     let pi = info.workload == "pi-samples";
+    let instances = info.workload == "instance-samples";
     let dt = if buck {
         1e-7
     } else {
-        number(&model["clocks"][0]["period"])?
+        number(&snapshot["model"]["clocks"][0]["period"])?
     };
     require(dt > 0., "Invalid P2 clock")?;
     let mut ds = WaveformDataset {
@@ -45,17 +46,36 @@ fn decode(frames: &[Value], info: &RunManifestInfo, model: &Value) -> Result<Wav
     let units = first["units"]
         .as_object()
         .ok_or_else(|| bad("Missing P2 units"))?;
-    require(
-        first["units"]["duty"] == "1" && (!(buck || pi) || first["units"]["vout"] == "V"),
-        "Invalid P2 signal dictionary",
-    )?;
-    if buck {
+    let mut probe_names = BTreeMap::new();
+    if instances {
+        // Only stable keys bind samples; labels come from the frozen template.
+        let plan = ddea_project::instance_plan(snapshot).map_err(project_error)?;
+        for instance in plan.instances {
+            for probe in instance.probes {
+                require(
+                    probe.unit == "1" && first["units"][&probe.key] == "1",
+                    "Signal dictionary does not match frozen instance probes",
+                )?;
+                probe_names.insert(probe.key, probe.name);
+            }
+        }
         require(
-            first["units"]["iL"] == "A" && first["units"]["gate"] == "1",
-            "Invalid Buck trace units",
+            !units.is_empty() && units.len() == probe_names.len(),
+            "Unexpected channels",
         )?;
     } else {
-        require(units.len() == if pi { 2 } else { 1 }, "Unexpected channels")?;
+        require(
+            first["units"]["duty"] == "1" && (!(buck || pi) || first["units"]["vout"] == "V"),
+            "Invalid P2 signal dictionary",
+        )?;
+        if buck {
+            require(
+                first["units"]["iL"] == "A" && first["units"]["gate"] == "1",
+                "Invalid Buck trace units",
+            )?;
+        } else {
+            require(units.len() == if pi { 2 } else { 1 }, "Unexpected channels")?;
+        }
     }
     let mut trace = [0; 3];
     let mut periodic = Vec::new();
@@ -65,6 +85,7 @@ fn decode(frames: &[Value], info: &RunManifestInfo, model: &Value) -> Result<Wav
         let quantity = match unit {
             "V" => SignalQuantity::Voltage,
             "A" => SignalQuantity::Current,
+            "1" if instances => SignalQuantity::Dimensionless,
             "1" => match id.as_str() {
                 "gate" => SignalQuantity::Logic,
                 "active" | "shadow" | "calls" => SignalQuantity::Register,
@@ -81,6 +102,8 @@ fn decode(frames: &[Value], info: &RunManifestInfo, model: &Value) -> Result<Wav
         };
         let name = if buck {
             id.clone()
+        } else if let Some(label) = probe_names.get(id) {
+            format!("{id}: {label} ({}, not simulated)", info.workload)
         } else {
             format!("{id} ({}, not simulated)", info.workload)
         };
@@ -180,6 +203,12 @@ fn decode(frames: &[Value], info: &RunManifestInfo, model: &Value) -> Result<Wav
                 "P2 event outside commit or out of order",
             )?;
             let source = text(&e["source"])?;
+            if instances {
+                require(
+                    probe_names.contains_key(source),
+                    "Unknown instance event source",
+                )?;
+            }
             let priority = prev
                 .filter(|p| p.key.tick == t)
                 .map_or(0, |p| p.key.priority + 1);
@@ -249,7 +278,10 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
         "failed" | "cancelled" => {
             require(
                 !out.simulated
-                    && matches!(kind, "buck-g1" | "stimulus" | "pi-samples")
+                    && matches!(
+                        kind,
+                        "buck-g1" | "stimulus" | "pi-samples" | "instance-samples"
+                    )
                     && out.manifest.engine_version
                         == if buck { "buck-g1/1" } else { "sample-worker/1" }
                     && m["platform"] == "windows"
@@ -269,7 +301,7 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
         count <= published,
         "P2 verified data exceeds published prefix",
     )?;
-    out.dataset = decode(&frames, &out.manifest, &snapshot["model"])?;
+    out.dataset = decode(&frames, &out.manifest, snapshot)?;
     let waves = dir.join("waves");
     out.events_path = Some(dir.join("events.jsonl"));
     out.metrics_path = Some(dir.join("metrics.json"));

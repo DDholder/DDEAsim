@@ -1,7 +1,11 @@
 //! DDEA project documents, validation and portable resource snapshots.
 //! Reading a document never authorizes, loads, or executes its contents.
 mod canonical;
+mod composition;
 mod input;
+mod instances;
+mod overrides;
+mod references;
 mod snapshot;
 mod validation;
 
@@ -9,14 +13,17 @@ use anyhow::Result;
 use serde::Serialize;
 use serde_json::Value;
 use std::{
+    collections::BTreeMap,
     fmt,
     path::{Path, PathBuf},
 };
 
 pub use canonical::canonical_json;
+pub use composition::{prepare_entry, prepare_input};
 pub use input::{parse_json, read_json};
+pub use instances::*;
 pub use snapshot::{
-    lock_project, read_verified_models, sha256, validate_snapshot, verify_snapshot,
+    instance_plan, lock_project, read_verified_models, sha256, validate_snapshot, verify_snapshot,
 };
 pub use validation::{validate_model, validate_project};
 
@@ -39,6 +46,18 @@ pub fn local_root(path: &Path) -> bool {
 pub struct Project {
     pub source: PathBuf,
     pub document: Value,
+}
+
+/// Source and instance paths are relative to the experiment root (empty key).
+struct Tree {
+    templates: BTreeMap<String, Value>,
+    nodes: BTreeMap<String, String>,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq)]
+pub struct Effective {
+    pub parameters: BTreeMap<String, f64>,
+    pub fidelity: String,
 }
 
 /// The on-disk object has exactly three fields: model, resources, digest.
@@ -110,7 +129,5 @@ pub fn read_project(source: impl AsRef<Path>) -> Result<Project> {
 }
 
 pub fn prepare_project(source: impl AsRef<Path>) -> Result<Snapshot> {
-    let project = read_project(std::path::absolute(source)?)?;
-    validate_project(&project)?;
-    lock_project(&project)
+    prepare_entry(source).map(|(_, snapshot)| snapshot)
 }

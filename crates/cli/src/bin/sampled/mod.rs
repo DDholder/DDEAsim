@@ -2,6 +2,8 @@
 //! advances time; the transport handles duplicate requests before dispatch.
 use anyhow::{Context, Error, Result, ensure};
 use ddea_control::{DiscretePi, PiConfig};
+use ddea_project::InstanceState;
+use ddea_record::InstanceSamples;
 use serde_json::{Value, json};
 
 pub struct SampleRun {
@@ -16,6 +18,73 @@ fn number(v: &Value) -> Result<f64> {
     v.as_f64()
         .filter(|n| n.is_finite())
         .context("Expected a finite number")
+}
+
+pub struct InstanceRun {
+    program: InstanceSamples,
+    slots: Box<[InstanceState<f64>]>,
+    index: usize,
+}
+
+impl InstanceRun {
+    pub fn start(snapshot: &Value) -> Result<(Self, Value)> {
+        // No live template reads, including when a worker is started for replay.
+        let program = InstanceSamples::compile(snapshot)?;
+        let slots = program.plan.new_run_with(|_| 0.0);
+        let info = json!({"steps":program.samples.len(), "workload":"instance-samples"});
+        Ok((
+            Self {
+                program,
+                slots,
+                index: 0,
+            },
+            info,
+        ))
+    }
+
+    pub fn step(&mut self) -> Result<Value> {
+        self.slots[0].state = *self
+            .program
+            .samples
+            .get(self.index)
+            .context("Sample workload exhausted")?;
+        let mut values = json!({});
+        let mut units = json!({});
+        let mut events = Vec::new();
+        for op in &self.program.order {
+            let input = self.slots[op.input].state;
+            let slot = &mut self.slots[op.slot];
+            let probe = &self.program.plan.instances[op.slot].probes[0];
+            let scaled = input * slot.parameters["gain"];
+            let output = if op.accumulate {
+                slot.state + scaled
+            } else {
+                scaled
+            };
+            ensure!(output.is_finite(), "Nonfinite output: {}", probe.key);
+            slot.state = output;
+            if let Some(left) = slot.probes[probe.slot].replace(output)
+                && left != output
+            {
+                events.push(json!({"source":probe.key,"left":left,"right":output}));
+            }
+            values[&probe.key] = output.into();
+            units[&probe.key] = probe.unit.clone().into();
+        }
+        let time = self.index as f64 * self.program.period;
+        self.index += 1;
+        Ok(
+            json!({"s":self.index,"time":time,"microstep":0,"values":values,"units":units,"events":events}),
+        )
+    }
+
+    pub fn boundary(&self, command: &str) -> Result<Value> {
+        ensure!(
+            command != "finish" || self.index == self.program.samples.len(),
+            "Cannot finish with pending samples"
+        );
+        Ok(json!({"s":self.index}))
+    }
 }
 
 impl SampleRun {

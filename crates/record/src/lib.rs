@@ -10,6 +10,7 @@ use std::path::Path;
 
 pub use recorder::Recorder;
 pub use trust::authorize_builtin;
+pub use trust::profile::{InstanceSamples, Operation};
 
 const FORMAT: &str = "ddea.p2/1";
 const BUCK_FRAMES: usize = 2001; // initial state plus 2000 periods
@@ -48,11 +49,11 @@ fn matches_worker(snapshot: &Value, info: &Value, count: u64) -> bool {
         (Some("circuit"), Some("buck-g1")) => {
             count == BUCK_FRAMES as u64 && info["mode"] == work["mode"]
         }
-        (Some("circuit"), Some("stimulus")) | (Some("control"), Some("pi-samples")) => {
-            work["samples"]
-                .as_array()
-                .is_some_and(|a| a.len() as u64 == count)
-        }
+        (Some("circuit"), Some("stimulus"))
+        | (Some("control"), Some("pi-samples"))
+        | (Some("circuit" | "control"), Some("instance-samples")) => work["samples"]
+            .as_array()
+            .is_some_and(|a| a.len() as u64 == count),
         _ => false,
     }
 }

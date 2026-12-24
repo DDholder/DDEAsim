@@ -1,4 +1,7 @@
-use crate::{Diagnostics, Project, Snapshot, canonical_json, validation::model_errors};
+use crate::{
+    Diagnostics, InstancePlan, Project, Snapshot, canonical_json, composition,
+    validation::model_errors,
+};
 use anyhow::Result;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -30,7 +33,7 @@ fn valid_hash(value: &Value) -> bool {
 }
 
 /// Use the same path policy on every host, including Windows devices and streams.
-fn safe_path(path: &str) -> bool {
+pub(crate) fn safe_path(path: &str) -> bool {
     if path.bytes().any(|b| b < 32 || b":<>\"|?*".contains(&b)) {
         return false;
     }
@@ -224,20 +227,63 @@ fn read_resource(
     Some(actual)
 }
 
-/// Freeze an already validated document, excluding only its top-level `view`.
+/// Read exactly the bytes checked by the resource path policy. No second open.
+pub(crate) fn read_template(root: &Path, name: &str) -> Result<Value> {
+    if !safe_path(name) {
+        return Err(
+            Diagnostics::one("reference.path", "/relativePath", "Unsafe project path").into(),
+        );
+    }
+    let mut bytes = Vec::new();
+    let mut errors = Diagnostics::default();
+    read_resource(
+        root,
+        &json!({"relativePath":name}),
+        "",
+        &mut errors,
+        Some(&mut bytes),
+    );
+    errors.check()?;
+    crate::parse_json(&bytes)
+}
+
+// The original declarations stay in each template. The lock list uses paths
+// relative to the experiment root and contains a reused template only once.
+fn all_resources(model: &Value, prefix: &str, errors: &mut Diagnostics) -> Vec<Value> {
+    let mut items = declarations(model, &format!("{prefix}/resources"), errors).to_vec();
+    if let Some(templates) = model["templates"].as_object() {
+        for (name, doc) in templates {
+            let base = name.rsplit_once('/').map(|(base, _)| base);
+            let pointer = format!(
+                "{prefix}/templates/{}/resources",
+                name.replace('~', "~0").replace('/', "~1")
+            );
+            for (i, entry) in declarations(doc, &pointer, errors).iter().enumerate() {
+                if !check_entry(entry, &format!("{pointer}/{i}"), false, errors) {
+                    continue;
+                }
+                let mut item = entry.clone();
+                if let Some(base) = base {
+                    let rel = entry["relativePath"].as_str().unwrap();
+                    item["relativePath"] = format!("{base}/{rel}").into();
+                }
+                items.push(item);
+            }
+        }
+    }
+    items
+}
+
+/// Freeze a validated single project or resolve and lock a composition.
 pub fn lock_project(project: &Project) -> Result<Snapshot> {
-    let mut model = project.document.clone();
-    let Some(object) = model.as_object_mut() else {
+    let model = composition::freeze_model(project)?;
+    if !model.is_object() {
         return Err(Diagnostics::one("snapshot.schema", "", "Expected a project object").into());
-    };
-    object.remove("view");
+    }
     let root = project.source.parent().unwrap_or_else(|| Path::new(""));
     let mut errors = Diagnostics::default();
     let mut resources = Vec::new();
-    for (i, item) in declarations(&model, "/resources", &mut errors)
-        .iter()
-        .enumerate()
-    {
+    for (i, item) in all_resources(&model, "", &mut errors).iter().enumerate() {
         let path = format!("/resources/{i}");
         if !check_entry(item, &path, false, &mut errors) {
             continue;
@@ -260,7 +306,7 @@ pub fn lock_project(project: &Project) -> Result<Snapshot> {
 }
 
 /// Check the entire frozen envelope before accessing any dependency on disk.
-fn validated_resources(stored: &Snapshot) -> Result<&[Value]> {
+fn inspect(stored: &Snapshot) -> Result<(&[Value], Option<InstancePlan>)> {
     let mut errors = Diagnostics::default();
     let model = &stored["model"];
     if !model.is_object() {
@@ -289,11 +335,17 @@ fn validated_resources(stored: &Snapshot) -> Result<&[Value]> {
     if model.get("view").is_some() {
         errors.push("snapshot.schema", "/model/view", "Unexpected view");
     }
-    for mut error in model_errors(model).0 {
-        error.pointer.insert_str(0, "/model");
-        errors.0.push(error);
-    }
-    let items = declarations(model, "/model/resources", &mut errors);
+    let plan = if model.get("templates").is_some() {
+        Some(composition::restore(model)?)
+    } else {
+        composition::check_standalone(model)?;
+        for mut error in model_errors(model).0 {
+            error.pointer.insert_str(0, "/model");
+            errors.0.push(error);
+        }
+        None
+    };
+    let items = all_resources(model, "/model", &mut errors);
     if resources.len() != items.len() {
         errors.push(
             "snapshot.schema",
@@ -330,7 +382,23 @@ fn validated_resources(stored: &Snapshot) -> Result<&[Value]> {
         )
         .into());
     }
-    Ok(resources)
+    Ok((resources, plan))
+}
+
+/// Rebuild stable slots from checked, frozen inputs without consulting disk.
+pub fn instance_plan(stored: &Snapshot) -> Result<InstancePlan> {
+    inspect(stored)?.1.ok_or_else(|| {
+        Diagnostics::one(
+            "reference.missing",
+            "/model/instances",
+            "Expected a composition",
+        )
+        .into()
+    })
+}
+
+fn validated_resources(stored: &Snapshot) -> Result<&[Value]> {
+    Ok(inspect(stored)?.0)
 }
 
 /// Validate the embedded model, declarations, locked metadata and digest only.

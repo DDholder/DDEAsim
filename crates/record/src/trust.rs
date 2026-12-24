@@ -1,6 +1,7 @@
 //! Shared execution profile: replay and live dispatch must authorize the
 //! same built-in inputs. Snapshot schema, resources and digest are checked by
 //! ddea_project before this narrower execution allowlist is applied.
+pub(crate) mod profile;
 use anyhow::Result;
 use ddea_project::Diagnostics;
 use serde_json::Value;
@@ -136,6 +137,11 @@ fn experiment(experiment: &Value, circuit: bool) -> Result<()> {
 /// execution only. Native modes identify bundled firmware, never a file path.
 pub fn authorize_builtin(snapshot: &Value) -> Result<()> {
     let model = &snapshot["model"];
+    if model.get("templates").is_some()
+        || model["experiment"]["workload"]["kind"] == "instance-samples"
+    {
+        return profile::InstanceSamples::compile(snapshot).map(|_| ());
+    }
     if model.get("buildCommand").is_some() {
         return Err(deny(
             "/buildCommand",
@@ -199,6 +205,14 @@ pub fn authorize_builtin(snapshot: &Value) -> Result<()> {
             ));
         }
     }
+    interfaces(model)?;
+    if let Some(value) = model.get("experiment") {
+        experiment(value, circuit)?;
+    }
+    Ok(())
+}
+
+fn interfaces(model: &Value) -> Result<()> {
     if let Some(clocks) = model.get("clocks") {
         let clocks = clocks
             .as_array()
@@ -230,9 +244,6 @@ pub fn authorize_builtin(snapshot: &Value) -> Result<()> {
             )?;
             scalar_array(port, "directInputs", &path)?;
         }
-    }
-    if let Some(value) = model.get("experiment") {
-        experiment(value, circuit)?;
     }
     Ok(())
 }

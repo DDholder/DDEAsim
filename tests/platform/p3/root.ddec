@@ -1,0 +1,23 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "p3-root",
+  "kind": "circuit",
+  "clocks": [{"clockId": "sample", "period": 0.001}],
+  "ports": [
+    {"portId": "stimulus", "name": "Stimulus", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample", "directInputs": []}
+  ],
+  "experiment": {
+    "toolchain": "p3", "seed": 1, "endTime": 0.01,
+    "workload": {"kind": "instance-samples", "signal": "stimulus", "samples": [1, 2, -1, 0]}
+  },
+  "instances": [
+    {"instanceId": "left", "targetProjectId": "p3-block", "relativePath": "block.ddea", "interfaceVersion": "1.0", "overrides": {"gain": 1}, "fidelity": "L1"},
+    {"instanceId": "right", "targetProjectId": "p3-block", "relativePath": "block.ddea", "interfaceVersion": "1.0", "overrides": {"gain": 2}, "fidelity": "L1"}
+  ],
+  "pathOverrides": [{"path": "left", "overrides": {"gain": 3}}],
+  "connections": [
+    {"from": {"instanceId": "self", "portId": "stimulus"}, "to": {"instanceId": "left", "portId": "in"}},
+    {"from": {"instanceId": "self", "portId": "stimulus"}, "to": {"instanceId": "right", "portId": "in"}}
+  ]
+}

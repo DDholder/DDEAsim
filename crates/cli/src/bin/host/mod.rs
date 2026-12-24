@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
-use ddea_cli::{BUCK_START, local_root};
-use ddea_project::{Diagnostics, prepare_project, read_json, verify_snapshot};
+use ddea_cli::{BUCK_START, INSTANCE_START, local_root};
+use ddea_project::{Diagnostics, instance_plan, prepare_entry, read_json, verify_snapshot};
 use ddea_record::{Recorder, RunResult, publish_record, verify_record};
 use ddea_runtime::{RunSession, authorize_builtin};
 use serde_json::{Value, json};
@@ -91,8 +91,7 @@ fn dispatch(args: &[OsString]) -> Reply {
     }
     let path =
         absolute(input).map_err(|e| Failure::from_error(2, input, "input.path", e.into()))?;
-    let root = path
-        .parent()
+    path.parent()
         .filter(|root| local_root(root))
         .ok_or_else(|| Failure::new(2, input, "input.path", "", "Expected a local project"))?;
     if command == "tune" {
@@ -101,15 +100,20 @@ fn dispatch(args: &[OsString]) -> Reply {
         return ddea_control::buck_tuning::analyze(design)
             .map_err(|e| Failure::new(2, input, "control.design", "", &e));
     }
-    let snapshot =
-        prepare_project(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
+    let (root, snapshot) =
+        prepare_entry(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
     if let Some(out) = out {
-        return execute(&snapshot, root, out, input, None);
+        return execute(&snapshot, &root, out, input, None);
     }
-    Ok(
-        json!({"ok":true,"source":portable(input),"digest":snapshot["digest"],
-        "projectId":snapshot["model"]["projectId"],"scope":"single-project"}),
-    )
+    let mut reply = json!({"ok":true,"source":portable(input),"digest":snapshot["digest"],
+        "projectId":snapshot["model"]["projectId"],"scope":"single-project"});
+    if snapshot["model"].get("templates").is_some() {
+        let plan = instance_plan(&snapshot)
+            .map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
+        reply["scope"] = "project-tree".into();
+        reply["plan"] = json!(plan);
+    }
+    Ok(reply)
 }
 
 fn replay(record: &Path, out: &Path) -> Reply {
@@ -236,6 +240,9 @@ fn execute(
     let envelope;
     let payload = if buck {
         envelope = json!({"format":BUCK_START,"snapshot":snapshot,"projectRoot":root});
+        &envelope
+    } else if model.get("templates").is_some() {
+        envelope = json!({"format":INSTANCE_START,"snapshot":snapshot});
         &envelope
     } else {
         model
