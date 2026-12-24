@@ -1,0 +1,610 @@
+import {
+  ensureDocumentView,
+  resolveNodePlacement,
+  updateNodePlacement,
+  updateWireWaypoints,
+  withUpdatedView,
+} from './model.js';
+import type {
+  ComponentDecl,
+  ConnectionDecl,
+  InstanceDecl,
+  NodePlacement,
+  Point,
+  ProbeDecl,
+  SchematicDocument,
+  ViewportState,
+} from './types.js';
+
+export type EditCategory = 'model' | 'view';
+
+export interface CanvasCommand {
+  readonly id?: string;
+  readonly label: string;
+  readonly category: EditCategory;
+  /** Optional merge key for coalescing consecutive drags/pans without bloating history. */
+  readonly mergeKey?: string;
+  apply(doc: SchematicDocument): SchematicDocument;
+  revert(doc: SchematicDocument): SchematicDocument;
+}
+
+export interface HistoryEntry {
+  readonly command: CanvasCommand;
+  readonly beforeDoc: SchematicDocument;
+  readonly afterDoc: SchematicDocument;
+}
+
+export interface HistoryState {
+  readonly present: SchematicDocument;
+  readonly undoStack: readonly HistoryEntry[];
+  readonly redoStack: readonly HistoryEntry[];
+  /** Increments ONLY on 'model' commands (apply, undo, or redo), never on 'view'-only edits. */
+  readonly modelRevision: number;
+  /** Increments on every apply/undo/redo regardless of category. */
+  readonly viewRevision: number;
+}
+
+export interface HistoryStepResult {
+  readonly state: HistoryState;
+  readonly modelChanged: boolean;
+  readonly command: CanvasCommand | null;
+}
+
+export function createHistory(initialDoc: SchematicDocument): HistoryState {
+  return {
+    present: ensureDocumentView(initialDoc),
+    undoStack: [],
+    redoStack: [],
+    modelRevision: 0,
+    viewRevision: 0,
+  };
+}
+
+export function canUndo(state: HistoryState): boolean {
+  return state.undoStack.length > 0;
+}
+
+export function canRedo(state: HistoryState): boolean {
+  return state.redoStack.length > 0;
+}
+
+export function pushCommand(state: HistoryState, command: CanvasCommand): HistoryStepResult {
+  const nextDoc = ensureDocumentView(command.apply(state.present));
+  const modelChanged = command.category === 'model';
+
+  const lastEntry =
+    state.undoStack.length > 0 ? state.undoStack[state.undoStack.length - 1] : null;
+  const shouldMerge =
+    Boolean(command.mergeKey) &&
+    lastEntry !== null &&
+    lastEntry.command.mergeKey === command.mergeKey &&
+    lastEntry.command.category === command.category;
+
+  let nextUndoStack: HistoryEntry[];
+  if (shouldMerge && lastEntry) {
+    const mergedCommand: CanvasCommand = {
+      id: command.id ?? lastEntry.command.id,
+      label: command.label,
+      category: command.category,
+      mergeKey: command.mergeKey,
+      apply: () => nextDoc,
+      revert: () => lastEntry.beforeDoc,
+    };
+    nextUndoStack = [
+      ...state.undoStack.slice(0, -1),
+      {
+        command: mergedCommand,
+        beforeDoc: lastEntry.beforeDoc,
+        afterDoc: nextDoc,
+      },
+    ];
+  } else {
+    nextUndoStack = [
+      ...state.undoStack,
+      {
+        command,
+        beforeDoc: state.present,
+        afterDoc: nextDoc,
+      },
+    ];
+  }
+
+  return {
+    state: {
+      present: nextDoc,
+      undoStack: nextUndoStack,
+      redoStack: [],
+      modelRevision: state.modelRevision + (modelChanged ? 1 : 0),
+      viewRevision: state.viewRevision + 1,
+    },
+    modelChanged,
+    command,
+  };
+}
+
+export function undo(state: HistoryState): HistoryStepResult {
+  if (state.undoStack.length === 0) {
+    return { state, modelChanged: false, command: null };
+  }
+  const entry = state.undoStack[state.undoStack.length - 1];
+  const revertedDoc = ensureDocumentView(entry.command.revert(state.present));
+  const modelChanged = entry.command.category === 'model';
+
+  return {
+    state: {
+      present: revertedDoc,
+      undoStack: state.undoStack.slice(0, -1),
+      redoStack: [...state.redoStack, entry],
+      modelRevision: state.modelRevision + (modelChanged ? 1 : 0),
+      viewRevision: state.viewRevision + 1,
+    },
+    modelChanged,
+    command: entry.command,
+  };
+}
+
+export function redo(state: HistoryState): HistoryStepResult {
+  if (state.redoStack.length === 0) {
+    return { state, modelChanged: false, command: null };
+  }
+  const entry = state.redoStack[state.redoStack.length - 1];
+  const reappliedDoc = ensureDocumentView(entry.command.apply(state.present));
+  const modelChanged = entry.command.category === 'model';
+
+  return {
+    state: {
+      present: reappliedDoc,
+      undoStack: [...state.undoStack, entry],
+      redoStack: state.redoStack.slice(0, -1),
+      modelRevision: state.modelRevision + (modelChanged ? 1 : 0),
+      viewRevision: state.viewRevision + 1,
+    },
+    modelChanged,
+    command: entry.command,
+  };
+}
+
+export class CommandHistory {
+  private state: HistoryState;
+
+  constructor(initialDoc: SchematicDocument) {
+    this.state = createHistory(initialDoc);
+  }
+
+  public getState(): HistoryState {
+    return this.state;
+  }
+
+  public getDocument(): SchematicDocument {
+    return this.state.present;
+  }
+
+  public getModelRevision(): number {
+    return this.state.modelRevision;
+  }
+
+  public getViewRevision(): number {
+    return this.state.viewRevision;
+  }
+
+  public canUndo(): boolean {
+    return canUndo(this.state);
+  }
+
+  public canRedo(): boolean {
+    return canRedo(this.state);
+  }
+
+  public pushCommand(command: CanvasCommand): HistoryStepResult {
+    const res = pushCommand(this.state, command);
+    this.state = res.state;
+    return res;
+  }
+
+  public undo(): HistoryStepResult {
+    const res = undo(this.state);
+    this.state = res.state;
+    return res;
+  }
+
+  public redo(): HistoryStepResult {
+    const res = redo(this.state);
+    this.state = res.state;
+    return res;
+  }
+
+  public reset(doc: SchematicDocument): void {
+    this.state = createHistory(doc);
+  }
+}
+
+// ---------- Built-in View-only Commands ----------
+
+export function createMoveNodeCommand(
+  ownerKind: 'component' | 'instance' | 'port',
+  id: string,
+  prevPlacement: NodePlacement,
+  nextPlacement: NodePlacement,
+  mergeKey?: string,
+): CanvasCommand {
+  return {
+    label: `Move ${ownerKind} ${id}`,
+    category: 'view',
+    mergeKey,
+    apply: (doc) => updateNodePlacement(doc, ownerKind, id, nextPlacement),
+    revert: (doc) => updateNodePlacement(doc, ownerKind, id, prevPlacement),
+  };
+}
+
+export function createRotateNodeCommand(
+  ownerKind: 'component' | 'instance' | 'port',
+  id: string,
+  deltaDeg = 90,
+): CanvasCommand {
+  let capturedPrev: NodePlacement | null = null;
+  return {
+    label: `Rotate ${ownerKind} ${id}`,
+    category: 'view',
+    apply: (doc) => {
+      const prev = capturedPrev ?? resolveNodePlacement(doc, ownerKind, id);
+      capturedPrev = { ...prev };
+      const nextRot = (((prev.rotation ?? 0) + deltaDeg) % 360 + 360) % 360;
+      return updateNodePlacement(doc, ownerKind, id, { ...prev, rotation: nextRot });
+    },
+    revert: (doc) => {
+      if (!capturedPrev) return doc;
+      return updateNodePlacement(doc, ownerKind, id, capturedPrev);
+    },
+  };
+}
+
+export function createSetViewportCommand(
+  prevViewport: ViewportState,
+  nextViewport: ViewportState,
+  mergeKey = 'viewport',
+): CanvasCommand {
+  return {
+    label: 'Update viewport',
+    category: 'view',
+    mergeKey,
+    apply: (doc) =>
+      withUpdatedView(doc, (view) => ({
+        ...view,
+        viewport: { ...nextViewport },
+      })),
+    revert: (doc) =>
+      withUpdatedView(doc, (view) => ({
+        ...view,
+        viewport: { ...prevViewport },
+      })),
+  };
+}
+
+export function createSetWireWaypointsCommand(
+  connectionId: string,
+  prevWaypoints: readonly Point[],
+  nextWaypoints: readonly Point[],
+  mergeKey?: string,
+): CanvasCommand {
+  return {
+    label: `Route wire ${connectionId}`,
+    category: 'view',
+    mergeKey,
+    apply: (doc) => updateWireWaypoints(doc, connectionId, nextWaypoints),
+    revert: (doc) => updateWireWaypoints(doc, connectionId, prevWaypoints),
+  };
+}
+
+// ---------- Built-in Model Commands ----------
+
+export function createAddComponentCommand(
+  component: ComponentDecl,
+  placement?: NodePlacement,
+): CanvasCommand {
+  let prevViewEntry: NodePlacement | undefined;
+  return {
+    label: `Add component ${component.id}`,
+    category: 'model',
+    apply: (doc) => {
+      prevViewEntry = doc.view?.components[component.id];
+      const nextDoc: SchematicDocument = {
+        ...doc,
+        components: [...(doc.components ?? []), component],
+      };
+      return placement
+        ? updateNodePlacement(nextDoc, 'component', component.id, placement)
+        : nextDoc;
+    },
+    revert: (doc) => {
+      const filtered = (doc.components ?? []).filter((c) => c.id !== component.id);
+      return withUpdatedView(
+        { ...doc, components: filtered },
+        (view) => {
+          const components = { ...view.components };
+          if (prevViewEntry) {
+            components[component.id] = prevViewEntry;
+          } else {
+            delete components[component.id];
+          }
+          return { ...view, components };
+        },
+      );
+    },
+  };
+}
+
+export function createRemoveComponentCommand(componentId: string): CanvasCommand {
+  let removedComp: ComponentDecl | null = null;
+  let removedIndex = -1;
+  let removedPlacement: NodePlacement | undefined;
+  let removedConnections: { index: number; conn: ConnectionDecl }[] = [];
+
+  return {
+    label: `Remove component ${componentId}`,
+    category: 'model',
+    apply: (doc) => {
+      const comps = doc.components ?? [];
+      removedIndex = comps.findIndex((c) => c.id === componentId);
+      removedComp = removedIndex >= 0 ? comps[removedIndex] : null;
+      removedPlacement = doc.view?.components[componentId];
+      const conns = doc.connections ?? [];
+      removedConnections = [];
+      const keptConnections: ConnectionDecl[] = [];
+      conns.forEach((conn, idx) => {
+        const touches =
+          conn.from.instanceId === componentId ||
+          conn.from.componentId === componentId ||
+          conn.to.instanceId === componentId ||
+          conn.to.componentId === componentId;
+        if (touches) {
+          removedConnections.push({ index: idx, conn });
+        } else {
+          keptConnections.push(conn);
+        }
+      });
+      return withUpdatedView(
+        {
+          ...doc,
+          components: comps.filter((c) => c.id !== componentId),
+          connections: keptConnections,
+        },
+        (view) => {
+          const components = { ...view.components };
+          delete components[componentId];
+          return { ...view, components };
+        },
+      );
+    },
+    revert: (doc) => {
+      if (!removedComp) return doc;
+      const comps = [...(doc.components ?? [])];
+      comps.splice(Math.max(0, removedIndex), 0, removedComp);
+      const conns = [...(doc.connections ?? [])];
+      for (const item of removedConnections) {
+        conns.splice(Math.min(item.index, conns.length), 0, item.conn);
+      }
+      const restored: SchematicDocument = {
+        ...doc,
+        components: comps,
+        connections: conns,
+      };
+      return removedPlacement
+        ? updateNodePlacement(restored, 'component', componentId, removedPlacement)
+        : restored;
+    },
+  };
+}
+
+export function createUpdateComponentPropsCommand(
+  componentId: string,
+  patch: Record<string, unknown>,
+): CanvasCommand {
+  let prevComponent: ComponentDecl | null = null;
+  return {
+    label: `Update ${componentId}`,
+    category: 'model',
+    apply: (doc) => {
+      const comps = doc.components ?? [];
+      const idx = comps.findIndex((c) => c.id === componentId);
+      if (idx < 0) return doc;
+      prevComponent = { ...comps[idx] };
+      const nextComps = [...comps];
+      nextComps[idx] = { ...comps[idx], ...patch };
+      return { ...doc, components: nextComps };
+    },
+    revert: (doc) => {
+      if (!prevComponent) return doc;
+      const nextComps = (doc.components ?? []).map((c) =>
+        c.id === componentId ? prevComponent! : c,
+      );
+      return { ...doc, components: nextComps };
+    },
+  };
+}
+
+export function createAddConnectionCommand(
+  connection: ConnectionDecl,
+  waypoints?: readonly Point[],
+): CanvasCommand {
+  let assignedId: string | undefined = connection.id;
+  return {
+    label: `Connect ${connection.from.instanceId}.${connection.from.portId} -> ${connection.to.instanceId}.${connection.to.portId}`,
+    category: 'model',
+    apply: (doc) => {
+      const conns = doc.connections ?? [];
+      const connId =
+        assignedId ??
+        `wire_${conns.length + 1}_${connection.from.instanceId}_${connection.from.portId}`;
+      assignedId = connId;
+      const nextConn: ConnectionDecl = { ...connection, id: connId };
+      const nextDoc: SchematicDocument = {
+        ...doc,
+        connections: [...conns, nextConn],
+      };
+      return waypoints && waypoints.length > 0
+        ? updateWireWaypoints(nextDoc, connId, waypoints)
+        : nextDoc;
+    },
+    revert: (doc) => {
+      const filtered = (doc.connections ?? []).filter((c) => c.id !== assignedId);
+      return withUpdatedView(
+        { ...doc, connections: filtered },
+        (view) => {
+          if (!assignedId) return view;
+          const wires = { ...view.wires };
+          delete wires[assignedId];
+          return { ...view, wires };
+        },
+      );
+    },
+  };
+}
+
+export function createRemoveConnectionCommand(connectionIdOrIndex: string | number): CanvasCommand {
+  let removed: { index: number; conn: ConnectionDecl } | null = null;
+  let removedWaypoints: Point[] | undefined;
+
+  return {
+    label: `Remove connection ${String(connectionIdOrIndex)}`,
+    category: 'model',
+    apply: (doc) => {
+      const conns = doc.connections ?? [];
+      const idx =
+        typeof connectionIdOrIndex === 'number'
+          ? connectionIdOrIndex
+          : conns.findIndex((c, i) => (c.id ?? `conn_${i}`) === connectionIdOrIndex);
+      if (idx < 0 || idx >= conns.length) return doc;
+      const target = conns[idx];
+      removed = { index: idx, conn: target };
+      const wireKey = target.id ?? `conn_${idx}`;
+      removedWaypoints = doc.view?.wires[wireKey]?.waypoints;
+      return withUpdatedView(
+        {
+          ...doc,
+          connections: conns.filter((_, i) => i !== idx),
+        },
+        (view) => {
+          const wires = { ...view.wires };
+          delete wires[wireKey];
+          return { ...view, wires };
+        },
+      );
+    },
+    revert: (doc) => {
+      if (!removed) return doc;
+      const conns = [...(doc.connections ?? [])];
+      conns.splice(Math.min(removed.index, conns.length), 0, removed.conn);
+      const nextDoc: SchematicDocument = { ...doc, connections: conns };
+      const wireKey = removed.conn.id ?? `conn_${removed.index}`;
+      return removedWaypoints
+        ? updateWireWaypoints(nextDoc, wireKey, removedWaypoints)
+        : nextDoc;
+    },
+  };
+}
+
+export function createAddInstanceCommand(
+  instance: InstanceDecl,
+  placement?: NodePlacement,
+): CanvasCommand {
+  return {
+    label: `Add instance ${instance.instanceId}`,
+    category: 'model',
+    apply: (doc) => {
+      const nextDoc: SchematicDocument = {
+        ...doc,
+        instances: [...(doc.instances ?? []), instance],
+      };
+      return placement
+        ? updateNodePlacement(nextDoc, 'instance', instance.instanceId, placement)
+        : nextDoc;
+    },
+    revert: (doc) =>
+      withUpdatedView(
+        {
+          ...doc,
+          instances: (doc.instances ?? []).filter((i) => i.instanceId !== instance.instanceId),
+        },
+        (view) => {
+          const instances = { ...view.instances };
+          delete instances[instance.instanceId];
+          return { ...view, instances };
+        },
+      ),
+  };
+}
+
+export function createUpdateOverridesCommand(
+  instanceId: string,
+  overrides: Record<string, number>,
+  fidelity?: InstanceDecl['fidelity'],
+): CanvasCommand {
+  let prevOverrides: Record<string, number> | undefined;
+  let prevFidelity: InstanceDecl['fidelity'];
+
+  return {
+    label: `Update overrides for ${instanceId}`,
+    category: 'model',
+    apply: (doc) => {
+      const instances = (doc.instances ?? []).map((inst) => {
+        if (inst.instanceId !== instanceId) return inst;
+        prevOverrides = inst.overrides ? { ...inst.overrides } : undefined;
+        prevFidelity = inst.fidelity;
+        return {
+          ...inst,
+          overrides: { ...overrides },
+          ...(fidelity !== undefined ? { fidelity } : {}),
+        };
+      });
+      return { ...doc, instances };
+    },
+    revert: (doc) => {
+      const instances = (doc.instances ?? []).map((inst) => {
+        if (inst.instanceId !== instanceId) return inst;
+        return {
+          ...inst,
+          overrides: prevOverrides,
+          fidelity: prevFidelity,
+        };
+      });
+      return { ...doc, instances };
+    },
+  };
+}
+
+export function createAddProbeCommand(probe: ProbeDecl): CanvasCommand {
+  return {
+    label: `Add probe ${probe.probeId}`,
+    category: 'model',
+    apply: (doc) => ({
+      ...doc,
+      probes: [...(doc.probes ?? []), probe],
+    }),
+    revert: (doc) => ({
+      ...doc,
+      probes: (doc.probes ?? []).filter((p) => p.probeId !== probe.probeId),
+    }),
+  };
+}
+
+export function createRenameProbeCommand(probeId: string, nextName: string): CanvasCommand {
+  let prevName = '';
+  return {
+    label: `Rename probe ${probeId}`,
+    category: 'model',
+    apply: (doc) => ({
+      ...doc,
+      probes: (doc.probes ?? []).map((p) => {
+        if (p.probeId !== probeId) return p;
+        prevName = p.name;
+        return { ...p, name: nextName };
+      }),
+    }),
+    revert: (doc) => ({
+      ...doc,
+      probes: (doc.probes ?? []).map((p) =>
+        p.probeId === probeId ? { ...p, name: prevName } : p,
+      ),
+    }),
+  };
+}

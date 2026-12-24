@@ -112,6 +112,75 @@ pub fn render_details(data: &Value) -> Value {
     fields
 }
 
+pub fn a3_render_details(data: &Value) -> Value {
+    let mut fields = json!({ "a3Rendered": true });
+    for key in [
+        "mode",
+        "projectId",
+        "surfaceMode",
+        "panels",
+        "instanceCount",
+        "probeCount",
+        "trustGranted",
+    ] {
+        if let Some(v) = data.get(key) {
+            fields[key] = v.clone();
+        }
+    }
+    fields
+}
+
+pub fn trust_status(
+    trust_granted: bool,
+    pinned_digest: Option<&str>,
+    read_only_reason: Option<&str>,
+) -> Value {
+    json!({
+        "trustGranted": trust_granted,
+        "pinnedDigest": pinned_digest,
+        "readOnlyReason": read_only_reason,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn job_status(
+    run_id: &str,
+    status: &str,
+    s: u64,
+    d: u64,
+    time_s: f64,
+    paused_at_commit: Option<u64>,
+    frozen_revision: &Value,
+    is_complete: bool,
+    out_dir: Option<&Path>,
+    diagnostics: &[Value],
+) -> Value {
+    json!({
+        "runId": run_id,
+        "status": status,
+        "S": s,
+        "D": d,
+        "timeS": time_s,
+        "pausedAtCommit": paused_at_commit,
+        "frozenRevision": if frozen_revision.is_null() { json!(0) } else { frozen_revision.clone() },
+        "isComplete": is_complete,
+        "outDir": out_dir.map(|p| p.to_string_lossy().into_owned()),
+        "diagnostics": diagnostics,
+    })
+}
+
+pub fn diag_item(severity: &str, code: &str, message: &str, pointer: &str) -> Value {
+    let mut v = json!({
+        "severity": severity,
+        "code": code,
+        "message": message,
+    });
+    if !pointer.is_empty() {
+        v["pointer"] = json!(pointer);
+    }
+    v
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

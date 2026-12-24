@@ -1,0 +1,456 @@
+import { describe, expect, it } from 'vitest';
+import {
+  computeModelDigest,
+  createUpdateComponentPropsCommand,
+  createUpdateOverridesCommand,
+} from '@ddea/canvas';
+import {
+  applyCanvasCommand,
+  applyCBlockSpecConfirmation,
+  applyDockLayoutChange,
+  applyExternalDiff,
+  applyJobStatus,
+  applyPeerOpened,
+  applyPeerUnavailable,
+  applyProjectLoaded,
+  applyProjectSaved,
+  applyTrustStatus,
+  createDemoCircuitDocument,
+  createDemoControlDocument,
+  createInitialWorkbenchState,
+  getJobRunReadiness,
+  isWorkbenchDirty,
+  prepareJobRun,
+  renameProbeInWorkbench,
+  resolveDockLayout,
+  toggleProbeSelection,
+} from '../src/workbenchState.js';
+import type { ProjectLoadedPayload } from '../src/bridge.js';
+
+function makeLoadedCompositePayload(): ProjectLoadedPayload {
+  const doc = createDemoCircuitDocument();
+  return {
+    sourcePath: 'D:/projects/buck/buck_coupled.ddec',
+    document: doc,
+    tree: {
+      rootPath: 'D:/projects/buck/buck_coupled.ddec',
+      entryPath: 'D:/projects/buck/buck_coupled.ddec',
+      redirectedFromEntry: false,
+      nodes: { '': 'buck_coupled.ddec', ctrl_pi: 'buck_pi.ddea' },
+      instances: [],
+      clocks: [{ clockId: 'sample', period: 1e-5 }],
+      contentDigest: computeModelDigest(doc),
+    },
+    probeTree: {
+      nodeId: '',
+      instancePath: '',
+      projectId: 'buck-coupled',
+      kind: 'circuit',
+      probes: [
+        {
+          slot: 0,
+          probeId: 'p_vout',
+          key: 'p_vout',
+          name: 'Output Voltage',
+          unit: 'V',
+          dtype: 'double',
+          policy: 'commit',
+          side: 'left',
+          instancePath: '',
+        },
+      ],
+      children: [
+        {
+          nodeId: 'left',
+          instancePath: 'left',
+          projectId: 'pi-template',
+          kind: 'control',
+          probes: [
+            {
+              slot: 1,
+              probeId: 'p_vout',
+              key: 'left/p_vout',
+              name: 'Output Voltage',
+              unit: 'V',
+              dtype: 'double',
+              policy: 'commit',
+              side: 'left',
+              instancePath: 'left',
+            },
+          ],
+          children: [],
+        },
+        {
+          nodeId: 'right',
+          instancePath: 'right',
+          projectId: 'pi-template',
+          kind: 'control',
+          probes: [
+            {
+              slot: 2,
+              probeId: 'p_vout',
+              key: 'right/p_vout',
+              name: 'Output Voltage',
+              unit: 'V',
+              dtype: 'double',
+              policy: 'commit',
+              side: 'left',
+              instancePath: 'right',
+            },
+          ],
+          children: [],
+        },
+      ],
+    },
+    normalizedPlan: null,
+    trustGranted: false,
+    readOnly: true,
+    knownDigests: {
+      'D:/projects/buck/buck_coupled.ddec': computeModelDigest(doc),
+    },
+    diagnostics: [],
+  };
+}
+
+describe('workbenchState A3 invariants', () => {
+  it('enforces freeze-on-run and save-during-run without unfreezing active job', () => {
+    let state = applyProjectLoaded(createInitialWorkbenchState('circuit'), makeLoadedCompositePayload());
+    expect(isWorkbenchDirty(state)).toBe(false);
+
+    // Make an edit before running -> revision 1
+    state = applyCanvasCommand(state, createUpdateComponentPropsCommand('load', { value: 6 }));
+    expect(state.history.modelRevision).toBe(1);
+    expect(isWorkbenchDirty(state)).toBe(true);
+
+    // Start job -> freezes revision 1 and load.value = 6
+    const started = prepareJobRun(state);
+    state = started.state;
+    expect(started.frozenRevision).toBe(1);
+    expect(started.frozenDocument.components?.find((c) => c.id === 'load')?.value).toBe(6);
+
+    state = applyJobStatus(state, {
+      runId: 'run-42',
+      status: 'running',
+      S: 10,
+      D: 10,
+      timeS: 0.001,
+      pausedAtCommit: null,
+      frozenRevision: 1,
+      isComplete: false,
+      outDir: 'D:/projects/buck/.ddea_runs/run-42',
+      diagnostics: [],
+    });
+
+    // User pauses and edits load.value = 24, then saves during paused run!
+    state = applyJobStatus(state, {
+      runId: 'run-42',
+      status: 'paused',
+      S: 20,
+      D: 20,
+      timeS: 0.002,
+      pausedAtCommit: 20,
+      frozenRevision: 1,
+      isComplete: false,
+      outDir: 'D:/projects/buck/.ddea_runs/run-42',
+      diagnostics: [],
+    });
+    state = applyCanvasCommand(state, createUpdateComponentPropsCommand('load', { value: 24 }));
+    expect(state.history.modelRevision).toBe(2);
+    expect(isWorkbenchDirty(state)).toBe(true);
+
+    const newDigest = computeModelDigest(state.history.present);
+    state = applyProjectSaved(state, {
+      sourcePath: 'D:/projects/buck/buck_coupled.ddec',
+      digest: newDigest,
+      viewOnly: false,
+      savedRevision: 2,
+    });
+
+    // Saved revision advanced to 2, dirty cleared, YET active run stays frozen at revision 1 (value=6)!
+    expect(state.savedRevision).toBe(2);
+    expect(isWorkbenchDirty(state)).toBe(false);
+    expect(state.job.status).toBe('paused');
+    expect(state.job.frozenRevision).toBe(1);
+    expect(state.job.frozenDocument?.components?.find((c) => c.id === 'load')?.value).toBe(6);
+  });
+
+  it('isolates dock layout view-only edits from model digest and trust grant', () => {
+    let state = applyProjectLoaded(createInitialWorkbenchState('circuit'), makeLoadedCompositePayload());
+    state = applyTrustStatus(state, {
+      trustGranted: true,
+      pinnedDigest: state.savedDigest,
+      readOnlyReason: null,
+    });
+
+    const digestBefore = computeModelDigest(state.history.present);
+    const revBefore = state.history.modelRevision;
+
+    state = applyDockLayoutChange(state, {
+      leftOpen: false,
+      leftWidthPx: 340,
+      centerTab: 'tuning',
+      bottomOpen: true,
+    });
+
+    expect(resolveDockLayout(state.history.present)).toMatchObject({
+      leftOpen: false,
+      leftWidthPx: 340,
+      centerTab: 'tuning',
+      bottomOpen: true,
+    });
+    expect(computeModelDigest(state.history.present)).toBe(digestBefore);
+    expect(state.history.modelRevision).toBe(revBefore);
+    expect(state.trust.trustGranted).toBe(true);
+  });
+
+  it('preserves persistent probe keys across hierarchical probe renames', () => {
+    let state = applyProjectLoaded(createInitialWorkbenchState('circuit'), makeLoadedCompositePayload());
+    expect(state.selectedProbeKeys).toEqual(['p_vout', 'left/p_vout', 'right/p_vout']);
+
+    // Toggle off right/p_vout, keep p_vout & left/p_vout
+    state = toggleProbeSelection(state, 'right/p_vout');
+    expect(state.selectedProbeKeys).toEqual(['p_vout', 'left/p_vout']);
+
+    // Rename display label of root probe p_vout
+    state = renameProbeInWorkbench(state, 'p_vout', 'Regulated Buck Vout');
+
+    expect(state.history.present.probes?.[0].name).toBe('Regulated Buck Vout');
+    expect(state.probeTree?.probes[0].name).toBe('Regulated Buck Vout');
+    expect(state.probeTree?.probes[0].key).toBe('p_vout');
+    expect(state.probeTree?.children[0].probes[0].key).toBe('left/p_vout');
+    expect(state.probeTree?.children[1].probes[0].key).toBe('right/p_vout');
+    // Persistent channel selection remains intact
+    expect(state.selectedProbeKeys).toEqual(['p_vout', 'left/p_vout']);
+  });
+
+  it('applies C-Block port updates only on explicit confirmation', () => {
+    const controlDoc = createDemoControlDocument();
+    controlDoc.components = [
+      ...(controlDoc.components ?? []),
+      {
+        id: 'CB1',
+        type: 'CBlock',
+        cblock: {
+          blockName: 'custom_pi',
+          params: [{ id: 'kp', dtype: 'double', width: 1 }],
+          inputs: [{ id: 'vout', dtype: 'double', width: 1 }],
+          outputs: [{ id: 'duty', dtype: 'double', width: 1 }],
+          state: [],
+        },
+      },
+    ];
+
+    let state = createInitialWorkbenchState('control', controlDoc);
+    const revBefore = state.history.modelRevision;
+
+    // Receive pending diff -> does NOT mutate CB1 yet
+    state = {
+      ...state,
+      cblockWizardComponentId: 'CB1',
+      cblockPendingDiff: {
+        parsedSpec: {
+          blockName: 'custom_pi',
+          params: [{ id: 'kp', dtype: 'float', width: 1 }],
+          inputs: [
+            { id: 'vout', dtype: 'double', width: 1 },
+            { id: 'i_l', dtype: 'double', width: 1 },
+          ],
+          outputs: [{ id: 'duty', dtype: 'double', width: 1 }],
+          state: [{ id: 'integ', dtype: 'double', width: 1 }],
+        },
+        added: [{ section: 'inputs', id: 'i_l', dtype: 'double', width: 1 }],
+        removed: [],
+        typeChanged: [
+          {
+            section: 'params',
+            id: 'kp',
+            oldDtype: 'double',
+            newDtype: 'float',
+            oldWidth: 1,
+            newWidth: 1,
+          },
+        ],
+        widthChanged: [],
+        unchanged: [],
+      },
+    };
+    expect(state.history.modelRevision).toBe(revBefore);
+    expect(
+      state.history.present.components?.find((c) => c.id === 'CB1')?.cblock?.inputs,
+    ).toHaveLength(1);
+
+    // Explicit confirmation applies spec + ports
+    state = applyCBlockSpecConfirmation(state, 'CB1', state.cblockPendingDiff!.parsedSpec);
+    expect(state.history.modelRevision).toBe(revBefore + 1);
+    const updatedCb = state.history.present.components?.find((c) => c.id === 'CB1');
+    expect(updatedCb?.cblock?.inputs).toHaveLength(2);
+    expect(updatedCb?.ports?.map((p) => p.portId)).toEqual(['vout', 'i_l', 'duty']);
+    expect(state.cblockWizardComponentId).toBeNull();
+  });
+
+  it('preserves unsaved parent edits/overrides on external diff and blocks breaking or L2 runs', () => {
+    let state = applyProjectLoaded(createInitialWorkbenchState('circuit'), makeLoadedCompositePayload());
+
+    // Parent edits: override kp and add pathOverride
+    state = applyCanvasCommand(
+      state,
+      createUpdateOverridesCommand('ctrl_pi', { kp: 0.04, ki: 18 }, 'L1'),
+    );
+    state = {
+      ...state,
+      history: {
+        ...state.history,
+        present: {
+          ...state.history.present,
+          pathOverrides: [{ path: 'ctrl_pi/inner', overrides: { gain: 2.5 } }],
+        },
+      },
+    };
+
+    // External breaking diff arrives
+    state = applyExternalDiff(state, {
+      hasChanges: true,
+      breaking: true,
+      items: [
+        {
+          source: 'buck_pi.ddea',
+          projectId: 'buck-pi',
+          kind: 'control',
+          changeType: 'modified',
+          breaking: true,
+          code: 'reference.port_breaking',
+          message: 'Port duty width changed from 1 to 2',
+          migratable: false,
+          affectedConnections: [
+            {
+              ownerPath: '',
+              index: 1,
+              fromInstance: 'ctrl_pi',
+              fromPort: 'duty',
+              toInstance: 'self',
+              toPort: 'duty',
+              reason: 'port width changed',
+            },
+          ],
+        },
+      ],
+      affectedConnections: [
+        {
+          ownerPath: '',
+          index: 1,
+          fromInstance: 'ctrl_pi',
+          fromPort: 'duty',
+          toInstance: 'self',
+          toPort: 'duty',
+          reason: 'port width changed',
+        },
+      ],
+    });
+
+    expect(state.externalDiffOpen).toBe(true);
+    // Unsaved parent edits & pathOverrides remain untouched
+    expect(state.history.present.instances?.[0].overrides).toEqual({ kp: 0.04, ki: 18 });
+    expect(state.history.present.pathOverrides).toEqual([
+      { path: 'ctrl_pi/inner', overrides: { gain: 2.5 } },
+    ]);
+    // Run is blocked by breaking external diff
+    expect(getJobRunReadiness(state).allowed).toBe(false);
+
+    // Clear diff, then test L2 fidelity block
+    state = applyExternalDiff(state, {
+      hasChanges: false,
+      breaking: false,
+      items: [],
+      affectedConnections: [],
+    });
+    expect(getJobRunReadiness(state).allowed).toBe(true);
+
+    state = applyCanvasCommand(
+      state,
+      createUpdateOverridesCommand('ctrl_pi', { kp: 0.04, ki: 18 }, 'L2'),
+    );
+    const readinessL2 = getJobRunReadiness(state);
+    expect(readinessL2.allowed).toBe(false);
+    expect(readinessL2.reasons[0]).toContain('L2');
+  });
+
+  it('tracks TrustGate read-only default, invalidation on model edit, and peerUnavailable fallback', () => {
+    let state = applyProjectLoaded(createInitialWorkbenchState('circuit'), makeLoadedCompositePayload());
+    expect(state.trust.trustGranted).toBe(false);
+
+    state = applyTrustStatus(state, {
+      trustGranted: true,
+      pinnedDigest: state.savedDigest,
+      readOnlyReason: null,
+    });
+    expect(state.trust.trustGranted).toBe(true);
+
+    // Model edit invalidates trust
+    state = applyCanvasCommand(state, createUpdateComponentPropsCommand('load', { value: 8 }));
+    expect(state.trust.trustGranted).toBe(false);
+
+    // Re-trust then receive trust.denied from job.status
+    state = applyTrustStatus(state, {
+      trustGranted: true,
+      pinnedDigest: 'abc123',
+      readOnlyReason: null,
+    });
+    state = applyJobStatus(state, {
+      runId: 'run-denied',
+      status: 'failed',
+      S: 0,
+      D: 0,
+      timeS: 0,
+      pausedAtCommit: null,
+      frozenRevision: 1,
+      isComplete: false,
+      outDir: null,
+      diagnostics: [{ severity: 'error', code: 'trust.denied', message: 'Digest mismatch' }],
+    });
+    expect(state.trust.trustGranted).toBe(false);
+
+    // Peer unavailable fallback & opened recovery
+    state = applyPeerUnavailable(state, {
+      targetPath: 'buck_pi.ddea',
+      targetKind: 'control',
+      reason: 'Single-editor installation (--peer-unavailable)',
+      targetSummary: 'buck-pi',
+    });
+    expect(state.peerFallback?.targetPath).toBe('buck_pi.ddea');
+
+    state = applyPeerOpened(state, 'buck_pi.ddea', 'control');
+    expect(state.peerFallback).toBeNull();
+    expect(state.peerNotice).toContain('buck_pi.ddea');
+  });
+
+  it('handles failed project.loaded with document: null cleanly without crashing', () => {
+    const existing = applyProjectLoaded(
+      createInitialWorkbenchState('circuit'),
+      makeLoadedCompositePayload(),
+    );
+    const prevDoc = existing.history.present;
+
+    const failed = applyProjectLoaded(existing, {
+      sourcePath: 'D:/projects/broken.ddec',
+      document: null,
+      tree: null,
+      probeTree: null,
+      normalizedPlan: null,
+      trustGranted: false,
+      readOnly: true,
+      knownDigests: {},
+      diagnostics: [
+        {
+          severity: 'error',
+          code: 'project.read_error',
+          message: 'Failed to parse project file',
+        },
+      ],
+    });
+
+    expect(failed.history.present).toBe(prevDoc);
+    expect(failed.projectDiagnostics).toHaveLength(1);
+    expect(failed.projectDiagnostics[0].code).toBe('project.read_error');
+    expect(failed.trust.trustGranted).toBe(false);
+  });
+});

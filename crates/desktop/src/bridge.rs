@@ -1,12 +1,24 @@
+#[path = "job_runner.rs"]
+pub mod job_runner;
+#[path = "project_ops.rs"]
+pub mod project_ops;
+
 use crate::{
     config::{Launch, Report},
     native::Host,
     payload,
 };
 use anyhow::{Context, Result};
+use ddea_app::project_tree::load_live_run_prefix;
 use ddea_app::*;
+use job_runner::{JobEvent, JobRunner};
+use project_ops::ProjectOps;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 #[derive(Default)]
 pub struct Bridge {
@@ -17,6 +29,14 @@ pub struct Bridge {
     status: Value,
     last_view: Option<(f64, f64, usize)>,
     generation: u64,
+    project_ops: ProjectOps,
+    job_runner: JobRunner,
+}
+
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        self.job_runner.shutdown();
+    }
 }
 
 struct LoadError {
@@ -74,6 +94,284 @@ impl Input {
 }
 
 impl Bridge {
+    pub fn shutdown(&mut self) {
+        self.job_runner.shutdown();
+    }
+
+    pub fn on_window_activate(&mut self, host: &mut Host) -> Result<()> {
+        let (diff, has_changes, trust_upd) = self.project_ops.check_external_diff(None, None);
+        if has_changes {
+            host.send("project.externalDiff", diff)?;
+        }
+        if let Some(t) = trust_upd {
+            host.send("trust.status", t)?;
+        }
+        Ok(())
+    }
+
+    pub fn poll_jobs(&mut self, host: &mut Host, report: &mut Report) -> Result<()> {
+        while let Some(ev) = self.job_runner.try_recv_event() {
+            match ev {
+                JobEvent::Running {
+                    run_id,
+                    out_dir,
+                    s,
+                    d,
+                    time_s,
+                    frozen_revision,
+                } => {
+                    host.send(
+                        "job.status",
+                        payload::job_status(
+                            &run_id,
+                            "running",
+                            s,
+                            d,
+                            time_s,
+                            None,
+                            &frozen_revision,
+                            false,
+                            Some(&out_dir),
+                            &[],
+                        ),
+                    )?;
+                }
+                JobEvent::Progress {
+                    run_id,
+                    out_dir,
+                    snapshot,
+                    s,
+                    d,
+                    time_s,
+                    frozen_revision,
+                } => {
+                    let prefix =
+                        load_live_run_prefix(&out_dir, &snapshot, &run_id, "running", Some(s), d);
+                    if prefix.ok && prefix.has_waveforms {
+                        self.apply_run_result(host, report, &out_dir, prefix)?;
+                    }
+                    host.send(
+                        "job.status",
+                        payload::job_status(
+                            &run_id,
+                            "running",
+                            s,
+                            d,
+                            time_s,
+                            None,
+                            &frozen_revision,
+                            false,
+                            Some(&out_dir),
+                            &[],
+                        ),
+                    )?;
+                }
+                JobEvent::Paused {
+                    run_id,
+                    out_dir,
+                    snapshot,
+                    s,
+                    d,
+                    time_s,
+                    frozen_revision,
+                } => {
+                    let prefix =
+                        load_live_run_prefix(&out_dir, &snapshot, &run_id, "paused", Some(s), d);
+                    if prefix.ok {
+                        self.apply_run_result(host, report, &out_dir, prefix)?;
+                    }
+                    host.send(
+                        "job.status",
+                        payload::job_status(
+                            &run_id,
+                            "paused",
+                            s,
+                            d,
+                            time_s,
+                            Some(s),
+                            &frozen_revision,
+                            false,
+                            Some(&out_dir),
+                            &[],
+                        ),
+                    )?;
+                }
+                JobEvent::Terminal {
+                    run_id,
+                    out_dir,
+                    status,
+                    s,
+                    d,
+                    time_s,
+                    frozen_revision,
+                    is_complete,
+                    error,
+                } => {
+                    if out_dir.join("manifest.json").is_file() {
+                        let result = load_run_directory(&out_dir);
+                        if result.ok {
+                            self.apply_run_result(host, report, &out_dir, result)?;
+                        }
+                    }
+                    self.job_runner.clear_if_finished(&run_id);
+                    let diags = if error.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![payload::diag_item(
+                            "error",
+                            &format!("run.{status}"),
+                            &error,
+                            "",
+                        )]
+                    };
+                    host.send(
+                        "job.status",
+                        payload::job_status(
+                            &run_id,
+                            &status,
+                            s,
+                            d,
+                            time_s,
+                            None,
+                            &frozen_revision,
+                            is_complete,
+                            Some(&out_dir),
+                            &diags,
+                        ),
+                    )?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn apply_run_result(
+        &mut self,
+        host: &mut Host,
+        report: &mut Report,
+        out_dir: &Path,
+        result: RunDirectoryResult,
+    ) -> Result<()> {
+        self.detach(host)?;
+        if self.run_id.as_deref() != Some(result.manifest.run_id.as_str()) {
+            self.last_view = None;
+            report.buffer_bytes = 0;
+        }
+        let has_waveforms = result.has_waveforms;
+        let data = payload::run(out_dir, &result);
+        self.cache.ingest_dataset(&result.dataset);
+        self.dataset = Some(result.dataset);
+        self.run_id = Some(result.manifest.run_id);
+        self.set_status(&data);
+        self.send_run(host, data)?;
+        if has_waveforms && host.supports_shared() {
+            self.envelope(host, report)?;
+        }
+        Ok(())
+    }
+
+    fn open_project_path(
+        &mut self,
+        host: &mut Host,
+        config: &Launch,
+        report: &mut Report,
+        path: &Path,
+    ) -> Result<bool> {
+        report.stage = "loading_project";
+        let (loaded, trust_status, doc_null) = self.project_ops.open_path(path);
+        host.send("project.loaded", loaded.clone())?;
+        host.send("trust.status", trust_status)?;
+        if doc_null && config.smoke {
+            let message = loaded["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap_or("Failed to load project");
+            report.stage = "project_error";
+            report.finish(2, message);
+            report.details["diagnostics"] = loaded["diagnostics"].clone();
+            return Ok(true);
+        }
+        report.stage = "waiting_a3_rendered";
+        Ok(false)
+    }
+
+    fn open_peer(
+        &self,
+        host: &mut Host,
+        config: &Launch,
+        target_path: &str,
+        target_kind: &str,
+    ) -> Result<()> {
+        if !matches!(target_kind, "circuit" | "control") {
+            host.send(
+                "editor.peerUnavailable",
+                json!({
+                    "targetPath": target_path,
+                    "targetKind": target_kind,
+                    "reason": "Expected targetKind 'circuit' or 'control'",
+                }),
+            )?;
+            return Ok(());
+        }
+        let (resolved, exists, target_summary) = self.project_ops.resolve_peer_summary(target_path);
+        if config.peer_unavailable {
+            host.send(
+                "editor.peerUnavailable",
+                json!({
+                    "targetPath": target_path,
+                    "targetKind": target_kind,
+                    "reason": "Peer editor disabled (--peer-unavailable)",
+                    "targetSummary": target_summary.unwrap_or_else(|| resolved.display().to_string()),
+                }),
+            )?;
+            return Ok(());
+        }
+        if target_path.trim().is_empty() || !exists {
+            host.send(
+                "editor.peerUnavailable",
+                json!({
+                    "targetPath": target_path,
+                    "targetKind": target_kind,
+                    "reason": format!("Target project file not found: {}", resolved.display()),
+                    "targetSummary": target_summary.unwrap_or_else(|| resolved.display().to_string()),
+                }),
+            )?;
+            return Ok(());
+        }
+        let launch_result = (|| -> Result<()> {
+            let exe = std::env::current_exe().context("Cannot resolve desktop_host.exe")?;
+            let mut cmd = Command::new(exe);
+            cmd.arg("--project")
+                .arg(&resolved)
+                .arg("--mode")
+                .arg(target_kind);
+            if let Some(ui) = &config.ui {
+                cmd.arg("--ui-dir").arg(ui);
+            } else if !config.url.is_empty() {
+                cmd.arg("--dev-url").arg(strip_mode_query(&config.url));
+            }
+            cmd.spawn().context("Failed to launch peer desktop_host")?;
+            Ok(())
+        })();
+        match launch_result {
+            Ok(()) => host.send(
+                "editor.peerOpened",
+                json!({
+                    "targetPath": resolved,
+                    "targetKind": target_kind,
+                }),
+            ),
+            Err(e) => host.send(
+                "editor.peerUnavailable",
+                json!({
+                    "targetPath": target_path,
+                    "targetKind": target_kind,
+                    "reason": format!("{e:#}"),
+                    "targetSummary": target_summary.unwrap_or_else(|| resolved.display().to_string()),
+                }),
+            ),
+        }
+    }
+
     pub fn handle(
         &mut self,
         host: &mut Host,
@@ -113,6 +411,8 @@ impl Bridge {
                 report.stage = "ui_ready";
                 if let Some(input) = Input::target(config) {
                     input
+                } else if let Some(project_path) = &config.project {
+                    return self.open_project_path(host, config, report, project_path);
                 } else {
                     if config.smoke {
                         report.finish(0, "Smoke verification passed");
@@ -120,6 +420,192 @@ impl Bridge {
                     }
                     return Ok(config.smoke);
                 }
+            }
+            "project.openDialog" => {
+                if config.smoke {
+                    return LoadError::new(
+                        false,
+                        kind,
+                        "dialog.suppressed",
+                        "Dialogs suppressed in smoke mode",
+                    )
+                    .send(host, config, report);
+                }
+                let Some(path) = host.pick_file(None) else {
+                    return Ok(false);
+                };
+                return self.open_project_path(host, config, report, &path);
+            }
+            "project.openPath" => {
+                let Some(path) = field(p, "path") else {
+                    return LoadError::new(false, kind, "field.required", "Missing path")
+                        .send(host, config, report);
+                };
+                return self.open_project_path(host, config, report, Path::new(path));
+            }
+            "project.save" => {
+                let path = field(p, "path").map(Path::new);
+                let view_only = p["viewOnly"].as_bool().unwrap_or(false);
+                let Some(doc) = p.get("document").filter(|v| v.is_object()) else {
+                    return LoadError::new(false, kind, "field.required", "Missing document")
+                        .send(host, config, report);
+                };
+                match self.project_ops.save(path, doc, view_only) {
+                    Ok((saved, trust_upd)) => {
+                        host.send("project.saved", saved)?;
+                        if let Some(t) = trust_upd {
+                            host.send("trust.status", t)?;
+                        }
+                    }
+                    Err(e) => {
+                        return LoadError::new(
+                            false,
+                            "project.save",
+                            "project.save_error",
+                            &format!("{e:#}"),
+                        )
+                        .send(host, config, report);
+                    }
+                }
+                return Ok(false);
+            }
+            "project.validateTree" => {
+                let path = field(p, "path").map(Path::new);
+                let Some(doc) = p.get("document").filter(|v| v.is_object()) else {
+                    return LoadError::new(false, kind, "field.required", "Missing document")
+                        .send(host, config, report);
+                };
+                let (validated, trust_upd) = self.project_ops.validate_tree(path, doc);
+                host.send("project.treeValidated", validated)?;
+                if let Some(t) = trust_upd {
+                    host.send("trust.status", t)?;
+                }
+                return Ok(false);
+            }
+            "project.checkExternalDiff" => {
+                let path = field(p, "path").map(Path::new);
+                let doc = p.get("document").filter(|v| v.is_object());
+                let (diff, _, trust_upd) = self.project_ops.check_external_diff(path, doc);
+                host.send("project.externalDiff", diff)?;
+                if let Some(t) = trust_upd {
+                    host.send("trust.status", t)?;
+                }
+                return Ok(false);
+            }
+            "cblock.generateHeader" => {
+                host.send(
+                    "cblock.headerGenerated",
+                    project_ops::handle_generate_cblock_header(p),
+                )?;
+                return Ok(false);
+            }
+            "cblock.importHeader" => {
+                let header_text = if let Some(text) = p.get("headerText").and_then(Value::as_str) {
+                    text.to_owned()
+                } else if config.smoke {
+                    host.send(
+                        "cblock.headerDiff",
+                        json!({
+                            "diff": null,
+                            "diagnostics": [payload::diag_item(
+                                "error",
+                                "dialog.suppressed",
+                                "Header file dialog suppressed in smoke mode",
+                                "",
+                            )],
+                        }),
+                    )?;
+                    return Ok(false);
+                } else if let Some(path) = host.pick_header_file() {
+                    match fs::read_to_string(&path) {
+                        Ok(text) => text,
+                        Err(e) => {
+                            host.send(
+                                "cblock.headerDiff",
+                                json!({
+                                    "diff": null,
+                                    "diagnostics": [payload::diag_item(
+                                        "error",
+                                        "cblock.read_error",
+                                        &e.to_string(),
+                                        "",
+                                    )],
+                                }),
+                            )?;
+                            return Ok(false);
+                        }
+                    }
+                } else {
+                    return Ok(false);
+                };
+                host.send(
+                    "cblock.headerDiff",
+                    project_ops::handle_import_cblock_header(p, &header_text),
+                )?;
+                return Ok(false);
+            }
+            "tuning.analyze" => {
+                host.send("tuning.result", project_ops::handle_tuning_analyze(p))?;
+                return Ok(false);
+            }
+            "trust.grant" => {
+                let scope = p["scope"].as_str().unwrap_or("native");
+                let status = self.project_ops.grant_trust(scope);
+                host.send("trust.status", status)?;
+                return Ok(false);
+            }
+            "trust.revoke" => {
+                let status = self.project_ops.revoke_trust();
+                host.send("trust.status", status)?;
+                return Ok(false);
+            }
+            "job.run" => {
+                let outcome =
+                    self.job_runner
+                        .start_job(&mut self.project_ops, Some(host.hwnd()), p);
+                if let Some(diff) = outcome.external_diff {
+                    host.send("project.externalDiff", diff)?;
+                }
+                if let Some(trust) = outcome.trust_update {
+                    host.send("trust.status", trust)?;
+                }
+                host.send("job.status", outcome.initial_job_status)?;
+                return Ok(false);
+            }
+            "job.pause" => {
+                let run_id = p["runId"].as_str().unwrap_or_default();
+                let _ = self.job_runner.pause(run_id);
+                return Ok(false);
+            }
+            "job.resume" => {
+                let run_id = p["runId"].as_str().unwrap_or_default();
+                let _ = self.job_runner.resume(run_id);
+                return Ok(false);
+            }
+            "job.cancel" => {
+                let run_id = p["runId"].as_str().unwrap_or_default();
+                let force = p["force"].as_bool().unwrap_or(false);
+                let _ = self.job_runner.cancel(run_id, force);
+                return Ok(false);
+            }
+            "editor.openPeer" => {
+                let target_path = p["targetPath"].as_str().unwrap_or_default();
+                let target_kind = p["targetKind"].as_str().unwrap_or_default();
+                self.open_peer(host, config, target_path, target_kind)?;
+                return Ok(false);
+            }
+            "a3.rendered" => {
+                if !config.smoke
+                    || (config.project.is_none()
+                        && (self.dataset.is_some()
+                            || !matches!(config.mode.as_str(), "circuit" | "control")))
+                {
+                    return Ok(false);
+                }
+                report.stage = "a3.rendered";
+                report.details = payload::a3_render_details(p);
+                report.finish(0, "Smoke verification passed");
+                return Ok(true);
             }
             "fixture.loadBuiltin" => {
                 let Some(id) = field(p, "fixtureId") else {
@@ -472,6 +958,25 @@ impl Bridge {
                 }),
             ),
         }
+    }
+}
+
+fn strip_mode_query(url: &str) -> String {
+    let (before_hash, hash) = match url.find('#') {
+        Some(idx) => (&url[..idx], &url[idx..]),
+        None => (url, ""),
+    };
+    let Some((base, query)) = before_hash.split_once('?') else {
+        return url.to_owned();
+    };
+    let kept: Vec<&str> = query
+        .split('&')
+        .filter(|param| !param.is_empty() && !param.starts_with("mode="))
+        .collect();
+    if kept.is_empty() {
+        format!("{base}{hash}")
+    } else {
+        format!("{base}?{}{hash}", kept.join("&"))
     }
 }
 

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "pi-template",
+  "kind": "control",
+  "clocks": [{"clockId": "sample", "period": 0.00001}],
+  "parameters": [
+    {"parameterId": "kp", "default": 0.01, "min": 0.0, "max": 1.0, "unit": "1", "visible": true, "structural": false},
+    {"parameterId": "ki", "default": 10.0, "min": 0.0, "max": 100.0, "unit": "1", "visible": true, "structural": false}
+  ],
+  "ports": [
+    {"portId": "vout", "name": "Vout", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample"},
+    {"portId": "duty", "name": "Duty", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample", "directInputs": ["vout"]}
+  ],
+  "probes": [
+    {"probeId": "p_duty", "name": "Template Duty", "unit": "1", "dtype": "double", "policy": "commit", "side": "right"}
+  ],
+  "components": [
+    {"id": "PI1", "type": "PI", "target": 12, "kp": 0.01, "ki": 10, "bias": 0.5, "initialIntegral": 0, "min": 0.05, "max": 0.95}
+  ]
+}

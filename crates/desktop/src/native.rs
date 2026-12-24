@@ -26,6 +26,7 @@ use windows::{
 };
 
 const RESIZE: u32 = WM_APP + 1;
+const ACTIVATE_CHECK: u32 = WM_APP + 2;
 const WATCHDOG: usize = 1001;
 const POLL: usize = 1002;
 
@@ -54,6 +55,11 @@ unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         match msg {
             WM_SIZE => {
                 let _ = PostMessageW(Some(hwnd), RESIZE, WPARAM(0), LPARAM(0));
+            }
+            WM_ACTIVATE => {
+                if (wp.0 & 0xFFFF) != 0 {
+                    let _ = PostMessageW(Some(hwnd), ACTIVATE_CHECK, WPARAM(0), LPARAM(0));
+                }
             }
             // Unwind the pump and close the controller before the HWND owner
             // destroys its window. In particular, don't close it from a callback.
@@ -223,8 +229,12 @@ impl Host {
         let mut msg = MSG::default();
         loop {
             match unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 {
-                -1 => return Err(windows::core::Error::from_thread().into()),
+                -1 => {
+                    bridge.shutdown();
+                    return Err(windows::core::Error::from_thread().into());
+                }
                 0 => {
+                    bridge.shutdown();
                     if config.smoke {
                         report.finish(4, "Window closed before smoke completion");
                     } else {
@@ -237,7 +247,9 @@ impl Host {
             if msg.hwnd == self.hwnd {
                 match msg.message {
                     RESIZE => self.resize()?,
+                    ACTIVATE_CHECK => bridge.on_window_activate(self)?,
                     WM_TIMER if msg.wParam.0 == WATCHDOG => {
+                        bridge.shutdown();
                         report.finish(
                             5,
                             format!(
@@ -282,17 +294,20 @@ impl Host {
                         self.navigate(config, notify.clone())?;
                     }
                     Event::NavigationFailed(status) => {
+                        bridge.shutdown();
                         report.stage = "navigation_failed";
                         report.finish(2, format!("Navigation failed (WebErrorStatus={status})"));
                         return Ok(());
                     }
                     Event::Message(text) => {
                         if bridge.handle(self, config, report, &text)? {
+                            bridge.shutdown();
                             return Ok(());
                         }
                     }
                 }
             }
+            bridge.poll_jobs(self, report)?;
         }
     }
     fn resize(&self) -> Result<()> {
@@ -393,6 +408,9 @@ impl Host {
         }
         Ok(())
     }
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
     pub fn supports_shared(&self) -> bool {
         self.shared.is_some()
     }
@@ -470,6 +488,23 @@ impl Host {
                 "",
             ),
         };
+        self.run_file_dialog(filter, ext, name, save_format.is_some())
+    }
+    pub fn pick_header_file(&self) -> Option<PathBuf> {
+        self.run_file_dialog(
+            w!("C Header Files\0*.h\0All Files\0*.*\0"),
+            PCWSTR::null(),
+            "",
+            false,
+        )
+    }
+    fn run_file_dialog(
+        &self,
+        filter: PCWSTR,
+        ext: PCWSTR,
+        name: &str,
+        save: bool,
+    ) -> Option<PathBuf> {
         let mut path = vec![0u16; 32768];
         for (unit, c) in path.iter_mut().zip(name.encode_utf16()) {
             *unit = c;
@@ -483,7 +518,7 @@ impl Host {
             nMaxFile: path.len() as u32,
             Flags: OFN_PATHMUSTEXIST
                 | OFN_NOCHANGEDIR
-                | if save_format.is_some() {
+                | if save {
                     OFN_OVERWRITEPROMPT
                 } else {
                     OFN_FILEMUSTEXIST
@@ -491,7 +526,7 @@ impl Host {
             ..Default::default()
         };
         let ok = unsafe {
-            if save_format.is_some() {
+            if save {
                 GetSaveFileNameW(&mut dialog)
             } else {
                 GetOpenFileNameW(&mut dialog)

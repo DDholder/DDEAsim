@@ -1,0 +1,40 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "dual-channel-root",
+  "kind": "circuit",
+  "clocks": [{"clockId": "sample", "period": 0.00001}],
+  "ports": [
+    {"portId": "vout_a", "name": "Vout A", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample", "directInputs": []},
+    {"portId": "duty_a", "name": "Duty A", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample"},
+    {"portId": "vout_b", "name": "Vout B", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample", "directInputs": []},
+    {"portId": "duty_b", "name": "Duty B", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample"}
+  ],
+  "instances": [
+    {
+      "instanceId": "left",
+      "targetProjectId": "pi-template",
+      "relativePath": "pi_template.ddea",
+      "interfaceVersion": "1.0",
+      "fidelity": "L0",
+      "overrides": {"kp": 0.02}
+    },
+    {
+      "instanceId": "right",
+      "targetProjectId": "pi-template",
+      "relativePath": "pi_template.ddea",
+      "interfaceVersion": "1.0",
+      "fidelity": "L1",
+      "overrides": {"kp": 0.05, "ki": 25.0}
+    }
+  ],
+  "pathOverrides": [
+    {"path": "left", "overrides": {"kp": 0.03}}
+  ],
+  "connections": [
+    {"from": {"instanceId": "self", "portId": "vout_a"}, "to": {"instanceId": "left", "portId": "vout"}},
+    {"from": {"instanceId": "left", "portId": "duty"}, "to": {"instanceId": "self", "portId": "duty_a"}},
+    {"from": {"instanceId": "self", "portId": "vout_b"}, "to": {"instanceId": "right", "portId": "vout"}},
+    {"from": {"instanceId": "right", "portId": "duty"}, "to": {"instanceId": "self", "portId": "duty_b"}}
+  ]
+}

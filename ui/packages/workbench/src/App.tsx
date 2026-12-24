@@ -16,16 +16,66 @@ import {
   type WindowMetrics,
 } from '@ddea/scope';
 import {
+  SchematicCanvas,
+  computeModelDigest,
+  createAddComponentCommand,
+  createAddProbeCommand,
+  validateSchematic,
+  type CBlockSpec,
+  type ComponentDecl,
+  type InstanceDecl,
+  type Point,
+} from '@ddea/canvas';
+import {
   WorkbenchBridge,
   isWebViewHostAvailable,
+  toCBlockHeaderSpec,
+  type CBlockHeaderSpec,
+  type DiagnosticItem,
   type HostExportCompletedPayload,
   type HostExportErrorPayload,
   type HostFixtureErrorPayload,
+  type HostTuningAnalyzeRequest,
   type RunLoadedMetadata,
   type ScopeEnvelopeBufferMeta,
   type ShmStatusPayload,
 } from './bridge.js';
 import type { BuiltinFixtureId } from './fixtures.js';
+import {
+  applyCanvasCommand,
+  applyCBlockSpecConfirmation,
+  applyDockLayoutChange,
+  applyExternalDiff,
+  applyJobStatus,
+  applyPeerOpened,
+  applyPeerUnavailable,
+  applyProjectLoaded,
+  applyProjectSaved,
+  applyProjectTreeValidated,
+  applyTrustStatus,
+  createDemoCircuitDocument,
+  createDemoControlDocument,
+  createInitialWorkbenchState,
+  flattenProbeTreeItems,
+  getJobRunReadiness,
+  isJobActive,
+  isWorkbenchDirty,
+  prepareJobRun,
+  redoWorkbench,
+  renameProbeInWorkbench,
+  resolveDockLayout,
+  toggleProbeSelection,
+  undoWorkbench,
+  type SurfaceMode,
+  type WorkbenchState,
+} from './workbenchState.js';
+import { computeLocalTuningFallback } from './tuningAdapter.js';
+import { DockLayout } from './components/DockLayout.js';
+import { ProbeTreePanel } from './components/ProbeTreePanel.js';
+import { InspectorPanel } from './components/InspectorPanel.js';
+import { CBlockWizardModal } from './components/CBlockWizardModal.js';
+import { ExternalDiffModal } from './components/ExternalDiffModal.js';
+import { TuningBodePanel } from './components/TuningBodePanel.js';
 
 function getInitialMode(): AppMode {
   if (typeof window === 'undefined') return 'circuit';
@@ -93,10 +143,67 @@ export function buildIncompleteBannerText(meta: RunLoadedMetadata | null): strin
   return `不完整前缀（截至 D=${dLabel}）`;
 }
 
+const CIRCUIT_PALETTE = [
+  'R',
+  'L',
+  'C',
+  'Voltage',
+  'Current',
+  'Switch',
+  'Diode',
+  'Ground',
+  'VCVS',
+  'VCCS',
+  'MeasurementProbe',
+];
+
+const CONTROL_PALETTE = [
+  'PI',
+  'PID',
+  'Gain',
+  'Sum',
+  'TransferFn',
+  'UnitDelay',
+  'Hold',
+  'BuckAveragePlant',
+  'CBlock',
+];
+
+function generateLocalCBlockHeader(spec: CBlockHeaderSpec): string {
+  const guard = `DDEA_CBLOCK_${spec.blockName.toUpperCase()}_H`;
+  const emit = (name: string, fields: CBlockHeaderSpec['params']) => {
+    const body =
+      fields.length === 0
+        ? '    uint8_t _reserved;'
+        : fields
+            .map((f) => (f.width > 1 ? `    ${f.dtype} ${f.id}[${f.width}];` : `    ${f.dtype} ${f.id};`))
+            .join('\n');
+    return `typedef struct {\n${body}\n} ${name};\n`;
+  };
+  return [
+    `#ifndef ${guard}`,
+    `#define ${guard}`,
+    '',
+    '#include <stdint.h>',
+    '',
+    emit('BlockParams', spec.params),
+    emit('BlockInputs', spec.inputs),
+    emit('BlockOutputs', spec.outputs),
+    emit('BlockState', spec.state),
+    'void ddea_init(BlockState *s, const BlockParams *p, BlockOutputs *y);',
+    'void ddea_step(double t, double dt, const BlockInputs *u, BlockOutputs *y,',
+    '               BlockState *s, const BlockParams *p);',
+    'void ddea_terminate(BlockState *s, const BlockParams *p);',
+    '',
+    `#endif /* ${guard} */`,
+  ].join('\n');
+}
+
 export const App: React.FC = () => {
   const mode = useMemo(getInitialMode, []);
   const hostAvailable = useMemo(isWebViewHostAvailable, []);
 
+  // Scope / Run / SHM state (A1 & A2 preserved 1:1)
   const [dataset, setDataset] = useState<WaveformDataset | null>(null);
   const [runMeta, setRunMeta] = useState<RunLoadedMetadata | null>(null);
   const [runBounds, setRunBounds] = useState<{ minTime: number; maxTime: number } | undefined>(
@@ -120,10 +227,22 @@ export const App: React.FC = () => {
   const [errorBanner, setErrorBanner] = useState<HostFixtureErrorPayload | null>(null);
   const [lastStats, setLastStats] = useState<ScopeRenderStats | null>(null);
 
+  // A3 Workbench State
+  const [wb, setWb] = useState<WorkbenchState>(() => createInitialWorkbenchState('scope'));
+  const [breakpointInput, setBreakpointInput] = useState<string>('');
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bridgeRef = useRef<WorkbenchBridge | null>(null);
   const plotWidthRef = useRef<number>(960);
   const lastEnvelopeReqRef = useRef<string>('');
+  const lastA3RenderedKeyRef = useRef<string>('');
+
+  const doc = wb.history.present;
+  const dockLayout = useMemo(() => resolveDockLayout(doc), [doc]);
+  const schematicValidation = useMemo(() => validateSchematic(doc), [doc]);
+  const dirty = isWorkbenchDirty(wb);
+  const jobActive = isJobActive(wb.job.status);
+  const runReadiness = useMemo(() => getJobRunReadiness(wb), [wb]);
 
   const applyLoadedDataset = (loaded: WaveformDataset): void => {
     const b = computeDatasetBounds(loaded);
@@ -143,6 +262,11 @@ export const App: React.FC = () => {
     setErrorBanner(null);
     setStatusMessage(
       `Loaded ${loaded.fixtureId} (${loaded.signals.length} signals, ${loaded.events.length} events)`,
+    );
+    setWb((prev) =>
+      prev.surfaceMode !== 'scope'
+        ? applyDockLayoutChange(prev, { bottomOpen: true })
+        : prev,
     );
   };
 
@@ -172,6 +296,13 @@ export const App: React.FC = () => {
         setErrorBanner(null);
         setStatusMessage(
           `Loaded run ${meta.runId} [${meta.status}] · D=${meta.verifiedPrefixD} · S=${meta.lastCommitS ?? '未知'}`,
+        );
+
+        // Ensure embedded scope drawer opens when a live/paused run arrives in A3 mode
+        setWb((prev) =>
+          prev.surfaceMode !== 'scope'
+            ? applyDockLayoutChange(prev, { bottomOpen: true })
+            : prev,
         );
 
         if (meta.envelopeMode === 'shared_buffer' && loaded.signals.length > 0) {
@@ -247,6 +378,96 @@ export const App: React.FC = () => {
         });
         setStatusMessage(`Export error: ${err.message}`);
       },
+      // A3 handlers
+      onProjectLoaded: (payload) => {
+        setWb((prev) => applyProjectLoaded(prev, payload));
+        if (!payload.document) {
+          const msg =
+            payload.diagnostics?.[0]?.message ??
+            `Failed to load project ${payload.sourcePath || ''}`.trim();
+          setErrorBanner({
+            source: payload.sourcePath || 'project.loaded',
+            message: msg,
+            diagnostics: payload.diagnostics,
+          });
+          setStatusMessage(`Project load failed: ${msg}`);
+          return;
+        }
+        setErrorBanner(null);
+        setStatusMessage(
+          `Loaded project ${payload.document.projectId} (${payload.document.kind}) · ${payload.trustGranted ? 'Trusted' : 'Read-Only'}`,
+        );
+      },
+      onProjectSaved: (payload) => {
+        setWb((prev) => applyProjectSaved(prev, payload));
+        setStatusMessage(
+          `Saved ${payload.sourcePath} (digest ${payload.digest.slice(0, 8)}…)`,
+        );
+      },
+      onProjectTreeValidated: (payload) => {
+        setWb((prev) => applyProjectTreeValidated(prev, payload));
+        setStatusMessage(
+          payload.valid
+            ? `Tree valid (${payload.tree?.instances.length ?? 0} instances)`
+            : `Tree validation reported ${payload.diagnostics.length} diagnostic(s)`,
+        );
+      },
+      onExternalDiff: (payload) => {
+        setWb((prev) => applyExternalDiff(prev, payload));
+        if (payload.hasChanges) {
+          setStatusMessage(
+            payload.breaking
+              ? `External breaking port diff detected (${payload.affectedConnections.length} affected)`
+              : `External template changes detected (${payload.items.length})`,
+          );
+        } else {
+          setStatusMessage('No external template changes detected');
+        }
+      },
+      onCBlockHeaderGenerated: (payload) => {
+        setWb((prev) => ({
+          ...prev,
+          cblockGeneratedHeader: payload.headerText,
+          cblockDiagnostics: payload.diagnostics ?? [],
+        }));
+      },
+      onCBlockHeaderDiff: (payload) => {
+        setWb((prev) => ({
+          ...prev,
+          cblockPendingDiff: payload.diff,
+          cblockDiagnostics: payload.diagnostics ?? [],
+        }));
+      },
+      onTuningResult: (payload) => {
+        setWb((prev) => ({ ...prev, tuningResult: payload }));
+        setStatusMessage(
+          payload.diagnostics.length > 0
+            ? `Tuning analysis: ${payload.diagnostics[0].message}`
+            : 'Tuning Bode analysis updated',
+        );
+      },
+      onTrustStatus: (payload) => {
+        setWb((prev) => applyTrustStatus(prev, payload));
+        setStatusMessage(
+          payload.trustGranted
+            ? `Native trust granted (${payload.pinnedDigest?.slice(0, 8) ?? 'pinned'})`
+            : `Native trust revoked (${payload.readOnlyReason ?? 'read-only'})`,
+        );
+      },
+      onJobStatus: (payload) => {
+        setWb((prev) => applyJobStatus(prev, payload));
+        setStatusMessage(
+          `Job ${payload.runId} [${payload.status}] · S=${payload.S} · D=${payload.D} · t=${formatSIValue(payload.timeS, 's')}`,
+        );
+      },
+      onPeerOpened: (payload) => {
+        setWb((prev) => applyPeerOpened(prev, payload.targetPath, payload.targetKind));
+        setStatusMessage(`Opened ${payload.targetKind} peer editor: ${payload.targetPath}`);
+      },
+      onPeerUnavailable: (payload) => {
+        setWb((prev) => applyPeerUnavailable(prev, payload));
+        setStatusMessage(`Peer editor unavailable (${payload.targetPath}): ${payload.reason}`);
+      },
     });
     bridgeRef.current = bridge;
     bridge.connect(mode);
@@ -261,12 +482,35 @@ export const App: React.FC = () => {
     };
   }, [mode, hostAvailable]);
 
+  // Emit `a3.rendered` once A3 workbench panels mount in `circuit` or `control` surfaceMode.
+  useEffect(() => {
+    if (wb.surfaceMode === 'scope') return;
+    const key = `${wb.surfaceMode}|${doc.projectId}|${wb.sourcePath ?? 'demo'}|${wb.projectLoaded}`;
+    if (lastA3RenderedKeyRef.current === key) return;
+    lastA3RenderedKeyRef.current = key;
+    bridgeRef.current?.notifyA3Rendered({
+      mode,
+      projectId: doc.projectId,
+      surfaceMode: wb.surfaceMode,
+      panels: [
+        'dockLayout',
+        'schematicCanvas',
+        'probeTree',
+        'inspector',
+        'runTrustBar',
+        'tuningBode',
+      ],
+      instanceCount: (doc.instances ?? []).length,
+      probeCount: flattenProbeTreeItems(wb.probeTree).length,
+      trustGranted: wb.trust.trustGranted,
+    });
+  }, [wb.surfaceMode, doc.projectId, wb.sourcePath, wb.projectLoaded, wb.trust.trustGranted, mode]);
+
   const bounds = useMemo(
     () => (dataset ? computeDatasetBounds(dataset, runBounds) : { minTime: 0, maxTime: 1e-3 }),
     [dataset, runBounds],
   );
 
-  // Request fresh DDEAENV1 envelope whenever viewport or canvas width changes in shared_buffer mode.
   useEffect(() => {
     if (!runMeta || runMeta.envelopeMode !== 'shared_buffer') return;
     if (!dataset || dataset.signals.length === 0) return;
@@ -332,6 +576,27 @@ export const App: React.FC = () => {
 
   const incompleteBannerText = useMemo(() => buildIncompleteBannerText(runMeta), [runMeta]);
 
+  // ---------- Handlers ----------
+
+  const handleSwitchSurfaceMode = (nextMode: SurfaceMode) => {
+    setWb((prev) => {
+      if (nextMode === 'scope') {
+        return { ...prev, surfaceMode: 'scope' };
+      }
+      if (!prev.projectLoaded && prev.history.modelRevision === 0) {
+        const demoDoc =
+          nextMode === 'control' ? createDemoControlDocument() : createDemoCircuitDocument();
+        const nextState = createInitialWorkbenchState(nextMode, demoDoc);
+        return {
+          ...nextState,
+          projectLoaded: false,
+          selectedProbeKeys: flattenProbeTreeItems(nextState.probeTree).map((p) => p.key),
+        };
+      }
+      return { ...prev, surfaceMode: nextMode };
+    });
+  };
+
   const handleToggleSignal = (signalId: string): void => {
     setDataset((prev) => {
       if (!prev) return prev;
@@ -358,6 +623,59 @@ export const App: React.FC = () => {
       bridgeRef.current?.openFixtureDialog();
     } else {
       fileInputRef.current?.click();
+    }
+  };
+
+  const handleOpenProjectClick = (): void => {
+    if (hostAvailable) {
+      bridgeRef.current?.openProjectDialog();
+    } else {
+      fileInputRef.current?.click();
+    }
+  };
+
+  const handleSaveProject = (viewOnly = false): void => {
+    if (hostAvailable) {
+      bridgeRef.current?.saveProject({
+        path: wb.sourcePath,
+        document: doc,
+        viewOnly,
+      });
+    } else {
+      const digest = computeModelDigest(doc);
+      setWb((prev) =>
+        applyProjectSaved(prev, {
+          sourcePath: prev.sourcePath ?? `${doc.projectId}.${doc.kind === 'control' ? 'ddea' : 'ddec'}`,
+          digest,
+          viewOnly,
+          savedRevision: prev.history.modelRevision,
+        }),
+      );
+      setStatusMessage(`Saved locally (digest ${digest.slice(0, 8)}…)`);
+    }
+  };
+
+  const handleRunJob = (): void => {
+    if (!runReadiness.allowed) {
+      setErrorBanner({
+        source: 'job.run',
+        message: runReadiness.reasons.join(' '),
+      });
+      return;
+    }
+    const { state: nextWb, frozenDocument, frozenRevision } = prepareJobRun(wb);
+    setWb(nextWb);
+    const bp = breakpointInput.trim() ? Number(breakpointInput) : NaN;
+    const breakpoints = Number.isFinite(bp) && bp > 0 ? [Math.floor(bp)] : undefined;
+    if (hostAvailable) {
+      bridgeRef.current?.runJob({
+        frozenDocument,
+        frozenRevision,
+        sourcePath: wb.sourcePath,
+        breakpoints,
+      });
+    } else {
+      setStatusMessage(`Frozen revision #${frozenRevision} for simulation (browser fallback)`);
     }
   };
 
@@ -400,7 +718,6 @@ export const App: React.FC = () => {
   const handleCanvasRendered = (stats: ScopeRenderStats): void => {
     setLastStats(stats);
 
-    // Wait for shared buffer DDEAENV1 frame before reporting scope.rendered in shared_buffer mode.
     if (
       runMeta?.envelopeMode === 'shared_buffer' &&
       dataset &&
@@ -434,13 +751,354 @@ export const App: React.FC = () => {
     }
   };
 
+  const handlePlaceComponent = (type: string, worldPt: Point) => {
+    const existing = doc.components ?? [];
+    let num = existing.length + 1;
+    let id = `${type}_${num}`;
+    while (existing.some((c) => c.id === id)) {
+      num += 1;
+      id = `${type}_${num}`;
+    }
+    const comp: ComponentDecl = {
+      id,
+      type,
+      ...(type === 'R' ? { value: 10 } : {}),
+      ...(type === 'L' ? { value: 1e-4 } : {}),
+      ...(type === 'C' ? { value: 2.2e-4 } : {}),
+      ...(type === 'Voltage' ? { value: 24 } : {}),
+      ...(type === 'PI' ? { kp: 0.01, ki: 10, clockId: doc.clocks?.[0]?.clockId ?? 'sample' } : {}),
+      ...(type === 'PID'
+        ? { kp: 0.01, ki: 10, kd: 0, filterRadS: 1000, clockId: doc.clocks?.[0]?.clockId ?? 'sample' }
+        : {}),
+      ...(type === 'Gain' ? { gain: 1 } : {}),
+      ...(type === 'CBlock'
+        ? {
+            blockName: id.toLowerCase(),
+            cblock: {
+              blockName: id.toLowerCase(),
+              params: [{ id: 'kp', dtype: 'double', width: 1 }],
+              inputs: [{ id: 'u', dtype: 'double', width: 1 }],
+              outputs: [{ id: 'y', dtype: 'double', width: 1 }],
+              state: [],
+            },
+          }
+        : {}),
+    };
+    setWb((prev) => ({
+      ...applyCanvasCommand(prev, createAddComponentCommand(comp, { ...worldPt, rotation: 0 })),
+      activePlacementType: null,
+      selectedIds: [id],
+    }));
+  };
+
+  const handleOpenPeerInstance = (inst: InstanceDecl) => {
+    const targetKind = inst.relativePath.endsWith('.ddec') ? 'circuit' : 'control';
+    if (hostAvailable) {
+      bridgeRef.current?.openPeerEditor(inst.relativePath, targetKind);
+    } else {
+      setWb((prev) =>
+        applyPeerUnavailable(prev, {
+          targetPath: inst.relativePath,
+          targetKind,
+          reason: 'Browser fallback mode: peer desktop editor is not attached.',
+          targetSummary: `${inst.instanceId} -> ${inst.targetProjectId}`,
+        }),
+      );
+    }
+  };
+
+  const handleAnalyzeTuning = (request: HostTuningAnalyzeRequest) => {
+    if (hostAvailable) {
+      bridgeRef.current?.analyzeTuning(request);
+    } else {
+      const localRes = computeLocalTuningFallback(request);
+      setWb((prev) => ({ ...prev, tuningResult: localRes }));
+      setStatusMessage('Computed local Bode / discretization preview (browser fallback)');
+    }
+  };
+
   const deltaT = cursor1 !== null && cursor2 !== null ? cursor2 - cursor1 : null;
+  const allProbeItems = useMemo(() => flattenProbeTreeItems(wb.probeTree), [wb.probeTree]);
+  const cblockWizardComponent = useMemo(
+    () => (doc.components ?? []).find((c) => c.id === wb.cblockWizardComponentId) ?? null,
+    [doc.components, wb.cblockWizardComponentId],
+  );
+  const combinedDiagnostics: DiagnosticItem[] = useMemo(
+    () => [
+      ...wb.projectDiagnostics,
+      ...schematicValidation.diagnostics.map((d) => ({
+        severity: d.severity,
+        code: d.code,
+        pointer: d.pointer,
+        message: d.message,
+        suggestion: d.suggestion,
+      })),
+      ...wb.job.diagnostics,
+    ],
+    [wb.projectDiagnostics, schematicValidation.diagnostics, wb.job.diagnostics],
+  );
+
+  // Reusable Embedded Scope Section (renders OscilloscopeCanvas + signal sidebar + cursor/events)
+  const renderScopeExperience = (embedded = false) => (
+    <div className={`workspace-main ${embedded ? 'workspace-embedded' : ''}`}>
+      <aside className="sidebar">
+        <div className="panel-title">Signals</div>
+        {!dataset && <div className="empty-hint">Waiting for fixture or run directory…</div>}
+        {dataset && (
+          <div className="signal-list">
+            {dataset.signals.map((sig) => {
+              const metrics = signalMetrics.get(sig.descriptor.id);
+              const visible = sig.visible !== false;
+              const envSig = envelopeSignalById.get(sig.descriptor.id);
+              const pointLabel =
+                sig.samples.length > 0
+                  ? `${sig.samples.length} pts`
+                  : sig.rawSampleCount !== undefined
+                    ? `${sig.rawSampleCount} raw`
+                    : envSig
+                      ? `${envSig.bucketCount} bkt`
+                      : '0 pts';
+              return (
+                <div key={sig.descriptor.id} className="signal-card">
+                  <label className="signal-header">
+                    <input
+                      type="checkbox"
+                      checked={visible}
+                      onChange={() => handleToggleSignal(sig.descriptor.id)}
+                    />
+                    <span
+                      className="color-swatch"
+                      style={{ backgroundColor: sig.color ?? '#38bdf8' }}
+                    />
+                    <span className="signal-id">{sig.descriptor.id}</span>
+                    <span className="signal-meta">
+                      {sig.descriptor.unit} · {sig.descriptor.kind}
+                    </span>
+                  </label>
+                  <div className="signal-sub">
+                    <span>{sig.descriptor.name}</span>
+                    <span>{pointLabel}</span>
+                  </div>
+                  {metrics && (
+                    <div className="signal-stats">
+                      <span>mean: {formatSIValue(metrics.mean, sig.descriptor.unit)}</span>
+                      <span>rms: {formatSIValue(metrics.rms, sig.descriptor.unit)}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {dataset?.analyticalReference && (
+          <div className="analytical-box">
+            <div className="panel-title">Analytical Reference</div>
+            <div className="analytical-row">
+              <span>Curve:</span>
+              <span>{dataset.analyticalReference.curveType}</span>
+            </div>
+            {Object.entries(dataset.analyticalReference.expectedMean).map(([sigId, val]) => (
+              <div key={sigId} className="analytical-row">
+                <span>{sigId} mean:</span>
+                <span>{val.toPrecision(7)}</span>
+              </div>
+            ))}
+            {Object.entries(dataset.analyticalReference.expectedRms).map(([sigId, val]) => (
+              <div key={sigId} className="analytical-row">
+                <span>{sigId} rms:</span>
+                <span>{val.toPrecision(7)}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </aside>
+
+      <section className="scope-stage">
+        <div className="scope-canvas-wrap">
+          {dataset ? (
+            <OscilloscopeCanvas
+              fixtureId={dataset.fixtureId}
+              signals={dataset.signals}
+              envelopeSignals={envelopeDataset?.signals}
+              events={dataset.events}
+              viewStart={viewStart}
+              viewEnd={viewEnd}
+              bounds={bounds}
+              cursor1={cursor1}
+              cursor2={cursor2}
+              activeCursor={activeCursor}
+              displayMode={displayMode}
+              selectedEventSequence={selectedEvent?.key.sequence ?? null}
+              onViewChange={(s, e) => {
+                setViewStart(s);
+                setViewEnd(e);
+              }}
+              onCursorChange={(idx, t) => {
+                if (idx === 1) setCursor1(t);
+                else setCursor2(t);
+              }}
+              onSelectEvent={(ev) => setSelectedEvent(ev)}
+              onResetView={handleResetView}
+              onPlotWidthChange={handlePlotWidthChange}
+              onRendered={handleCanvasRendered}
+            />
+          ) : (
+            <div className="canvas-placeholder">
+              Load a built-in fixture (`B0 Buck`, `V01 RC`, `V01 RL`), open a JSON waveform file,
+              open a Run Directory, or run the active project.
+            </div>
+          )}
+        </div>
+
+        <div className="bottom-panels">
+          <div className="cursor-panel">
+            <div className="panel-title-row">
+              <span className="panel-title">Dual-Cursor &amp; Window Readout</span>
+              <span className="cursor-times">
+                <span className="c1-text">
+                  C1: {cursor1 !== null ? formatSIValue(cursor1, 's') : '—'}
+                </span>
+                <span className="c2-text">
+                  C2: {cursor2 !== null ? formatSIValue(cursor2, 's') : '—'}
+                </span>
+                <span>Δt: {deltaT !== null ? formatSIValue(deltaT, 's') : '—'}</span>
+              </span>
+            </div>
+
+            {dataset && (
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Signal</th>
+                    <th>C1</th>
+                    <th>C2</th>
+                    <th>Win Mean</th>
+                    <th>Win RMS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dataset.signals
+                    .filter((s) => s.visible !== false)
+                    .map((sig) => {
+                      const envSig = envelopeSignalById.get(sig.descriptor.id);
+                      let c1Cell = '—';
+                      let c2Cell = '—';
+                      let c1Jump = false;
+                      let c2Jump = false;
+
+                      if (sig.samples.length > 0) {
+                        const p1 =
+                          cursor1 !== null
+                            ? sampleAtTime(sig.samples, cursor1, sig.descriptor.kind)
+                            : { inRange: false, time: 0, value: null, atDiscontinuity: false };
+                        const p2 =
+                          cursor2 !== null
+                            ? sampleAtTime(sig.samples, cursor2, sig.descriptor.kind)
+                            : { inRange: false, time: 0, value: null, atDiscontinuity: false };
+                        c1Cell = formatProbeCell(p1, sig.descriptor.unit);
+                        c2Cell = formatProbeCell(p2, sig.descriptor.unit);
+                        c1Jump = p1.atDiscontinuity;
+                        c2Jump = p2.atDiscontinuity;
+                      } else if (envSig) {
+                        if (cursor1 !== null) {
+                          const ep1 = sampleEnvelopeAtTime(envSig, cursor1);
+                          c1Cell = formatEnvelopeProbeCell(ep1, sig.descriptor.unit);
+                          c1Jump = ep1.atDiscontinuity;
+                        }
+                        if (cursor2 !== null) {
+                          const ep2 = sampleEnvelopeAtTime(envSig, cursor2);
+                          c2Cell = formatEnvelopeProbeCell(ep2, sig.descriptor.unit);
+                          c2Jump = ep2.atDiscontinuity;
+                        }
+                      }
+
+                      const m = signalMetrics.get(sig.descriptor.id);
+                      return (
+                        <tr key={sig.descriptor.id}>
+                          <td style={{ color: sig.color }}>{sig.descriptor.id}</td>
+                          <td className={c1Jump ? 'jump-cell' : ''}>{c1Cell}</td>
+                          <td className={c2Jump ? 'jump-cell' : ''}>{c2Cell}</td>
+                          <td>{m ? formatSIValue(m.mean, sig.descriptor.unit) : '—'}</td>
+                          <td>{m ? formatSIValue(m.rms, sig.descriptor.unit) : '—'}</td>
+                        </tr>
+                      );
+                    })}
+                </tbody>
+              </table>
+            )}
+          </div>
+
+          <div className="events-panel">
+            <div className="panel-title-row">
+              <span className="panel-title">
+                Discrete Events ({dataset?.events.length ?? 0})
+              </span>
+              {selectedEvent && (
+                <span className="selected-ev-tag">
+                  seq={selectedEvent.key.sequence} · {selectedEvent.key.stableId}
+                </span>
+              )}
+            </div>
+            <div className="events-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Seq</th>
+                    <th>Tick</th>
+                    <th>μ</th>
+                    <th>Pri</th>
+                    <th>Stable ID</th>
+                    <th>Registers</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(dataset?.events ?? []).map((ev) => {
+                    const isSel = selectedEvent?.key.sequence === ev.key.sequence;
+                    return (
+                      <tr
+                        key={`${ev.key.sequence}-${ev.key.tick}-${ev.key.stableId}`}
+                        className={isSel ? 'selected-row' : ''}
+                        onClick={() => handleSelectEventRow(ev)}
+                      >
+                        <td>{ev.key.sequence}</td>
+                        <td>{ev.key.tick}</td>
+                        <td>{ev.key.microstep}</td>
+                        <td>{ev.key.priority}</td>
+                        <td>{ev.key.stableId}</td>
+                        <td className="reg-cell">
+                          {ev.registers ? JSON.stringify(ev.registers) : '—'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
 
   return (
     <div className="workbench-shell">
       <header className="toolbar">
         <div className="toolbar-group">
-          <span className="brand-title">DDEAsim Scope</span>
+          <span className="brand-title">DDEAsim Workbench</span>
+          <div className="mode-switcher" role="group" aria-label="Workbench Mode">
+            {(['scope', 'circuit', 'control'] as SurfaceMode[]).map((m) => (
+              <button
+                key={m}
+                type="button"
+                className={`btn btn-xs ${wb.surfaceMode === m ? 'btn-primary' : ''}`}
+                onClick={() => handleSwitchSurfaceMode(m)}
+                data-testid={`mode-btn-${m}`}
+              >
+                {m}
+              </button>
+            ))}
+          </div>
           <span className="badge badge-mode">{mode}</span>
           <span className={`badge ${hostAvailable ? 'badge-host' : 'badge-browser'}`}>
             {hostAvailable ? 'WebView2 Host' : 'Browser Fallback'}
@@ -461,6 +1119,170 @@ export const App: React.FC = () => {
             </span>
           )}
         </div>
+
+        {/* Project / Undo / Save / Trust / Job Controls in A3 Modes */}
+        {wb.surfaceMode !== 'scope' && (
+          <div className="toolbar-group">
+            <button type="button" className="btn" onClick={handleOpenProjectClick}>
+              Open Project…
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={wb.history.undoStack.length === 0}
+              onClick={() => setWb((prev) => undoWorkbench(prev))}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="btn"
+              disabled={wb.history.redoStack.length === 0}
+              onClick={() => setWb((prev) => redoWorkbench(prev))}
+            >
+              Redo
+            </button>
+            <button
+              type="button"
+              className={`btn ${dirty ? 'btn-primary' : ''}`}
+              onClick={() => handleSaveProject(false)}
+              data-testid="save-project-btn"
+              title="Saves current draft (safe during running/paused without unfreezing active run)"
+            >
+              Save{dirty ? '*' : ''} (r{wb.history.modelRevision}/s{wb.savedRevision})
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => handleSaveProject(true)}
+              title="Save view/dock layout metadata only without altering model digest"
+            >
+              Save View
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                bridgeRef.current?.validateProjectTree({ path: wb.sourcePath, document: doc })
+              }
+            >
+              Validate
+            </button>
+            <button
+              type="button"
+              className="btn"
+              onClick={() =>
+                bridgeRef.current?.checkExternalDiff({ path: wb.sourcePath, document: doc })
+              }
+            >
+              Check Diff
+            </button>
+          </div>
+        )}
+
+        {wb.surfaceMode !== 'scope' && (
+          <div className="toolbar-group" data-testid="run-trust-bar">
+            <span
+              className={`badge ${wb.trust.trustGranted ? 'badge-complete' : 'badge-incomplete'}`}
+              data-testid="trust-badge"
+            >
+              {wb.trust.trustGranted ? 'TRUSTED (NATIVE)' : 'READ-ONLY (UNTRUSTED)'}
+            </span>
+            {!wb.trust.trustGranted ? (
+              <button
+                type="button"
+                className="btn btn-xs btn-secondary"
+                onClick={() => bridgeRef.current?.grantTrust('native')}
+                data-testid="grant-trust-btn"
+              >
+                Grant Native Trust
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-xs"
+                onClick={() => bridgeRef.current?.revokeTrust()}
+                data-testid="revoke-trust-btn"
+              >
+                Revoke
+              </button>
+            )}
+
+            <input
+              type="number"
+              className="a3-input a3-input-xs"
+              placeholder="BP tick"
+              title="Breakpoint commit / tick"
+              value={breakpointInput}
+              onChange={(e) => setBreakpointInput(e.target.value)}
+            />
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!runReadiness.allowed}
+              title={
+                runReadiness.allowed
+                  ? 'Freeze snapshot & run simulation'
+                  : runReadiness.reasons.join('; ')
+              }
+              onClick={handleRunJob}
+              data-testid="job-run-btn"
+            >
+              Run
+            </button>
+            {wb.job.status === 'running' && (
+              <button
+                type="button"
+                className="btn"
+                disabled={!wb.job.runId}
+                onClick={() => wb.job.runId && bridgeRef.current?.pauseJob(wb.job.runId)}
+                data-testid="job-pause-btn"
+              >
+                Pause
+              </button>
+            )}
+            {wb.job.status === 'paused' && (
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!wb.job.runId}
+                onClick={() => wb.job.runId && bridgeRef.current?.resumeJob(wb.job.runId)}
+                data-testid="job-resume-btn"
+              >
+                Resume
+              </button>
+            )}
+            {jobActive && (
+              <>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={!wb.job.runId}
+                  onClick={() => wb.job.runId && bridgeRef.current?.cancelJob(wb.job.runId, false)}
+                  data-testid="job-cancel-btn"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-danger"
+                  disabled={!wb.job.runId}
+                  onClick={() => wb.job.runId && bridgeRef.current?.cancelJob(wb.job.runId, true)}
+                  data-testid="job-force-cancel-btn"
+                >
+                  Force Stop
+                </button>
+              </>
+            )}
+            {wb.job.status !== 'idle' && (
+              <span className="badge badge-shm" data-testid="job-status-badge">
+                {wb.job.status.toUpperCase()} · S={wb.job.S} · D={wb.job.D} ·{' '}
+                {formatSIValue(wb.job.timeS, 's')}
+                {wb.job.frozenRevision !== null ? ` · frozen#r${wb.job.frozenRevision}` : ''}
+              </span>
+            )}
+          </div>
+        )}
 
         <div className="toolbar-group">
           <button type="button" className="btn" onClick={() => handleSelectBuiltin('b0_buck')}>
@@ -533,9 +1355,6 @@ export const App: React.FC = () => {
               Diagnostics ({runMeta.diagnostics.length})
             </button>
           )}
-        </div>
-
-        <div className="toolbar-group">
           <button
             type="button"
             className="btn btn-primary"
@@ -555,6 +1374,46 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      {/* Read-only TrustGate Notice in A3 mode */}
+      {wb.surfaceMode !== 'scope' && !wb.trust.trustGranted && (
+        <div className="trust-banner" data-testid="trust-gate-banner">
+          <span>
+            <strong>Read-Only Inspection Mode:</strong>{' '}
+            {wb.trust.readOnlyReason ??
+              'Projects open untrusted by default. Native C-Block compilation or execution requires explicit Trust Grant.'}
+          </span>
+          <button
+            type="button"
+            className="btn btn-xs btn-primary"
+            onClick={() => bridgeRef.current?.grantTrust('native')}
+          >
+            Grant Native Trust
+          </button>
+        </div>
+      )}
+
+      {/* Peer Editor Unavailable Inline Fallback */}
+      {wb.peerFallback && (
+        <div className="incomplete-banner" role="status" data-testid="peer-unavailable-banner">
+          <div className="incomplete-banner-main">
+            <span className="incomplete-banner-title">
+              Peer {wb.peerFallback.targetKind.toUpperCase()} Editor Unavailable
+            </span>
+            <span className="incomplete-banner-meta">
+              target={wb.peerFallback.targetPath} · {wb.peerFallback.reason}
+              {wb.peerFallback.targetSummary ? ` · ${wb.peerFallback.targetSummary}` : ''}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-xs"
+            onClick={() => setWb((prev) => ({ ...prev, peerFallback: null }))}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {runMeta && !runMeta.isComplete && (
         <div className="incomplete-banner" role="alert" data-testid="incomplete-banner">
           <div className="incomplete-banner-main">
@@ -563,9 +1422,7 @@ export const App: React.FC = () => {
               status={runMeta.status}
               {runMeta.terminationReason ? ` · reason=${runMeta.terminationReason}` : ''}
               {` · S=${runMeta.lastCommitS ?? '未知'}`}
-              {runMeta.hasGap
-                ? ` · gap@${runMeta.firstGapBlockSeq ?? '?'}`
-                : ''}
+              {runMeta.hasGap ? ` · gap@${runMeta.firstGapBlockSeq ?? '?'}` : ''}
               {runMeta.inferredCrash ? ' · inferredCrash' : ''}
             </span>
           </div>
@@ -592,7 +1449,8 @@ export const App: React.FC = () => {
                   <code>{d.code ?? 'diag'}</code>
                   {d.pointer ? ` at ${d.pointer}` : ''}
                   {d.line ? ` (line ${d.line})` : ''}
-                  {d.signalId || d.signal_id ? ` [${d.signalId ?? d.signal_id}]` : ''}: {d.message}
+                  {d.signalId || d.signal_id ? ` [${d.signalId ?? d.signal_id}]` : ''}:{' '}
+                  {d.message}
                 </li>
               ))}
             </ul>
@@ -653,249 +1511,303 @@ export const App: React.FC = () => {
         </section>
       )}
 
-      <div className="workspace-main">
-        <aside className="sidebar">
-          <div className="panel-title">Signals</div>
-          {!dataset && <div className="empty-hint">Waiting for fixture or run directory…</div>}
-          {dataset && (
-            <div className="signal-list">
-              {dataset.signals.map((sig) => {
-                const metrics = signalMetrics.get(sig.descriptor.id);
-                const visible = sig.visible !== false;
-                const envSig = envelopeSignalById.get(sig.descriptor.id);
-                const pointLabel =
-                  sig.samples.length > 0
-                    ? `${sig.samples.length} pts`
-                    : sig.rawSampleCount !== undefined
-                      ? `${sig.rawSampleCount} raw`
-                      : envSig
-                        ? `${envSig.bucketCount} bkt`
-                        : '0 pts';
-                return (
-                  <div key={sig.descriptor.id} className="signal-card">
-                    <label className="signal-header">
-                      <input
-                        type="checkbox"
-                        checked={visible}
-                        onChange={() => handleToggleSignal(sig.descriptor.id)}
-                      />
-                      <span
-                        className="color-swatch"
-                        style={{ backgroundColor: sig.color ?? '#38bdf8' }}
-                      />
-                      <span className="signal-id">{sig.descriptor.id}</span>
-                      <span className="signal-meta">
-                        {sig.descriptor.unit} · {sig.descriptor.kind}
-                      </span>
-                    </label>
-                    <div className="signal-sub">
-                      <span>{sig.descriptor.name}</span>
-                      <span>{pointLabel}</span>
+      {wb.surfaceMode === 'scope' ? (
+        renderScopeExperience(false)
+      ) : (
+        <DockLayout
+          layout={dockLayout}
+          onLayoutChange={(patch) => setWb((prev) => applyDockLayoutChange(prev, patch))}
+          probeCount={allProbeItems.length}
+          diagnosticCount={combinedDiagnostics.length}
+          leftProjectContent={
+            <div className="project-dock-panel">
+              <div className="panel-title">Composite Project Tree</div>
+              <div className="inspector-kv">
+                <span>Project</span>
+                <code>{doc.projectId}</code>
+              </div>
+              <div className="inspector-kv">
+                <span>Digest</span>
+                <code>{computeModelDigest(doc).slice(0, 12)}…</code>
+              </div>
+              {wb.treeSummary?.redirectedFromEntry && (
+                <div className="badge badge-shm">Redirected via experimentRoot</div>
+              )}
+
+              <div className="panel-title" style={{ marginTop: 8 }}>
+                Instances ({(doc.instances ?? []).length})
+              </div>
+              {(doc.instances ?? []).length === 0 ? (
+                <div className="empty-hint">No sub-project instances.</div>
+              ) : (
+                (doc.instances ?? []).map((inst) => (
+                  <div
+                    key={inst.instanceId}
+                    className={`signal-card ${wb.selectedIds.includes(inst.instanceId) ? 'selected-card' : ''}`}
+                    onClick={() => setWb((prev) => ({ ...prev, selectedIds: [inst.instanceId] }))}
+                    onDoubleClick={() => handleOpenPeerInstance(inst)}
+                  >
+                    <div className="signal-header">
+                      <span className="signal-id">{inst.instanceId}</span>
+                      <span className="signal-meta">{inst.fidelity ?? 'L1'}</span>
                     </div>
-                    {metrics && (
-                      <div className="signal-stats">
-                        <span>mean: {formatSIValue(metrics.mean, sig.descriptor.unit)}</span>
-                        <span>rms: {formatSIValue(metrics.rms, sig.descriptor.unit)}</span>
-                      </div>
-                    )}
+                    <div className="signal-sub">
+                      <span>{inst.targetProjectId}</span>
+                      <span>{inst.relativePath}</span>
+                    </div>
                   </div>
+                ))
+              )}
+
+              <div className="panel-title" style={{ marginTop: 8 }}>
+                Components ({(doc.components ?? []).length})
+              </div>
+              <div className="comp-chip-list">
+                {(doc.components ?? []).map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className={`btn btn-xs ${wb.selectedIds.includes(c.id) ? 'btn-primary' : ''}`}
+                    onClick={() => setWb((prev) => ({ ...prev, selectedIds: [c.id] }))}
+                  >
+                    {c.id} ({c.type})
+                  </button>
+                ))}
+              </div>
+            </div>
+          }
+          leftProbesContent={
+            <ProbeTreePanel
+              probeTree={wb.probeTree}
+              selectedProbeKeys={wb.selectedProbeKeys}
+              highlightedProbeKey={wb.highlightedProbeKey}
+              onToggleProbeKey={(k) => setWb((prev) => toggleProbeSelection(prev, k))}
+              onHighlightProbeKey={(k) => setWb((prev) => ({ ...prev, highlightedProbeKey: k }))}
+              onRenameRootProbe={(probeId, nextName) =>
+                setWb((prev) => renameProbeInWorkbench(prev, probeId, nextName))
+              }
+              onAddProbe={() => {
+                const idx = (doc.probes ?? []).length + 1;
+                setWb((prev) =>
+                  applyCanvasCommand(
+                    prev,
+                    createAddProbeCommand({
+                      probeId: `p_${idx}`,
+                      name: `Probe ${idx}`,
+                      unit: 'V',
+                      dtype: 'double',
+                      policy: 'commit',
+                      side: 'left',
+                    }),
+                  ),
                 );
-              })}
+              }}
+            />
+          }
+          leftLibraryContent={
+            <div className="library-dock-panel">
+              <div className="panel-title">
+                {doc.kind === 'circuit' ? 'DDEACircuit Elements' : 'DDEAControl Blocks'}
+              </div>
+              <div className="empty-hint">
+                Click a block type, then click on the canvas to place it.
+              </div>
+              <div className="library-grid">
+                {(doc.kind === 'circuit' ? CIRCUIT_PALETTE : CONTROL_PALETTE).map((typeName) => (
+                  <button
+                    key={typeName}
+                    type="button"
+                    className={`btn ${wb.activePlacementType === typeName ? 'btn-primary' : ''}`}
+                    onClick={() =>
+                      setWb((prev) => ({
+                        ...prev,
+                        activePlacementType:
+                          prev.activePlacementType === typeName ? null : typeName,
+                      }))
+                    }
+                  >
+                    {typeName}
+                  </button>
+                ))}
+              </div>
             </div>
-          )}
-
-          {dataset?.analyticalReference && (
-            <div className="analytical-box">
-              <div className="panel-title">Analytical Reference</div>
-              <div className="analytical-row">
-                <span>Curve:</span>
-                <span>{dataset.analyticalReference.curveType}</span>
+          }
+          centerSchematicContent={
+            <SchematicCanvas
+              document={doc}
+              validation={schematicValidation}
+              selectedIds={wb.selectedIds}
+              readOnly={jobActive}
+              activePlacementType={wb.activePlacementType}
+              highlightedNetId={wb.highlightedNetId}
+              onExecuteCommand={(cmd) => setWb((prev) => applyCanvasCommand(prev, cmd))}
+              onSelectionChange={(ids) => setWb((prev) => ({ ...prev, selectedIds: ids }))}
+              onPlaceComponent={handlePlaceComponent}
+              onOpenPeerInstance={handleOpenPeerInstance}
+              onOpenCBlock={(comp) =>
+                setWb((prev) => ({
+                  ...prev,
+                  cblockWizardComponentId: comp.id,
+                  cblockGeneratedHeader: comp.cblock
+                    ? generateLocalCBlockHeader(toCBlockHeaderSpec(comp.cblock))
+                    : '',
+                  cblockPendingDiff: null,
+                  cblockDiagnostics: [],
+                }))
+              }
+            />
+          }
+          centerScopeContent={renderScopeExperience(true)}
+          centerTuningContent={
+            <TuningBodePanel
+              document={doc}
+              selectedIds={wb.selectedIds}
+              result={wb.tuningResult}
+              onAnalyze={handleAnalyzeTuning}
+              onHighlightLoopNodes={(nodeIds) =>
+                setWb((prev) => ({
+                  ...prev,
+                  selectedIds: nodeIds,
+                  history: applyDockLayoutChange(prev, { centerTab: 'schematic' }).history,
+                }))
+              }
+            />
+          }
+          rightInspectorContent={
+            <InspectorPanel
+              document={doc}
+              selectedIds={wb.selectedIds}
+              readOnly={jobActive}
+              onExecuteCommand={(cmd) => setWb((prev) => applyCanvasCommand(prev, cmd))}
+              onOpenCBlockWizard={(comp) =>
+                setWb((prev) => ({
+                  ...prev,
+                  cblockWizardComponentId: comp.id,
+                  cblockGeneratedHeader: comp.cblock
+                    ? generateLocalCBlockHeader(toCBlockHeaderSpec(comp.cblock))
+                    : '',
+                  cblockPendingDiff: null,
+                  cblockDiagnostics: [],
+                }))
+              }
+              onOpenPeerEditor={handleOpenPeerInstance}
+            />
+          }
+          rightDiagnosticsContent={
+            <div className="diagnostics-dock-panel">
+              <div className="panel-title">
+                A3 Validation &amp; Job Diagnostics ({combinedDiagnostics.length})
               </div>
-              {Object.entries(dataset.analyticalReference.expectedMean).map(([sigId, val]) => (
-                <div key={sigId} className="analytical-row">
-                  <span>{sigId} mean:</span>
-                  <span>{val.toPrecision(7)}</span>
+              {combinedDiagnostics.length === 0 ? (
+                <div className="empty-hint">No diagnostics. Schematic &amp; tree valid.</div>
+              ) : (
+                <div className="diag-cards">
+                  {combinedDiagnostics.map((d, i) => (
+                    <div key={i} className="signal-card">
+                      <div className="signal-header">
+                        <span className={`sev-${d.severity ?? 'error'}`}>
+                          {(d.severity ?? 'error').toUpperCase()}
+                        </span>
+                        <code>{d.code ?? 'diag'}</code>
+                      </div>
+                      <div className="diag-msg-cell">{d.message}</div>
+                      {d.pointer && <div className="empty-hint">{d.pointer}</div>}
+                    </div>
+                  ))}
                 </div>
-              ))}
-              {Object.entries(dataset.analyticalReference.expectedRms).map(([sigId, val]) => (
-                <div key={sigId} className="analytical-row">
-                  <span>{sigId} rms:</span>
-                  <span>{val.toPrecision(7)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-        </aside>
-
-        <section className="scope-stage">
-          <div className="scope-canvas-wrap">
-            {dataset ? (
-              <OscilloscopeCanvas
-                fixtureId={dataset.fixtureId}
-                signals={dataset.signals}
-                envelopeSignals={envelopeDataset?.signals}
-                events={dataset.events}
-                viewStart={viewStart}
-                viewEnd={viewEnd}
-                bounds={bounds}
-                cursor1={cursor1}
-                cursor2={cursor2}
-                activeCursor={activeCursor}
-                displayMode={displayMode}
-                selectedEventSequence={selectedEvent?.key.sequence ?? null}
-                onViewChange={(s, e) => {
-                  setViewStart(s);
-                  setViewEnd(e);
-                }}
-                onCursorChange={(idx, t) => {
-                  if (idx === 1) setCursor1(t);
-                  else setCursor2(t);
-                }}
-                onSelectEvent={(ev) => setSelectedEvent(ev)}
-                onResetView={handleResetView}
-                onPlotWidthChange={handlePlotWidthChange}
-                onRendered={handleCanvasRendered}
-              />
-            ) : (
-              <div className="canvas-placeholder">
-                Load a built-in fixture (`B0 Buck`, `V01 RC`, `V01 RL`), open a JSON waveform file, or open a Run Directory.
-              </div>
-            )}
-          </div>
-
-          <div className="bottom-panels">
-            <div className="cursor-panel">
-              <div className="panel-title-row">
-                <span className="panel-title">Dual-Cursor &amp; Window Readout</span>
-                <span className="cursor-times">
-                  <span className="c1-text">
-                    C1: {cursor1 !== null ? formatSIValue(cursor1, 's') : '—'}
-                  </span>
-                  <span className="c2-text">
-                    C2: {cursor2 !== null ? formatSIValue(cursor2, 's') : '—'}
-                  </span>
-                  <span>Δt: {deltaT !== null ? formatSIValue(deltaT, 's') : '—'}</span>
-                </span>
-              </div>
-
-              {dataset && (
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Signal</th>
-                      <th>C1</th>
-                      <th>C2</th>
-                      <th>Win Mean</th>
-                      <th>Win RMS</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {dataset.signals
-                      .filter((s) => s.visible !== false)
-                      .map((sig) => {
-                        const envSig = envelopeSignalById.get(sig.descriptor.id);
-                        let c1Cell = '—';
-                        let c2Cell = '—';
-                        let c1Jump = false;
-                        let c2Jump = false;
-
-                        if (sig.samples.length > 0) {
-                          const p1 =
-                            cursor1 !== null
-                              ? sampleAtTime(sig.samples, cursor1, sig.descriptor.kind)
-                              : { inRange: false, time: 0, value: null, atDiscontinuity: false };
-                          const p2 =
-                            cursor2 !== null
-                              ? sampleAtTime(sig.samples, cursor2, sig.descriptor.kind)
-                              : { inRange: false, time: 0, value: null, atDiscontinuity: false };
-                          c1Cell = formatProbeCell(p1, sig.descriptor.unit);
-                          c2Cell = formatProbeCell(p2, sig.descriptor.unit);
-                          c1Jump = p1.atDiscontinuity;
-                          c2Jump = p2.atDiscontinuity;
-                        } else if (envSig) {
-                          if (cursor1 !== null) {
-                            const ep1 = sampleEnvelopeAtTime(envSig, cursor1);
-                            c1Cell = formatEnvelopeProbeCell(ep1, sig.descriptor.unit);
-                            c1Jump = ep1.atDiscontinuity;
-                          }
-                          if (cursor2 !== null) {
-                            const ep2 = sampleEnvelopeAtTime(envSig, cursor2);
-                            c2Cell = formatEnvelopeProbeCell(ep2, sig.descriptor.unit);
-                            c2Jump = ep2.atDiscontinuity;
-                          }
-                        }
-
-                        const m = signalMetrics.get(sig.descriptor.id);
-                        return (
-                          <tr key={sig.descriptor.id}>
-                            <td style={{ color: sig.color }}>{sig.descriptor.id}</td>
-                            <td className={c1Jump ? 'jump-cell' : ''}>{c1Cell}</td>
-                            <td className={c2Jump ? 'jump-cell' : ''}>{c2Cell}</td>
-                            <td>{m ? formatSIValue(m.mean, sig.descriptor.unit) : '—'}</td>
-                            <td>{m ? formatSIValue(m.rms, sig.descriptor.unit) : '—'}</td>
-                          </tr>
-                        );
-                      })}
-                  </tbody>
-                </table>
               )}
             </div>
+          }
+          bottomContent={
+            dockLayout.centerTab !== 'scope' ? renderScopeExperience(true) : undefined
+          }
+        />
+      )}
 
-            <div className="events-panel">
-              <div className="panel-title-row">
-                <span className="panel-title">
-                  Discrete Events ({dataset?.events.length ?? 0})
-                </span>
-                {selectedEvent && (
-                  <span className="selected-ev-tag">
-                    seq={selectedEvent.key.sequence} · {selectedEvent.key.stableId}
-                  </span>
-                )}
-              </div>
-              <div className="events-scroll">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Seq</th>
-                      <th>Tick</th>
-                      <th>μ</th>
-                      <th>Pri</th>
-                      <th>Stable ID</th>
-                      <th>Registers</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(dataset?.events ?? []).map((ev) => {
-                      const isSel = selectedEvent?.key.sequence === ev.key.sequence;
-                      return (
-                        <tr
-                          key={`${ev.key.sequence}-${ev.key.tick}-${ev.key.stableId}`}
-                          className={isSel ? 'selected-row' : ''}
-                          onClick={() => handleSelectEventRow(ev)}
-                        >
-                          <td>{ev.key.sequence}</td>
-                          <td>{ev.key.tick}</td>
-                          <td>{ev.key.microstep}</td>
-                          <td>{ev.key.priority}</td>
-                          <td>{ev.key.stableId}</td>
-                          <td className="reg-cell">
-                            {ev.registers ? JSON.stringify(ev.registers) : '—'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        </section>
-      </div>
+      <CBlockWizardModal
+        open={Boolean(cblockWizardComponent)}
+        component={cblockWizardComponent}
+        generatedHeader={wb.cblockGeneratedHeader}
+        pendingDiff={wb.cblockPendingDiff}
+        diagnostics={wb.cblockDiagnostics}
+        onGenerateHeader={(spec) => {
+          if (hostAvailable) {
+            bridgeRef.current?.generateCBlockHeader(spec);
+          } else {
+            setWb((prev) => ({
+              ...prev,
+              cblockGeneratedHeader: generateLocalCBlockHeader(spec),
+              cblockDiagnostics: [],
+            }));
+          }
+        }}
+        onImportHeader={(portTable, headerText) => {
+          if (hostAvailable) {
+            bridgeRef.current?.importCBlockHeader(portTable, headerText);
+          } else {
+            setWb((prev) => ({
+              ...prev,
+              cblockPendingDiff: {
+                parsedSpec: portTable,
+                added: [],
+                removed: [],
+                typeChanged: [],
+                widthChanged: [],
+                unchanged: [
+                  ...portTable.params.map((f) => ({ section: 'params', ...f })),
+                  ...portTable.inputs.map((f) => ({ section: 'inputs', ...f })),
+                  ...portTable.outputs.map((f) => ({ section: 'outputs', ...f })),
+                  ...portTable.state.map((f) => ({ section: 'state', ...f })),
+                ],
+              },
+              cblockDiagnostics: [],
+            }));
+          }
+        }}
+        onConfirmApply={(spec: CBlockSpec) => {
+          if (!cblockWizardComponent) return;
+          setWb((prev) =>
+            applyCBlockSpecConfirmation(
+              prev,
+              cblockWizardComponent.id,
+              spec,
+              doc.clocks?.[0]?.clockId ?? 'sample',
+            ),
+          );
+          setStatusMessage(`Updated C-Block "${cblockWizardComponent.id}" ports`);
+        }}
+        onClose={() =>
+          setWb((prev) => ({
+            ...prev,
+            cblockWizardComponentId: null,
+            cblockPendingDiff: null,
+            cblockDiagnostics: [],
+          }))
+        }
+      />
+
+      <ExternalDiffModal
+        open={wb.externalDiffOpen}
+        diff={wb.externalDiff}
+        dirtyEditCount={wb.history.modelRevision}
+        overrideCount={
+          (doc.instances ?? []).reduce(
+            (acc, i) => acc + Object.keys(i.overrides ?? {}).length,
+            0,
+          ) + (doc.pathOverrides ?? []).length
+        }
+        onRecheck={() =>
+          bridgeRef.current?.checkExternalDiff({ path: wb.sourcePath, document: doc })
+        }
+        onClose={() => setWb((prev) => ({ ...prev, externalDiffOpen: false }))}
+      />
 
       <footer className="status-bar">
         <span>{statusMessage}</span>
         <span>
-          View: [{formatSIValue(viewStart, 's')}, {formatSIValue(viewEnd, 's')}]
+          {wb.surfaceMode !== 'scope'
+            ? `Mode: ${wb.surfaceMode} · ${doc.projectId} · rev=${wb.history.modelRevision} (saved=${wb.savedRevision})`
+            : `View: [${formatSIValue(viewStart, 's')}, ${formatSIValue(viewEnd, 's')}]`}
           {lastStats
             ? envelopeMeta
               ? ` · SharedBuf #${envelopeMeta.generation ?? 1}: ${lastStats.envelopeBucketCount ?? 0} buckets / ${lastStats.rawSampleCount} raw`

@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "cycle-a",
+  "kind": "circuit",
+  "ports": [],
+  "instances": [
+    {
+      "instanceId": "sub_b",
+      "targetProjectId": "cycle-b",
+      "relativePath": "node_b.ddea",
+      "interfaceVersion": "1.0"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "buck-coupled",
+  "kind": "circuit",
+  "clocks": [
+    {"clockId": "sample", "period": 0.00001}
+  ],
+  "ports": [
+    {"portId": "duty", "name": "Duty", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample"},
+    {"portId": "vout", "name": "Output Voltage", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample", "directInputs": []}
+  ],
+  "instances": [
+    {
+      "instanceId": "ctrl_pi",
+      "targetProjectId": "buck-pi",
+      "relativePath": "buck_pi.ddea",
+      "interfaceVersion": "1.0",
+      "fidelity": "L1",
+      "overrides": {"kp": 0.01, "ki": 10.0}
+    }
+  ],
+  "connections": [
+    {"from": {"instanceId": "self", "portId": "vout"}, "to": {"instanceId": "ctrl_pi", "portId": "vout"}},
+    {"from": {"instanceId": "ctrl_pi", "portId": "duty"}, "to": {"instanceId": "self", "portId": "duty"}}
+  ],
+  "components": [
+    {"id": "Vin", "type": "Voltage", "p": "in", "n": "0", "value": 24},
+    {"id": "Q1", "type": "Switch", "p": "in", "n": "sw", "model": "buck-model.json", "drive": "duty"},
+    {"id": "D1", "type": "Diode", "p": "0", "n": "sw", "model": "buck-model.json"},
+    {"id": "L1", "type": "L", "p": "sw", "n": "out", "value": 0.0001, "initialCurrent": 1},
+    {"id": "C1", "type": "C", "p": "out", "n": "0", "value": 0.00022, "initialVoltage": 12},
+    {"id": "load", "type": "R", "p": "out", "n": "0", "value": 12}
+  ],
+  "resources": [
+    {"relativePath": "buck-model.json"}
+  ],
+  "probes": [
+    {"probeId": "p_vout", "name": "Output Voltage", "unit": "V", "dtype": "double", "policy": "commit", "side": "left"}
+  ],
+  "experiment": {
+    "seed": 1,
+    "toolchain": "a3-test",
+    "endTime": 0.02,
+    "switchFrequency": 100000,
+    "workload": {"kind": "buck-g1", "mode": "pi"},
+    "step": {"time": 0.005, "component": "load", "value": 6}
+  },
+  "view": {"pan": [12, 24], "zoom": 1.0}
+}

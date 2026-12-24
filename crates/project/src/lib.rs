@@ -3,6 +3,7 @@
 mod canonical;
 mod input;
 mod snapshot;
+pub mod tree;
 mod validation;
 
 use anyhow::Result;
@@ -17,6 +18,14 @@ pub use canonical::canonical_json;
 pub use input::{parse_json, read_json};
 pub use snapshot::{
     lock_project, read_verified_models, sha256, validate_snapshot, verify_snapshot,
+};
+pub use tree::{
+    AffectedConnection, ClockPlan, Connection as TreeConnection, Effective,
+    Endpoint as TreeEndpoint, ExternalDiffItem, ExternalDiffReport, Instance, InstancePlan,
+    InstanceState, MAX_CONNECTIONS, MAX_DEPTH, MAX_INSTANCES, Probe, ProbeTreeNode, ResolvedTree,
+    compute_known_digests, diff_project_tree, freeze_tree_snapshot, inspect_project_tree,
+    lock_tree_snapshot, normalize_run_plan, prepare_tree_entry, prepare_tree_input,
+    resolve_project_tree, validate_circuit_netlist, verify_tree_snapshot,
 };
 pub use validation::{validate_model, validate_project};
 

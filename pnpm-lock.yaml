@@ -6,6 +6,21 @@ settings:
 
 importers:
 
+  ui/packages/canvas:
+    devDependencies:
+      '@types/react':
+        specifier: 19.1.2
+        version: 19.1.2
+      react:
+        specifier: 19.1.0
+        version: 19.1.0
+      typescript:
+        specifier: 5.8.3
+        version: 5.8.3
+      vitest:
+        specifier: 3.1.1
+        version: 3.1.1
+
   ui/packages/scope:
     devDependencies:
       '@types/react':
@@ -23,6 +38,9 @@ importers:
 
   ui/packages/workbench:
     dependencies:
+      '@ddea/canvas':
+        specifier: workspace:*
+        version: link:../canvas
       '@ddea/scope':
         specifier: workspace:*
         version: link:../scope
@@ -45,6 +63,9 @@ importers:
       vite:
         specifier: 6.3.5
         version: 6.3.5
+      vitest:
+        specifier: 3.1.1
+        version: 3.1.1
 
 packages:
 

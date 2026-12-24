@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "pi-samples-root",
+  "kind": "control",
+  "clocks": [{"clockId": "sample", "period": 0.00001}],
+  "ports": [
+    {"portId": "vout", "name": "Measured voltage", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample"},
+    {"portId": "duty", "name": "Duty", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample", "directInputs": ["vout"]}
+  ],
+  "instances": [
+    {
+      "instanceId": "pi_stage",
+      "targetProjectId": "pi-inner",
+      "relativePath": "pi_inner.ddea",
+      "interfaceVersion": "1.0",
+      "overrides": {"kp": 0.02, "ki": 12.0}
+    }
+  ],
+  "connections": [],
+  "experiment": {
+    "seed": 1,
+    "toolchain": "a3-test",
+    "endTime": 0.02,
+    "workload": {"kind": "pi-samples", "signal": "vout", "samples": [12, 11, 11, 13, 12, 10, 12]}
+  }
+}

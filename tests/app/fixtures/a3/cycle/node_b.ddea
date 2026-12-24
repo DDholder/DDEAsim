@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "cycle-b",
+  "kind": "control",
+  "ports": [],
+  "instances": [
+    {
+      "instanceId": "sub_a",
+      "targetProjectId": "cycle-a",
+      "relativePath": "node_a.ddec",
+      "interfaceVersion": "1.0"
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "cblock-demo",
+  "kind": "control",
+  "clocks": [{"clockId": "pwm", "period": 0.00001}],
+  "ports": [
+    {"portId": "vout", "name": "Vout", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "pwm"},
+    {"portId": "duty", "name": "Duty", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "pwm", "directInputs": ["vout"]}
+  ],
+  "components": [
+    {"id": "CB1", "type": "CBlock", "blockName": "custom_pi"}
+  ],
+  "experiment": {
+    "endTime": 0.001,
+    "workload": {"kind": "pi-samples", "signal": "vout", "samples": [12, 11, 12]}
+  }
+}
