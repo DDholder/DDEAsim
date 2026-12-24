@@ -19,6 +19,7 @@
   "resources": [{"relativePath": "buck-model.json"}],
   "experiment": {
     "seed": 1, "toolchain": "p1-test", "endTime": 0.02, "switchFrequency": 100000,
+    "workload": {"kind": "stimulus", "signal": "duty", "samples": [0.5, 0.5, 0.6, 0.6, 0.5]},
     "step": {"time": 0.005, "component": "load", "value": 6}
   },
   "view": {"zoom": 1}

@@ -31,6 +31,8 @@ public:
     Stepper(const CircuitPlan&&, LinearSolver&, FactorKey = {}) = delete;
     FixedStep fixed(const State& start, double h) const;
     Trial trial(const State& start, double max_step, StepOptions options = {}) const;
+    // Smooth, same-plan event prediction only. Never use as an accepted step.
+    State interpolate(const State& left, const State& right, double time) const;
 
 private:
     const CircuitPlan& plan_;

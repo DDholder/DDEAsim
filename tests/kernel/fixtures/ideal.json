@@ -1,0 +1,4 @@
+{
+  "switch": {"onResistance": 0, "offConductance": 0},
+  "diode": {"onResistance": 0, "forwardVoltage": 0}
+}

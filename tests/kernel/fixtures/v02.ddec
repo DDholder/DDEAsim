@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "v02-buck-clamped",
+  "kind": "circuit",
+  "ports": [
+    {"portId":"hi", "name":"High side", "direction":"input", "kind":"signal", "dtype":"double", "width":1, "unit":"1", "clockId":"continuous"},
+    {"portId":"lo", "name":"Low side", "direction":"input", "kind":"signal", "dtype":"double", "width":1, "unit":"1", "clockId":"continuous"}
+  ],
+  "components": [
+    {"id":"Vin", "type":"Voltage", "p":"in", "n":"0", "value":24},
+    {"id":"Vclamp", "type":"Voltage", "p":"out", "n":"0", "value":12},
+    {"id":"QH", "type":"Switch", "p":"in", "n":"sw", "drive":"hi", "model":"ideal.json"},
+    {"id":"QL", "type":"Mosfet", "p":"sw", "n":"0", "drive":"lo", "model":"ideal.json"},
+    {"id":"L1", "type":"L", "p":"sw", "n":"out", "value":0.0001, "initialCurrent":0}
+  ],
+  "resources": [{"relativePath":"ideal.json"}],
+  "experiment": {"switchFrequency":100000, "endTime":0.00001}
+}

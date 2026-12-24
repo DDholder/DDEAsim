@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <fstream>
 #include <memory>
+#include <set>
 #include <sstream>
 
 #ifdef _WIN32
@@ -18,7 +19,7 @@ namespace {
 namespace fs = std::filesystem;
 
 // Stream resources, including binary files. An empty result always denotes failure.
-std::string sha256(std::istream& input) {
+std::string sha256(std::istream& input, std::string* capture = nullptr) {
     unsigned char bytes[32];
 #ifdef _WIN32
     BCRYPT_ALG_HANDLE provider{};
@@ -34,6 +35,7 @@ std::string sha256(std::istream& input) {
 #endif
     char buffer[16384];
     while (input.read(buffer, sizeof buffer) || input.gcount()) {
+        if (capture) capture->append(buffer, static_cast<std::size_t>(input.gcount()));
 #ifdef _WIN32
         if (BCryptHashData(hash.get(), reinterpret_cast<PUCHAR>(buffer),
                            static_cast<ULONG>(input.gcount()), 0) < 0) return {};
@@ -129,7 +131,7 @@ bool check_entry(const Json& item, const std::string& at, bool locked, Diagnosti
 }
 
 std::string read_resource(const fs::path& root, const Json& entry, const std::string& at,
-                          Diagnostics& errors) {
+                          Diagnostics& errors, std::string* capture = nullptr) {
     auto name = entry.at("relativePath").get<std::string>();
     const auto fail = [&](const char* code, const std::string& message) {
         errors.push_back({code, at + "/relativePath", message + ": " + name});
@@ -161,7 +163,7 @@ std::string read_resource(const fs::path& root, const Json& entry, const std::st
     if (!fs::is_regular_file(file, ec)) return fail("resource.read", "Expected a regular file");
     if (fs::hard_link_count(file, ec) != 1) return fail("resource.path", "Expected a single-link file");
     std::ifstream input(file, std::ios::binary);
-    const auto actual = sha256(input);
+    const auto actual = sha256(input, capture);
     if (actual.empty()) return fail("resource.read", "Cannot read or hash resource");
     if (entry.contains("sha256") && normalized_hash(entry.at("sha256")) != actual)
         errors.push_back({"resource.changed", at + "/sha256", "SHA-256 mismatch for " + name +
@@ -196,7 +198,8 @@ Json encode_snapshot(const Snapshot& snapshot) {
     return {{"model", snapshot.model}, {"resources", snapshot.resources}, {"digest", snapshot.digest}};
 }
 
-Snapshot verify_snapshot(const Json& stored, const fs::path& project_root, Diagnostics& errors) {
+namespace {
+Snapshot validate_snapshot(const Json& stored, Diagnostics& errors) {
     if (!stored.contains("model") || !stored.at("model").is_object())
         errors.push_back({"snapshot.schema", "/model", "Expected a model object"});
     if (!stored.contains("resources") || !stored.at("resources").is_array())
@@ -235,9 +238,42 @@ Snapshot verify_snapshot(const Json& stored, const fs::path& project_root, Diagn
         errors.push_back({"snapshot.digest", "/digest", "Snapshot content digest mismatch"});
         return {};
     }
-    for (std::size_t i = 0; i < resources.size(); ++i)
-        read_resource(project_root, resources[i], "/resources/" + std::to_string(i), errors);
     return {model, resources, stored.at("digest").get<std::string>()};
+}
+} // namespace
+
+Snapshot verify_snapshot(const Json& stored, const fs::path& project_root, Diagnostics& errors) {
+    auto snapshot = validate_snapshot(stored, errors);
+    for (const auto& [i, item] : snapshot.resources.items())
+        read_resource(project_root, item, "/resources/" + i, errors);
+    return snapshot;
+}
+
+std::map<std::string, std::string> read_verified_models(const Snapshot& snapshot,
+    const fs::path& project_root, Diagnostics& errors) {
+    validate_snapshot(encode_snapshot(snapshot), errors);
+    if (!errors.empty()) return {};
+    std::set<std::string> paths;
+    for (const auto& [i, item] : snapshot.resources.items()) {
+        if (item.at("restricted") == true)
+            errors.push_back({"resource.restricted", "/resources/" + i, "No resource authorization"});
+        if (!paths.insert(item.at("relativePath").get<std::string>()).second)
+            errors.push_back({"resource.duplicate", "/resources/" + i, "Duplicate resource path"});
+    }
+    if (!errors.empty()) return {};
+
+    std::map<std::string, std::string> models;
+    if (snapshot.model.contains("components")) {
+        for (const auto& component : snapshot.model.at("components"))
+            if (component.contains("model")) models.try_emplace(component.at("model").get<std::string>());
+    }
+    for (const auto& [i, item] : snapshot.resources.items()) {
+        const auto model = models.find(item.at("relativePath").get_ref<const std::string&>());
+        read_resource(project_root, item, "/resources/" + i, errors,
+                      model == models.end() ? nullptr : &model->second);
+    }
+    if (!errors.empty()) return {};
+    return models;
 }
 
 } // namespace ddea::platform

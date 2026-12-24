@@ -1,4 +1,11 @@
-#include <ddea/platform/project.hpp>
+#include "start.hpp"
+#include <ddea/platform/recorder.hpp>
+#include <ddea/platform/trust.hpp>
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#include <ddea/platform/record.hpp>
+#endif
 
 #include <fstream>
 #include <iostream>
@@ -7,6 +14,7 @@
 namespace {
 namespace fs = std::filesystem;
 using namespace ddea::platform;
+using ddea::cli::local_root;
 
 std::string utf8(const fs::path& path) {
     const auto bytes = path.generic_u8string();
@@ -42,19 +50,28 @@ void write_json(const fs::path& file, const Json& value) {
     stream.close();
 }
 
-bool local_root(const fs::path& root) {
-    if (!root.is_absolute()) return false;
 #ifdef _WIN32
-    // No UNC shares or device namespaces from a supplied record.
-    const auto drive = root.root_name().native();
-    if (drive.size() != 2 || drive[1] != L':') return false;
-#endif
-    return true;
+fs::path worker_path() {
+    std::wstring name(32768, L'\0');
+    const auto length = GetModuleFileNameW(nullptr, name.data(), static_cast<DWORD>(name.size()));
+    if (!length || length >= name.size()) throw std::runtime_error("Cannot locate installation");
+    name.resize(length);
+    return fs::path(name).parent_path() / "ddea_worker.exe";
 }
 
-// The manifest is published last. A partial directory is never a replay source.
-int test_run(const Snapshot& snapshot, const fs::path& root, const fs::path& out,
-             const fs::path& original) {
+int execute(const Snapshot& snapshot, const fs::path& root, const fs::path& out,
+            const fs::path& source, const std::vector<Json>* expected = nullptr) {
+    Diagnostics errors;
+    if (!authorize_builtin(snapshot, errors)) return fail(5, source, errors);
+    if (!snapshot.model.contains("experiment") || !snapshot.model.at("experiment").contains("workload")) {
+        return fail(5, source, {{"workload.unsupported", "/experiment/workload", "No workload declared"}});
+    }
+    const auto& work = snapshot.model.at("experiment").at("workload");
+    const bool buck = work.contains("kind") && work.at("kind") == "buck-g1";
+#ifndef DDEA_G1
+    if (buck) return fail(5, source, {{"workload.unsupported", "/experiment/workload/kind", "Buck G1 is not built"}});
+#endif
+    const auto original = expected ? source : fs::path{};
     if (!original.empty()) {
         // Compare filesystem identities, including aliases and case differences.
         for (auto p = fs::canonical(fs::absolute(out).parent_path()); ; p = p.parent_path()) {
@@ -68,15 +85,41 @@ int test_run(const Snapshot& snapshot, const fs::path& root, const fs::path& out
         return fail(4, out, {{"output.conflict", "", "Output directory already exists"}});
     }
     const auto id = new_run_id();
-    Json manifest{{"format", "ddea.p1.test/1"}, {"runId", id}, {"executor", "test"},
-                  {"simulated", false}, {"status", "completed"}, {"digest", snapshot.digest},
-                  {"projectRoot", utf8(root)}, {"authorization", "none"}};
     fs::create_directory(out / "snapshot");
-    write_json(out / "snapshot" / "input.json", encode_snapshot(snapshot));
-    write_json(out / "manifest.json", manifest);
-    Json result{{"ok", true}, {"executor", "test"}, {"simulated", false},
+    const auto frozen = encode_snapshot(snapshot);
+    write_json(out / "snapshot" / "input.json", frozen);
+    RunResult terminal;
+    Json info;
+    std::vector<std::string> transitions;
+    try {
+        RunSession run(worker_path(), id, out, std::chrono::seconds(10));
+        if (buck) {
+            run.start({{"format", ddea::cli::buck_start}, {"snapshot", frozen}, {"projectRoot", utf8(root)}});
+        } else {
+            run.start(snapshot.model);
+        }
+        info = run.started();
+        while (run.result().status.empty() && run.result().last_seen < info.at("steps").get<std::uint64_t>()) {
+            run.step();
+        }
+        terminal = run.finish();
+        transitions = run.transitions();
+    } catch (const std::exception& e) {
+        terminal = {"failed", e.what(), 0, 0, false, false};
+        transitions = {"failed"};
+    }
+    const auto manifest = publish_record(out, id, utf8(root), snapshot, terminal, info, transitions);
+    if (terminal.status != "completed") return fail(6, out, {{"run.failed", "", terminal.error}});
+    Json result{{"ok", true}, {"executor", "worker"}, {"simulated", manifest.at("simulated")},
+                {"workload", info.at("workload")}, {"S", manifest.at("S")}, {"D", terminal.durable},
                 {"runId", id}, {"digest", snapshot.digest}, {"output", utf8(out)}};
-    if (!original.empty()) result["match"] = true;
+    if (buck) result["mode"] = info.at("mode");
+    if (expected) {
+        if (Recorder::read_verified(out) != *expected) {
+            return fail(3, out, {{"replay.difference", "", "Committed frames differ from original"}});
+        }
+        result["match"] = true;
+    }
     print(result);
     return 0;
 }
@@ -89,16 +132,16 @@ int replay(const fs::path& record, const fs::path& out) {
     const auto has = [&](const char* key, const Json& value) {
         return manifest.contains(key) && manifest.at(key) == value;
     };
-    if (!has("format", "ddea.p1.test/1") || !has("status", "completed") ||
-        !has("executor", "test") || !has("simulated", false) || !has("authorization", "none") ||
+    if (!has("format", "ddea.p2/1") || !has("status", "completed") || !has("recordComplete", true) ||
+        !has("executor", "worker") || !has("authorization", "builtin-only") ||
         !manifest.contains("runId") || !manifest.at("runId").is_string() || has("runId", "") ||
         !manifest.contains("projectRoot") || !manifest.at("projectRoot").is_string() ||
         !manifest.contains("digest") || !manifest.at("digest").is_string()) {
-        return fail(3, manifest_file, {{"record.invalid", "", "Expected a completed P1 test record"}});
+        return fail(3, manifest_file, {{"record.invalid", "", "Expected a completed P2 worker record"}});
     }
     const auto& source = manifest.at("projectRoot").get_ref<const std::string&>();
     const fs::path root(std::u8string(source.begin(), source.end()));
-    if (source.find('\0') != std::string::npos || !local_root(root)) {
+    if (!local_root(root)) {
         return fail(3, manifest_file, {{"record.root", "/projectRoot", "Expected a local absolute path"}});
     }
     const auto input = record / "snapshot" / "input.json";
@@ -109,29 +152,44 @@ int replay(const fs::path& record, const fs::path& out) {
     }
     const auto snapshot = verify_snapshot(stored, root, errors);
     if (!errors.empty()) return fail(3, input, errors);
-    return test_run(snapshot, root, out, record);
+    const auto frames = verify_record(record, manifest, snapshot, errors);
+    if (!errors.empty()) return fail(3, manifest_file, errors);
+    return execute(snapshot, root, out, record, &frames);
 }
+#endif
 
 int dispatch(const std::vector<fs::path>& args) {
     const bool validate = args.size() == 3 && args[1] == "validate";
-    if (!validate && !(args.size() == 5 && (args[1] == "run" || args[1] == "replay") &&
+    const bool recover = args.size() == 3 && args[1] == "recover";
+    if (!validate && !recover && !(args.size() == 5 && (args[1] == "run" || args[1] == "replay") &&
                        args[3] == "--out" && !args[4].empty())) {
-        return fail(1, {}, {{"usage", "", "ddea validate <project> | run <project> --out <dir> | replay <record> --out <dir>"}});
+        return fail(1, {}, {{"usage", "", "ddea validate <project> | run <project> --out <dir> | replay <record> --out <dir> | recover <record>"}});
     }
     const auto& input = args[2];
     try {
+        if (recover) {
+            if (!fs::is_directory(input / "waves")) return fail(3, input, {{"record.invalid", "", "Missing waves directory"}});
+            print({{"ok", true}, {"scope", "verified-prefix"}, {"D", Recorder::recover(input)}, {"resumable", false}});
+            return 0;
+        }
+#ifdef _WIN32
         if (args[1] == "replay") return replay(input, args[4]);
+#else
+        if (!validate) return fail(5, input, {{"worker.unsupported", "", "P2 requires Windows"}});
+#endif
         Diagnostics errors;
         const auto root = fs::absolute(input).parent_path();
         if (!local_root(root)) return fail(2, input, {{"input.path", "", "Expected a local project"}});
         const auto snapshot = prepare_project(input, errors);
         if (!errors.empty()) return fail(2, input, errors);
-        if (!validate) return test_run(snapshot, root, args[4], {});
+#ifdef _WIN32
+        if (!validate) return execute(snapshot, root, args[4], input);
+#endif
         print({{"ok", true}, {"source", utf8(input)}, {"digest", snapshot.digest},
                {"projectId", snapshot.model.at("projectId")}, {"scope", "single-project"}});
         return 0;
     } catch (const std::exception& e) {
-        return fail(4, validate ? input : args[4], {{"io.error", "", e.what()}});
+        return fail(4, validate || recover ? input : args[4], {{"io.error", "", e.what()}});
     }
 }
 } // namespace
