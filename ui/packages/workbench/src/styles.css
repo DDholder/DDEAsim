@@ -1,0 +1,382 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b1018;
+  --panel: #111827;
+  --panel-alt: #0f172a;
+  --border: #1e293b;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+  --accent: #38bdf8;
+  --c1: #38bdf8;
+  --c2: #fb923c;
+  --warn: #facc15;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+}
+
+.workbench-shell {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+
+.toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.brand-title {
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  color: #f8fafc;
+}
+
+.badge {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  text-transform: uppercase;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.badge-mode {
+  background: #1e293b;
+  color: #7dd3fc;
+}
+
+.badge-host {
+  background: #064e3b;
+  color: #6ee7b7;
+  border-color: #047857;
+}
+
+.badge-browser {
+  background: #1e1b4b;
+  color: #c4b5fd;
+  border-color: #4338ca;
+}
+
+.btn {
+  background: #1e293b;
+  color: var(--text);
+  border: 1px solid #334155;
+  border-radius: 5px;
+  padding: 4px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.btn:hover:not(:disabled) {
+  background: #334155;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btn-primary {
+  background: #0284c7;
+  border-color: #0369a1;
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: #0369a1;
+}
+
+.btn-secondary {
+  background: #1e293b;
+  border-color: #475569;
+}
+
+.btn-c1 {
+  border-color: var(--c1);
+  color: var(--c1);
+}
+
+.btn-c2 {
+  border-color: var(--c2);
+  color: var(--c2);
+}
+
+.error-banner {
+  padding: 8px 14px;
+  background: #450a0a;
+  border-bottom: 1px solid #991b1b;
+  color: #fecaca;
+}
+
+.diag-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+
+.workspace-main {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.sidebar {
+  width: 260px;
+  flex-shrink: 0;
+  background: var(--panel-alt);
+  border-right: 1px solid var(--border);
+  padding: 10px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.panel-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
+.signal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.signal-card {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.signal-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.color-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+.signal-id {
+  font-weight: 600;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.signal-meta {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.signal-sub {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.signal-stats {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-family: ui-monospace, Consolas, monospace;
+  color: #cbd5e1;
+}
+
+.analytical-box {
+  background: #0c192c;
+  border: 1px solid #1e3a5f;
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.analytical-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.scope-stage {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.scope-canvas-wrap {
+  flex: 1;
+  min-height: 280px;
+  position: relative;
+}
+
+.canvas-placeholder {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+
+.bottom-panels {
+  height: 195px;
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  background: var(--panel);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.cursor-panel,
+.events-panel {
+  padding: 8px 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cursor-panel {
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.panel-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cursor-times {
+  display: flex;
+  gap: 12px;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+}
+
+.c1-text {
+  color: var(--c1);
+}
+
+.c2-text {
+  color: var(--c2);
+}
+
+.selected-ev-tag {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  color: var(--warn);
+}
+
+.events-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+}
+
+.data-table th,
+.data-table td {
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid #1e293b;
+  white-space: nowrap;
+}
+
+.data-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.events-scroll tbody tr {
+  cursor: pointer;
+}
+
+.events-scroll tbody tr:hover {
+  background: #1e293b;
+}
+
+.selected-row {
+  background: #1e293b;
+}
+
+.jump-cell {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.reg-cell {
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 12px;
+  background: #090d14;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--muted);
+  font-family: ui-monospace, Consolas, monospace;
+}
+
+.empty-hint {
+  color: var(--muted);
+  font-size: 12px;
+}

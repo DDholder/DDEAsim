@@ -1,0 +1,587 @@
+import {
+  computeWindowMetrics,
+  type AnalyticalReference,
+  type AppMode,
+  type DiscreteEventRecord,
+  type SampleSide,
+  type ScopeRenderStats,
+  type SignalKind,
+  type SignalQuantity,
+  type SignalSeries,
+  type Timescale,
+  type WaveformDataset,
+  type WaveformSample,
+} from '@ddea/scope';
+import { getBuiltinFixture, type BuiltinFixtureId } from './fixtures.js';
+
+export const PROTOCOL_VERSION = '1.0' as const;
+
+export interface IpcEnvelope<T = unknown> {
+  protocolVersion: typeof PROTOCOL_VERSION;
+  id: string;
+  type: string;
+  payload: T;
+}
+
+export interface DiagnosticItem {
+  code?: string;
+  pointer?: string;
+  signalId?: string;
+  signal_id?: string;
+  line?: number;
+  message: string;
+}
+
+export interface HostFixtureErrorPayload {
+  source?: string;
+  diagnostics?: DiagnosticItem[];
+  message?: string;
+}
+
+export interface HostExportCompletedPayload {
+  format: 'json' | 'csv';
+  outputPath?: string;
+  sampleCount?: number;
+  message?: string;
+}
+
+export interface HostExportErrorPayload {
+  code?: string;
+  message: string;
+  diagnostics?: DiagnosticItem[];
+}
+
+export interface BridgeCallbacks {
+  onFixtureLoaded: (dataset: WaveformDataset) => void;
+  onFixtureError: (error: HostFixtureErrorPayload) => void;
+  onExportCompleted: (info: HostExportCompletedPayload) => void;
+  onExportError: (error: HostExportErrorPayload) => void;
+}
+
+interface WebView2Bridge {
+  postMessage: (message: unknown) => void;
+  addEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void;
+  removeEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void;
+}
+
+declare global {
+  interface Window {
+    chrome?: {
+      webview?: WebView2Bridge;
+    };
+  }
+}
+
+const DEFAULT_SIGNAL_COLORS = [
+  '#38bdf8',
+  '#4ade80',
+  '#facc15',
+  '#f472b6',
+  '#a78bfa',
+  '#fb923c',
+  '#2dd4bf',
+];
+
+let nextMessageId = 1;
+
+function createMessageId(): string {
+  const id = `ui-${nextMessageId}`;
+  nextMessageId += 1;
+  return id;
+}
+
+export function isWebViewHostAvailable(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.chrome?.webview);
+}
+
+function asSignalQuantity(val: unknown): SignalQuantity {
+  switch (val) {
+    case 'voltage':
+    case 'current':
+    case 'dimensionless':
+    case 'power':
+    case 'energy':
+    case 'frequency':
+    case 'time':
+    case 'logic':
+    case 'register':
+    case 'other':
+      return val;
+    default:
+      return 'other';
+  }
+}
+
+function asSignalKind(val: unknown): SignalKind {
+  if (val === 'discrete' || val === 'register') return val;
+  return 'analog';
+}
+
+function asSampleSide(val: unknown): SampleSide {
+  if (val === 'left' || val === 'right') return val;
+  return 'continuous';
+}
+
+/**
+ * Normalizes host IPC payloads, raw fixture JSON files, or exported *.raw.json files
+ * into the typed frontend WaveformDataset model.
+ */
+export function normalizeDatasetPayload(raw: unknown, fallbackSource?: string): WaveformDataset {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Dataset payload must be a JSON object');
+  }
+  const obj = raw as Record<string, unknown>;
+
+  const tsRaw = (obj.timescale ?? {}) as Record<string, unknown>;
+  const tickSeconds =
+    typeof tsRaw.tickSeconds === 'number'
+      ? tsRaw.tickSeconds
+      : typeof tsRaw.tick_seconds === 'number'
+        ? tsRaw.tick_seconds
+        : 1e-8;
+  const timescale: Timescale = {
+    timeUnit: typeof tsRaw.timeUnit === 'string'
+      ? tsRaw.timeUnit
+      : typeof tsRaw.time_unit === 'string'
+        ? tsRaw.time_unit
+        : 's',
+    tickSeconds,
+    epochSeconds: typeof tsRaw.epochSeconds === 'number'
+      ? tsRaw.epochSeconds
+      : typeof tsRaw.epoch_seconds === 'number'
+        ? tsRaw.epoch_seconds
+        : 0,
+  };
+
+  // Optional signalDictionary lookup (when loading an exported *.raw.json file)
+  const dictMap = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(obj.signalDictionary)) {
+    for (const entry of obj.signalDictionary) {
+      if (entry && typeof entry === 'object') {
+        const rec = entry as Record<string, unknown>;
+        if (typeof rec.id === 'string') {
+          dictMap.set(rec.id, rec);
+        }
+      }
+    }
+  }
+
+  const rawSignals = Array.isArray(obj.signals) ? obj.signals : [];
+  const signals: SignalSeries[] = rawSignals.map((entry, idx) => {
+    const sObj = (entry ?? {}) as Record<string, unknown>;
+    const descObj =
+      sObj.descriptor && typeof sObj.descriptor === 'object'
+        ? (sObj.descriptor as Record<string, unknown>)
+        : sObj;
+
+    const id = typeof descObj.id === 'string' ? descObj.id : `sig_${idx}`;
+    const dictFallback = dictMap.get(id) ?? {};
+    const name =
+      typeof descObj.name === 'string'
+        ? descObj.name
+        : typeof dictFallback.name === 'string'
+          ? dictFallback.name
+          : id;
+    const quantity = asSignalQuantity(descObj.quantity ?? dictFallback.quantity);
+    const unit =
+      typeof descObj.unit === 'string'
+        ? descObj.unit
+        : typeof dictFallback.unit === 'string'
+          ? dictFallback.unit
+          : '1';
+    const kind = asSignalKind(descObj.kind ?? dictFallback.kind);
+
+    const rawSamples = Array.isArray(sObj.samples) ? sObj.samples : [];
+    const samples: WaveformSample[] = rawSamples.map((pt) => {
+      const p = (pt ?? {}) as Record<string, unknown>;
+      return {
+        time: Number(p.time ?? 0),
+        side: asSampleSide(p.side),
+        value: Number(p.value ?? 0),
+      };
+    });
+
+    return {
+      descriptor: { id, name, quantity, unit, kind },
+      samples,
+      color: typeof sObj.color === 'string'
+        ? sObj.color
+        : DEFAULT_SIGNAL_COLORS[idx % DEFAULT_SIGNAL_COLORS.length],
+      visible: typeof sObj.visible === 'boolean' ? sObj.visible : true,
+    };
+  });
+
+  const rawEvents = Array.isArray(obj.events) ? obj.events : [];
+  const events: DiscreteEventRecord[] = rawEvents.map((entry, idx) => {
+    const ev = (entry ?? {}) as Record<string, unknown>;
+    const k = ev.key && typeof ev.key === 'object' ? (ev.key as Record<string, unknown>) : ev;
+    const tick = typeof k.tick === 'number' ? k.tick : 0;
+    const time =
+      typeof k.time === 'number'
+        ? k.time
+        : typeof k.time_s === 'number'
+          ? k.time_s
+          : tick * tickSeconds;
+
+    return {
+      key: {
+        time,
+        tick,
+        microstep: typeof k.microstep === 'number' ? k.microstep : 0,
+        priority: typeof k.priority === 'number' ? k.priority : 0,
+        stableId:
+          typeof k.stableId === 'string'
+            ? k.stableId
+            : typeof k.stable_id === 'string'
+              ? k.stable_id
+              : `event_${idx}`,
+        sequence: typeof k.sequence === 'number' ? k.sequence : idx + 1,
+      },
+      source: typeof ev.source === 'string' ? ev.source : undefined,
+      registers:
+        ev.registers && typeof ev.registers === 'object'
+          ? (ev.registers as Record<string, unknown>)
+          : undefined,
+      stateChanges:
+        ev.stateChanges && typeof ev.stateChanges === 'object'
+          ? (ev.stateChanges as Record<string, unknown>)
+          : ev.state_changes && typeof ev.state_changes === 'object'
+            ? (ev.state_changes as Record<string, unknown>)
+            : undefined,
+    };
+  });
+
+  let analyticalReference: AnalyticalReference | undefined;
+  const arRaw = obj.analyticalReference ?? obj.analytical_reference;
+  if (arRaw && typeof arRaw === 'object') {
+    const ar = arRaw as Record<string, unknown>;
+    analyticalReference = {
+      curveType: String(ar.curveType ?? ar.curve_type ?? ''),
+      windowStart: Number(ar.windowStart ?? ar.window_start ?? 0),
+      windowEnd: Number(ar.windowEnd ?? ar.window_end ?? 0),
+      expectedMean: (ar.expectedMean ?? ar.expected_mean ?? {}) as Record<string, number>,
+      expectedRms: (ar.expectedRms ?? ar.expected_rms ?? {}) as Record<string, number>,
+      params: (ar.params ?? undefined) as Record<string, number> | undefined,
+    };
+  }
+
+  return {
+    schemaVersion: typeof obj.schemaVersion === 'string'
+      ? obj.schemaVersion
+      : typeof obj.schema_version === 'string'
+        ? obj.schema_version
+        : '1.0',
+    fixtureId: typeof obj.fixtureId === 'string'
+      ? obj.fixtureId
+      : typeof obj.fixture_id === 'string'
+        ? obj.fixture_id
+        : fallbackSource ?? 'loaded_fixture',
+    sourcePath: typeof obj.sourcePath === 'string'
+      ? obj.sourcePath
+      : typeof obj.source_path === 'string'
+        ? obj.source_path
+        : fallbackSource,
+    timescale,
+    signals,
+    events,
+    analyticalReference,
+    onlineMetrics:
+      obj.onlineMetrics && typeof obj.onlineMetrics === 'object'
+        ? (obj.onlineMetrics as WaveformDataset['onlineMetrics'])
+        : undefined,
+  };
+}
+
+export class WorkbenchBridge {
+  private callbacks: BridgeCallbacks;
+  private listener: ((event: MessageEvent) => void) | null = null;
+  private currentDataset: WaveformDataset | null = null;
+
+  constructor(callbacks: BridgeCallbacks) {
+    this.callbacks = callbacks;
+  }
+
+  public setCallbacks(callbacks: BridgeCallbacks): void {
+    this.callbacks = callbacks;
+  }
+
+  public connect(mode: AppMode): void {
+    const webview = window.chrome?.webview;
+    if (webview && !this.listener) {
+      this.listener = (event: MessageEvent) => {
+        this.handleIncomingRaw(event.data);
+      };
+      webview.addEventListener('message', this.listener);
+    }
+    this.send('ui.ready', { mode });
+  }
+
+  public disconnect(): void {
+    const webview = window.chrome?.webview;
+    if (webview && this.listener) {
+      webview.removeEventListener('message', this.listener);
+      this.listener = null;
+    }
+  }
+
+  public send<T>(type: string, payload: T): void {
+    const envelope: IpcEnvelope<T> = {
+      protocolVersion: PROTOCOL_VERSION,
+      id: createMessageId(),
+      type,
+      payload,
+    };
+    const webview = window.chrome?.webview;
+    if (webview) {
+      webview.postMessage(envelope);
+    }
+  }
+
+  public loadBuiltin(fixtureId: BuiltinFixtureId): void {
+    if (isWebViewHostAvailable()) {
+      this.send('fixture.loadBuiltin', { fixtureId });
+      return;
+    }
+    const dataset = getBuiltinFixture(fixtureId);
+    this.currentDataset = dataset;
+    this.callbacks.onFixtureLoaded(dataset);
+  }
+
+  public openFixtureDialog(): void {
+    if (isWebViewHostAvailable()) {
+      this.send('fixture.openDialog', {});
+    }
+  }
+
+  public loadFromFileText(fileName: string, text: string): void {
+    try {
+      const parsed: unknown = JSON.parse(text);
+      const dataset = normalizeDatasetPayload(parsed, fileName);
+      this.currentDataset = dataset;
+      this.callbacks.onFixtureLoaded(dataset);
+    } catch (err) {
+      this.callbacks.onFixtureError({
+        source: fileName,
+        diagnostics: [
+          {
+            code: 'fixture.parse_error',
+            message: err instanceof Error ? err.message : String(err),
+          },
+        ],
+      });
+    }
+  }
+
+  public notifyScopeRendered(stats: ScopeRenderStats): void {
+    if (isWebViewHostAvailable()) {
+      this.send('scope.rendered', stats);
+    }
+  }
+
+  public exportRaw(
+    format: 'json' | 'csv',
+    windowRange: { startTime: number; endTime: number },
+    dataset: WaveformDataset | null,
+    outputPath?: string,
+  ): void {
+    if (isWebViewHostAvailable()) {
+      this.send('export.raw', {
+        format,
+        window: windowRange,
+        ...(outputPath ? { outputPath } : {}),
+      });
+      return;
+    }
+
+    // Standalone browser fallback: export full uncompressed raw samples directly
+    const active = dataset ?? this.currentDataset;
+    if (!active) {
+      this.callbacks.onExportError({
+        code: 'export.no_dataset',
+        message: 'No dataset loaded to export.',
+      });
+      return;
+    }
+
+    try {
+      const onlineMetrics: Record<string, unknown> = {};
+      for (const sig of active.signals) {
+        onlineMetrics[sig.descriptor.id] = computeWindowMetrics(
+          sig.samples,
+          windowRange.startTime,
+          windowRange.endTime,
+          sig.descriptor.kind,
+        );
+      }
+
+      if (format === 'json') {
+        const rawPayload = {
+          schemaVersion: '1.0',
+          exportType: 'raw_uncompressed',
+          fixtureId: active.fixtureId,
+          timescale: active.timescale,
+          statisticalWindow: {
+            startTime: windowRange.startTime,
+            endTime: windowRange.endTime,
+            integrationMethod: 'variable_timestep_trapezoidal',
+          },
+          signalDictionary: active.signals.map((s) => ({
+            id: s.descriptor.id,
+            name: s.descriptor.name,
+            quantity: s.descriptor.quantity,
+            unit: s.descriptor.unit,
+            kind: s.descriptor.kind,
+            rawSampleCount: s.samples.length,
+          })),
+          signals: active.signals.map((s) => ({
+            id: s.descriptor.id,
+            samples: s.samples,
+          })),
+          events: active.events.map((ev) => ({
+            time: ev.key.time,
+            tick: ev.key.tick,
+            microstep: ev.key.microstep,
+            priority: ev.key.priority,
+            stableId: ev.key.stableId,
+            sequence: ev.key.sequence,
+            ...(ev.source ? { source: ev.source } : {}),
+            ...(ev.registers && Object.keys(ev.registers).length > 0
+              ? { registers: ev.registers }
+              : {}),
+            ...(ev.stateChanges && Object.keys(ev.stateChanges).length > 0
+              ? { stateChanges: ev.stateChanges }
+              : {}),
+          })),
+          onlineMetrics,
+          ...(active.analyticalReference ? { analyticalReference: active.analyticalReference } : {}),
+        };
+        const fileName = `${active.fixtureId}.raw.json`;
+        triggerBrowserDownload(fileName, JSON.stringify(rawPayload, null, 2), 'application/json');
+        this.callbacks.onExportCompleted({
+          format: 'json',
+          outputPath: fileName,
+          message: `Downloaded ${fileName} (browser fallback, raw_uncompressed)`,
+        });
+      } else {
+        const lines: string[] = ['signal_id,unit,kind,time_s,side,value'];
+        for (const sig of active.signals) {
+          for (const pt of sig.samples) {
+            lines.push(
+              `${sig.descriptor.id},${sig.descriptor.unit},${sig.descriptor.kind},${pt.time},${pt.side},${pt.value}`,
+            );
+          }
+        }
+        const fileName = `${active.fixtureId}.raw.csv`;
+        triggerBrowserDownload(fileName, lines.join('\n'), 'text/csv');
+        this.callbacks.onExportCompleted({
+          format: 'csv',
+          outputPath: fileName,
+          message: `Downloaded ${fileName} (browser fallback)`,
+        });
+      }
+    } catch (err) {
+      this.callbacks.onExportError({
+        code: 'export.failed',
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  private handleIncomingRaw(rawData: unknown): void {
+    let msg: unknown = rawData;
+    if (typeof rawData === 'string') {
+      try {
+        msg = JSON.parse(rawData);
+      } catch (err) {
+        this.callbacks.onFixtureError({
+          source: 'ipc',
+          diagnostics: [
+            {
+              code: 'ipc.parse_error',
+              message: err instanceof Error ? err.message : String(err),
+            },
+          ],
+        });
+        return;
+      }
+    }
+
+    if (!msg || typeof msg !== 'object') return;
+    const envelope = msg as Partial<IpcEnvelope<unknown>>;
+    if (envelope.protocolVersion && envelope.protocolVersion !== PROTOCOL_VERSION) {
+      this.callbacks.onFixtureError({
+        source: 'ipc',
+        diagnostics: [
+          {
+            code: 'ipc.version_mismatch',
+            message: `Unsupported protocolVersion "${envelope.protocolVersion}" (expected "${PROTOCOL_VERSION}")`,
+          },
+        ],
+      });
+      return;
+    }
+
+    switch (envelope.type) {
+      case 'fixture.loaded':
+      case 'fixture.load': {
+        try {
+          const payload = envelope.payload as Record<string, unknown> | undefined;
+          if (
+            envelope.type === 'fixture.load' &&
+            payload &&
+            typeof payload.fixtureId === 'string' &&
+            !Array.isArray(payload.signals)
+          ) {
+            const id = payload.fixtureId;
+            if (id === 'b0_buck' || id === 'v01_rc' || id === 'v01_rl') {
+              const dataset = getBuiltinFixture(id);
+              this.currentDataset = dataset;
+              this.callbacks.onFixtureLoaded(dataset);
+              return;
+            }
+          }
+          const dataset = normalizeDatasetPayload(envelope.payload);
+          this.currentDataset = dataset;
+          this.callbacks.onFixtureLoaded(dataset);
+        } catch (err) {
+          this.callbacks.onFixtureError({
+            source: 'fixture.loaded',
+            diagnostics: [
+              {
+                code: 'fixture.normalize_error',
+                message: err instanceof Error ? err.message : String(err),
+              },
+            ],
+          });
+        }
+        break;
+      }
+      case 'fixture.error': {
+        this.callbacks.onFixtureError((envelope.payload ?? {}) as HostFixtureErrorPayload);
+        break;
+      }
+      case 'export.completed': {
+        this.callbacks.onExportCompleted((envelope.payload ?? {}) as HostExportCompletedPayload);
+        break;
+      }
+      case 'export.error': {
+        this.callbacks.onExportError((envelope.payload ?? {}) as HostExportErrorPayload);
+        break;
+      }
+      default:
+        break;
+    }
+  }
+}
+
+function triggerBrowserDownload(filename: string, content: string, mimeType: string): void {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}

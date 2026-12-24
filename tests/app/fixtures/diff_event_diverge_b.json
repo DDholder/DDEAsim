@@ -1,0 +1,167 @@
+{
+  "schemaVersion": "1.0",
+  "fixtureId": "diff_event_diverge_b",
+  "timescale": {
+    "timeUnit": "s",
+    "tickSeconds": 1e-8,
+    "epochSeconds": 0.0
+  },
+  "signals": [
+    {
+      "id": "v_sw",
+      "name": "Switch Node Voltage",
+      "quantity": "voltage",
+      "unit": "V",
+      "kind": "analog",
+      "samples": [
+        {"time": 0.0, "side": "continuous", "value": 24.0},
+        {"time": 5.0e-6, "side": "left", "value": 24.0},
+        {"time": 5.0e-6, "side": "right", "value": 0.0},
+        {"time": 1.0e-5, "side": "left", "value": 0.0},
+        {"time": 1.0e-5, "side": "right", "value": 24.0},
+        {"time": 1.5e-5, "side": "left", "value": 24.0},
+        {"time": 1.5e-5, "side": "right", "value": 0.0},
+        {"time": 2.0e-5, "side": "left", "value": 0.0},
+        {"time": 2.0e-5, "side": "right", "value": 24.0},
+        {"time": 2.49e-5, "side": "left", "value": 24.0},
+        {"time": 2.49e-5, "side": "right", "value": 0.0},
+        {"time": 3.0e-5, "side": "continuous", "value": 0.0}
+      ]
+    },
+    {
+      "id": "i_l",
+      "name": "Inductor Current",
+      "quantity": "current",
+      "unit": "A",
+      "kind": "analog",
+      "samples": [
+        {"time": 0.0, "side": "continuous", "value": 0.70},
+        {"time": 5.0e-6, "side": "continuous", "value": 1.30},
+        {"time": 1.0e-5, "side": "continuous", "value": 0.70},
+        {"time": 1.5e-5, "side": "continuous", "value": 1.30},
+        {"time": 2.0e-5, "side": "continuous", "value": 0.70},
+        {"time": 2.49e-5, "side": "continuous", "value": 0.80},
+        {"time": 3.0e-5, "side": "continuous", "value": 0.65}
+      ]
+    },
+    {
+      "id": "v_out",
+      "name": "Output Voltage",
+      "quantity": "voltage",
+      "unit": "V",
+      "kind": "analog",
+      "samples": [
+        {"time": 0.0, "side": "continuous", "value": 12.00},
+        {"time": 1.0e-5, "side": "continuous", "value": 12.00},
+        {"time": 2.0e-5, "side": "continuous", "value": 11.75},
+        {"time": 2.49e-5, "side": "continuous", "value": 11.10},
+        {"time": 3.0e-5, "side": "continuous", "value": 10.80}
+      ]
+    },
+    {
+      "id": "duty",
+      "name": "PWM Active Duty",
+      "quantity": "dimensionless",
+      "unit": "1",
+      "kind": "register",
+      "samples": [
+        {"time": 0.0, "side": "continuous", "value": 0.50},
+        {"time": 2.0e-5, "side": "left", "value": 0.50},
+        {"time": 2.0e-5, "side": "right", "value": 0.49},
+        {"time": 3.0e-5, "side": "continuous", "value": 0.49}
+      ]
+    }
+  ],
+  "events": [
+    {
+      "time": 0.0,
+      "tick": 0,
+      "microstep": 0,
+      "priority": 0,
+      "stableId": "buck/pwm/load",
+      "sequence": 0,
+      "source": "pwm",
+      "registers": {"active": 500, "shadow": 500, "period": 1000, "duty": 0.5}
+    },
+    {
+      "time": 5.0e-6,
+      "tick": 500,
+      "microstep": 0,
+      "priority": 1,
+      "stableId": "buck/pwm/compare",
+      "sequence": 0,
+      "source": "pwm",
+      "registers": {"active": 500, "shadow": 500, "period": 1000, "duty": 0.5}
+    },
+    {
+      "time": 1.0e-5,
+      "tick": 1000,
+      "microstep": 0,
+      "priority": 0,
+      "stableId": "buck/pwm/load",
+      "sequence": 1,
+      "source": "pwm",
+      "registers": {"active": 500, "shadow": 500, "period": 1000, "duty": 0.5}
+    },
+    {
+      "time": 1.0e-5,
+      "tick": 1000,
+      "microstep": 1,
+      "priority": 1,
+      "stableId": "buck/adc/sample",
+      "sequence": 1,
+      "source": "adc",
+      "registers": {"code": 2048, "duty": 0.5}
+    },
+    {
+      "time": 1.03e-5,
+      "tick": 1030,
+      "microstep": 0,
+      "priority": 2,
+      "stableId": "buck/pi/ready",
+      "sequence": 1,
+      "source": "isr",
+      "registers": {"active": 500, "shadow": 490, "period": 1000, "duty": 0.49}
+    },
+    {
+      "time": 1.04e-5,
+      "tick": 1040,
+      "microstep": 0,
+      "priority": 2,
+      "stableId": "buck/pwm/write",
+      "sequence": 1,
+      "source": "pwm",
+      "registers": {"active": 500, "shadow": 490, "period": 1000, "duty": 0.49}
+    },
+    {
+      "time": 2.0e-5,
+      "tick": 2000,
+      "microstep": 0,
+      "priority": 0,
+      "stableId": "buck/pwm/latch",
+      "sequence": 2,
+      "source": "pwm",
+      "registers": {"active": 490, "shadow": 490, "period": 1000, "duty": 0.49}
+    },
+    {
+      "time": 2.49e-5,
+      "tick": 2490,
+      "microstep": 0,
+      "priority": 1,
+      "stableId": "buck/pwm/compare",
+      "sequence": 2,
+      "source": "pwm",
+      "registers": {"active": 490, "shadow": 490, "period": 1000, "duty": 0.49}
+    },
+    {
+      "time": 3.0e-5,
+      "tick": 3000,
+      "microstep": 0,
+      "priority": 0,
+      "stableId": "buck/pwm/load",
+      "sequence": 3,
+      "source": "pwm",
+      "registers": {"active": 490, "shadow": 490, "period": 1000, "duty": 0.49}
+    }
+  ]
+}

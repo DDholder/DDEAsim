@@ -1,2 +1,17 @@
 # Local workspace index
 /.codegraph/
+
+# Out-of-source CMake builds
+/build/
+/build-*/
+
+# Frontend workspace
+node_modules/
+**/node_modules/
+ui/**/dist/
+ui/.pnpm-store/
+*.tsbuildinfo
+
+# Python cache
+__pycache__/
+*.py[cod]
