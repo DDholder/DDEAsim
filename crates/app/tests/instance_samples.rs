@@ -48,6 +48,28 @@ fn cancelled_run(left: &str, unit: &str, source: &str) -> tempfile::TempDir {
 }
 
 #[test]
+fn paused_instance_preview_uses_frozen_probes_and_only_the_published_prefix() {
+    let tmp = cancelled_run("left/out", "1", "left/out");
+    let snapshot = ddea_project::read_json(tmp.path().join("snapshot/input.json")).unwrap();
+    let run = ddea_app::project_tree::load_live_run_prefix(
+        tmp.path(),
+        &snapshot,
+        "partial",
+        "paused",
+        Some(2),
+        1,
+    );
+    assert!(run.ok && !run.is_complete, "{:?}", run.diagnostics);
+    assert_eq!(run.dataset.timescale.tick_seconds, 0.001);
+    for (key, value) in [("left/out", 3.), ("right/out", 2.)] {
+        let signal = run.dataset.find_signal(key).unwrap();
+        assert_eq!(signal.samples.len(), 1);
+        assert_eq!(signal.samples[0].value, value);
+    }
+    assert!(run.dataset.events.is_empty());
+}
+
+#[test]
 fn instance_prefix_uses_stable_keys_for_siblings_with_the_same_label() {
     let tmp = cancelled_run("left/out", "1", "left/out");
     let run = load_run_directory(tmp.path());

@@ -2,7 +2,7 @@
 use super::*;
 use ddea_project::{read_json, verify_snapshot};
 mod formal;
-mod p2;
+pub(crate) mod p2;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

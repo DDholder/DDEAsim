@@ -9,6 +9,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@ddea/scope': path.resolve(__dirname, '../scope/src/index.ts'),
+      '@ddea/canvas': path.resolve(__dirname, '../canvas/src/index.ts'),
     },
   },
   build: {

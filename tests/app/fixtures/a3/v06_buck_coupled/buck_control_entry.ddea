@@ -1,0 +1,13 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "buck-control-entry",
+  "kind": "control",
+  "ports": [],
+  "experimentRoot": {
+    "targetProjectId": "buck-coupled",
+    "relativePath": "buck_coupled.ddec",
+    "interfaceVersion": "1.0"
+  },
+  "view": {"pan": [0, 0], "zoom": 0.8}
+}

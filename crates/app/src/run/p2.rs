@@ -22,7 +22,11 @@ fn require(condition: bool, msg: &str) -> Result<()> {
 
 /// The first Buck commit contains one sample; later commits contribute exactly
 /// one switching cycle. Frame-rate channels must not be upsampled to this grid.
-fn decode(frames: &[Value], info: &RunManifestInfo, snapshot: &Value) -> Result<WaveformDataset> {
+pub(crate) fn decode(
+    frames: &[Value],
+    info: &RunManifestInfo,
+    snapshot: &Value,
+) -> Result<WaveformDataset> {
     let buck = info.workload == "buck-g1";
     let pi = info.workload == "pi-samples";
     let instances = info.workload == "instance-samples";

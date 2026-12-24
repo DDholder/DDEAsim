@@ -14,6 +14,7 @@ import {
   type WaveformDataset,
   type WaveformSample,
 } from '@ddea/scope';
+import type { CBlockSpec, PortDtype, SchematicDocument } from '@ddea/canvas';
 import { getBuiltinFixture, type BuiltinFixtureId } from './fixtures.js';
 
 export const PROTOCOL_VERSION = '1.0' as const;
@@ -127,6 +128,372 @@ export interface ScopeRenderedReport extends ScopeRenderStats {
   diagnosticCount?: number;
 }
 
+// ---------- A3 Rust-Aligned IPC Types (M1 / M2 / §3.5) ----------
+
+export interface ProbeItem {
+  slot: number;
+  probeId: string;
+  key: string;
+  name: string;
+  unit: string;
+  dtype: string;
+  policy: string;
+  side: string;
+  instancePath: string;
+  target?: unknown;
+}
+
+export interface ProbeTreeNode {
+  nodeId: string;
+  instancePath: string;
+  projectId: string;
+  kind: string;
+  probes: ProbeItem[];
+  children: ProbeTreeNode[];
+}
+
+export interface ClockPlan {
+  clockId: string;
+  period: number;
+}
+
+export interface EffectiveInstanceParams {
+  parameters: Record<string, number>;
+  fidelity: string;
+}
+
+export interface ResolvedInstance {
+  slot: number;
+  path: string;
+  source: string;
+  projectId: string;
+  kind: string;
+  effective: EffectiveInstanceParams;
+  ports: string[];
+  probes: ProbeItem[];
+}
+
+export interface PlanEndpoint {
+  instance: number;
+  port: number;
+}
+
+export interface PlanConnection {
+  owner: number;
+  from: PlanEndpoint;
+  to: PlanEndpoint;
+}
+
+export interface InstancePlan {
+  instances: ResolvedInstance[];
+  connections: PlanConnection[];
+  clocks: ClockPlan[];
+  probeTree: ProbeTreeNode;
+  contentDigest: string;
+}
+
+export interface CompositeTreeSummary {
+  rootPath: string;
+  entryPath: string;
+  redirectedFromEntry: boolean;
+  nodes: Record<string, string>;
+  instances: ResolvedInstance[];
+  clocks: ClockPlan[];
+  contentDigest: string;
+}
+
+export interface ProjectLoadedPayload {
+  sourcePath: string;
+  document: SchematicDocument | null;
+  tree: CompositeTreeSummary | null;
+  probeTree: ProbeTreeNode | null;
+  normalizedPlan: InstancePlan | null;
+  trustGranted: boolean;
+  readOnly: boolean;
+  knownDigests: Record<string, string>;
+  diagnostics: DiagnosticItem[];
+}
+
+export interface ProjectSavedPayload {
+  sourcePath: string;
+  digest: string;
+  viewOnly: boolean;
+  savedRevision: number;
+}
+
+export interface ProjectTreeValidatedPayload {
+  valid: boolean;
+  tree: CompositeTreeSummary | null;
+  probeTree: ProbeTreeNode | null;
+  normalizedPlan: InstancePlan | null;
+  diagnostics: DiagnosticItem[];
+}
+
+export interface AffectedConnection {
+  ownerPath: string;
+  index: number;
+  fromInstance: string;
+  fromPort: string;
+  toInstance: string;
+  toPort: string;
+  reason: string;
+}
+
+export interface ExternalDiffItem {
+  source: string;
+  projectId: string;
+  kind: string;
+  changeType: string;
+  breaking: boolean;
+  code: string;
+  message: string;
+  migratable: boolean;
+  affectedConnections: AffectedConnection[];
+}
+
+export interface ExternalDiffPayload {
+  hasChanges: boolean;
+  breaking: boolean;
+  items: ExternalDiffItem[];
+  affectedConnections: AffectedConnection[];
+}
+
+export interface CBlockField {
+  id: string;
+  dtype: PortDtype;
+  width: number;
+}
+
+export interface CBlockHeaderSpec {
+  blockName: string;
+  params: CBlockField[];
+  inputs: CBlockField[];
+  outputs: CBlockField[];
+  state: CBlockField[];
+}
+
+export interface CBlockDiffEntry {
+  section: string;
+  id: string;
+  dtype: string;
+  width: number;
+}
+
+export interface CBlockTypeChange {
+  section: string;
+  id: string;
+  oldDtype: string;
+  newDtype: string;
+  oldWidth: number;
+  newWidth: number;
+}
+
+export interface CBlockWidthChange {
+  section: string;
+  id: string;
+  dtype: string;
+  oldWidth: number;
+  newWidth: number;
+}
+
+export interface CBlockHeaderDiff {
+  parsedSpec: CBlockHeaderSpec;
+  added: CBlockDiffEntry[];
+  removed: CBlockDiffEntry[];
+  typeChanged: CBlockTypeChange[];
+  widthChanged: CBlockWidthChange[];
+  unchanged: CBlockDiffEntry[];
+}
+
+export interface CBlockHeaderGeneratedPayload {
+  headerText: string;
+  diagnostics?: DiagnosticItem[];
+}
+
+export interface CBlockHeaderDiffPayload {
+  diff: CBlockHeaderDiff | null;
+  diagnostics: DiagnosticItem[];
+}
+
+export type HostPlantModelSpec =
+  | { kind: 'firstOrder'; gain: number; tau: number }
+  | {
+      kind: 'buckAverage';
+      vin: number;
+      l: number;
+      c: number;
+      rLoad: number;
+      switchingHz: number;
+      duty: number;
+    }
+  | { kind: 'transferFn'; numerator: number[]; denominator: number[] }
+  | { kind: 'pi'; kp: number; ki: number }
+  | { kind: 'pid'; kp: number; ki: number; kd: number; filterRadS: number }
+  | { kind: 'stateSpace'; a: number[][]; b: number[]; c: number[]; d: number };
+
+export type HostDiscretizationMethod =
+  | { kind: 'zoh' }
+  | { kind: 'tustin'; prewarpRadS?: number | null };
+
+export type HostTimingTerm =
+  | { kind: 'none' }
+  | { kind: 'equivalent'; seconds: number }
+  | { kind: 'inL1'; seconds: number };
+
+export interface HostTimingConfig {
+  hold?: HostTimingTerm;
+  computation?: HostTimingTerm;
+  pwmUpdate?: HostTimingTerm;
+}
+
+export interface HostMultirateRequest {
+  windowS: number;
+  rates: { id: string; periodS: number; phaseS?: number }[];
+}
+
+export interface HostAlgebraicEquationSpec {
+  id: string;
+  kind: 'affine' | 'nonlinear' | 'isr';
+  bias?: number;
+  terms?: Record<string, number>;
+  directInputs?: string[];
+}
+
+export interface HostTuningAnalyzeRequest {
+  plant?: HostPlantModelSpec;
+  controller?: HostPlantModelSpec;
+  ts?: number;
+  method?: HostDiscretizationMethod;
+  omegaRadS?: number[];
+  timing?: HostTimingConfig;
+  multirate?: HostMultirateRequest;
+  algebraicLoop?: HostAlgebraicEquationSpec[];
+}
+
+export interface BuckOperatingPoint {
+  ccm: boolean;
+  duty: number;
+  vin: number;
+  rLoad: number;
+  l: number;
+  c: number;
+  switchingHz: number;
+  voltageV: number;
+  currentA: number;
+  valleyCurrentA: number;
+}
+
+export interface BodePoint {
+  omegaRadS: number;
+  gainDb: number;
+  phaseDeg: number;
+  valid: boolean;
+  reason?: string;
+}
+
+export interface StabilityMargins {
+  gainCrossoverRadS: number | null;
+  phaseMarginDeg: number | null;
+  phaseCrossoverRadS: number | null;
+  gainMarginDb: number | null;
+}
+
+export interface BodeCurveResult {
+  points: BodePoint[];
+  ts: number | null;
+  method: HostDiscretizationMethod | null;
+  nyquistRadS: number | null;
+  margins: StabilityMargins;
+}
+
+export interface ComplexPole {
+  re: number;
+  im: number;
+}
+
+export interface RateTriggerResult {
+  id: string;
+  periodS: number;
+  frequencyHz: number;
+  triggerCount: number;
+}
+
+export interface MultirateResult {
+  windowS: number;
+  rates: RateTriggerResult[];
+}
+
+export interface AlgebraicLoopResult {
+  solved: boolean;
+  hasCycle: boolean;
+  cyclePaths: string[];
+  values: Record<string, number>;
+}
+
+export interface TuningAnalyzeResult {
+  ok?: boolean;
+  buckOperatingPoint?: BuckOperatingPoint | null;
+  continuous: BodeCurveResult | null;
+  discrete: BodeCurveResult | null;
+  discretePoles: ComplexPole[];
+  margins: {
+    continuous: StabilityMargins | null;
+    discrete: StabilityMargins | null;
+  };
+  multirate: MultirateResult | null;
+  algebraicLoop: AlgebraicLoopResult | null;
+  diagnostics: DiagnosticItem[];
+}
+
+export interface TrustStatusPayload {
+  trustGranted: boolean;
+  pinnedDigest: string | null;
+  readOnlyReason: string | null;
+}
+
+export type JobStatusValue =
+  | 'accepted'
+  | 'running'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'cancelled';
+
+export interface JobStatusPayload {
+  runId: string;
+  status: JobStatusValue;
+  S: number;
+  D: number;
+  timeS: number;
+  pausedAtCommit: number | null;
+  frozenRevision: number;
+  isComplete: boolean;
+  outDir: string | null;
+  diagnostics: DiagnosticItem[];
+}
+
+export interface PeerOpenedPayload {
+  targetPath: string;
+  targetKind: 'circuit' | 'control';
+}
+
+export interface PeerUnavailablePayload {
+  targetPath: string;
+  targetKind: 'circuit' | 'control';
+  reason: string;
+  targetSummary?: string;
+}
+
+export interface A3RenderedReport {
+  mode: string;
+  projectId?: string;
+  surfaceMode: 'scope' | 'circuit' | 'control';
+  panels: string[];
+  instanceCount?: number;
+  probeCount?: number;
+  trustGranted?: boolean;
+}
+
 export interface BridgeCallbacks {
   onFixtureLoaded: (dataset: WaveformDataset) => void;
   onFixtureError: (error: HostFixtureErrorPayload) => void;
@@ -140,6 +507,18 @@ export interface BridgeCallbacks {
     meta: ScopeEnvelopeBufferMeta,
     byteLength: number,
   ) => void;
+  // A3 Callbacks
+  onProjectLoaded?: (payload: ProjectLoadedPayload) => void;
+  onProjectSaved?: (payload: ProjectSavedPayload) => void;
+  onProjectTreeValidated?: (payload: ProjectTreeValidatedPayload) => void;
+  onExternalDiff?: (payload: ExternalDiffPayload) => void;
+  onCBlockHeaderGenerated?: (payload: CBlockHeaderGeneratedPayload) => void;
+  onCBlockHeaderDiff?: (payload: CBlockHeaderDiffPayload) => void;
+  onTuningResult?: (payload: TuningAnalyzeResult) => void;
+  onTrustStatus?: (payload: TrustStatusPayload) => void;
+  onJobStatus?: (payload: JobStatusPayload) => void;
+  onPeerOpened?: (payload: PeerOpenedPayload) => void;
+  onPeerUnavailable?: (payload: PeerUnavailablePayload) => void;
 }
 
 interface SharedBufferReceivedEvent extends Event {
@@ -188,6 +567,16 @@ function createMessageId(): string {
 
 export function isWebViewHostAvailable(): boolean {
   return typeof window !== 'undefined' && Boolean(window.chrome?.webview);
+}
+
+export function toCBlockHeaderSpec(spec: CBlockSpec): CBlockHeaderSpec {
+  return {
+    blockName: spec.blockName || 'custom_block',
+    params: (spec.params ?? []).map((f) => ({ id: f.id, dtype: f.dtype, width: f.width || 1 })),
+    inputs: (spec.inputs ?? []).map((f) => ({ id: f.id, dtype: f.dtype, width: f.width || 1 })),
+    outputs: (spec.outputs ?? []).map((f) => ({ id: f.id, dtype: f.dtype, width: f.width || 1 })),
+    state: (spec.state ?? []).map((f) => ({ id: f.id, dtype: f.dtype, width: f.width || 1 })),
+  };
 }
 
 function asSignalQuantity(val: unknown): SignalQuantity {
@@ -420,7 +809,7 @@ export class WorkbenchBridge {
   }
 
   public connect(mode: AppMode): void {
-    const webview = window.chrome?.webview;
+    const webview = typeof window !== 'undefined' ? window.chrome?.webview : undefined;
     if (webview && !this.listener) {
       this.listener = (event: MessageEvent) => {
         this.handleIncomingRaw(event.data);
@@ -437,7 +826,7 @@ export class WorkbenchBridge {
   }
 
   public disconnect(): void {
-    const webview = window.chrome?.webview;
+    const webview = typeof window !== 'undefined' ? window.chrome?.webview : undefined;
     if (webview && this.listener) {
       webview.removeEventListener('message', this.listener);
       this.listener = null;
@@ -450,7 +839,7 @@ export class WorkbenchBridge {
   }
 
   public releaseActiveSharedBuffer(): void {
-    const webview = window.chrome?.webview;
+    const webview = typeof window !== 'undefined' ? window.chrome?.webview : undefined;
     if (this.activeSharedBuffer && webview?.releaseBuffer) {
       try {
         webview.releaseBuffer(this.activeSharedBuffer);
@@ -468,10 +857,15 @@ export class WorkbenchBridge {
       type,
       payload,
     };
-    const webview = window.chrome?.webview;
+    const webview = typeof window !== 'undefined' ? window.chrome?.webview : undefined;
     if (webview) {
       webview.postMessage(envelope);
     }
+  }
+
+  /** Allows tests and synthetic harnesses to inject incoming host envelopes cleanly. */
+  public dispatchIncoming(rawData: unknown): void {
+    this.handleIncomingRaw(rawData);
   }
 
   public loadBuiltin(fixtureId: BuiltinFixtureId): void {
@@ -529,6 +923,27 @@ export class WorkbenchBridge {
     this.releaseActiveSharedBuffer();
     try {
       const parsed: unknown = JSON.parse(text);
+      if (
+        (fileName.endsWith('.ddec') || fileName.endsWith('.ddea')) &&
+        parsed &&
+        typeof parsed === 'object' &&
+        'projectId' in parsed &&
+        'kind' in parsed
+      ) {
+        const doc = parsed as SchematicDocument;
+        this.callbacks.onProjectLoaded?.({
+          sourcePath: fileName,
+          document: doc,
+          tree: null,
+          probeTree: null,
+          normalizedPlan: null,
+          trustGranted: false,
+          readOnly: true,
+          knownDigests: {},
+          diagnostics: [],
+        });
+        return;
+      }
       const dataset = normalizeDatasetPayload(parsed, fileName);
       this.currentDataset = dataset;
       this.callbacks.onFixtureLoaded(dataset);
@@ -548,6 +963,109 @@ export class WorkbenchBridge {
   public notifyScopeRendered(stats: ScopeRenderedReport): void {
     if (isWebViewHostAvailable()) {
       this.send('scope.rendered', stats);
+    }
+  }
+
+  // ---------- A3 Project / C-Block / Tuning / Trust / Job / Peer IPC ----------
+
+  public openProjectDialog(): void {
+    this.send('project.openDialog', {});
+  }
+
+  public openProjectPath(path: string): void {
+    this.send('project.openPath', { path });
+  }
+
+  public saveProject(params: {
+    path?: string | null;
+    document: SchematicDocument;
+    viewOnly?: boolean;
+  }): void {
+    this.send('project.save', {
+      ...(params.path ? { path: params.path } : {}),
+      document: params.document,
+      ...(params.viewOnly !== undefined ? { viewOnly: params.viewOnly } : {}),
+    });
+  }
+
+  public validateProjectTree(params: {
+    path?: string | null;
+    document: SchematicDocument;
+  }): void {
+    this.send('project.validateTree', {
+      ...(params.path ? { path: params.path } : {}),
+      document: params.document,
+    });
+  }
+
+  public checkExternalDiff(params?: {
+    path?: string | null;
+    document?: SchematicDocument;
+  }): void {
+    this.send('project.checkExternalDiff', {
+      ...(params?.path ? { path: params.path } : {}),
+      ...(params?.document ? { document: params.document } : {}),
+    });
+  }
+
+  public generateCBlockHeader(spec: CBlockHeaderSpec): void {
+    this.send('cblock.generateHeader', { spec });
+  }
+
+  public importCBlockHeader(portTable: CBlockHeaderSpec, headerText?: string): void {
+    this.send('cblock.importHeader', {
+      portTable,
+      ...(headerText !== undefined ? { headerText } : {}),
+    });
+  }
+
+  public analyzeTuning(request: HostTuningAnalyzeRequest): void {
+    this.send('tuning.analyze', { request });
+  }
+
+  public grantTrust(scope: 'native' = 'native'): void {
+    this.send('trust.grant', { scope });
+  }
+
+  public revokeTrust(): void {
+    this.send('trust.revoke', {});
+  }
+
+  public runJob(params: {
+    frozenDocument: SchematicDocument;
+    frozenRevision: number;
+    sourcePath?: string | null;
+    breakpoints?: number[];
+  }): void {
+    this.send('job.run', {
+      frozenDocument: params.frozenDocument,
+      frozenRevision: params.frozenRevision,
+      ...(params.sourcePath ? { sourcePath: params.sourcePath } : {}),
+      ...(params.breakpoints && params.breakpoints.length > 0
+        ? { breakpoints: params.breakpoints }
+        : {}),
+    });
+  }
+
+  public pauseJob(runId: string): void {
+    this.send('job.pause', { runId });
+  }
+
+  public resumeJob(runId: string): void {
+    this.send('job.resume', { runId });
+  }
+
+  public cancelJob(runId: string, force = false): void {
+    this.send('job.cancel', { runId, ...(force ? { force: true } : {}) });
+  }
+
+  public openPeerEditor(targetPath: string, targetKind: 'circuit' | 'control'): void {
+    this.send('editor.openPeer', { targetPath, targetKind });
+  }
+
+  public notifyA3Rendered(report: A3RenderedReport): void {
+    if (isWebViewHostAvailable()) {
+      this.send('a3.rendered', report);
     }
   }
 
@@ -873,6 +1391,55 @@ export class WorkbenchBridge {
       }
       case 'export.error': {
         this.callbacks.onExportError((envelope.payload ?? {}) as HostExportErrorPayload);
+        break;
+      }
+      // A3 Messages
+      case 'project.loaded': {
+        this.callbacks.onProjectLoaded?.((envelope.payload ?? {}) as ProjectLoadedPayload);
+        break;
+      }
+      case 'project.saved': {
+        this.callbacks.onProjectSaved?.((envelope.payload ?? {}) as ProjectSavedPayload);
+        break;
+      }
+      case 'project.treeValidated': {
+        this.callbacks.onProjectTreeValidated?.(
+          (envelope.payload ?? {}) as ProjectTreeValidatedPayload,
+        );
+        break;
+      }
+      case 'project.externalDiff': {
+        this.callbacks.onExternalDiff?.((envelope.payload ?? {}) as ExternalDiffPayload);
+        break;
+      }
+      case 'cblock.headerGenerated': {
+        this.callbacks.onCBlockHeaderGenerated?.(
+          (envelope.payload ?? {}) as CBlockHeaderGeneratedPayload,
+        );
+        break;
+      }
+      case 'cblock.headerDiff': {
+        this.callbacks.onCBlockHeaderDiff?.((envelope.payload ?? {}) as CBlockHeaderDiffPayload);
+        break;
+      }
+      case 'tuning.result': {
+        this.callbacks.onTuningResult?.((envelope.payload ?? {}) as TuningAnalyzeResult);
+        break;
+      }
+      case 'trust.status': {
+        this.callbacks.onTrustStatus?.((envelope.payload ?? {}) as TrustStatusPayload);
+        break;
+      }
+      case 'job.status': {
+        this.callbacks.onJobStatus?.((envelope.payload ?? {}) as JobStatusPayload);
+        break;
+      }
+      case 'editor.peerOpened': {
+        this.callbacks.onPeerOpened?.((envelope.payload ?? {}) as PeerOpenedPayload);
+        break;
+      }
+      case 'editor.peerUnavailable': {
+        this.callbacks.onPeerUnavailable?.((envelope.payload ?? {}) as PeerUnavailablePayload);
         break;
       }
       default:

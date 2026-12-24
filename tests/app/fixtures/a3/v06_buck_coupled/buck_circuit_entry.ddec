@@ -1,0 +1,12 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "buck-circuit-entry",
+  "kind": "circuit",
+  "ports": [],
+  "experimentRoot": {
+    "targetProjectId": "buck-coupled",
+    "relativePath": "buck_coupled.ddec",
+    "interfaceVersion": "1.0"
+  }
+}

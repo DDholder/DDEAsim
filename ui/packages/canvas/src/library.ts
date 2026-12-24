@@ -1,0 +1,641 @@
+import type {
+  ComponentDecl,
+  InstanceDecl,
+  PortDecl,
+  PortDirection,
+  PortDtype,
+  PortKind,
+  PortSide,
+  ResolvedPortInstance,
+  SchematicDocument,
+} from './types.js';
+
+export interface ComponentPortTemplate {
+  portId: string;
+  name: string;
+  direction: PortDirection;
+  kind: PortKind;
+  dtype: PortDtype;
+  width: number;
+  unit: string;
+  side: PortSide;
+  /** Fraction [0..1] along the side edge */
+  offsetRatio?: number;
+  directFeedthrough?: boolean;
+}
+
+export interface ComponentTypeDescriptor {
+  type: string;
+  domain: 'circuit' | 'control' | 'bridge';
+  width: number;
+  height: number;
+  ports: ComponentPortTemplate[];
+  isIdealVoltageSource?: boolean;
+  isGround?: boolean;
+  isControlledSource?: boolean;
+  isMeasurementProbe?: boolean;
+  breaksAlgebraicLoop?: boolean;
+  isIsr?: boolean;
+  isNonlinear?: boolean;
+}
+
+const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
+  Voltage: {
+    type: 'Voltage',
+    domain: 'circuit',
+    width: 80,
+    height: 70,
+    isIdealVoltageSource: true,
+    ports: [
+      { portId: 'p', name: '+', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'top' },
+      { portId: 'n', name: '-', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'bottom' },
+    ],
+  },
+  Current: {
+    type: 'Current',
+    domain: 'circuit',
+    width: 80,
+    height: 70,
+    ports: [
+      { portId: 'p', name: '+', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'A', side: 'top' },
+      { portId: 'n', name: '-', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'A', side: 'bottom' },
+    ],
+  },
+  R: {
+    type: 'R',
+    domain: 'circuit',
+    width: 88,
+    height: 52,
+    ports: [
+      { portId: 'p', name: '1', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
+      { portId: 'n', name: '2', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
+    ],
+  },
+  L: {
+    type: 'L',
+    domain: 'circuit',
+    width: 88,
+    height: 52,
+    ports: [
+      { portId: 'p', name: '1', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
+      { portId: 'n', name: '2', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
+    ],
+  },
+  C: {
+    type: 'C',
+    domain: 'circuit',
+    width: 80,
+    height: 68,
+    ports: [
+      { portId: 'p', name: '+', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'top' },
+      { portId: 'n', name: '-', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'bottom' },
+    ],
+  },
+  Diode: {
+    type: 'Diode',
+    domain: 'circuit',
+    width: 80,
+    height: 56,
+    isNonlinear: true,
+    ports: [
+      { portId: 'p', name: 'A', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
+      { portId: 'n', name: 'K', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
+    ],
+  },
+  Switch: {
+    type: 'Switch',
+    domain: 'circuit',
+    width: 96,
+    height: 68,
+    isNonlinear: true,
+    ports: [
+      { portId: 'p', name: 'D', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
+      { portId: 'n', name: 'S', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
+      { portId: 'drive', name: 'Gate', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'bottom' },
+    ],
+  },
+  Ground: {
+    type: 'Ground',
+    domain: 'circuit',
+    width: 56,
+    height: 48,
+    isGround: true,
+    ports: [
+      { portId: 'gnd', name: '0', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'top' },
+    ],
+  },
+  ControlledSource: {
+    type: 'ControlledSource',
+    domain: 'bridge',
+    width: 108,
+    height: 76,
+    isControlledSource: true,
+    ports: [
+      { portId: 'ctrl', name: 'Ctrl', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'p', name: '+', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'top' },
+      { portId: 'n', name: '-', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'bottom' },
+    ],
+  },
+  VCVS: {
+    type: 'VCVS',
+    domain: 'bridge',
+    width: 108,
+    height: 76,
+    isControlledSource: true,
+    isIdealVoltageSource: true,
+    ports: [
+      { portId: 'ctrl', name: 'Vctrl', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: 'V', side: 'left' },
+      { portId: 'p', name: '+', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'top' },
+      { portId: 'n', name: '-', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'bottom' },
+    ],
+  },
+  VCCS: {
+    type: 'VCCS',
+    domain: 'bridge',
+    width: 108,
+    height: 76,
+    isControlledSource: true,
+    ports: [
+      { portId: 'ctrl', name: 'Ictrl', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: 'A', side: 'left' },
+      { portId: 'p', name: '+', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'top' },
+      { portId: 'n', name: '-', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'bottom' },
+    ],
+  },
+  MeasurementProbe: {
+    type: 'MeasurementProbe',
+    domain: 'bridge',
+    width: 108,
+    height: 68,
+    isMeasurementProbe: true,
+    ports: [
+      { portId: 'p', name: '+', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left', offsetRatio: 0.33 },
+      { portId: 'n', name: '-', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left', offsetRatio: 0.67 },
+      { portId: 'out', name: 'Meas', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: 'V', side: 'right', directFeedthrough: true },
+    ],
+  },
+};
+
+const CONTROL_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
+  PI: {
+    type: 'PI',
+    domain: 'control',
+    width: 120,
+    height: 68,
+    ports: [
+      { portId: 'in', name: 'In', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: 'V', side: 'left' },
+      { portId: 'out', name: 'Out', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+    ],
+  },
+  PID: {
+    type: 'PID',
+    domain: 'control',
+    width: 120,
+    height: 68,
+    ports: [
+      { portId: 'in', name: 'In', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: 'Out', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+    ],
+  },
+  Gain: {
+    type: 'Gain',
+    domain: 'control',
+    width: 96,
+    height: 58,
+    ports: [
+      { portId: 'in', name: 'u', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: 'y', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+    ],
+  },
+  Sum: {
+    type: 'Sum',
+    domain: 'control',
+    width: 72,
+    height: 72,
+    ports: [
+      { portId: 'in1', name: '+1', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left', offsetRatio: 0.32 },
+      { portId: 'in2', name: '+2', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left', offsetRatio: 0.68 },
+      { portId: 'out', name: 'sum', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+    ],
+  },
+  TransferFn: {
+    type: 'TransferFn',
+    domain: 'control',
+    width: 128,
+    height: 68,
+    ports: [
+      { portId: 'in', name: 'u', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: 'y', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: false },
+    ],
+  },
+  StateSpace: {
+    type: 'StateSpace',
+    domain: 'control',
+    width: 128,
+    height: 72,
+    ports: [
+      { portId: 'in', name: 'u', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: 'y', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: false },
+    ],
+  },
+  BuckAveragePlant: {
+    type: 'BuckAveragePlant',
+    domain: 'control',
+    width: 144,
+    height: 76,
+    breaksAlgebraicLoop: true,
+    ports: [
+      { portId: 'duty', name: 'd', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'vout', name: 'Vout', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: 'V', side: 'right', directFeedthrough: false },
+    ],
+  },
+  UnitDelay: {
+    type: 'UnitDelay',
+    domain: 'control',
+    width: 96,
+    height: 60,
+    breaksAlgebraicLoop: true,
+    ports: [
+      { portId: 'in', name: 'u', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: 'z⁻¹', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: false },
+    ],
+  },
+  Hold: {
+    type: 'Hold',
+    domain: 'control',
+    width: 104,
+    height: 62,
+    breaksAlgebraicLoop: true,
+    ports: [
+      { portId: 'in', name: 'u', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: 'ZOH', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: false },
+    ],
+  },
+  ZOH: {
+    type: 'ZOH',
+    domain: 'control',
+    width: 104,
+    height: 62,
+    breaksAlgebraicLoop: true,
+    ports: [
+      { portId: 'in', name: 'u', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: 'ZOH', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: false },
+    ],
+  },
+  CBlock: {
+    type: 'CBlock',
+    domain: 'control',
+    width: 148,
+    height: 84,
+    ports: [
+      { portId: 'in', name: 'u', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: 'y', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+    ],
+  },
+  ISR: {
+    type: 'ISR',
+    domain: 'control',
+    width: 120,
+    height: 70,
+    isIsr: true,
+    ports: [
+      { portId: 'trig', name: 'IRQ', direction: 'input', kind: 'trigger', dtype: 'uint8_t', width: 1, unit: '1', side: 'top' },
+      { portId: 'in', name: 'u', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: 'y', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+    ],
+  },
+  PWM: {
+    type: 'PWM',
+    domain: 'control',
+    width: 112,
+    height: 66,
+    ports: [
+      { portId: 'duty', name: 'duty', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'gate', name: 'gate', direction: 'output', kind: 'trigger', dtype: 'uint8_t', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+    ],
+  },
+  ADC: {
+    type: 'ADC',
+    domain: 'control',
+    width: 112,
+    height: 66,
+    breaksAlgebraicLoop: true,
+    ports: [
+      { portId: 'in', name: 'vin', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: 'V', side: 'left' },
+      { portId: 'out', name: 'raw', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: 'V', side: 'right', directFeedthrough: false },
+    ],
+  },
+  ClockSource: {
+    type: 'ClockSource',
+    domain: 'control',
+    width: 112,
+    height: 56,
+    breaksAlgebraicLoop: true,
+    ports: [
+      { portId: 'trig', name: 'CLK', direction: 'output', kind: 'trigger', dtype: 'uint8_t', width: 1, unit: '1', side: 'right', directFeedthrough: false },
+    ],
+  },
+  Saturation: {
+    type: 'Saturation',
+    domain: 'control',
+    width: 96,
+    height: 58,
+    isNonlinear: true,
+    ports: [
+      { portId: 'in', name: 'u', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: 'y', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+    ],
+  },
+  Comparator: {
+    type: 'Comparator',
+    domain: 'control',
+    width: 96,
+    height: 64,
+    isNonlinear: true,
+    ports: [
+      { portId: 'in1', name: '+', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left', offsetRatio: 0.32 },
+      { portId: 'in2', name: '-', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left', offsetRatio: 0.68 },
+      { portId: 'out', name: 'cmp', direction: 'output', kind: 'trigger', dtype: 'uint8_t', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+    ],
+  },
+};
+
+export function getComponentTypeDescriptor(type: string): ComponentTypeDescriptor | undefined {
+  return CIRCUIT_DESCRIPTORS[type] ?? CONTROL_DESCRIPTORS[type];
+}
+
+export function isIdealVoltageSourceType(type: string): boolean {
+  const desc = getComponentTypeDescriptor(type);
+  if (desc?.isIdealVoltageSource) return true;
+  const upper = type.toUpperCase();
+  return upper === 'VOLTAGE' || upper === 'VSOURCE' || upper === 'VCVS' || upper === 'CCVS';
+}
+
+export function isControlledSourceComponent(comp: ComponentDecl): boolean {
+  const desc = getComponentTypeDescriptor(comp.type);
+  if (desc?.isControlledSource) return true;
+  const t = comp.type.toLowerCase();
+  return t === 'controlledsource' || t === 'vcvs' || t === 'vccs' || t === 'ccvs' || t === 'cccs';
+}
+
+export function isMeasurementProbeComponent(comp: ComponentDecl): boolean {
+  const desc = getComponentTypeDescriptor(comp.type);
+  if (desc?.isMeasurementProbe) return true;
+  const t = comp.type.toLowerCase();
+  return t === 'measurementprobe' || t === 'voltageprobe' || t === 'currentprobe';
+}
+
+export function isGroundComponent(comp: ComponentDecl): boolean {
+  return comp.type.toLowerCase() === 'ground' || comp.type.toLowerCase() === 'gnd';
+}
+
+export function isUnitDelayLike(comp: ComponentDecl): boolean {
+  const t = comp.type.toLowerCase();
+  if (t === 'unitdelay' || t === 'unit_delay' || t === 'zoh' || t === 'hold' || t === 'clocksource' || t === 'adc' || t === 'buckaverageplant') {
+    return true;
+  }
+  if (t === 'transferfn' || t === 'transfer_fn') {
+    const num = Array.isArray(comp.num) ? comp.num : null;
+    const den = Array.isArray(comp.den) ? comp.den : null;
+    if (num && den) {
+      return num.length < den.length;
+    }
+    return true;
+  }
+  if (t === 'statespace' || t === 'state_space') {
+    const d = typeof comp.d === 'number' ? comp.d : typeof comp.D === 'number' ? comp.D : 0;
+    return d === 0;
+  }
+  return false;
+}
+
+export function getComponentSize(comp: ComponentDecl): { width: number; height: number } {
+  const desc = getComponentTypeDescriptor(comp.type);
+  const baseW = desc?.width ?? 116;
+  const baseH = desc?.height ?? 64;
+  const portCount = resolveComponentPorts(comp).length;
+  const extraH = portCount > 4 ? (portCount - 4) * 14 : 0;
+  return { width: baseW, height: baseH + extraH };
+}
+
+export function getInstanceSize(inst: InstanceDecl): { width: number; height: number } {
+  const ports = inst.ports ?? [];
+  const leftCount = ports.filter((p) => p.direction === 'input').length;
+  const rightCount = ports.filter((p) => p.direction !== 'input').length;
+  const rows = Math.max(2, leftCount, rightCount);
+  return {
+    width: 168,
+    height: Math.max(84, 34 + rows * 22),
+  };
+}
+
+export function getProjectPortSize(): { width: number; height: number } {
+  return { width: 92, height: 32 };
+}
+
+export function resolveComponentPorts(
+  comp: ComponentDecl,
+  defaultClockId = 'sample',
+): ResolvedPortInstance[] {
+  const compClock = typeof comp.clockId === 'string' && comp.clockId ? comp.clockId : defaultClockId;
+
+  // 1. Explicit CBlock specification
+  if (comp.type === 'CBlock' && comp.cblock) {
+    const inputs = (comp.cblock.inputs ?? []).map((entry): PortDecl => ({
+      portId: entry.id,
+      name: entry.id,
+      direction: 'input',
+      kind: 'signal',
+      dtype: entry.dtype,
+      width: entry.width,
+      unit: entry.unit ?? '1',
+      clockId: entry.clockId ?? compClock,
+    }));
+    const outputs = (comp.cblock.outputs ?? []).map((entry): PortDecl => ({
+      portId: entry.id,
+      name: entry.id,
+      direction: 'output',
+      kind: 'signal',
+      dtype: entry.dtype,
+      width: entry.width,
+      unit: entry.unit ?? '1',
+      clockId: entry.clockId ?? compClock,
+      directInputs: entry.directInputs ?? inputs.map((i) => i.portId),
+    }));
+    return layoutPortList('component', comp.id, [...inputs, ...outputs], getComponentBaseSize(comp));
+  }
+
+  // 2. Explicit ports[] on the component
+  if (Array.isArray(comp.ports) && comp.ports.length > 0) {
+    return layoutPortList('component', comp.id, comp.ports, getComponentBaseSize(comp));
+  }
+
+  // 3. Built-in descriptor templates
+  const desc = getComponentTypeDescriptor(comp.type);
+  if (desc) {
+    const size = { width: desc.width, height: desc.height };
+    const inputIds = desc.ports.filter((p) => p.direction === 'input').map((p) => p.portId);
+    const hasExplicitDirect = Array.isArray(comp.directInputs);
+
+    return desc.ports.map((tpl) => {
+      const portClock = tpl.kind === 'physical' ? 'continuous' : compClock;
+      const directInputs =
+        tpl.direction === 'output'
+          ? hasExplicitDirect
+            ? [...(comp.directInputs as string[])]
+            : tpl.directFeedthrough && !isUnitDelayLike(comp)
+              ? [...inputIds]
+              : []
+          : undefined;
+      const port: PortDecl = {
+        portId: tpl.portId,
+        name: tpl.name,
+        direction: tpl.direction,
+        kind: tpl.kind,
+        dtype: tpl.dtype,
+        width: tpl.width,
+        unit: tpl.unit,
+        clockId: portClock,
+        ...(directInputs !== undefined ? { directInputs } : {}),
+      };
+      return {
+        ownerKind: 'component',
+        ownerId: comp.id,
+        port,
+        side: tpl.side,
+        localOffset: computeSideOffset(size.width, size.height, tpl.side, tpl.offsetRatio ?? 0.5),
+      };
+    });
+  }
+
+  // 4. Fallback generic block
+  const fallbackPorts: PortDecl[] = [
+    {
+      portId: 'in',
+      name: 'in',
+      direction: 'input',
+      kind: 'signal',
+      dtype: 'double',
+      width: 1,
+      unit: '1',
+      clockId: compClock,
+    },
+    {
+      portId: 'out',
+      name: 'out',
+      direction: 'output',
+      kind: 'signal',
+      dtype: 'double',
+      width: 1,
+      unit: '1',
+      clockId: compClock,
+      directInputs: Array.isArray(comp.directInputs) ? [...comp.directInputs] : ['in'],
+    },
+  ];
+  return layoutPortList('component', comp.id, fallbackPorts, { width: 116, height: 64 });
+}
+
+function getComponentBaseSize(comp: ComponentDecl): { width: number; height: number } {
+  const desc = getComponentTypeDescriptor(comp.type);
+  return { width: desc?.width ?? 124, height: desc?.height ?? 68 };
+}
+
+export function resolveInstancePorts(inst: InstanceDecl): ResolvedPortInstance[] {
+  const ports = inst.ports ?? [];
+  const size = getInstanceSize(inst);
+  return layoutPortList('instance', inst.instanceId, ports, size);
+}
+
+export function resolveProjectPort(port: PortDecl): ResolvedPortInstance {
+  const size = getProjectPortSize();
+  const side: PortSide = port.direction === 'input' ? 'right' : 'left';
+  return {
+    ownerKind: 'projectPort',
+    ownerId: 'self',
+    port,
+    side,
+    localOffset: computeSideOffset(size.width, size.height, side, 0.5),
+  };
+}
+
+export function resolveAllPortsInDocument(doc: SchematicDocument): ResolvedPortInstance[] {
+  const defaultClockId =
+    doc.clocks && doc.clocks.length > 0 ? doc.clocks[0].clockId : 'sample';
+  const result: ResolvedPortInstance[] = [];
+  for (const p of doc.ports ?? []) {
+    result.push(resolveProjectPort(p));
+  }
+  for (const c of doc.components ?? []) {
+    result.push(...resolveComponentPorts(c, defaultClockId));
+  }
+  for (const inst of doc.instances ?? []) {
+    result.push(...resolveInstancePorts(inst));
+  }
+  return result;
+}
+
+function layoutPortList(
+  ownerKind: 'component' | 'instance',
+  ownerId: string,
+  ports: readonly PortDecl[],
+  size: { width: number; height: number },
+): ResolvedPortInstance[] {
+  const leftPorts = ports.filter((p) => p.direction === 'input');
+  const rightPorts = ports.filter((p) => p.direction === 'output');
+  const topBottomPorts = ports.filter((p) => p.direction === 'inout');
+
+  const resolved: ResolvedPortInstance[] = [];
+  leftPorts.forEach((port, idx) => {
+    const ratio = (idx + 1) / (leftPorts.length + 1);
+    resolved.push({
+      ownerKind,
+      ownerId,
+      port,
+      side: 'left',
+      localOffset: computeSideOffset(size.width, size.height, 'left', ratio),
+    });
+  });
+  rightPorts.forEach((port, idx) => {
+    const ratio = (idx + 1) / (rightPorts.length + 1);
+    resolved.push({
+      ownerKind,
+      ownerId,
+      port,
+      side: 'right',
+      localOffset: computeSideOffset(size.width, size.height, 'right', ratio),
+    });
+  });
+  topBottomPorts.forEach((port, idx) => {
+    const side: PortSide = idx % 2 === 0 ? 'top' : 'bottom';
+    const ratio =
+      Math.floor(idx / 2 + 1) / (Math.ceil((topBottomPorts.length + (idx % 2 === 0 ? 1 : 0)) / 2) + 1);
+    resolved.push({
+      ownerKind,
+      ownerId,
+      port,
+      side,
+      localOffset: computeSideOffset(size.width, size.height, side, ratio),
+    });
+  });
+  return resolved;
+}
+
+function computeSideOffset(
+  width: number,
+  height: number,
+  side: PortSide,
+  ratio: number,
+): { x: number; y: number } {
+  const hw = width / 2;
+  const hh = height / 2;
+  const t = Math.max(0.1, Math.min(0.9, ratio));
+  switch (side) {
+    case 'left':
+      return { x: -hw, y: -hh + t * height };
+    case 'right':
+      return { x: hw, y: -hh + t * height };
+    case 'top':
+      return { x: -hw + t * width, y: -hh };
+    case 'bottom':
+      return { x: -hw + t * width, y: hh };
+  }
+}

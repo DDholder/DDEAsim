@@ -11,7 +11,10 @@ pub struct Launch {
     pub fixture: Option<PathBuf>,
     pub run: Option<PathBuf>,
     pub shm: Option<String>,
+    pub project: Option<PathBuf>,
     pub mode: String,
+    pub mode_explicit: bool,
+    pub peer_unavailable: bool,
     pub ui: Option<PathBuf>,
     pub url: String,
     pub profile: PathBuf,
@@ -27,7 +30,10 @@ impl Launch {
             fixture: None,
             run: None,
             shm: None,
+            project: None,
             mode: "circuit".into(),
+            mode_explicit: false,
+            peer_unavailable: false,
             ui: None,
             url: String::new(),
             profile: PathBuf::new(),
@@ -46,12 +52,15 @@ impl Launch {
                 "--fixture" => config.fixture = Some(value()?.into()),
                 "--run-dir" => config.run = Some(value()?.into()),
                 "--shm" => config.shm = Some(value()?),
+                "--project" => config.project = Some(value()?.into()),
                 "--mode" => {
                     config.mode = value()?;
+                    config.mode_explicit = true;
                     if !matches!(config.mode.as_str(), "circuit" | "control") {
                         bail!("Expected --mode circuit or control")
                     }
                 }
+                "--peer-unavailable" => config.peer_unavailable = true,
                 "--ui-dir" => config.ui = Some(absolute(value()?)?),
                 "--dev-url" => config.url = value()?,
                 "--user-data-dir" => config.profile = absolute(value()?)?,
@@ -70,6 +79,21 @@ impl Launch {
     }
 
     pub fn resolve(&mut self) -> Result<()> {
+        if let Some(project) = &mut self.project {
+            *project = absolute(&*project)?;
+            if !self.mode_explicit {
+                let ext = project
+                    .extension()
+                    .and_then(|s| s.to_str())
+                    .unwrap_or_default()
+                    .to_ascii_lowercase();
+                if ext == "ddea" {
+                    self.mode = "control".into();
+                } else if ext == "ddec" {
+                    self.mode = "circuit".into();
+                }
+            }
+        }
         if self.profile.as_os_str().is_empty() {
             self.profile = if self.smoke {
                 let temp = tempfile::Builder::new().prefix("ddea_smoke_").tempdir()?;
@@ -225,7 +249,9 @@ impl Report {
         };
         let mut data = self.details.clone();
         let metadata = json!({"ok":self.code==0,"exitCode":self.code,"timedOut":self.code==5,"stage":self.stage,
-            "scopeRendered":self.code==0 && self.stage=="scope.rendered","message":self.message,
+            "scopeRendered":self.code==0 && self.stage=="scope.rendered",
+            "a3Rendered":self.code==0 && self.stage=="a3.rendered",
+            "message":self.message,
             "mode":config.mode,"uiDir":config.ui.as_deref().unwrap_or(Path::new("")),"userDataDir":config.profile,
             "elapsedMs":self.start.elapsed().as_millis(),"sharedBufferPosted":self.buffer_bytes>0,"sharedBufferBytes":self.buffer_bytes});
         data.as_object_mut()
@@ -237,8 +263,14 @@ impl Report {
         if let Some(p) = &config.run {
             data["runDir"] = json!(p);
         }
+        if let Some(p) = &config.project {
+            data["projectPath"] = json!(p);
+        }
         if let Some(name) = &config.shm {
             data["shmName"] = json!(name);
+        }
+        if config.peer_unavailable {
+            data["peerUnavailable"] = json!(true);
         }
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
@@ -303,6 +335,30 @@ mod tests {
         assert!(temp.is_dir());
         drop(cfg);
         assert!(!temp.exists());
+        Ok(())
+    }
+    #[test]
+    fn project_flag_infers_mode_and_peer_unavailable() -> Result<()> {
+        assert!(parse("--project").is_err());
+
+        let mut ddea = parse(
+            "--dev-url http://127.0.0.1:5173/ --smoke --project ctrl.ddea --peer-unavailable",
+        )?;
+        ddea.resolve()?;
+        assert_eq!(ddea.mode, "control");
+        assert!(ddea.peer_unavailable);
+        assert!(ddea.url.contains("mode=control"));
+
+        let mut ddec = parse("--dev-url http://127.0.0.1:5173/ --smoke --project buck.ddec")?;
+        ddec.resolve()?;
+        assert_eq!(ddec.mode, "circuit");
+        assert!(!ddec.peer_unavailable);
+        assert!(!ddec.url.contains("mode=control"));
+
+        let mut explicit =
+            parse("--dev-url http://127.0.0.1:5173/ --smoke --project ctrl.ddea --mode circuit")?;
+        explicit.resolve()?;
+        assert_eq!(explicit.mode, "circuit");
         Ok(())
     }
 }

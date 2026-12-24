@@ -113,8 +113,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "ddea-app",
+ "ddea-project",
+ "ddea-record",
+ "ddea-runtime",
+ "serde",
  "serde_json",
  "tempfile",
+ "uuid",
  "webview2-com",
  "windows",
 ]

@@ -8,12 +8,17 @@ name = "desktop_host"
 path = "src/main.rs"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [target.'cfg(windows)'.dependencies]
 ddea-app = { path = "../app" }
+ddea-project = { path = "../project" }
+ddea-record = { path = "../record" }
+ddea-runtime = { path = "../runtime" }
 anyhow = "1"
 tempfile = "3"
+uuid = { version = "1", features = ["v4"] }
 webview2-com = "0.39.1"
 windows = { version = "0.62", features = [
     "Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_LibraryLoader",
