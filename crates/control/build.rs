@@ -22,7 +22,7 @@ fn main() {
             "37eeb4859a9b80cb9b95a62013bfb951cdae9e26fcff3e5cce20ff2cc22c5bbe",
         ),
     ] {
-        let source = format!("../../libs/g1/control/{name}");
+        let source = format!("firmware/{name}");
         println!("cargo:rerun-if-changed={source}");
         source_time = source_time.max(fs::metadata(&source).unwrap().modified().unwrap());
         let text = fs::read_to_string(source).unwrap().replace("\r\n", "\n");

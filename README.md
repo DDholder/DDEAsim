@@ -2,7 +2,7 @@
 
 从电路或控制入口打开同一组合 Buck，在桌面完成 L0 整定并将 PI 参数应用到 L1 开关闭环；也可以运行变频半桥 LLC 扫描，在示波器查看实际装载的门极和开通前电压。见 [G2 示例与验收范围](docs/G2.md)及[合并历史](docs/G2-prep.md)。LLC 使用合成模型，不是样机校准结果。
 
-原生实现使用 Rust 2024 和 Cargo，不需要先构建或安装 C++ 版。`ui/` 使用 React / TypeScript 和 WebView2 协议。C 仍是固件边界；构建脚本只编译仓库内锁定的 G1 固件，不从工程读取可执行路径。
+原生实现使用 Rust 2024 和 Cargo。`ui/` 使用 React / TypeScript 和 WebView2 协议。C 仍是固件边界；[构建脚本](crates/control/build.rs)只编译仓库内锁定的 [G1 固件](crates/control/firmware)，不从工程读取可执行路径。
 
 ## 首次构建
 
@@ -63,7 +63,7 @@ python -B tools/verify_g2.py
 
 需要单独导出控制前联调门极和采样向量时，设置 `DDEA_G1_TRACE_DIR` 为尚不存在的绝对目录，再运行 `cargo test -p ddea-g1 --release --test ideal hardware_feedback_rejection_and_uncached_gate_only_replay`。此夹具使用理想开关，不能替代正式的五模式验收。
 
-已有 C++ 版时，可额外做五模式跨实现验证（路径按实际构建目录调整）：
+主线不再包含旧 C++ 实现。需要五模式跨实现验证时，使用独立的 [G1 历史工作树](docs/G1.md)（`4a5e647`）构建旧版，再回到主线执行（路径按实际构建目录调整）：
 
 ```powershell
 python -B tools/verify_rust.py --cpp-cli ../DDEAsim-g1/build/verify/libs/platform/ddea.exe
@@ -90,7 +90,7 @@ cargo test --release --locked -p ddea-record --test interop -- --include-ignored
 - 与 `4a5e647` 的 Windows Release 版对照，五组各 200001 点的电压、电流最大差值及所有提交帧占空比最大差值均为 0。330 个数据文件逐字节一致，双向重放成功。此结果只适用于所测工况与构建，不承诺跨架构的浮点位级一致或诊断文案逐字相同。
 - 复用原版独立分段解析参考、缩小步长、拒步、缓存开关、队列背压和故障恢复检查。WebView2 完整记录渲染 7 通道、608007 个原始样本；删除第二块索引后只显示截至 `D=64` 的前缀，拒绝重放。命名共享内存另用独立生产者测试，不代表桌面实时接管求解器。
 
-性能对照见 [G1 C++ 与 Rust 实测](docs/G1-performance.md)，包含求解、完整仿真、峰值提交内存、构建及[复跑方法](tools/perf/README.md)。
+性能对照见 [G1 C++ 与 Rust 实测](docs/G1-performance.md)，包含求解、完整仿真、峰值提交内存、构建及[历史基准复跑方法](docs/G1-benchmark.md)。
 
 ## 模块边界
 
@@ -108,4 +108,4 @@ cargo test --release --locked -p ddea-record --test interop -- --include-ignored
 
 Web 工作区：[画布与连线](ui/packages/canvas) · [示波器](ui/packages/scope) · [双编辑器工作台](ui/packages/workbench)。
 
-旧 C++ / CMake 源码保留用于对照，不作为 Cargo 的求解后端。原 [G1 说明](docs/G1.md) 中的 CMake 命令和结果属于旧版。固定 Buck 工况、验收阈值和[产品范围](docs/README.md)不因语言迁移而改变；本阶段不提供任意 DLL 沙箱或生产安装包。
+固定 Buck 工况、验收阈值和[产品范围](docs/README.md)不因语言迁移而改变；本阶段不提供任意 DLL 沙箱或生产安装包。

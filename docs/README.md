@@ -1,6 +1,6 @@
 # DDEAsim · 电力电子与数字控制联合仿真
 
-当前分支：[Rust 工作区构建与回归](../README.md) · [G2 桌面联调、示例与验收](G2.md) · [G2 合并历史](G2-prep.md)。原 [C++ G1 基线](G1.md) 保留供对照。
+当前分支：[Rust 工作区构建与回归](../README.md) · [G2 桌面联调、示例与验收](G2.md) · [G2 合并历史](G2-prep.md)。[C++ G1 基线](G1.md)仅在历史提交 `4a5e647` 中复现。
 
 **G1 性能**　[实测报告](G1-performance.md) · [问题与优化待办](G1-optimization-todo.md)
 
@@ -36,4 +36,4 @@ DDEACircuit 用于设计功率电路，DDEAControl 用于设计和验证控制�
 
 **桌面应用**　[功能结构](figures/app-structure.svg) · [模块与接口](figures/app-modules.svg) · [交互闭环](figures/app-runtime.svg) · [双端与对照](figures/app-workbench.svg) · [子任务依赖](figures/app-plan.svg) · [分工与排期](04_实施计划.md#桌面应用子计划)
 
-**追踪规则**　产品需求用 R 编号，数值、控制、平台、应用子需求分别用 K、CA、RT、AP 编号，实施用工作包编号，集成用 G 编号，验收用 V 编号。产品范围以 01 为准，接口与执行语义分别由 02、03 定义，工期只在 04 维护，判定阈值只在 05 维护。文档描述产品目标，当前可独立执行的数值基准见 [TR-BDF2 算例](review/trbdf2_check.cpp)。
+**追踪规则**　产品需求用 R 编号，数值、控制、平台、应用子需求分别用 K、CA、RT、AP 编号，实施用工作包编号，集成用 G 编号，验收用 V 编号。产品范围以 01 为准，接口与执行语义分别由 02、03 定义，工期只在 04 维护，判定阈值只在 05 维护。文档描述产品目标，当前可独立执行的数值基准见 [TR-BDF2 算例](../crates/kernel/tests/trbdf2_reference.rs)。

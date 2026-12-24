@@ -1,8 +1,10 @@
-# G1 同机对照基准
+# G1 同机对照基准（历史复现）
 
-比较当前工作树中的 C++ 与 Rust **产品实现**，不是语言跑分。使用 Windows x64、CPython 3.10+、VS 2022 x64 Developer PowerShell、CMake、Ninja 和稳定版 Rust。先确认原生依赖已在本地：Cargo 能离线构建；指定的 CMake 缓存中 `FETCHCONTENT_SOURCE_DIR_EIGEN`、`FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON`、`FETCHCONTENT_SOURCE_DIR_WEBVIEW2` 三项均指向解压目录。缓存只用来定位依赖，不复制目标文件。
+本基准比较 G1 的 C++ 与 Rust **产品实现**，不是语言跑分。两版源码、探针与脚本一起冻结在 `2470dae`。主线不再包含这套双版本工具。如只需比较主线与旧版的仿真结果，使用[跨版验证](../README.md#验证)。
 
-在 Rust 工作树根目录执行，等待前一条完成再运行下一条。示例路径需换成实际输出，脚本会自动新建目录；不要在同一次测试期间并行编译、跑验收或运行其他高负载任务。
+使用 Windows x64、CPython 3.10+、VS 2022 x64 Developer PowerShell、CMake、Ninja 和稳定版 Rust。先确认 Cargo 能离线构建；[原版构建](G1.md)的 CMake 缓存中 `FETCHCONTENT_SOURCE_DIR_EIGEN`、`FETCHCONTENT_SOURCE_DIR_NLOHMANN_JSON`、`FETCHCONTENT_SOURCE_DIR_WEBVIEW2` 三项须指向本机解压目录。缓存只用来定位依赖，不复制目标文件。
+
+在主线执行 `git worktree add --detach ../DDEAsim-g1-perf 2470dae`，或复用该提交的已有工作树。在该历史工作树根目录依次执行下列命令，示例路径需换成实际输出；不要在同一次测试期间并行编译、跑验收或运行其他高负载任务。
 
 ```powershell
 python -B tools/perf/build.py ../DDEAsim-g1/build/verify/CMakeCache.txt --jobs 6

@@ -1,4 +1,4 @@
-//! Independent scalar checks from docs/review/trbdf2_check.cpp. Do not call
+//! Independent scalar checks for the TR-BDF2 amplification factor. Do not call
 //! the integrator: a stale factor is intentionally used as the negative control.
 use std::f64::consts::{SQRT_2, TAU};
 
