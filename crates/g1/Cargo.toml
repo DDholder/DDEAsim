@@ -1,0 +1,26 @@
+[package]
+name = "ddea-g1"
+version = "0.1.0"
+edition = "2024"
+
+[features]
+default = ["variants"]
+variants = ["dep:ddea-app"]
+
+[[bin]]
+name = "g1_variants"
+path = "src/bin/g1_variants.rs"
+required-features = ["variants"]
+
+[dependencies]
+anyhow = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+ddea-app = { path = "../app", optional = true }
+ddea-control = { path = "../control" }
+ddea-kernel = { path = "../kernel" }
+ddea-project = { path = "../project" }
+ddea-record = { path = "../record" }
+
+[dev-dependencies]
+tempfile = "3"
+g1-fixture = { path = "tests/firmware" }

@@ -1,0 +1,397 @@
+//! Small dense systems. Use equilibrated partial pivoting for the integration
+//! matrix; complete pivoting for rectangular and rank-deficient constraints.
+use anyhow::{Result, ensure};
+use std::ops::{Index, IndexMut};
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Matrix {
+    pub(crate) nr: usize,
+    pub(crate) nc: usize,
+    data: Vec<f64>,
+}
+impl Matrix {
+    pub fn zeros(rows: usize, cols: usize) -> Self {
+        Self {
+            nr: rows,
+            nc: cols,
+            data: vec![0.; rows * cols],
+        }
+    }
+    pub fn shape(&self) -> (usize, usize) {
+        (self.nr, self.nc)
+    }
+    pub fn row(&self, i: usize) -> &[f64] {
+        &self.data[i * self.nc..(i + 1) * self.nc]
+    }
+    pub(crate) fn valid(&self) -> bool {
+        finite(&self.data)
+    }
+    pub(crate) fn norm(&self) -> f64 {
+        (0..self.nr)
+            .map(|i| self.row(i).iter().map(|x| x.abs()).sum())
+            .fold(0., f64::max)
+    }
+    pub(crate) fn mv(&self, x: &[f64]) -> Vec<f64> {
+        (0..self.nr).map(|i| dot(self.row(i), x)).collect()
+    }
+    pub(crate) fn mul(&self, b: &Matrix) -> Matrix {
+        let mut c = Matrix::zeros(self.nr, b.nc);
+        for i in 0..self.nr {
+            for j in 0..b.nc {
+                for k in 0..self.nc {
+                    c[(i, j)] += self[(i, k)] * b[(k, j)];
+                }
+            }
+        }
+        c
+    }
+    pub(crate) fn insert(&mut self, i: usize, j: usize, b: &Matrix) {
+        for r in 0..b.nr {
+            let k = (i + r) * self.nc + j;
+            self.data[k..k + b.nc].copy_from_slice(b.row(r));
+        }
+    }
+    pub(crate) fn add_scaled(&self, b: &Matrix, s: f64) -> Self {
+        let mut m = self.clone();
+        for (a, v) in m.data.iter_mut().zip(&b.data) {
+            *a += s * v;
+        }
+        m
+    }
+}
+impl<const M: usize, const N: usize> From<[[f64; N]; M]> for Matrix {
+    fn from(a: [[f64; N]; M]) -> Self {
+        Self {
+            nr: M,
+            nc: N,
+            data: a.into_iter().flatten().collect(),
+        }
+    }
+}
+impl Index<(usize, usize)> for Matrix {
+    type Output = f64;
+    fn index(&self, (i, j): (usize, usize)) -> &f64 {
+        &self.row(i)[j]
+    }
+}
+impl IndexMut<(usize, usize)> for Matrix {
+    fn index_mut(&mut self, (i, j): (usize, usize)) -> &mut f64 {
+        &mut self.data[i * self.nc..(i + 1) * self.nc][j]
+    }
+}
+pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+pub(crate) fn norm(v: &[f64]) -> f64 {
+    v.iter().map(|x| x.abs()).fold(0., f64::max)
+}
+pub(crate) fn finite(v: &[f64]) -> bool {
+    v.iter().all(|x| x.is_finite())
+}
+
+pub(crate) struct Lu {
+    lu: Matrix,
+    rows: Vec<usize>,
+    cols: Vec<usize>,
+    pub rank: usize,
+}
+impl Lu {
+    pub fn full(a: Matrix) -> Self {
+        Self::factor(a, true)
+    }
+    fn factor(mut a: Matrix, full: bool) -> Self {
+        let (m, n) = a.shape();
+        let mut rows: Vec<_> = (0..m).collect();
+        let mut cols: Vec<_> = (0..n).collect();
+        let mut rank = 0;
+        let mut maxpivot = 0f64;
+        for k in 0..m.min(n) {
+            let (mut i, mut j) = (k, k);
+            for c in k..if full { n } else { k + 1 } {
+                for r in k..m {
+                    if a[(r, c)].abs() > a[(i, j)].abs() {
+                        i = r;
+                        j = c;
+                    }
+                }
+            }
+            let pivot = a[(i, j)].abs();
+            maxpivot = maxpivot.max(pivot);
+            if pivot == 0. || (full && pivot <= maxpivot * f64::EPSILON * m.min(n) as f64) {
+                break;
+            }
+            rank += 1;
+            if i != k {
+                rows.swap(i, k);
+                for c in 0..n {
+                    a.data.swap(i * n + c, k * n + c);
+                }
+            }
+            if j != k {
+                cols.swap(j, k);
+                for r in 0..m {
+                    a.data.swap(r * n + j, r * n + k);
+                }
+            }
+            for r in k + 1..m {
+                let f = a[(r, k)] / a[(k, k)];
+                a[(r, k)] = f;
+                for c in k + 1..n {
+                    let delta = f * a[(k, c)];
+                    a[(r, c)] -= delta;
+                }
+            }
+        }
+        Self {
+            lu: a,
+            rows,
+            cols,
+            rank,
+        }
+    }
+    // Free variables are set to zero. Callers decide whether their requested
+    // subset of the solution must be unique and check the original residual.
+    pub fn solve(&self, b: &[f64]) -> Vec<f64> {
+        let mut x = vec![0.; self.lu.nc];
+        for i in 0..self.rank {
+            let mut v = b[self.rows[i]];
+            for j in 0..i {
+                v -= self.lu[(i, j)] * x[self.cols[j]];
+            }
+            x[self.cols[i]] = v;
+        }
+        for i in (0..self.rank).rev() {
+            let mut v = x[self.cols[i]];
+            for j in (i + 1..self.rank).rev() {
+                v -= self.lu[(i, j)] * x[self.cols[j]];
+            }
+            x[self.cols[i]] = v / self.lu[(i, i)];
+        }
+        x
+    }
+    pub fn left_inverse(&self) -> Matrix {
+        let mut result = Matrix::zeros(self.lu.nc, self.lu.nr);
+        let mut b = vec![0.; self.lu.nr];
+        for j in 0..self.lu.nr {
+            b[j] = 1.;
+            for (i, x) in self.solve(&b).into_iter().enumerate() {
+                result[(i, j)] = x;
+            }
+            b[j] = 0.;
+        }
+        result
+    }
+}
+
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub enum Method {
+    #[default]
+    Static,
+    TrBdf2,
+}
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct FactorKey {
+    pub layout: u64,
+    pub mode: u64,
+    pub coefficients: u64,
+    pub method: Method,
+    pub step: f64,
+}
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct SolverStats {
+    pub requests: usize,
+    pub hits: usize,
+    pub invalidations: usize,
+    pub factorizations: usize,
+}
+#[derive(Debug)]
+pub struct SolveResult {
+    pub x: Vec<f64>,
+    pub backward_error: f64,
+    pub rcond: f64,
+    pub min_abs_pivot: f64,
+    pub row_scale: Vec<f64>,
+    pub column_scale: Vec<f64>,
+}
+struct Factor {
+    key: FactorKey,
+    original: Matrix,
+    lu: Lu,
+    rows: Vec<f64>,
+    cols: Vec<f64>,
+    min_pivot: f64,
+    rcond: f64,
+    matrix_norm: f64,
+}
+impl Factor {
+    fn compute(a: &Matrix, key: FactorKey) -> Result<Self> {
+        let n = a.nr;
+        let mut scaled = a.clone();
+        let rows: Vec<_> = (0..n)
+            .map(|i| norm(a.row(i)).max(f64::MIN_POSITIVE).recip())
+            .collect();
+        let mut cols = vec![f64::MIN_POSITIVE; n];
+        for i in 0..n {
+            for j in 0..n {
+                scaled[(i, j)] *= rows[i];
+                cols[j] = cols[j].max(scaled[(i, j)].abs());
+            }
+        }
+        for j in 0..n {
+            cols[j] = cols[j].recip();
+            for i in 0..n {
+                scaled[(i, j)] *= cols[j];
+            }
+        }
+        // An exact matrix 1-norm condition number is inexpensive on the small
+        // MNA blocks used here. Only compute it on a cache miss.
+        let one_norm = |m: &Matrix| {
+            (0..n)
+                .map(|j| (0..n).map(|i| m[(i, j)].abs()).sum::<f64>())
+                .fold(0., f64::max)
+        };
+        let scaled_norm = one_norm(&scaled);
+        let lu = Lu::factor(scaled, false);
+        let mut k = 0;
+        for i in 1..n {
+            if lu.lu[(i, i)].abs() < lu.lu[(k, k)].abs() {
+                k = i;
+            }
+        }
+        let min_pivot = lu.lu[(k, k)].abs();
+        let row = lu.rows[k];
+        let roundoff = n as f64 * f64::EPSILON;
+        ensure!(
+            lu.rank == n && lu.lu.valid() && min_pivot > roundoff,
+            "LU: equation row {row}: singular or unstable pivot = {min_pivot}"
+        );
+        let rcond = (scaled_norm * one_norm(&lu.left_inverse())).recip();
+        ensure!(
+            rcond.is_finite() && rcond > 16. * roundoff,
+            "LU: equation row {row}: ill-conditioned scaled matrix, rcond = {rcond}"
+        );
+        Ok(Self {
+            key,
+            original: a.clone(),
+            lu,
+            rows,
+            cols,
+            min_pivot,
+            rcond,
+            matrix_norm: a.norm(),
+        })
+    }
+    fn solve(&self, b: &[f64]) -> Result<SolveResult> {
+        let mut rhs = b.to_vec();
+        for (i, v) in rhs.iter_mut().enumerate() {
+            *v *= self.rows[i];
+            ensure!(v.is_finite(), "LU: equation row {i}: nonfinite scaled RHS");
+        }
+        let mut x = self.lu.solve(&rhs);
+        for (v, s) in x.iter_mut().zip(&self.cols) {
+            *v *= s;
+        }
+        let (mut worst, mut err) = (0, 0.);
+        for (i, v) in b.iter().enumerate() {
+            let r = (dot(self.original.row(i), &x) - v).abs();
+            ensure!(r.is_finite(), "LU: equation row {i}: nonfinite residual");
+            if r > err {
+                worst = i;
+                err = r;
+            }
+        }
+        let denom = self.matrix_norm * norm(&x) + norm(b);
+        let backward_error = if err == 0. { 0. } else { err / denom };
+        ensure!(
+            (err == 0. || denom.is_finite())
+                && backward_error <= 64. * b.len() as f64 * f64::EPSILON,
+            "LU: equation row {worst}: invalid or excessive backward error = {backward_error}"
+        );
+        Ok(SolveResult {
+            x,
+            backward_error,
+            rcond: self.rcond,
+            min_abs_pivot: self.min_pivot,
+            row_scale: self.rows.clone(),
+            column_scale: self.cols.clone(),
+        })
+    }
+}
+
+pub struct LinearSolver {
+    capacity: usize,
+    cache: Vec<Factor>,
+    stats: SolverStats,
+}
+impl Default for LinearSolver {
+    fn default() -> Self {
+        Self::new(4)
+    }
+}
+impl LinearSolver {
+    pub fn new(capacity: usize) -> Self {
+        Self {
+            capacity,
+            cache: vec![],
+            stats: SolverStats::default(),
+        }
+    }
+    pub fn stats(&self) -> SolverStats {
+        self.stats
+    }
+    pub fn solve(&mut self, a: &Matrix, b: &[f64], key: FactorKey) -> Result<SolveResult> {
+        ensure!(
+            a.nr > 0 && a.nr == a.nc && a.nr == b.len(),
+            "LU requires a nonempty square matrix and matching RHS"
+        );
+        ensure!(
+            a.valid() && finite(b),
+            "LU requires finite coefficients and RHS"
+        );
+        ensure!(
+            key.step.is_finite()
+                && key.step >= 0.
+                && (key.method != Method::TrBdf2 || key.step != 0.),
+            "LU: invalid integration step"
+        );
+        self.stats.requests += 1;
+        if self
+            .cache
+            .last()
+            .is_some_and(|f| f.key.layout != key.layout || f.original.nr != a.nr)
+        {
+            self.stats.invalidations += self.cache.len();
+            self.cache.clear();
+        }
+        let mut retry = true;
+        if let Some(i) = self.cache.iter().rposition(|f| f.key == key) {
+            if self.cache[i].original == *a {
+                self.stats.hits += 1;
+                if let Ok(result) = self.cache[i].solve(b) {
+                    self.cache[i..].rotate_left(1);
+                    return Ok(result);
+                }
+                retry = false;
+            }
+            self.cache.remove(i);
+            self.stats.invalidations += 1;
+        }
+        loop {
+            self.stats.factorizations += 1;
+            let result = Factor::compute(a, key).and_then(|f| Ok((f.solve(b)?, f)));
+            if retry && result.is_err() {
+                retry = false;
+                continue;
+            }
+            let (value, f) = result?;
+            if self.capacity > 0 {
+                if self.cache.len() == self.capacity {
+                    self.cache.remove(0);
+                    self.stats.invalidations += 1;
+                }
+                self.cache.push(f);
+            }
+            return Ok(value);
+        }
+    }
+}

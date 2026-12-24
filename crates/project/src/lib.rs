@@ -1,0 +1,116 @@
+//! DDEA project documents, validation and portable resource snapshots.
+//! Reading a document never authorizes, loads, or executes its contents.
+mod canonical;
+mod input;
+mod snapshot;
+mod validation;
+
+use anyhow::Result;
+use serde::Serialize;
+use serde_json::Value;
+use std::{
+    fmt,
+    path::{Path, PathBuf},
+};
+
+pub use canonical::canonical_json;
+pub use input::{parse_json, read_json};
+pub use snapshot::{
+    lock_project, read_verified_models, sha256, validate_snapshot, verify_snapshot,
+};
+pub use validation::{validate_model, validate_project};
+
+/// Check the project root from a record before touching the filesystem.
+/// Neither replay nor offline inspection should follow UNC or device paths.
+pub fn local_root(path: &Path) -> bool {
+    if !path.is_absolute() || path.as_os_str().as_encoded_bytes().contains(&0) {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        matches!(path.components().next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
+    }
+    #[cfg(not(windows))]
+    true
+}
+
+#[derive(Debug, Clone)]
+pub struct Project {
+    pub source: PathBuf,
+    pub document: Value,
+}
+
+/// The on-disk object has exactly three fields: model, resources, digest.
+pub type Snapshot = Value;
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Diagnostic {
+    pub code: String,
+    pub pointer: String,
+    pub message: String,
+}
+
+/// Downcast an `anyhow::Error` to this type to report all failures in source order.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Diagnostics(pub Vec<Diagnostic>);
+
+impl Diagnostics {
+    pub fn one(
+        code: impl Into<String>,
+        pointer: impl Into<String>,
+        message: impl Into<String>,
+    ) -> Self {
+        let mut errors = Self::default();
+        errors.push(code, pointer, message);
+        errors
+    }
+
+    pub fn push(
+        &mut self,
+        code: impl Into<String>,
+        pointer: impl Into<String>,
+        message: impl Into<String>,
+    ) {
+        self.0.push(Diagnostic {
+            code: code.into(),
+            pointer: pointer.into(),
+            message: message.into(),
+        });
+    }
+
+    fn check(self) -> Result<()> {
+        if self.0.is_empty() {
+            Ok(())
+        } else {
+            Err(self.into())
+        }
+    }
+}
+
+impl fmt::Display for Diagnostics {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, error) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_str("; ")?;
+            }
+            write!(f, "{} {}: {}", error.code, error.pointer, error.message)?;
+        }
+        Ok(())
+    }
+}
+impl std::error::Error for Diagnostics {}
+
+pub fn read_project(source: impl AsRef<Path>) -> Result<Project> {
+    let source = source.as_ref().to_path_buf();
+    Ok(Project {
+        document: read_json(&source)?,
+        source,
+    })
+}
+
+pub fn prepare_project(source: impl AsRef<Path>) -> Result<Snapshot> {
+    let project = read_project(std::path::absolute(source)?)?;
+    validate_project(&project)?;
+    lock_project(&project)
+}

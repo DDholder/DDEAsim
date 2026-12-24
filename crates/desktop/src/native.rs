@@ -1,0 +1,528 @@
+//! All COM objects live on the window's STA. Callbacks only queue work: a modal
+//! file picker or controller shutdown must not reenter a WebView2 event handler.
+use crate::bridge::Bridge;
+use crate::config::{Launch, Report, origin};
+use anyhow::{Context, Result, bail, ensure};
+use serde_json::{Value, json};
+use std::{
+    path::PathBuf,
+    sync::mpsc::{Receiver, Sender, channel},
+    time::{Duration, Instant},
+};
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::{
+    Win32::{
+        Foundation::{
+            CloseHandle, E_POINTER, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WAIT_OBJECT_0, WPARAM,
+        },
+        System::{
+            Com::*,
+            LibraryLoader::GetModuleHandleW,
+            Threading::{OpenProcess, PROCESS_SYNCHRONIZE},
+        },
+        UI::{Controls::Dialogs::*, Shell::*, WindowsAndMessaging::*},
+    },
+    core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, w},
+};
+
+const RESIZE: u32 = WM_APP + 1;
+const WATCHDOG: usize = 1001;
+const POLL: usize = 1002;
+
+enum Event {
+    Environment(windows::core::Result<ICoreWebView2Environment>),
+    Controller(windows::core::Result<ICoreWebView2Controller>),
+    NavigationFailed(i32),
+    Message(String),
+}
+
+#[derive(Clone)]
+struct Notify(HWND, Sender<Event>);
+impl Notify {
+    fn push(&self, event: Event) -> windows::core::Result<()> {
+        if self.1.send(event).is_ok() {
+            unsafe {
+                PostMessageW(Some(self.0), WM_APP, WPARAM(0), LPARAM(0))?;
+            }
+        }
+        Ok(())
+    }
+}
+
+unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_SIZE => {
+                let _ = PostMessageW(Some(hwnd), RESIZE, WPARAM(0), LPARAM(0));
+            }
+            // Unwind the pump and close the controller before the HWND owner
+            // destroys its window. In particular, don't close it from a callback.
+            WM_CLOSE | WM_DESTROY => PostQuitMessage(0),
+            _ => return DefWindowProcW(hwnd, msg, wp, lp),
+        }
+    }
+    LRESULT(0)
+}
+
+struct Apartment;
+impl Drop for Apartment {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize() }
+    }
+}
+struct Window(HWND);
+impl Drop for Window {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = DestroyWindow(self.0);
+        }
+    }
+}
+
+fn create_window(config: &Launch) -> Result<Window> {
+    unsafe {
+        let class = WNDCLASSW {
+            hInstance: HINSTANCE(GetModuleHandleW(None)?.0),
+            lpfnWndProc: Some(proc),
+            lpszClassName: w!("DDEAsimDesktopHostWindow"),
+            hCursor: LoadCursorW(None, IDC_ARROW)?,
+            ..Default::default()
+        };
+        ensure!(
+            RegisterClassW(&class) != 0,
+            "RegisterClassW: {}",
+            windows::core::Error::from_thread()
+        );
+        let title = HSTRING::from(format!("DDEAsim Workbench [{}]", config.mode));
+        let hwnd = CreateWindowExW(
+            Default::default(),
+            class.lpszClassName,
+            &title,
+            WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            1360,
+            860,
+            None,
+            None,
+            Some(class.hInstance),
+            None,
+        )?;
+        let window = Window(hwnd);
+        let _ = ShowWindow(
+            hwnd,
+            if config.smoke {
+                SW_SHOWNOACTIVATE
+            } else {
+                SW_SHOW
+            },
+        );
+        if config.smoke {
+            ensure!(
+                SetTimer(Some(hwnd), WATCHDOG, config.timeout, None) != 0,
+                "Cannot start watchdog"
+            );
+        }
+        Ok(window)
+    }
+}
+
+pub fn run(config: &Launch, report: &mut Report) -> Result<()> {
+    report.stage = "create_window";
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+    }
+    let _apartment = Apartment;
+    let window = create_window(config)?;
+    let (sender, events) = channel();
+    let notify = Notify(window.0, sender);
+    report.stage = "init_webview2";
+    let ready = notify.clone();
+    unsafe {
+        CreateCoreWebView2EnvironmentWithOptions(
+            PCWSTR::null(),
+            &HSTRING::from(config.profile.as_os_str()),
+            None,
+            &CreateCoreWebView2EnvironmentCompletedHandler::create(Box::new(move |hr, env| {
+                ready.push(Event::Environment(
+                    hr.and_then(|_| env.ok_or_else(|| E_POINTER.into())),
+                ))
+            })),
+        )?;
+    }
+    let mut host = Host {
+        hwnd: window.0,
+        env: None,
+        controller: None,
+        browser: None,
+        shared: None,
+        seq: 0,
+    };
+    let result = host.pump(config, report, notify, events);
+    // Capture the handle before Close to avoid racing browser exit/PID reuse.
+    unsafe {
+        let process = host
+            .browser
+            .as_ref()
+            .filter(|_| config.temporary.is_some())
+            .and_then(|web| {
+                let mut pid = 0;
+                web.BrowserProcessId(&mut pid).ok()?;
+                OpenProcess(PROCESS_SYNCHRONIZE, false, pid).ok()
+            });
+        if let Some(controller) = host.controller.as_ref() {
+            let _ = controller.Close();
+        }
+        drop(host);
+        drop(window);
+        if let Some(p) = process {
+            // WebView2 finishes closing asynchronously on this STA. A plain
+            // WaitForSingleObject blocks those messages, leaving profile files
+            // open when the temporary directory gets dropped.
+            let until = Instant::now() + Duration::from_secs(8);
+            let mut msg = MSG::default();
+            while let Some(left) = until.checked_duration_since(Instant::now()) {
+                let signal = MsgWaitForMultipleObjectsEx(
+                    Some(&[p]),
+                    left.as_millis() as u32,
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                );
+                if signal.0 != WAIT_OBJECT_0.0 + 1 {
+                    break;
+                }
+                if PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            let _ = CloseHandle(p);
+        }
+    }
+    result
+}
+
+pub struct Host {
+    hwnd: HWND,
+    env: Option<ICoreWebView2Environment>,
+    controller: Option<ICoreWebView2Controller>,
+    browser: Option<ICoreWebView2>,
+    shared: Option<(ICoreWebView2Environment12, ICoreWebView2_17)>,
+    seq: u64,
+}
+
+impl Host {
+    fn pump(
+        &mut self,
+        config: &Launch,
+        report: &mut Report,
+        notify: Notify,
+        events: Receiver<Event>,
+    ) -> Result<()> {
+        let mut bridge = Bridge::default();
+        let mut msg = MSG::default();
+        loop {
+            match unsafe { GetMessageW(&mut msg, None, 0, 0) }.0 {
+                -1 => return Err(windows::core::Error::from_thread().into()),
+                0 => {
+                    if config.smoke {
+                        report.finish(4, "Window closed before smoke completion");
+                    } else {
+                        report.finish(0, "");
+                    }
+                    return Ok(());
+                }
+                _ => {}
+            }
+            if msg.hwnd == self.hwnd {
+                match msg.message {
+                    RESIZE => self.resize()?,
+                    WM_TIMER if msg.wParam.0 == WATCHDOG => {
+                        report.finish(
+                            5,
+                            format!(
+                                "Smoke watchdog timed out after {} ms at {}",
+                                config.timeout, report.stage
+                            ),
+                        );
+                        return Ok(());
+                    }
+                    WM_TIMER if msg.wParam.0 == POLL => bridge.poll(self, report)?,
+                    _ => {}
+                }
+            }
+            unsafe {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            for event in events.try_iter() {
+                match event {
+                    Event::Environment(env) => {
+                        let env = env.context("WebView2 environment creation failed")?;
+                        report.stage = "creating_controller";
+                        let ready = notify.clone();
+                        unsafe {
+                            env.CreateCoreWebView2Controller(
+                                self.hwnd,
+                                &CreateCoreWebView2ControllerCompletedHandler::create(Box::new(
+                                    move |hr, controller| {
+                                        ready.push(Event::Controller(hr.and_then(|_| {
+                                            controller.ok_or_else(|| E_POINTER.into())
+                                        })))
+                                    },
+                                )),
+                            )?;
+                        }
+                        self.env = Some(env);
+                    }
+                    Event::Controller(controller) => {
+                        self.controller =
+                            Some(controller.context("WebView2 controller creation failed")?);
+                        report.stage = "navigating";
+                        self.navigate(config, notify.clone())?;
+                    }
+                    Event::NavigationFailed(status) => {
+                        report.stage = "navigation_failed";
+                        report.finish(2, format!("Navigation failed (WebErrorStatus={status})"));
+                        return Ok(());
+                    }
+                    Event::Message(text) => {
+                        if bridge.handle(self, config, report, &text)? {
+                            return Ok(());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fn resize(&self) -> Result<()> {
+        if let Some(controller) = &self.controller {
+            let mut rect = RECT::default();
+            unsafe {
+                GetClientRect(self.hwnd, &mut rect)?;
+                controller.SetBounds(rect)?;
+            }
+        }
+        Ok(())
+    }
+    fn navigate(&mut self, config: &Launch, notify: Notify) -> Result<()> {
+        self.resize()?;
+        let controller = self.controller.as_ref().context("Missing controller")?;
+        let env = self.env.as_ref().context("Missing environment")?;
+        unsafe {
+            controller.SetIsVisible(true)?;
+            let web = controller.CoreWebView2()?;
+            let settings = web.Settings()?;
+            settings.SetIsStatusBarEnabled(false)?;
+            if config.smoke {
+                settings.SetAreDefaultScriptDialogsEnabled(false)?;
+            }
+            if let Some(ui) = &config.ui {
+                web.cast::<ICoreWebView2_3>()?
+                    .SetVirtualHostNameToFolderMapping(
+                        w!("app.ddea.local"),
+                        &HSTRING::from(ui.as_os_str()),
+                        COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS,
+                    )?;
+            }
+            self.shared = env.cast().ok().zip(web.cast().ok());
+            let mut token = 0;
+            // Only the launch origin is entitled to the file/SHM bridge. Block
+            // cross-origin redirects too, including during queued replies.
+            let allowed = config.url.clone();
+            let launch_url = allowed.clone();
+            web.add_NavigationStarting(
+                &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        let mut raw = PWSTR::null();
+                        args.Uri(&mut raw)?;
+                        let uri = CoTaskMemPWSTR::from(raw).to_string();
+                        if !same_origin(&uri, &allowed) {
+                            args.SetCancel(true)?;
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            let messages = notify.clone();
+            web.add_WebMessageReceived(
+                &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        let mut raw = PWSTR::null();
+                        args.Source(&mut raw)?;
+                        if same_origin(&CoTaskMemPWSTR::from(raw).to_string(), &launch_url) {
+                            let mut body = PWSTR::null();
+                            args.WebMessageAsJson(&mut body)?;
+                            messages
+                                .push(Event::Message(CoTaskMemPWSTR::from(body).to_string()))?;
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.add_NavigationCompleted(
+                &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                    if let Some(args) = args {
+                        let mut ok = BOOL::default();
+                        args.IsSuccess(&mut ok)?;
+                        if !ok.as_bool() {
+                            let mut status = COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN;
+                            args.WebErrorStatus(&mut status)?;
+                            notify.push(Event::NavigationFailed(status.0))?;
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut token,
+            )?;
+            web.Navigate(&HSTRING::from(&config.url))?;
+            self.browser = Some(web);
+        }
+        Ok(())
+    }
+    pub fn send(&mut self, kind: &str, payload: Value) -> Result<()> {
+        self.seq += 1;
+        let mut envelope =
+            json!({"protocolVersion":"1.0","id":format!("host-{}",self.seq),"type":kind});
+        envelope["payload"] = payload;
+        let browser = self.browser.as_ref().context("Missing browser")?;
+        unsafe {
+            browser.PostWebMessageAsJson(&HSTRING::from(envelope.to_string()))?;
+        }
+        Ok(())
+    }
+    pub fn supports_shared(&self) -> bool {
+        self.shared.is_some()
+    }
+    pub fn post_buffer(&self, bytes: &[u8], meta: Value) -> Result<()> {
+        let Some((env, web)) = &self.shared else {
+            bail!("Missing shared buffer support");
+        };
+        ensure!(!bytes.is_empty(), "Empty envelope");
+        unsafe {
+            let buffer = env.CreateSharedBuffer(bytes.len() as u64)?;
+            let mut dest = std::ptr::null_mut();
+            buffer.Buffer(&mut dest)?;
+            ensure!(!dest.is_null(), "Null WebView2 shared buffer");
+            // WebView2 owns this fresh writable mapping of exactly bytes.len().
+            // Drop our COM reference, but let JS releaseBuffer end its lifetime.
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), dest, bytes.len());
+            web.PostSharedBufferToScript(
+                &buffer,
+                COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY,
+                &HSTRING::from(meta.to_string()),
+            )?;
+        }
+        Ok(())
+    }
+    pub fn poll_interval(&self, ms: Option<u32>) -> Result<()> {
+        unsafe {
+            if let Some(ms) = ms {
+                ensure!(
+                    SetTimer(Some(self.hwnd), POLL, ms.max(16), None) != 0,
+                    "Cannot start SHM poll timer"
+                );
+            } else {
+                let _ = KillTimer(Some(self.hwnd), POLL);
+            }
+        }
+        Ok(())
+    }
+    pub fn pick_folder(&self) -> Option<PathBuf> {
+        unsafe {
+            let picker: IFileOpenDialog =
+                CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+            picker
+                .SetOptions(
+                    picker.GetOptions().ok()?
+                        | FOS_PICKFOLDERS
+                        | FOS_FORCEFILESYSTEM
+                        | FOS_PATHMUSTEXIST,
+                )
+                .ok()?;
+            picker.SetTitle(w!("Open DDEAsim Run Directory")).ok()?;
+            picker.Show(Some(self.hwnd)).ok()?;
+            let path = picker
+                .GetResult()
+                .ok()?
+                .GetDisplayName(SIGDN_FILESYSPATH)
+                .ok()?;
+            Some(CoTaskMemPWSTR::from(path).to_string().into())
+        }
+    }
+    pub fn pick_file(&self, save_format: Option<&str>) -> Option<PathBuf> {
+        let (filter, ext, name) = match save_format {
+            Some("csv") => (
+                w!("Raw CSV\0*.csv\0All Files\0*.*\0"),
+                w!("csv"),
+                "waveform.raw.csv",
+            ),
+            Some(_) => (
+                w!("Raw JSON\0*.json\0All Files\0*.*\0"),
+                w!("json"),
+                "waveform.raw.json",
+            ),
+            None => (
+                w!("DDEAsim Fixtures\0*.json;*.ddea;*.ddec\0All Files\0*.*\0"),
+                PCWSTR::null(),
+                "",
+            ),
+        };
+        let mut path = vec![0u16; 32768];
+        for (unit, c) in path.iter_mut().zip(name.encode_utf16()) {
+            *unit = c;
+        }
+        let mut dialog = OPENFILENAMEW {
+            lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
+            hwndOwner: self.hwnd,
+            lpstrFilter: filter,
+            lpstrDefExt: ext,
+            lpstrFile: PWSTR(path.as_mut_ptr()),
+            nMaxFile: path.len() as u32,
+            Flags: OFN_PATHMUSTEXIST
+                | OFN_NOCHANGEDIR
+                | if save_format.is_some() {
+                    OFN_OVERWRITEPROMPT
+                } else {
+                    OFN_FILEMUSTEXIST
+                },
+            ..Default::default()
+        };
+        let ok = unsafe {
+            if save_format.is_some() {
+                GetSaveFileNameW(&mut dialog)
+            } else {
+                GetOpenFileNameW(&mut dialog)
+            }
+        };
+        if !ok.as_bool() {
+            return None;
+        }
+        let end = path.iter().position(|&c| c == 0)?;
+        Some(String::from_utf16(&path[..end]).ok()?.into())
+    }
+}
+
+fn same_origin(uri: &str, allowed: &str) -> bool {
+    origin(uri).is_some_and(|found| Some(found) == origin(allowed))
+}
+
+#[test]
+fn trusted_origin_requires_exact_authority() {
+    let ok = "https://app.ddea.local";
+    assert!(same_origin(
+        "https://app.ddea.local/index.html?mode=control",
+        ok
+    ));
+    for uri in [
+        "http://app.ddea.local/",
+        "https://app.ddea.local.example/",
+        "https://app.ddea.local@elsewhere/",
+        "https://app.ddea.local:8000/",
+        "file:///index.html",
+    ] {
+        assert!(!same_origin(uri, ok));
+    }
+}

@@ -1,0 +1,395 @@
+use crate::{Diagnostics, Project};
+use anyhow::Result;
+use serde_json::Value;
+use std::collections::{HashMap, HashSet, hash_map::Entry};
+
+pub fn validate_project(project: &Project) -> Result<()> {
+    let ext = project
+        .source
+        .extension()
+        .and_then(|v| v.to_str())
+        .unwrap_or_default();
+    validate(&project.document, ext).check()
+}
+
+/// Validate an embedded project for which the original filename is unavailable.
+pub fn validate_model(model: &Value) -> Result<()> {
+    model_errors(model).check()
+}
+
+pub(crate) fn model_errors(model: &Value) -> Diagnostics {
+    validate(
+        model,
+        if model["kind"] == "control" {
+            "ddea"
+        } else {
+            "ddec"
+        },
+    )
+}
+
+fn nonblank(value: &Value) -> Option<&str> {
+    value
+        .as_str()
+        .filter(|s| !s.trim_matches([' ', '\t', '\n', '\r']).is_empty())
+}
+
+impl Diagnostics {
+    fn object(&mut self, value: &Value, path: &str) -> bool {
+        if value.is_object() {
+            return true;
+        }
+        self.push("field.object", path, "Expected an object");
+        false
+    }
+
+    fn text<'a>(&mut self, obj: &'a Value, key: &str, path: &str, allowed: &[&str]) -> &'a str {
+        let Some(value) = nonblank(&obj[key]) else {
+            self.push(
+                "field.required",
+                format!("{path}/{key}"),
+                "Expected a nonempty string",
+            );
+            return "";
+        };
+        if !allowed.is_empty() && !allowed.contains(&value) {
+            self.push(
+                "field.invalid",
+                format!("{path}/{key}"),
+                "Unsupported value",
+            );
+            return "";
+        }
+        value
+    }
+
+    fn array<'a>(&mut self, obj: &'a Value, key: &str, path: &str, required: bool) -> &'a [Value] {
+        if let Some(array) = obj[key].as_array() {
+            return array;
+        }
+        if required || obj.get(key).is_some() {
+            self.push("field.array", format!("{path}/{key}"), "Expected an array");
+        }
+        &[]
+    }
+
+    fn version(&mut self, doc: &Value, key: &str) {
+        let version = self.text(doc, key, "", &[]);
+        if version.is_empty() {
+            return;
+        }
+        let digits = |s: &str| !s.is_empty() && s.bytes().all(|c| c.is_ascii_digit());
+        if !version
+            .split_once('.')
+            .is_some_and(|(major, minor)| digits(major) && digits(minor))
+        {
+            self.push("version.invalid", format!("/{key}"), "Expected major.minor");
+        } else if !version.starts_with("1.") {
+            self.push(
+                "version.unsupported",
+                format!("/{key}"),
+                "Unknown major version; inspection only",
+            );
+        }
+    }
+
+    fn declarations<'a>(&mut self, doc: &'a Value) -> HashSet<&'a str> {
+        // The snapshot stage owns resource schema, path checks and all file access.
+        let declared: HashSet<_> = doc["resources"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|item| nonblank(&item["relativePath"]))
+            .collect();
+        let mut ids = HashSet::new();
+        for (i, item) in self.array(doc, "components", "", false).iter().enumerate() {
+            let path = format!("/components/{i}");
+            if !self.object(item, &path) {
+                continue;
+            }
+            let id = self.text(item, "id", &path, &[]);
+            if !id.is_empty() && !ids.insert(id) {
+                self.push(
+                    "component.duplicate",
+                    format!("{path}/id"),
+                    "Duplicate component ID",
+                );
+            }
+            self.text(item, "type", &path, &[]);
+            if let Some(model) = item.get("model")
+                && !nonblank(model).is_some_and(|m| declared.contains(m))
+            {
+                self.push(
+                    "component.resource",
+                    format!("{path}/model"),
+                    "Expected a declared resource relativePath",
+                );
+            }
+        }
+        let mut clocks = HashSet::from(["continuous"]);
+        for (i, item) in self.array(doc, "clocks", "", false).iter().enumerate() {
+            let path = format!("/clocks/{i}");
+            if !self.object(item, &path) {
+                continue;
+            }
+            let id = self.text(item, "clockId", &path, &[]);
+            if !id.is_empty() && !clocks.insert(id) {
+                self.push(
+                    "clock.duplicate",
+                    format!("{path}/clockId"),
+                    "Duplicate or reserved clock ID",
+                );
+            }
+            if !item["period"]
+                .as_f64()
+                .is_some_and(|p| p.is_finite() && p > 0.0)
+            {
+                self.push(
+                    "clock.period",
+                    format!("{path}/period"),
+                    "Expected a positive period in seconds",
+                );
+            }
+        }
+        clocks
+    }
+}
+
+struct Port<'a> {
+    id: &'a str,
+    direction: &'a str,
+    kind: &'a str,
+    dtype: &'a str,
+    width: u64,
+    unit: &'a str,
+    clock: &'a str,
+}
+
+type Ports<'a> = HashMap<&'a str, Port<'a>>;
+
+const UNITS: &[&str] = &[
+    "1", "m", "kg", "s", "A", "K", "mol", "cd", "rad", "sr", "Hz", "N", "Pa", "J", "W", "C", "V",
+    "F", "ohm", "S", "Wb", "T", "H", "°C", "lm", "lx", "Bq", "Gy", "Sv", "kat", "rad/s", "m/s",
+    "N*m",
+];
+
+impl Diagnostics {
+    fn port<'a>(
+        &mut self,
+        item: &'a Value,
+        path: &str,
+        clocks: &HashSet<&str>,
+        ports: &mut Ports<'a>,
+    ) {
+        if !self.object(item, path) {
+            return;
+        }
+        let id = self.text(item, "portId", path, &[]);
+        self.text(item, "name", path, &[]);
+        let direction = self.text(item, "direction", path, &["input", "output", "inout"]);
+        let kind = self.text(item, "kind", path, &["signal", "trigger", "physical"]);
+        let dtype = self.text(
+            item,
+            "dtype",
+            path,
+            &["double", "float", "int32_t", "uint8_t"],
+        );
+        if !direction.is_empty()
+            && !kind.is_empty()
+            && (direction == "inout") != (kind == "physical")
+        {
+            self.push(
+                "port.direction",
+                format!("{path}/direction"),
+                "Only physical terminals use inout",
+            );
+        }
+        let width = item["width"].as_u64().unwrap_or_default();
+        if width == 0 {
+            self.push(
+                "port.width",
+                format!("{path}/width"),
+                "Expected a positive integer",
+            );
+        }
+        let unit = match self.text(item, "unit", path, &[]) {
+            "Ω" | "Ohm" => "ohm",
+            unit => unit,
+        };
+        if !unit.is_empty() && !UNITS.contains(&unit) {
+            self.push(
+                "port.unit",
+                format!("{path}/unit"),
+                "Unsupported SI unit; use 1 for dimensionless",
+            );
+        }
+        let clock = self.text(item, "clockId", path, &[]);
+        if !clock.is_empty() && !clocks.contains(clock) {
+            self.push("port.clock", format!("{path}/clockId"), "Unknown clock ID");
+        }
+        if !id.is_empty() {
+            if let Entry::Vacant(entry) = ports.entry(id) {
+                entry.insert(Port {
+                    id,
+                    direction,
+                    kind,
+                    dtype,
+                    width,
+                    unit,
+                    clock,
+                });
+            } else {
+                self.push(
+                    "port.duplicate",
+                    format!("{path}/portId"),
+                    "Duplicate port ID",
+                );
+            }
+        }
+    }
+
+    fn dependencies(&mut self, item: &Value, path: &str, ports: &Ports<'_>) {
+        let output = item["direction"] == "output";
+        let mut seen = HashSet::new();
+        for (i, input) in self
+            .array(item, "directInputs", path, output)
+            .iter()
+            .enumerate()
+        {
+            let id = input.as_str().unwrap_or_default();
+            if !output
+                || !matches!(ports.get(id), Some(p) if p.direction == "input")
+                || !seen.insert(id)
+            {
+                self.push(
+                    "port.dependency",
+                    format!("{path}/directInputs/{i}"),
+                    "Expected a distinct input port ID on an output",
+                );
+            }
+        }
+    }
+
+    fn endpoint<'a, 'b>(
+        &mut self,
+        item: &Value,
+        path: &str,
+        ports: &'a Ports<'b>,
+    ) -> Option<&'a Port<'b>> {
+        if !self.object(item, path) {
+            return None;
+        }
+        let instance = self.text(item, "instanceId", path, &[]);
+        let id = self.text(item, "portId", path, &[]);
+        if !instance.is_empty() && instance != "self" {
+            self.push(
+                "reference.unsupported",
+                format!("{path}/instanceId"),
+                "Only self is supported",
+            );
+            return None;
+        }
+        if instance.is_empty() || id.is_empty() {
+            return None;
+        }
+        let port = ports.get(id);
+        if port.is_none() {
+            self.push(
+                "connection.port",
+                format!("{path}/portId"),
+                "Unknown port ID",
+            );
+        }
+        port
+    }
+
+    fn connections(&mut self, doc: &Value, ports: &Ports<'_>) {
+        let mut driven = HashSet::new();
+        for (i, edge) in self.array(doc, "connections", "", false).iter().enumerate() {
+            let path = format!("/connections/{i}");
+            if !self.object(edge, &path) {
+                continue;
+            }
+            let from = self.endpoint(&edge["from"], &format!("{path}/from"), ports);
+            let to = self.endpoint(&edge["to"], &format!("{path}/to"), ports);
+            let (Some(from), Some(to)) = (from, to) else {
+                continue;
+            };
+            let target = format!("{path}/to/portId");
+            if from.kind != "physical" && from.direction != "output" {
+                self.push(
+                    "connection.direction",
+                    format!("{path}/from/portId"),
+                    "Expected an output",
+                );
+            }
+            // Physical terminals form nets; only directed ports require a single driver.
+            if to.kind != "physical" {
+                if to.direction != "input" {
+                    self.push("connection.direction", &target, "Expected an input");
+                } else if !driven.insert(to.id) {
+                    self.push("connection.drivers", &target, "Input has multiple drivers");
+                }
+            }
+            for (mismatch, code, message) in [
+                (from.kind != to.kind, "connection.kind", "Port kinds differ"),
+                (
+                    from.dtype != to.dtype,
+                    "connection.dtype",
+                    "Data types differ",
+                ),
+                (from.width != to.width, "connection.width", "Widths differ"),
+                (from.unit != to.unit, "connection.unit", "Units differ"),
+                (
+                    from.clock != to.clock,
+                    "connection.clock",
+                    "Clock domains differ",
+                ),
+            ] {
+                if mismatch {
+                    self.push(code, &target, message);
+                }
+            }
+        }
+    }
+}
+
+fn validate(doc: &Value, ext: &str) -> Diagnostics {
+    let mut errors = Diagnostics::default();
+    if !errors.object(doc, "") {
+        return errors;
+    }
+    errors.version(doc, "schemaVersion");
+    errors.version(doc, "interfaceVersion");
+    errors.text(doc, "projectId", "", &[]);
+    let kind = errors.text(doc, "kind", "", &[]);
+    if !kind.is_empty() && !matches!((ext, kind), ("ddec", "circuit") | ("ddea", "control")) {
+        errors.push(
+            "project.kind",
+            "/kind",
+            "Expected circuit for .ddec or control for .ddea",
+        );
+    }
+    if !errors.array(doc, "instances", "", false).is_empty() {
+        errors.push(
+            "reference.unsupported",
+            "/instances",
+            "Only single projects are supported",
+        );
+    }
+    if let Some(experiment) = doc.get("experiment") {
+        errors.object(experiment, "/experiment");
+    }
+    let clocks = errors.declarations(doc);
+    let items = errors.array(doc, "ports", "", true);
+    let mut ports = Ports::new();
+    for (i, item) in items.iter().enumerate() {
+        errors.port(item, &format!("/ports/{i}"), &clocks, &mut ports);
+    }
+    // Resolve dependencies only after all port declarations, including forward references.
+    for (i, item) in items.iter().enumerate() {
+        errors.dependencies(item, &format!("/ports/{i}"), &ports);
+    }
+    errors.connections(doc, &ports);
+    errors
+}

@@ -1,0 +1,19 @@
+[package]
+name = "ddea-cli"
+version = "0.1.0"
+edition = "2024"
+default-run = "ddea"
+
+[dependencies]
+ddea-control = { path = "../control" }
+ddea-g1 = { path = "../g1", default-features = false }
+ddea-project = { path = "../project" }
+ddea-record = { path = "../record" }
+ddea-runtime = { path = "../runtime" }
+anyhow = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+same-file = "1"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
