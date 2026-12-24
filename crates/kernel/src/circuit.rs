@@ -15,6 +15,9 @@ pub struct State {
 pub enum Kind {
     R,
     L,
+    /// Signed mutual inductance (H). `p` and `n` are two L element IDs,
+    /// not nodes. Positive M means the two L `p` terminals are dotted alike.
+    Mutual,
     C,
     Voltage,
     Current,
@@ -156,6 +159,9 @@ impl CircuitPlan {
         for el in &elements {
             el.validate()?;
             ensure!(ids.insert(&el.id), "{}: duplicate element ID", el.id);
+            if el.kind == Mutual {
+                continue;
+            }
             for name in [&el.p, &el.n, &el.control_p, &el.control_n] {
                 if name.is_empty() || name == "0" || nodes.contains_key(name) {
                     continue;
@@ -182,8 +188,12 @@ impl CircuitPlan {
         let mut e = Matrix::zeros(size, size);
         let mut g = e.clone();
         let mut sources = vec![];
+        let mut mutual = vec![];
         for (index, el) in elements.iter().enumerate() {
-            let out = port(&nodes, &el.p, &el.n);
+            let out = match el.kind {
+                Mutual => vec![],
+                _ => port(&nodes, &el.p, &el.n),
+            };
             let id = &el.id;
             let branch = branches.get(id).copied();
             for &(r, s) in &out {
@@ -208,6 +218,7 @@ impl CircuitPlan {
                     let b = branches[id];
                     e[(b, b)] = el.value;
                 }
+                Mutual => mutual.push(el),
                 Voltage => sources.push(Source {
                     index,
                     slots: vec![(branches[id], 1.)],
@@ -235,6 +246,7 @@ impl CircuitPlan {
                 }
             }
         }
+        crate::magnetics::stamp_mutual(&mutual, &branches, &mut rows, &mut e)?;
         let constraints = Constraints::new(&elements, size, &nodes, &branches);
         Ok(Self(Arc::new(Compiled {
             e,
