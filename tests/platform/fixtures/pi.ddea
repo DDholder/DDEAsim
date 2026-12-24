@@ -1,0 +1,15 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "buck-pi",
+  "kind": "control",
+  "clocks": [{"clockId": "sample", "period": 0.00001}],
+  "ports": [
+    {"portId": "vout", "name": "Measured voltage", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample"},
+    {"portId": "duty", "name": "Duty", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample", "directInputs": ["vout"]}
+  ],
+  "components": [
+    {"id": "PI1", "type": "PI", "target": 12, "kp": 0.01, "ki": 10, "bias": 0.5, "initialIntegral": 0, "min": 0.05, "max": 0.95}
+  ],
+  "experiment": {"seed": 1, "toolchain": "p1-test", "endTime": 0.02}
+}

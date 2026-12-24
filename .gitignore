@@ -1,2 +1,6 @@
-# Local workspace index
+﻿# Local workspace index
 /.codegraph/
+
+# Out-of-source CMake builds
+/build/
+/build-*/
