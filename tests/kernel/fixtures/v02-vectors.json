@@ -1,0 +1,33 @@
+{
+  "project": "v02.ddec",
+  "tickSeconds": 1e-9,
+  "stopTick": 10000,
+  "cases": [
+    {
+      "name": "diode",
+      "edges": [
+        {"tick": 0, "id": "high-on", "drive": "hi", "high": true},
+        {"tick": 4000, "id": "high-off", "drive": "hi", "high": false}
+      ],
+      "samples": [
+        {"tick": 0, "L1": 0, "swRight": 24},
+        {"tick": 4000, "L1": 0.48, "swLeft": 24, "swRight": 0},
+        {"tick": 8000, "L1": 0, "swLeft": 0, "swRight": 12, "root": "QL"},
+        {"tick": 10000, "L1": 0, "swRight": 12}
+      ]
+    },
+    {
+      "name": "synchronous",
+      "edges": [
+        {"tick": 0, "id": "high-on", "drive": "hi", "high": true},
+        {"tick": 4000, "id": "high-off", "drive": "hi", "high": false},
+        {"tick": 4000, "id": "low-on", "drive": "lo", "high": true}
+      ],
+      "samples": [
+        {"tick": 0, "L1": 0, "swRight": 24},
+        {"tick": 4000, "L1": 0.48, "swLeft": 24, "swRight": 0},
+        {"tick": 10000, "L1": -0.24, "swRight": 0}
+      ]
+    }
+  ]
+}

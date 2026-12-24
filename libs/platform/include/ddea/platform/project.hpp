@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -42,5 +43,10 @@ Json encode_snapshot(const Snapshot& snapshot);
 // Never replace a stored digest or document with current on-disk content.
 Snapshot verify_snapshot(const Json& stored, const std::filesystem::path& project_root,
                          Diagnostics& errors);
+
+// Verify all dependencies, retaining only the bytes hashed for component models.
+// No authorization context: reject restricted resources. On error return no bytes.
+std::map<std::string, std::string> read_verified_models(const Snapshot& snapshot,
+    const std::filesystem::path& project_root, Diagnostics& errors);
 
 } // namespace ddea::platform
