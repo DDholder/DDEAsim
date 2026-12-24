@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 use uuid::Uuid;
 
-const USAGE: &str = "ddea validate <project> | run <project> --out <dir> | replay <record> --out <dir> | recover <record>";
+const USAGE: &str = "ddea validate <project> | run <project> --out <dir> | replay <record> --out <dir> | recover <record> | tune <design.json>";
 
 fn portable(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
@@ -66,7 +66,7 @@ fn dispatch(args: &[OsString]) -> Reply {
     let command = args.first().and_then(|s| s.to_str()).ok_or_else(usage)?;
     let input = Path::new(args.get(1).ok_or_else(usage)?);
     let out = match (command, &args[2..]) {
-        ("validate" | "recover", []) => None,
+        ("validate" | "recover" | "tune", []) => None,
         ("run" | "replay", [flag, path]) if flag == "--out" && !path.is_empty() => {
             Some(Path::new(path))
         }
@@ -95,6 +95,12 @@ fn dispatch(args: &[OsString]) -> Reply {
         .parent()
         .filter(|root| local_root(root))
         .ok_or_else(|| Failure::new(2, input, "input.path", "", "Expected a local project"))?;
+    if command == "tune" {
+        let design =
+            read_json(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
+        return ddea_control::buck_tuning::analyze(design)
+            .map_err(|e| Failure::new(2, input, "control.design", "", &e));
+    }
     let snapshot =
         prepare_project(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
     if let Some(out) = out {

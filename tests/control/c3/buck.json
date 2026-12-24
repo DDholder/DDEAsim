@@ -1,0 +1,19 @@
+{
+  "format": "ddea.buck-tuning/1",
+  "vin_v": 24.0,
+  "l_h": 0.0001,
+  "c_f": 0.00022,
+  "load_ohm": 12.0,
+  "switching_hz": 100000.0,
+  "duty": 0.5,
+  "kp": 0.01,
+  "ki": 10.0,
+  "derivative": { "kd": 0.000001, "filter_rad_s": 20000.0 },
+  "limits": [0.05, 0.95],
+  "method": "tustin",
+  "prewarp_rad_s": 1000.0,
+  "omega_rad_s": [10, 100, 300, 1000, 3000, 6000, 10000, 30000, 100000],
+  "reference_step_v": 0.2,
+  "periods": 100,
+  "ticks_per_period": 100
+}

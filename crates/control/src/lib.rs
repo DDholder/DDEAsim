@@ -1,20 +1,28 @@
-//! Discrete control primitives, C ABI adapter, and the G1 controller.
+//! Continuous and sampled control, peripheral timing, C ABI and the G1 controller.
 
 pub type Tick = u64;
 type Result<T> = std::result::Result<T, String>;
 
 mod adc;
+pub mod bode;
+pub mod buck_tuning;
 mod cblock;
 mod channel;
 mod clock;
+pub mod continuous;
 mod controller;
+pub mod discrete;
+pub mod feedthrough;
 #[cfg(all(windows, target_arch = "x86_64", target_env = "msvc"))]
 mod firmware;
 mod graph;
+pub mod llc;
+pub mod multirate;
 mod pi;
 mod plan;
 mod project_ports;
 mod pwm;
+pub mod tuning;
 pub use adc::*;
 pub use cblock::*;
 pub use channel::*;
