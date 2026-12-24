@@ -1,0 +1,26 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "buck-24v",
+  "kind": "circuit",
+  "clocks": [{"clockId": "sample", "period": 0.00001}],
+  "ports": [
+    {"portId": "duty", "name": "Duty", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample"},
+    {"portId": "vout", "name": "Output voltage", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample", "directInputs": []}
+  ],
+  "components": [
+    {"id": "Vin", "type": "Voltage", "p": "in", "n": "0", "value": 24},
+    {"id": "Q1", "type": "Switch", "p": "in", "n": "sw", "model": "buck-model.json", "drive": "duty"},
+    {"id": "D1", "type": "Diode", "p": "0", "n": "sw", "model": "buck-model.json"},
+    {"id": "L1", "type": "L", "p": "sw", "n": "out", "value": 0.0001, "initialCurrent": 1},
+    {"id": "C1", "type": "C", "p": "out", "n": "0", "value": 0.00022, "initialVoltage": 12},
+    {"id": "load", "type": "R", "p": "out", "n": "0", "value": 12}
+  ],
+  "resources": [{"relativePath": "buck-model.json"}],
+  "experiment": {
+    "seed": 1, "toolchain": "p1-test", "endTime": 0.02, "switchFrequency": 100000,
+    "workload": {"kind": "stimulus", "signal": "duty", "samples": [0.5, 0.5, 0.6, 0.6, 0.5]},
+    "step": {"time": 0.005, "component": "load", "value": 6}
+  },
+  "view": {"zoom": 1}
+}

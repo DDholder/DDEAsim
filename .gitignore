@@ -1,2 +1,5 @@
 # Local workspace index
 /.codegraph/
+
+/build/
+/build-*/

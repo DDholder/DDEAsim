@@ -1,0 +1,26 @@
+#pragma once
+
+// One generated, fixed-width C fixture profile. All fields use signed int32.
+typedef struct { int sum; int count; } State;
+typedef struct { int gain; } Params;
+typedef struct { int value; } Input;
+typedef struct { int result; } Output;
+typedef void (__cdecl *Step)(double, double, const Input*, Output*, State*, const Params*);
+
+typedef struct {
+    unsigned version, machine, convention, type, width;
+    unsigned input_size, output_size, params_size, state_size, state_alignment, count_offset;
+} Descriptor;
+
+#define ABI_VERSION @abi_version@
+#if defined(_M_X64)
+#define ABI_MACHINE 0x8664
+#elif defined(_M_ARM64)
+#define ABI_MACHINE 0xaa64
+#elif defined(_M_IX86)
+#define ABI_MACHINE 0x014c
+#else
+#error Unsupported fixture target
+#endif
+#define ABI_CDECL 1
+#define ABI_INT32 1
