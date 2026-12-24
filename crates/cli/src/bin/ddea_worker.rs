@@ -1,20 +1,28 @@
 mod sampled;
 
 use anyhow::{Context, Result, ensure};
-use ddea_cli::{BUCK_START, local_root};
+use ddea_cli::{BUCK_START, INSTANCE_START, local_root};
 use ddea_g1::BuckRun;
-use sampled::SampleRun;
+use sampled::{InstanceRun, SampleRun};
 use serde_json::Value;
 use std::path::Path;
 
 enum Workload {
     Samples(SampleRun),
+    Instances(InstanceRun),
     Buck(Box<BuckRun>),
 }
 
 impl Workload {
     fn start(payload: &Value) -> Result<(Self, Value)> {
-        if payload.get("format").is_some() {
+        if payload["format"] == INSTANCE_START {
+            ensure!(
+                payload.as_object().is_some_and(|m| m.len() == 2),
+                "Invalid instance envelope"
+            );
+            let (run, info) = InstanceRun::start(&payload["snapshot"])?;
+            Ok((Self::Instances(run), info))
+        } else if payload.get("format").is_some() {
             ensure!(
                 payload["format"] == BUCK_START
                     && payload.as_object().is_some_and(|m| m.len() == 3),
@@ -36,6 +44,8 @@ impl Workload {
 
     fn dispatch(&mut self, cmd: &str) -> Result<Value> {
         match (self, cmd) {
+            (Self::Instances(run), "step") => run.step(),
+            (Self::Instances(run), _) => run.boundary(cmd),
             (Self::Samples(run), "step") => run.step(),
             (Self::Samples(run), _) => run.boundary(cmd),
             (Self::Buck(run), "step") => run.step(),

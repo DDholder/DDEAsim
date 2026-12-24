@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "p3-block",
+  "kind": "control",
+  "clocks": [{"clockId": "sample", "period": 0.001}],
+  "ports": [
+    {"portId": "in", "name": "Input", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample"},
+    {"portId": "out", "name": "Output", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample", "directInputs": ["in"]}
+  ],
+  "parameters": [
+    {"parameterId": "gain", "default": 1, "min": 0, "max": 10, "visible": true, "structural": false, "unit": "1"}
+  ],
+  "components": [{"id": "sum", "type": "Accumulator"}],
+  "probes": [{"probeId": "out", "name": "Sum", "unit": "1", "dtype": "double", "policy": "sample", "side": "right"}]
+}

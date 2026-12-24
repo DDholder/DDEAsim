@@ -1,4 +1,4 @@
-use crate::{Diagnostics, Project};
+use crate::{Diagnostics, Project, Tree};
 use anyhow::Result;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
@@ -35,7 +35,7 @@ fn nonblank(value: &Value) -> Option<&str> {
 }
 
 impl Diagnostics {
-    fn object(&mut self, value: &Value, path: &str) -> bool {
+    pub(crate) fn object(&mut self, value: &Value, path: &str) -> bool {
         if value.is_object() {
             return true;
         }
@@ -43,7 +43,13 @@ impl Diagnostics {
         false
     }
 
-    fn text<'a>(&mut self, obj: &'a Value, key: &str, path: &str, allowed: &[&str]) -> &'a str {
+    pub(crate) fn text<'a>(
+        &mut self,
+        obj: &'a Value,
+        key: &str,
+        path: &str,
+        allowed: &[&str],
+    ) -> &'a str {
         let Some(value) = nonblank(&obj[key]) else {
             self.push(
                 "field.required",
@@ -93,7 +99,7 @@ impl Diagnostics {
         }
     }
 
-    fn declarations<'a>(&mut self, doc: &'a Value) -> HashSet<&'a str> {
+    fn declarations<'a>(&mut self, doc: &'a Value) -> HashMap<&'a str, f64> {
         // The snapshot stage owns resource schema, path checks and all file access.
         let declared: HashSet<_> = doc["resources"]
             .as_array()
@@ -126,24 +132,22 @@ impl Diagnostics {
                 );
             }
         }
-        let mut clocks = HashSet::from(["continuous"]);
+        let mut clocks = HashMap::from([("continuous", 0.0)]);
         for (i, item) in self.array(doc, "clocks", "", false).iter().enumerate() {
             let path = format!("/clocks/{i}");
             if !self.object(item, &path) {
                 continue;
             }
             let id = self.text(item, "clockId", &path, &[]);
-            if !id.is_empty() && !clocks.insert(id) {
+            let period = item["period"].as_f64().unwrap_or_default();
+            if !id.is_empty() && clocks.insert(id, period).is_some() {
                 self.push(
                     "clock.duplicate",
                     format!("{path}/clockId"),
                     "Duplicate or reserved clock ID",
                 );
             }
-            if !item["period"]
-                .as_f64()
-                .is_some_and(|p| p.is_finite() && p > 0.0)
-            {
+            if !period.is_finite() || period <= 0.0 {
                 self.push(
                     "clock.period",
                     format!("{path}/period"),
@@ -162,12 +166,21 @@ struct Port<'a> {
     dtype: &'a str,
     width: u64,
     unit: &'a str,
-    clock: &'a str,
+    clock: (&'a str, f64),
 }
 
 type Ports<'a> = HashMap<&'a str, Port<'a>>;
+// Local instance ID -> (absolute instance path, its template's public interface).
+type Scope<'a> = HashMap<&'a str, (&'a str, &'a Ports<'a>)>;
 
-const UNITS: &[&str] = &[
+pub(crate) fn normalize_unit(unit: &str) -> &str {
+    match unit {
+        "Ω" | "Ohm" => "ohm",
+        unit => unit,
+    }
+}
+
+pub(crate) const UNITS: &[&str] = &[
     "1", "m", "kg", "s", "A", "K", "mol", "cd", "rad", "sr", "Hz", "N", "Pa", "J", "W", "C", "V",
     "F", "ohm", "S", "Wb", "T", "H", "°C", "lm", "lx", "Bq", "Gy", "Sv", "kat", "rad/s", "m/s",
     "N*m",
@@ -178,7 +191,7 @@ impl Diagnostics {
         &mut self,
         item: &'a Value,
         path: &str,
-        clocks: &HashSet<&str>,
+        clocks: &HashMap<&str, f64>,
         ports: &mut Ports<'a>,
     ) {
         if !self.object(item, path) {
@@ -212,10 +225,7 @@ impl Diagnostics {
                 "Expected a positive integer",
             );
         }
-        let unit = match self.text(item, "unit", path, &[]) {
-            "Ω" | "Ohm" => "ohm",
-            unit => unit,
-        };
+        let unit = normalize_unit(self.text(item, "unit", path, &[]));
         if !unit.is_empty() && !UNITS.contains(&unit) {
             self.push(
                 "port.unit",
@@ -224,7 +234,7 @@ impl Diagnostics {
             );
         }
         let clock = self.text(item, "clockId", path, &[]);
-        if !clock.is_empty() && !clocks.contains(clock) {
+        if !clock.is_empty() && !clocks.contains_key(clock) {
             self.push("port.clock", format!("{path}/clockId"), "Unknown clock ID");
         }
         if !id.is_empty() {
@@ -236,7 +246,7 @@ impl Diagnostics {
                     dtype,
                     width,
                     unit,
-                    clock,
+                    clock: (clock, clocks.get(clock).copied().unwrap_or_default()),
                 });
             } else {
                 self.push(
@@ -270,51 +280,78 @@ impl Diagnostics {
         }
     }
 
-    fn endpoint<'a, 'b>(
+    fn endpoint<'a>(
         &mut self,
         item: &Value,
         path: &str,
-        ports: &'a Ports<'b>,
-    ) -> Option<&'a Port<'b>> {
+        scope: &Scope<'a>,
+        single: bool,
+    ) -> Option<(&'a str, &'a Port<'a>)> {
         if !self.object(item, path) {
             return None;
         }
         let instance = self.text(item, "instanceId", path, &[]);
         let id = self.text(item, "portId", path, &[]);
-        if !instance.is_empty() && instance != "self" {
-            self.push(
-                "reference.unsupported",
-                format!("{path}/instanceId"),
-                "Only self is supported",
-            );
+        if instance.is_empty() {
             return None;
         }
-        if instance.is_empty() || id.is_empty() {
+        let Some(&(node, ports)) = scope.get(instance) else {
+            let (code, message) = if single {
+                ("reference.unsupported", "Only self is supported".to_owned())
+            } else {
+                (
+                    "connection.instance",
+                    format!("Unknown instance {instance}"),
+                )
+            };
+            self.push(code, format!("{path}/instanceId"), message);
+            return None;
+        };
+        if id.is_empty() {
             return None;
         }
-        let port = ports.get(id);
-        if port.is_none() {
+        let Some(port) = ports.get(id) else {
             self.push(
                 "connection.port",
                 format!("{path}/portId"),
-                "Unknown port ID",
+                if single {
+                    "Unknown port ID".to_owned()
+                } else {
+                    format!("Unknown port ID {id} on {instance}")
+                },
+            );
+            return None;
+        };
+        if instance != "self" && port.kind == "physical" {
+            self.push(
+                "connection.physical",
+                format!("{path}/portId"),
+                format!(
+                    "Physical terminal {node}:{id} requires explicit conversion across projects"
+                ),
             );
         }
-        port
+        Some((node, port))
     }
 
-    fn connections(&mut self, doc: &Value, ports: &Ports<'_>) {
-        let mut driven = HashSet::new();
+    fn connections<'a>(
+        &mut self,
+        doc: &Value,
+        scope: &Scope<'a>,
+        driven: &mut HashSet<(&'a str, &'a str)>,
+        single: bool,
+    ) {
         for (i, edge) in self.array(doc, "connections", "", false).iter().enumerate() {
             let path = format!("/connections/{i}");
             if !self.object(edge, &path) {
                 continue;
             }
-            let from = self.endpoint(&edge["from"], &format!("{path}/from"), ports);
-            let to = self.endpoint(&edge["to"], &format!("{path}/to"), ports);
-            let (Some(from), Some(to)) = (from, to) else {
+            let from = self.endpoint(&edge["from"], &format!("{path}/from"), scope, single);
+            let to = self.endpoint(&edge["to"], &format!("{path}/to"), scope, single);
+            let (Some((source, from)), Some((sink, to))) = (from, to) else {
                 continue;
             };
+            let before = self.0.len();
             let target = format!("{path}/to/portId");
             if from.kind != "physical" && from.direction != "output" {
                 self.push(
@@ -327,7 +364,7 @@ impl Diagnostics {
             if to.kind != "physical" {
                 if to.direction != "input" {
                     self.push("connection.direction", &target, "Expected an input");
-                } else if !driven.insert(to.id) {
+                } else if !driven.insert((sink, to.id)) {
                     self.push("connection.drivers", &target, "Input has multiple drivers");
                 }
             }
@@ -350,11 +387,32 @@ impl Diagnostics {
                     self.push(code, &target, message);
                 }
             }
+            if !single {
+                let source = if source.is_empty() { "self" } else { source };
+                let sink = if sink.is_empty() { "self" } else { sink };
+                for d in &mut self.0[before..] {
+                    d.message = format!("{source}:{} -> {sink}:{}: {}", from.id, to.id, d.message);
+                }
+            }
         }
+    }
+
+    fn ports<'a>(&mut self, doc: &'a Value) -> Ports<'a> {
+        let clocks = self.declarations(doc);
+        let items = self.array(doc, "ports", "", true);
+        let mut ports = Ports::new();
+        for (i, item) in items.iter().enumerate() {
+            self.port(item, &format!("/ports/{i}"), &clocks, &mut ports);
+        }
+        // Resolve dependencies only after all port declarations, including forward references.
+        for (i, item) in items.iter().enumerate() {
+            self.dependencies(item, &format!("/ports/{i}"), &ports);
+        }
+        ports
     }
 }
 
-fn validate(doc: &Value, ext: &str) -> Diagnostics {
+pub(crate) fn header(doc: &Value, ext: &str, single: bool) -> Diagnostics {
     let mut errors = Diagnostics::default();
     if !errors.object(doc, "") {
         return errors;
@@ -370,7 +428,7 @@ fn validate(doc: &Value, ext: &str) -> Diagnostics {
             "Expected circuit for .ddec or control for .ddea",
         );
     }
-    if !errors.array(doc, "instances", "", false).is_empty() {
+    if !errors.array(doc, "instances", "", false).is_empty() && single {
         errors.push(
             "reference.unsupported",
             "/instances",
@@ -380,16 +438,50 @@ fn validate(doc: &Value, ext: &str) -> Diagnostics {
     if let Some(experiment) = doc.get("experiment") {
         errors.object(experiment, "/experiment");
     }
-    let clocks = errors.declarations(doc);
-    let items = errors.array(doc, "ports", "", true);
-    let mut ports = Ports::new();
-    for (i, item) in items.iter().enumerate() {
-        errors.port(item, &format!("/ports/{i}"), &clocks, &mut ports);
-    }
-    // Resolve dependencies only after all port declarations, including forward references.
-    for (i, item) in items.iter().enumerate() {
-        errors.dependencies(item, &format!("/ports/{i}"), &ports);
-    }
-    errors.connections(doc, &ports);
     errors
+}
+
+fn validate(doc: &Value, ext: &str) -> Diagnostics {
+    let mut errors = header(doc, ext, true);
+    if doc.is_object() {
+        let ports = errors.ports(doc);
+        let scope = Scope::from([("self", ("", &ports))]);
+        errors.connections(doc, &scope, &mut HashSet::new(), true);
+    }
+    errors
+}
+
+/// Check declarations once per template, but drivers and edges per expanded instance.
+pub(crate) fn validate_tree(tree: &Tree) -> Result<()> {
+    let mut errors = Diagnostics::default();
+    let mut interfaces = HashMap::new();
+    let mut scopes = HashMap::<&str, Scope>::new();
+    for (path, source) in &tree.nodes {
+        interfaces.entry(source).or_insert_with(|| {
+            let mut local = Diagnostics::default();
+            let ports = local.ports(&tree.templates[source]);
+            errors.0.extend(local.located(path, source).0);
+            ports
+        });
+    }
+    for (path, source) in &tree.nodes {
+        let endpoint = (path.as_str(), &interfaces[source]);
+        scopes.entry(path).or_default().insert("self", endpoint);
+        if !path.is_empty() {
+            let (parent, id) = path.rsplit_once('/').unwrap_or(("", path));
+            scopes.entry(parent).or_default().insert(id, endpoint);
+        }
+    }
+    let mut driven = HashSet::new();
+    for (path, source) in &tree.nodes {
+        let mut local = Diagnostics::default();
+        local.connections(
+            &tree.templates[source],
+            &scopes[path.as_str()],
+            &mut driven,
+            false,
+        );
+        errors.0.extend(local.located(path, source).0);
+    }
+    errors.check()
 }
