@@ -1,6 +1,8 @@
-# DDEAsim · G1 Rust
+# DDEAsim · G2 联调准备
 
-本分支把 `integration/g1`（`4a5e647`）的原生实现迁至 Rust 2024。使用 Cargo 构建，不需要先构建或安装 C++ 版。沿用 `ui/` 中的 React / TypeScript 工作台以及原来的 WebView2 协议。C 仍是固件边界；构建脚本只编译仓库内锁定的 G1 固件，不从工程读取可执行路径。
+当前工作区在 G1 Rust 基线 `2470dae` 上合入 N3、C3、P3、A3。[G2 交接清单](docs/G2-prep.md)列出各线提交、双入口示例、回归结果和 V06–V08 待验项。**合并完成不代表 G2 联合验收通过。**
+
+原生实现使用 Rust 2024 和 Cargo，不需要先构建或安装 C++ 版。`ui/` 使用 React / TypeScript 和 WebView2 协议。C 仍是固件边界；构建脚本只编译仓库内锁定的 G1 固件，不从工程读取可执行路径。
 
 ## 首次构建
 
@@ -38,9 +40,10 @@ cargo test --release --workspace --locked
 pnpm -r --if-present typecheck
 pnpm -r --if-present test
 python -B tools/verify_rust.py
+python -B crates/desktop/tests/webview2_a3.py -v
 ```
 
-最后一步复用原版命令行、旧记录、独立复算和 [G1 联合验收脚本](tests/g1/acceptance/joint.py)，并运行真实 WebView2 共享内存冒烟。每次在 `target/acceptance/` 下新建证据目录。`--suite cli` 和 `--suite joint` 可分开定位故障；`--headless` 跳过所有桌面测试，不能替代全量验收。
+`verify_rust.py` 复用原版命令行、旧记录、独立复算和 [G1 联合验收脚本](tests/g1/acceptance/joint.py)，并运行真实 WebView2 共享内存冒烟。每次在 `target/acceptance/` 下新建证据目录。`--suite cli` 和 `--suite joint` 可分开定位故障；`--headless` 跳过该脚本的桌面测试，不能替代全量验收。最后一条命令单独检查 A3 双入口、授权、断点与恢复。
 
 需要单独导出控制前联调门极和采样向量时，设置 `DDEA_G1_TRACE_DIR` 为尚不存在的绝对目录，再运行 `cargo test -p ddea-g1 --release --test ideal hardware_feedback_rejection_and_uncached_gate_only_replay`。此夹具使用理想开关，不能替代正式的五模式验收。
 
@@ -57,7 +60,7 @@ $env:DDEA_CPP_RECORD = 'D:\path\to\cpp-run'
 cargo test --release --locked -p ddea-record --test interop -- --include-ignored
 ```
 
-## 本机验收结果
+## G1 原始基线验收结果（2470dae）
 
 2026-12-24，`x86_64-pc-windows-msvc`，Release。固定工况为 24 V 输入、100 kHz 开关、100 ns 时基，5 ms 时负载由 12 Ω 变为 6 Ω。五种模式均跑满 20 ms，`S=D=2001`。下表按实际产生相同结果的模式合并，单位 V。
 
@@ -77,14 +80,16 @@ cargo test --release --locked -p ddea-record --test interop -- --include-ignored
 
 | Rust 包 | 职责 |
 |---|---|
-| [ddea-project](crates/project) | 严格 JSON 解析、静态校验、资源锁定、兼容旧版的数值序列化与快照 |
-| [ddea-kernel](crates/kernel) | 电路编译、初值、线性求解、TR-BDF2、过零定位与开关换流 |
-| [ddea-control](crates/control) | 离散控制、控制图、ADC / ISR / PWM、C ABI 和受控固件 |
+| [ddea-project](crates/project) | JSON 解析、校验、跨工程引用、参数覆盖、实例计划与冻结快照 |
+| [ddea-kernel](crates/kernel) | 电路编译、TR-BDF2、开关换流、磁耦合、分段电荷、PFM 与半桥 LLC |
+| [ddea-control](crates/control) | 连续与离散控制、ADC / ISR / PWM、C ABI、多速率调度、Bode 与整定 |
 | [ddea-g1](crates/g1) | Buck 工况与提交边界；`g1_variants` 仅供扰动、细化和背压验证 |
 | [ddea-runtime](crates/runtime) | 进程通道、命令序号、作业状态、授权和受控原生测试 |
 | [ddea-record](crates/record) | 有界异步记录、正式发布、记录校验、连续前缀恢复、内置工作负载准入 |
-| [ddea-cli](crates/cli) | `ddea` 宿主、`ddea_worker` 工作进程与测试用 `app_snapshot_seed` |
-| [ddea-app](crates/app) | 记录只读解析、示波器包络、指标、导出与 `ddea_diff` |
-| [ddea-desktop](crates/desktop) | `desktop_host`，Win32 / WebView2 宿主和共享缓冲区桥接 |
+| [ddea-cli](crates/cli) | `ddea` 宿主、只读 `tune`、实例采样、`ddea_worker` 与测试用 `app_snapshot_seed` |
+| [ddea-app](crates/app) | 工程树、调参、暂停预览、示波器包络、指标、导出与 `ddea_diff` |
+| [ddea-desktop](crates/desktop) | `desktop_host`，双编辑器入口、工程操作、作业控制与 WebView2 共享缓冲区桥接 |
 
-旧 C++ / CMake 源码保留用于对照，不作为 Cargo 的求解后端。原 [G1 说明](docs/G1.md) 中的 CMake 命令和结果属于旧版。固定 Buck 工况、验收阈值和[产品范围](docs/README.md)不因语言迁移而改变；本阶段不提供任意 DLL 沙箱、生产安装包或 G2 编辑器。
+Web 工作区：[画布与连线](ui/packages/canvas) · [示波器](ui/packages/scope) · [双编辑器工作台](ui/packages/workbench)。
+
+旧 C++ / CMake 源码保留用于对照，不作为 Cargo 的求解后端。原 [G1 说明](docs/G1.md) 中的 CMake 命令和结果属于旧版。固定 Buck 工况、验收阈值和[产品范围](docs/README.md)不因语言迁移而改变；本阶段不提供任意 DLL 沙箱或生产安装包。
