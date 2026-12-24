@@ -4,7 +4,7 @@ set(_ddea_app_test_dir "${CMAKE_CURRENT_LIST_DIR}")
 set(_ddea_app_test_bin_dir "${CMAKE_CURRENT_BINARY_DIR}")
 set(_ddea_source_root "${CMAKE_CURRENT_LIST_DIR}/../..")
 
-foreach(test IN ITEMS fixture_loader diff_engine raw_export)
+foreach(test IN ITEMS fixture_loader diff_engine raw_export run_reader metrics_thd_energy shm_minmax regression)
     add_executable(app_${test}_test "${_ddea_app_test_dir}/${test}_test.cpp")
     target_link_libraries(app_${test}_test PRIVATE ddea_app_core)
     target_compile_definitions(app_${test}_test PRIVATE
@@ -36,7 +36,17 @@ add_test(NAME app.recalc_v01
         "-DPYTHON=${_ddea_python_exe}"
         -P "${_ddea_app_test_dir}/recalc_v01_test.cmake")
 
-function(_ddea_register_desktop_host_smoke test_dir bin_dir ui_dir)
+add_test(NAME app.regression_cli
+    COMMAND ${CMAKE_COMMAND}
+        "-DCLI=$<TARGET_FILE:ddea_diff>"
+        "-DDDEA=$<TARGET_FILE:ddea>"
+        "-DFIXTURE_DIR=${_ddea_app_test_dir}/fixtures"
+        "-DPLATFORM_FIXTURE_DIR=${_ddea_source_root}/tests/platform/fixtures"
+        "-DRECALC_SCRIPT=${_ddea_source_root}/tools/recalc_a2.py"
+        "-DPYTHON=${_ddea_python_exe}"
+        -P "${_ddea_app_test_dir}/regression_cli_test.cmake")
+
+function(_ddea_register_desktop_host_smoke test_dir bin_dir ui_dir source_root python_exe)
     if(TARGET desktop_host AND NOT TEST app.desktop_host_smoke)
         add_test(NAME app.desktop_host_smoke
             COMMAND ${CMAKE_COMMAND}
@@ -46,6 +56,17 @@ function(_ddea_register_desktop_host_smoke test_dir bin_dir ui_dir)
                 "-DSMOKE_REPORT=${bin_dir}/desktop_host_smoke_report.json"
                 -P "${test_dir}/desktop_host_smoke_test.cmake")
     endif()
+    if(TARGET desktop_host AND NOT TEST app.desktop_host_a2)
+        add_test(NAME app.desktop_host_a2
+            COMMAND ${CMAKE_COMMAND}
+                "-DHOST=$<TARGET_FILE:desktop_host>"
+                "-DDDEA=$<TARGET_FILE:ddea>"
+                "-DUI_DIR=${ui_dir}"
+                "-DPLATFORM_FIXTURE_DIR=${source_root}/tests/platform/fixtures"
+                "-DPYTHON=${python_exe}"
+                "-DSMOKE_REPORT=${bin_dir}/desktop_host_a2_smoke_report.json"
+                -P "${test_dir}/desktop_host_a2_test.cmake")
+    endif()
 endfunction()
 
 set(_ddea_ui_dist_dir "${_ddea_source_root}/ui/packages/workbench/dist")
@@ -54,8 +75,10 @@ if(TARGET desktop_host)
     _ddea_register_desktop_host_smoke(
         "${_ddea_app_test_dir}"
         "${_ddea_app_test_bin_dir}"
-        "${_ddea_ui_dist_dir}")
+        "${_ddea_ui_dist_dir}"
+        "${_ddea_source_root}"
+        "${_ddea_python_exe}")
 else()
     cmake_language(EVAL CODE
-        "cmake_language(DEFER DIRECTORY \"${CMAKE_SOURCE_DIR}\" CALL _ddea_register_desktop_host_smoke \"${_ddea_app_test_dir}\" \"${_ddea_app_test_bin_dir}\" \"${_ddea_ui_dist_dir}\")")
+        "cmake_language(DEFER DIRECTORY \"${CMAKE_SOURCE_DIR}\" CALL _ddea_register_desktop_host_smoke \"${_ddea_app_test_dir}\" \"${_ddea_app_test_bin_dir}\" \"${_ddea_ui_dist_dir}\" \"${_ddea_source_root}\" \"${_ddea_python_exe}\")")
 endif()

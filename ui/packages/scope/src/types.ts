@@ -39,6 +39,7 @@ export interface SignalSeries {
   samples: WaveformSample[];
   color?: string;
   visible?: boolean;
+  rawSampleCount?: number;
 }
 
 export interface EventKey {
@@ -99,7 +100,10 @@ export interface WaveformDataset {
   signals: SignalSeries[];
   events: DiscreteEventRecord[];
   analyticalReference?: AnalyticalReference;
-  onlineMetrics?: Record<string, Omit<WindowMetrics, 'startTime' | 'endTime'> & { startTime?: number; endTime?: number }>;
+  onlineMetrics?: Record<
+    string,
+    Omit<WindowMetrics, 'startTime' | 'endTime'> & { startTime?: number; endTime?: number }
+  >;
 }
 
 export interface TraceVertex {
@@ -133,11 +137,64 @@ export interface SampleProbeResult {
   rightValue?: number;
 }
 
+export interface EnvelopeBucket {
+  tStart: number;
+  tEnd: number;
+  vMin: number;
+  vMax: number;
+  vEntry: number;
+  vExit: number;
+}
+
+export interface EnvelopeJumpMarker {
+  time: number;
+  leftValue: number;
+  rightValue: number;
+}
+
+export interface EnvelopeSignalTrace {
+  descriptor: SignalDescriptor;
+  bucketCount: number;
+  /** Zero-copy Float64Array view: [tStart, tEnd, vMin, vMax, vEntry, vExit] * bucketCount */
+  bucketFloats: Float64Array;
+  jumpCount: number;
+  /** Zero-copy Float64Array view: [time, leftValue, rightValue] * jumpCount */
+  jumpFloats: Float64Array;
+  color?: string;
+  visible?: boolean;
+}
+
+export interface EnvelopeDataset {
+  viewStart: number;
+  viewEnd: number;
+  verifiedPrefixD: number;
+  lastCommitS: number;
+  isComplete: boolean;
+  hasGap: boolean;
+  hasPartialTail: boolean;
+  signals: EnvelopeSignalTrace[];
+}
+
+export interface EnvelopeProbeResult {
+  inRange: boolean;
+  time: number;
+  vMin: number | null;
+  vMax: number | null;
+  vEntry: number | null;
+  vExit: number | null;
+  atDiscontinuity: boolean;
+  leftValue?: number;
+  rightValue?: number;
+}
+
 export interface ScopeRenderStats {
   fixtureId: string;
   signalCount: number;
   renderedVertexCount: number;
   rawSampleCount: number;
+  sharedBufferReceived?: boolean;
+  envelopeSignalCount?: number;
+  envelopeBucketCount?: number;
 }
 
 export type AppMode = 'circuit' | 'control';

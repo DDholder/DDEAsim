@@ -1,8 +1,10 @@
 import {
   computeWindowMetrics,
+  parseEnvelopeBuffer,
   type AnalyticalReference,
   type AppMode,
   type DiscreteEventRecord,
+  type EnvelopeDataset,
   type SampleSide,
   type ScopeRenderStats,
   type SignalKind,
@@ -24,8 +26,15 @@ export interface IpcEnvelope<T = unknown> {
 }
 
 export interface DiagnosticItem {
+  severity?: string;
   code?: string;
+  instancePath?: string;
   pointer?: string;
+  sourceLocation?: string;
+  time?: number;
+  residual?: number;
+  components?: unknown;
+  suggestion?: string;
   signalId?: string;
   signal_id?: string;
   line?: number;
@@ -42,6 +51,8 @@ export interface HostExportCompletedPayload {
   format: 'json' | 'csv';
   outputPath?: string;
   sampleCount?: number;
+  verifiedPrefixD?: number;
+  isComplete?: boolean;
   message?: string;
 }
 
@@ -51,17 +62,102 @@ export interface HostExportErrorPayload {
   diagnostics?: DiagnosticItem[];
 }
 
+export interface RunLoadedMetadata {
+  runId: string;
+  format: string;
+  sourcePath: string;
+  status: string;
+  terminationReason?: string;
+  isComplete: boolean;
+  inferredCrash?: boolean;
+  simulated?: boolean;
+  hasWaveforms?: boolean;
+  verifiedPrefixD: number;
+  lastCommitS: number | null;
+  hasGap: boolean;
+  firstGapBlockSeq?: number;
+  hasPartialTail?: boolean;
+  diagnosticsPath?: string;
+  diagnostics: DiagnosticItem[];
+  envelopeMode: 'shared_buffer' | 'inline';
+  timeBounds?: { minTime: number; maxTime: number };
+  metrics?: {
+    signals?: Record<string, { sampleCount?: number; mean: number; rms: number; min: number; max: number }>;
+    [key: string]: unknown;
+  };
+}
+
+export interface ShmStatusPayload {
+  connected: boolean;
+  mappingName: string;
+  status: string;
+  isComplete: boolean;
+  verifiedPrefixD: number;
+  lastCommitS: number;
+  hasGap: boolean;
+  firstGapBlockSeq?: number;
+  hasPartialTail?: boolean;
+  previewSkippedFrames: number;
+  backpressureActive?: boolean;
+  tailFlushed?: boolean;
+  timeBounds?: { minTime: number; maxTime: number };
+  diagnostics?: DiagnosticItem[];
+}
+
+export interface ScopeEnvelopeBufferMeta {
+  protocolVersion?: string;
+  type?: string;
+  bufferName?: string;
+  generation?: number;
+  byteLength?: number;
+  runId?: string;
+  status?: string;
+  isComplete?: boolean;
+  verifiedPrefixD?: number;
+  lastCommitS?: number | null;
+  hasGap?: boolean;
+  previewSkippedFrames?: number;
+}
+
+export interface ScopeRenderedReport extends ScopeRenderStats {
+  incompleteBannerRendered?: boolean;
+  incompleteBannerText?: string;
+  verifiedPrefixD?: number;
+  isComplete?: boolean;
+  diagnosticCount?: number;
+}
+
 export interface BridgeCallbacks {
   onFixtureLoaded: (dataset: WaveformDataset) => void;
   onFixtureError: (error: HostFixtureErrorPayload) => void;
   onExportCompleted: (info: HostExportCompletedPayload) => void;
   onExportError: (error: HostExportErrorPayload) => void;
+  onRunLoaded?: (dataset: WaveformDataset, meta: RunLoadedMetadata) => void;
+  onRunError?: (error: HostFixtureErrorPayload) => void;
+  onShmStatus?: (status: ShmStatusPayload) => void;
+  onEnvelopeReceived?: (
+    envelope: EnvelopeDataset,
+    meta: ScopeEnvelopeBufferMeta,
+    byteLength: number,
+  ) => void;
+}
+
+interface SharedBufferReceivedEvent extends Event {
+  getBuffer: () => ArrayBuffer;
+  additionalData?: unknown;
 }
 
 interface WebView2Bridge {
   postMessage: (message: unknown) => void;
-  addEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void;
-  removeEventListener: (type: 'message', listener: (event: MessageEvent) => void) => void;
+  addEventListener: {
+    (type: 'message', listener: (event: MessageEvent) => void): void;
+    (type: 'sharedbufferreceived', listener: (event: SharedBufferReceivedEvent) => void): void;
+  };
+  removeEventListener: {
+    (type: 'message', listener: (event: MessageEvent) => void): void;
+    (type: 'sharedbufferreceived', listener: (event: SharedBufferReceivedEvent) => void): void;
+  };
+  releaseBuffer?: (buffer: ArrayBuffer) => void;
 }
 
 declare global {
@@ -140,17 +236,19 @@ export function normalizeDatasetPayload(raw: unknown, fallbackSource?: string): 
         ? tsRaw.tick_seconds
         : 1e-8;
   const timescale: Timescale = {
-    timeUnit: typeof tsRaw.timeUnit === 'string'
-      ? tsRaw.timeUnit
-      : typeof tsRaw.time_unit === 'string'
-        ? tsRaw.time_unit
-        : 's',
+    timeUnit:
+      typeof tsRaw.timeUnit === 'string'
+        ? tsRaw.timeUnit
+        : typeof tsRaw.time_unit === 'string'
+          ? tsRaw.time_unit
+          : 's',
     tickSeconds,
-    epochSeconds: typeof tsRaw.epochSeconds === 'number'
-      ? tsRaw.epochSeconds
-      : typeof tsRaw.epoch_seconds === 'number'
-        ? tsRaw.epoch_seconds
-        : 0,
+    epochSeconds:
+      typeof tsRaw.epochSeconds === 'number'
+        ? tsRaw.epochSeconds
+        : typeof tsRaw.epoch_seconds === 'number'
+          ? tsRaw.epoch_seconds
+          : 0,
   };
 
   // Optional signalDictionary lookup (when loading an exported *.raw.json file)
@@ -201,13 +299,22 @@ export function normalizeDatasetPayload(raw: unknown, fallbackSource?: string): 
       };
     });
 
+    const rawSampleCount =
+      typeof sObj.rawSampleCount === 'number'
+        ? sObj.rawSampleCount
+        : typeof descObj.rawSampleCount === 'number'
+          ? descObj.rawSampleCount
+          : undefined;
+
     return {
       descriptor: { id, name, quantity, unit, kind },
       samples,
-      color: typeof sObj.color === 'string'
-        ? sObj.color
-        : DEFAULT_SIGNAL_COLORS[idx % DEFAULT_SIGNAL_COLORS.length],
+      color:
+        typeof sObj.color === 'string'
+          ? sObj.color
+          : DEFAULT_SIGNAL_COLORS[idx % DEFAULT_SIGNAL_COLORS.length],
       visible: typeof sObj.visible === 'boolean' ? sObj.visible : true,
+      ...(rawSampleCount !== undefined ? { rawSampleCount } : {}),
     };
   });
 
@@ -266,21 +373,26 @@ export function normalizeDatasetPayload(raw: unknown, fallbackSource?: string): 
   }
 
   return {
-    schemaVersion: typeof obj.schemaVersion === 'string'
-      ? obj.schemaVersion
-      : typeof obj.schema_version === 'string'
-        ? obj.schema_version
-        : '1.0',
-    fixtureId: typeof obj.fixtureId === 'string'
-      ? obj.fixtureId
-      : typeof obj.fixture_id === 'string'
-        ? obj.fixture_id
-        : fallbackSource ?? 'loaded_fixture',
-    sourcePath: typeof obj.sourcePath === 'string'
-      ? obj.sourcePath
-      : typeof obj.source_path === 'string'
-        ? obj.source_path
-        : fallbackSource,
+    schemaVersion:
+      typeof obj.schemaVersion === 'string'
+        ? obj.schemaVersion
+        : typeof obj.schema_version === 'string'
+          ? obj.schema_version
+          : '1.0',
+    fixtureId:
+      typeof obj.fixtureId === 'string'
+        ? obj.fixtureId
+        : typeof obj.fixture_id === 'string'
+          ? obj.fixture_id
+          : typeof obj.runId === 'string'
+            ? obj.runId
+            : fallbackSource ?? 'loaded_fixture',
+    sourcePath:
+      typeof obj.sourcePath === 'string'
+        ? obj.sourcePath
+        : typeof obj.source_path === 'string'
+          ? obj.source_path
+          : fallbackSource,
     timescale,
     signals,
     events,
@@ -295,6 +407,8 @@ export function normalizeDatasetPayload(raw: unknown, fallbackSource?: string): 
 export class WorkbenchBridge {
   private callbacks: BridgeCallbacks;
   private listener: ((event: MessageEvent) => void) | null = null;
+  private sharedBufferListener: ((event: SharedBufferReceivedEvent) => void) | null = null;
+  private activeSharedBuffer: ArrayBuffer | null = null;
   private currentDataset: WaveformDataset | null = null;
 
   constructor(callbacks: BridgeCallbacks) {
@@ -313,6 +427,12 @@ export class WorkbenchBridge {
       };
       webview.addEventListener('message', this.listener);
     }
+    if (webview && !this.sharedBufferListener) {
+      this.sharedBufferListener = (event: SharedBufferReceivedEvent) => {
+        this.handleSharedBufferReceived(event);
+      };
+      webview.addEventListener('sharedbufferreceived', this.sharedBufferListener);
+    }
     this.send('ui.ready', { mode });
   }
 
@@ -322,6 +442,23 @@ export class WorkbenchBridge {
       webview.removeEventListener('message', this.listener);
       this.listener = null;
     }
+    if (webview && this.sharedBufferListener) {
+      webview.removeEventListener('sharedbufferreceived', this.sharedBufferListener);
+      this.sharedBufferListener = null;
+    }
+    this.releaseActiveSharedBuffer();
+  }
+
+  public releaseActiveSharedBuffer(): void {
+    const webview = window.chrome?.webview;
+    if (this.activeSharedBuffer && webview?.releaseBuffer) {
+      try {
+        webview.releaseBuffer(this.activeSharedBuffer);
+      } catch {
+        // ignore if already detached
+      }
+    }
+    this.activeSharedBuffer = null;
   }
 
   public send<T>(type: string, payload: T): void {
@@ -338,6 +475,7 @@ export class WorkbenchBridge {
   }
 
   public loadBuiltin(fixtureId: BuiltinFixtureId): void {
+    this.releaseActiveSharedBuffer();
     if (isWebViewHostAvailable()) {
       this.send('fixture.loadBuiltin', { fixtureId });
       return;
@@ -353,7 +491,42 @@ export class WorkbenchBridge {
     }
   }
 
+  public openRunDirectory(): void {
+    if (isWebViewHostAvailable()) {
+      this.send('run.openDir', {});
+    }
+  }
+
+  public loadRunPath(path: string): void {
+    if (isWebViewHostAvailable()) {
+      this.send('run.loadPath', { path });
+    }
+  }
+
+  public attachShm(mappingName: string, pollIntervalMs = 50): void {
+    if (isWebViewHostAvailable()) {
+      this.send('shm.attach', { mappingName, pollIntervalMs });
+    }
+  }
+
+  public detachShm(): void {
+    if (isWebViewHostAvailable()) {
+      this.send('shm.detach', {});
+    }
+  }
+
+  public requestEnvelope(viewStart: number, viewEnd: number, pixelWidth: number): void {
+    if (isWebViewHostAvailable()) {
+      this.send('scope.requestEnvelope', {
+        viewStart,
+        viewEnd,
+        pixelWidth: Math.max(1, Math.floor(pixelWidth)),
+      });
+    }
+  }
+
   public loadFromFileText(fileName: string, text: string): void {
+    this.releaseActiveSharedBuffer();
     try {
       const parsed: unknown = JSON.parse(text);
       const dataset = normalizeDatasetPayload(parsed, fileName);
@@ -372,7 +545,7 @@ export class WorkbenchBridge {
     }
   }
 
-  public notifyScopeRendered(stats: ScopeRenderStats): void {
+  public notifyScopeRendered(stats: ScopeRenderedReport): void {
     if (isWebViewHostAvailable()) {
       this.send('scope.rendered', stats);
     }
@@ -487,6 +660,62 @@ export class WorkbenchBridge {
     }
   }
 
+  private handleSharedBufferReceived(event: SharedBufferReceivedEvent): void {
+    const webview = window.chrome?.webview;
+    let buf: ArrayBuffer;
+    try {
+      buf = event.getBuffer();
+    } catch (err) {
+      this.callbacks.onRunError?.({
+        source: 'sharedbufferreceived',
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return;
+    }
+
+    let meta: ScopeEnvelopeBufferMeta = {};
+    if (typeof event.additionalData === 'string') {
+      try {
+        meta = JSON.parse(event.additionalData) as ScopeEnvelopeBufferMeta;
+      } catch {
+        meta = {};
+      }
+    } else if (event.additionalData && typeof event.additionalData === 'object') {
+      meta = event.additionalData as ScopeEnvelopeBufferMeta;
+    }
+
+    try {
+      const envelope = parseEnvelopeBuffer(buf);
+      const prev = this.activeSharedBuffer;
+      this.activeSharedBuffer = buf;
+      if (prev && prev !== buf && webview?.releaseBuffer) {
+        try {
+          webview.releaseBuffer(prev);
+        } catch {
+          // ignore
+        }
+      }
+      this.callbacks.onEnvelopeReceived?.(envelope, meta, buf.byteLength);
+    } catch (err) {
+      if (webview?.releaseBuffer) {
+        try {
+          webview.releaseBuffer(buf);
+        } catch {
+          // ignore
+        }
+      }
+      this.callbacks.onRunError?.({
+        source: 'envelopeBuffer',
+        diagnostics: [
+          {
+            code: 'envelope.parse_error',
+            message: err instanceof Error ? err.message : String(err),
+          },
+        ],
+      });
+    }
+  }
+
   private handleIncomingRaw(rawData: unknown): void {
     let msg: unknown = rawData;
     if (typeof rawData === 'string') {
@@ -524,6 +753,7 @@ export class WorkbenchBridge {
     switch (envelope.type) {
       case 'fixture.loaded':
       case 'fixture.load': {
+        this.releaseActiveSharedBuffer();
         try {
           const payload = envelope.payload as Record<string, unknown> | undefined;
           if (
@@ -554,6 +784,83 @@ export class WorkbenchBridge {
             ],
           });
         }
+        break;
+      }
+      case 'run.loaded': {
+        this.releaseActiveSharedBuffer();
+        try {
+          const payload = (envelope.payload ?? {}) as Record<string, unknown>;
+          const dataset = normalizeDatasetPayload(payload);
+          this.currentDataset = dataset;
+          const tbRaw =
+            payload.timeBounds && typeof payload.timeBounds === 'object'
+              ? (payload.timeBounds as Record<string, unknown>)
+              : undefined;
+          const timeBounds =
+            tbRaw && typeof tbRaw.minTime === 'number' && typeof tbRaw.maxTime === 'number'
+              ? { minTime: tbRaw.minTime, maxTime: tbRaw.maxTime }
+              : undefined;
+
+          const meta: RunLoadedMetadata = {
+            runId: String(payload.runId ?? dataset.fixtureId),
+            format: String(payload.format ?? 'ddea.run/1'),
+            sourcePath: String(payload.sourcePath ?? dataset.sourcePath ?? ''),
+            status: String(payload.status ?? 'unknown'),
+            terminationReason:
+              typeof payload.terminationReason === 'string' ? payload.terminationReason : undefined,
+            isComplete: Boolean(payload.isComplete),
+            inferredCrash: Boolean(payload.inferredCrash),
+            simulated: typeof payload.simulated === 'boolean' ? payload.simulated : undefined,
+            hasWaveforms:
+              typeof payload.hasWaveforms === 'boolean' ? payload.hasWaveforms : undefined,
+            verifiedPrefixD: Number(payload.verifiedPrefixD ?? 0),
+            lastCommitS: typeof payload.lastCommitS === 'number' ? payload.lastCommitS : null,
+            hasGap: Boolean(payload.hasGap),
+            firstGapBlockSeq:
+              typeof payload.firstGapBlockSeq === 'number' ? payload.firstGapBlockSeq : undefined,
+            hasPartialTail: Boolean(payload.hasPartialTail),
+            diagnosticsPath:
+              typeof payload.diagnosticsPath === 'string' ? payload.diagnosticsPath : undefined,
+            diagnostics: Array.isArray(payload.diagnostics)
+              ? (payload.diagnostics as DiagnosticItem[])
+              : [],
+            envelopeMode: payload.envelopeMode === 'shared_buffer' ? 'shared_buffer' : 'inline',
+            timeBounds,
+            metrics:
+              payload.metrics && typeof payload.metrics === 'object'
+                ? (payload.metrics as RunLoadedMetadata['metrics'])
+                : undefined,
+          };
+
+          if (this.callbacks.onRunLoaded) {
+            this.callbacks.onRunLoaded(dataset, meta);
+          } else {
+            this.callbacks.onFixtureLoaded(dataset);
+          }
+        } catch (err) {
+          this.callbacks.onRunError?.({
+            source: 'run.loaded',
+            diagnostics: [
+              {
+                code: 'run.normalize_error',
+                message: err instanceof Error ? err.message : String(err),
+              },
+            ],
+          });
+        }
+        break;
+      }
+      case 'run.error': {
+        const errPayload = (envelope.payload ?? {}) as HostFixtureErrorPayload;
+        if (this.callbacks.onRunError) {
+          this.callbacks.onRunError(errPayload);
+        } else {
+          this.callbacks.onFixtureError(errPayload);
+        }
+        break;
+      }
+      case 'shm.status': {
+        this.callbacks.onShmStatus?.((envelope.payload ?? {}) as ShmStatusPayload);
         break;
       }
       case 'fixture.error': {

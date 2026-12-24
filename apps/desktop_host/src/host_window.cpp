@@ -2,9 +2,11 @@
 
 #include <commdlg.h>
 #include <shlobj.h>
+#include <shobjidl.h>
 
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <system_error>
 #include <thread>
@@ -17,6 +19,7 @@ using Microsoft::WRL::Callback;
 using Microsoft::WRL::ComPtr;
 
 constexpr UINT_PTR kSmokeWatchdogTimerId = 1001;
+constexpr UINT_PTR kShmPollTimerId = 1002;
 constexpr wchar_t kWindowClassName[] = L"DDEAsimDesktopHostWindow";
 constexpr wchar_t kVirtualHostName[] = L"app.ddea.local";
 
@@ -135,6 +138,14 @@ bool parse_launch_args(int argc, wchar_t** argv, HostLaunchConfig& config, std::
             std::wstring v;
             if (!require_value(v)) return false;
             config.fixture_path = fs::path(v);
+        } else if (arg == "--run-dir") {
+            std::wstring v;
+            if (!require_value(v)) return false;
+            config.run_dir = fs::path(v);
+        } else if (arg == "--shm") {
+            std::wstring v;
+            if (!require_value(v)) return false;
+            config.shm_name = wide_to_utf8(v);
         } else if (arg == "--mode") {
             std::wstring v;
             if (!require_value(v)) return false;
@@ -211,6 +222,9 @@ int HostWindowApp::run(HINSTANCE instance, int show_cmd) {
     }
 
     std::vector<fs::path> search_roots;
+    if (config_.run_dir.has_value()) {
+        search_roots.push_back(*config_.run_dir);
+    }
     if (config_.fixture_path.has_value()) {
         search_roots.push_back(*config_.fixture_path);
     }
@@ -223,7 +237,21 @@ int HostWindowApp::run(HINSTANCE instance, int show_cmd) {
     HostRuntimeCallbacks callbacks;
     callbacks.on_ui_ready = [this](const std::string& mode) {
         smoke_stage_ = "ui_ready";
-        if (config_.fixture_path.has_value()) {
+        if (config_.shm_name.has_value()) {
+            a2_mode_active_ = true;
+            smoke_stage_ = "attaching_shm";
+            fixture_sent_ = true;
+            protocol_->attach_shm(*config_.shm_name);
+        } else if (config_.run_dir.has_value()) {
+            a2_mode_active_ = true;
+            smoke_stage_ = "loading_run_dir";
+            fixture_sent_ = true;
+            protocol_->load_run_directory(*config_.run_dir);
+        } else if (config_.fixture_path.has_value()) {
+            std::error_code ec;
+            if (fs::is_directory(*config_.fixture_path, ec)) {
+                a2_mode_active_ = true;
+            }
             smoke_stage_ = "loading_fixture";
             fixture_sent_ = true;
             protocol_->load_fixture_file(*config_.fixture_path);
@@ -238,7 +266,7 @@ int HostWindowApp::run(HINSTANCE instance, int show_cmd) {
     };
     callbacks.on_fixture_error = [this](const std::string& source,
                                         const std::vector<ddea::app::Diagnostic>& diags) {
-        if (config_.smoke) {
+        if (config_.smoke && !smoke_finished_) {
             const std::string msg =
                 diags.empty() ? ("Fixture error from " + source) : diags.front().message;
             write_smoke_report(false, 2, false, "fixture_error", msg, nullptr, &diags);
@@ -246,15 +274,44 @@ int HostWindowApp::run(HINSTANCE instance, int show_cmd) {
             shutdown_webview_and_quit(2);
         }
     };
-    callbacks.on_scope_rendered = [this](const ScopeRenderedInfo& info) {
+    callbacks.on_run_loaded = [this](const ddea::app::RunDirectoryResult& /*result*/) {
+        a2_mode_active_ = true;
+        smoke_stage_ = "waiting_scope_rendered";
+    };
+    callbacks.on_run_error = [this](const std::string& source,
+                                    const std::vector<ddea::app::RunDiagnosticEntry>& diags) {
         if (config_.smoke && !smoke_finished_) {
-            if (!config_.fixture_path.has_value() || fixture_sent_) {
+            const std::string msg =
+                diags.empty() ? ("Run error from " + source) : diags.front().message;
+            write_smoke_report(false, 2, false, "run_error", msg, nullptr, nullptr, &diags);
+            smoke_finished_ = true;
+            shutdown_webview_and_quit(2);
+        }
+    };
+    callbacks.on_shared_buffer_posted = [this](std::size_t byte_length, const nlohmann::json& /*metadata*/) {
+        shared_buffer_posted_ = true;
+        shared_buffer_bytes_ = byte_length;
+    };
+    callbacks.on_shm_attached = [this](bool attached, std::uint32_t poll_interval_ms) {
+        if (!hwnd_) return;
+        if (attached) {
+            SetTimer(hwnd_, kShmPollTimerId, std::max<std::uint32_t>(16, poll_interval_ms), nullptr);
+        } else {
+            KillTimer(hwnd_, kShmPollTimerId);
+        }
+    };
+    callbacks.on_scope_rendered = [this](const ScopeRenderedInfo& info) {
+        const bool has_target =
+            config_.shm_name.has_value() || config_.run_dir.has_value() || config_.fixture_path.has_value();
+        if (config_.smoke && !smoke_finished_) {
+            if (!has_target || fixture_sent_) {
                 smoke_stage_ = "scope.rendered";
                 trigger_smoke_success(&info);
             }
         }
     };
     callbacks.pick_open_file = [this]() { return show_open_file_dialog(); };
+    callbacks.pick_open_dir = [this]() { return show_open_dir_dialog(); };
     callbacks.pick_save_file = [this](ddea::app::RawExportFormat fmt) {
         return show_save_file_dialog(fmt);
     };
@@ -284,6 +341,8 @@ int HostWindowApp::run(HINSTANCE instance, int show_cmd) {
         DispatchMessageW(&msg);
     }
 
+    protocol_.reset();
+
     // Ensure WebView2 COM references are released before deleting temp user-data-dir.
     HANDLE browser_proc = nullptr;
     if (cleanup_user_data_dir_ && browser_pid_ != 0) {
@@ -292,8 +351,10 @@ int HostWindowApp::run(HINSTANCE instance, int show_cmd) {
     if (webview_controller_) {
         webview_controller_->Close();
     }
+    webview17_.Reset();
     webview_.Reset();
     webview_controller_.Reset();
+    webview_env12_.Reset();
     webview_env_.Reset();
 
     if (browser_proc != nullptr) {
@@ -441,6 +502,10 @@ void HostWindowApp::on_environment_created(HRESULT result, ICoreWebView2Environm
     }
 
     webview_env_ = env;
+    if (FAILED(webview_env_.As(&webview_env12_))) {
+        webview_env12_.Reset();
+    }
+
     smoke_stage_ = "creating_controller";
     const HRESULT hr = env->CreateCoreWebView2Controller(
         hwnd_,
@@ -486,6 +551,9 @@ void HostWindowApp::on_controller_created(HRESULT result, ICoreWebView2Controlle
         }
         return;
     }
+    if (FAILED(webview_.As(&webview17_))) {
+        webview17_.Reset();
+    }
     webview_->get_BrowserProcessId(&browser_pid_);
 
     update_webview_bounds();
@@ -503,6 +571,42 @@ void HostWindowApp::on_controller_created(HRESULT result, ICoreWebView2Controlle
         const std::wstring wide_json = utf8_to_wide(utf8_json);
         return SUCCEEDED(webview_->PostWebMessageAsJson(wide_json.c_str()));
     });
+
+    if (webview_env12_ && webview17_) {
+        transport_.set_shared_buffer_sender(
+            [this](std::string_view /*name*/,
+                   std::span<const std::uint8_t> data,
+                   const nlohmann::json& metadata) -> bool {
+                if (!webview_env12_ || !webview17_ || data.empty()) {
+                    return false;
+                }
+                ComPtr<ICoreWebView2SharedBuffer> sb;
+                HRESULT hr = webview_env12_->CreateSharedBuffer(
+                    static_cast<UINT64>(data.size()), &sb);
+                if (FAILED(hr) || !sb) {
+                    return false;
+                }
+                BYTE* dst = nullptr;
+                hr = sb->get_Buffer(&dst);
+                if (FAILED(hr) || !dst) {
+                    return false;
+                }
+                std::memcpy(dst, data.data(), data.size());
+
+                const std::string meta_utf8 =
+                    metadata.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
+                const std::wstring meta_wide = utf8_to_wide(meta_utf8);
+                hr = webview17_->PostSharedBufferToScript(
+                    sb.Get(),
+                    COREWEBVIEW2_SHARED_BUFFER_ACCESS_READ_ONLY,
+                    meta_wide.c_str());
+                // Do NOT call sb->Close() here; release only local ComPtr so WebView2
+                // keeps the mapping alive until JS calls releaseBuffer(buf).
+                return SUCCEEDED(hr);
+            });
+    } else {
+        log_error_message("WebView2 ICoreWebView2Environment12 / ICoreWebView2_17 unavailable; falling back to inline mode");
+    }
 
     webview_->add_WebMessageReceived(
         Callback<ICoreWebView2WebMessageReceivedEventHandler>(
@@ -633,7 +737,8 @@ void HostWindowApp::write_smoke_report(bool ok,
                                        std::string_view stage,
                                        std::string_view message,
                                        const ScopeRenderedInfo* render_info,
-                                       const std::vector<ddea::app::Diagnostic>* diags) {
+                                       const std::vector<ddea::app::Diagnostic>* diags,
+                                       const std::vector<ddea::app::RunDiagnosticEntry>* run_diags) {
     if (!config_.smoke_report_path.has_value() || report_written_) {
         return;
     }
@@ -659,15 +764,57 @@ void HostWindowApp::write_smoke_report(bool ok,
     if (config_.fixture_path.has_value()) {
         report["fixturePath"] = path_to_utf8(*config_.fixture_path);
     }
+    if (config_.run_dir.has_value()) {
+        report["runDir"] = path_to_utf8(*config_.run_dir);
+    }
+    if (config_.shm_name.has_value()) {
+        report["shmName"] = *config_.shm_name;
+    }
     if (render_info != nullptr) {
         report["fixtureId"] = render_info->fixture_id;
         report["signalCount"] = render_info->signal_count;
         report["renderedVertexCount"] = render_info->rendered_vertex_count;
         report["rawSampleCount"] = render_info->raw_sample_count;
     }
+
+    const bool include_a2_fields =
+        a2_mode_active_ ||
+        shared_buffer_posted_ ||
+        (render_info != nullptr &&
+         (render_info->shared_buffer_received ||
+          render_info->incomplete_banner_rendered ||
+          render_info->verified_prefix_d.has_value()));
+
+    if (include_a2_fields) {
+        report["sharedBufferPosted"] = shared_buffer_posted_;
+        report["sharedBufferBytes"] = shared_buffer_bytes_;
+        if (render_info != nullptr) {
+            report["sharedBufferReceived"] = render_info->shared_buffer_received;
+            report["envelopeSignalCount"] = render_info->envelope_signal_count;
+            report["envelopeBucketCount"] = render_info->envelope_bucket_count;
+            report["incompleteBannerRendered"] = render_info->incomplete_banner_rendered;
+            report["incompleteBannerText"] = render_info->incomplete_banner_text;
+            if (render_info->verified_prefix_d.has_value()) {
+                report["verifiedPrefixD"] = *render_info->verified_prefix_d;
+            }
+            if (render_info->is_complete.has_value()) {
+                report["isComplete"] = *render_info->is_complete;
+            }
+            if (render_info->diagnostic_count.has_value()) {
+                report["diagnosticCount"] = *render_info->diagnostic_count;
+            }
+        }
+    }
+
     if (diags != nullptr && !diags->empty()) {
         nlohmann::json arr = nlohmann::json::array();
         for (const auto& d : *diags) {
+            arr.push_back(ddea::app::to_json(d));
+        }
+        report["diagnostics"] = std::move(arr);
+    } else if (run_diags != nullptr && !run_diags->empty()) {
+        nlohmann::json arr = nlohmann::json::array();
+        for (const auto& d : *run_diags) {
             arr.push_back(ddea::app::to_json(d));
         }
         report["diagnostics"] = std::move(arr);
@@ -688,12 +835,15 @@ void HostWindowApp::shutdown_webview_and_quit(int exit_code) {
     exit_code_ = exit_code;
     if (hwnd_) {
         KillTimer(hwnd_, kSmokeWatchdogTimerId);
+        KillTimer(hwnd_, kShmPollTimerId);
     }
     if (webview_controller_) {
         webview_controller_->Close();
         webview_controller_.Reset();
     }
+    webview17_.Reset();
     webview_.Reset();
+    webview_env12_.Reset();
     webview_env_.Reset();
     if (hwnd_) {
         DestroyWindow(hwnd_);
@@ -737,6 +887,40 @@ std::optional<fs::path> HostWindowApp::show_open_file_dialog() {
         return std::nullopt;
     }
     return fs::path(file_buf.c_str());
+}
+
+std::optional<fs::path> HostWindowApp::show_open_dir_dialog() {
+    if (config_.smoke) {
+        return std::nullopt;
+    }
+    ComPtr<IFileOpenDialog> dlg;
+    HRESULT hr = CoCreateInstance(
+        CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dlg));
+    if (FAILED(hr) || !dlg) {
+        return std::nullopt;
+    }
+    DWORD opts = 0;
+    if (SUCCEEDED(dlg->GetOptions(&opts))) {
+        dlg->SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
+    }
+    dlg->SetTitle(L"Open DDEAsim Run Directory");
+    hr = dlg->Show(hwnd_);
+    if (FAILED(hr)) {
+        return std::nullopt;
+    }
+    ComPtr<IShellItem> item;
+    hr = dlg->GetResult(&item);
+    if (FAILED(hr) || !item) {
+        return std::nullopt;
+    }
+    PWSTR path_ptr = nullptr;
+    hr = item->GetDisplayName(SIGDN_FILESYSPATH, &path_ptr);
+    if (FAILED(hr) || !path_ptr) {
+        return std::nullopt;
+    }
+    fs::path selected(path_ptr);
+    CoTaskMemFree(path_ptr);
+    return selected;
 }
 
 std::optional<fs::path> HostWindowApp::show_save_file_dialog(ddea::app::RawExportFormat fmt) {
@@ -793,6 +977,10 @@ LRESULT HostWindowApp::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
         return 0;
 
     case WM_TIMER:
+        if (wparam == kShmPollTimerId && protocol_) {
+            protocol_->poll_shm();
+            return 0;
+        }
         if (wparam == kSmokeWatchdogTimerId && config_.smoke && !smoke_finished_) {
             smoke_finished_ = true;
             const std::string timeout_msg =
@@ -817,6 +1005,7 @@ LRESULT HostWindowApp::handle_message(UINT msg, WPARAM wparam, LPARAM lparam) {
 
     case WM_DESTROY:
         KillTimer(hwnd_, kSmokeWatchdogTimerId);
+        KillTimer(hwnd_, kShmPollTimerId);
         hwnd_ = nullptr;
         PostQuitMessage(exit_code_);
         return 0;

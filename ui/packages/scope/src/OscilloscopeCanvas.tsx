@@ -1,4 +1,9 @@
 import React, { useEffect, useRef } from 'react';
+import {
+  DDEAENV1_BUCKET_FLOATS,
+  DDEAENV1_JUMP_FLOATS,
+  extractEnvelopeJumpSnapTargets,
+} from './envelopeBuffer.js';
 import { buildTraceVertices } from './stepRender.js';
 import {
   findSnapTarget,
@@ -10,8 +15,10 @@ import {
 } from './transform.js';
 import type {
   DiscreteEventRecord,
+  EnvelopeSignalTrace,
   ScopeRenderStats,
   SignalSeries,
+  SnapEventLike,
   TraceBuildResult,
 } from './types.js';
 
@@ -20,6 +27,7 @@ export type SignalDisplayMode = 'stacked' | 'overlay';
 export interface OscilloscopeCanvasProps {
   fixtureId: string;
   signals: readonly SignalSeries[];
+  envelopeSignals?: readonly EnvelopeSignalTrace[];
   events: readonly DiscreteEventRecord[];
   viewStart: number;
   viewEnd: number;
@@ -33,6 +41,7 @@ export interface OscilloscopeCanvasProps {
   onCursorChange: (cursorIndex: 1 | 2, time: number, isDiscontinuity: boolean) => void;
   onSelectEvent?: (event: DiscreteEventRecord) => void;
   onResetView?: () => void;
+  onPlotWidthChange?: (plotWidthPx: number) => void;
   onRendered?: (stats: ScopeRenderStats) => void;
 }
 
@@ -86,15 +95,7 @@ export function formatSIValue(value: number, unit: string): string {
   return `${scaled.toFixed(digits)} ${prefix}${unit}`.trim();
 }
 
-function computeSeriesYRange(
-  trace: TraceBuildResult,
-): { minY: number; maxY: number } {
-  let minY = Infinity;
-  let maxY = -Infinity;
-  for (const v of trace.vertices) {
-    if (v.value < minY) minY = v.value;
-    if (v.value > maxY) maxY = v.value;
-  }
+function normalizeYRange(minY: number, maxY: number): { minY: number; maxY: number } {
   if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
     return { minY: -1, maxY: 1 };
   }
@@ -106,9 +107,74 @@ function computeSeriesYRange(
   return { minY: minY - span * 0.08, maxY: maxY + span * 0.08 };
 }
 
+function computeSeriesYRange(trace: TraceBuildResult): { minY: number; maxY: number } {
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const v of trace.vertices) {
+    if (v.value < minY) minY = v.value;
+    if (v.value > maxY) maxY = v.value;
+  }
+  return normalizeYRange(minY, maxY);
+}
+
+function computeEnvelopeYRange(sig: EnvelopeSignalTrace): { minY: number; maxY: number } {
+  let minY = Infinity;
+  let maxY = -Infinity;
+  const bf = sig.bucketFloats;
+  for (let i = 0; i < sig.bucketCount; i += 1) {
+    const base = i * DDEAENV1_BUCKET_FLOATS;
+    const bMin = bf[base + 2];
+    const bMax = bf[base + 3];
+    if (bMin < minY) minY = bMin;
+    if (bMax > maxY) maxY = bMax;
+  }
+  const jf = sig.jumpFloats;
+  for (let i = 0; i < sig.jumpCount; i += 1) {
+    const base = i * DDEAENV1_JUMP_FLOATS;
+    const lv = jf[base + 1];
+    const rv = jf[base + 2];
+    if (lv < minY) minY = lv;
+    if (rv < minY) minY = rv;
+    if (lv > maxY) maxY = lv;
+    if (rv > maxY) maxY = rv;
+  }
+  return normalizeYRange(minY, maxY);
+}
+
+function drawJumpGlyph(
+  ctx: CanvasRenderingContext2D,
+  jx: number,
+  yLeft: number,
+  yRight: number,
+  color: string,
+): void {
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(jx, yLeft);
+  ctx.lineTo(jx, yRight);
+  ctx.stroke();
+
+  // Open circle at t- (left limit)
+  ctx.fillStyle = '#0b1018';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(jx, yLeft, 3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Solid circle at t+ (right limit)
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.arc(jx, yRight, 3, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   fixtureId,
   signals,
+  envelopeSignals,
   events,
   viewStart,
   viewEnd,
@@ -122,6 +188,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   onCursorChange,
   onSelectEvent,
   onResetView,
+  onPlotWidthChange,
   onRendered,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -133,6 +200,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   const latestPropsRef = useRef({
     fixtureId,
     signals,
+    envelopeSignals,
     events,
     viewStart,
     viewEnd,
@@ -146,11 +214,13 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     onCursorChange,
     onSelectEvent,
     onResetView,
+    onPlotWidthChange,
     onRendered,
   });
   latestPropsRef.current = {
     fixtureId,
     signals,
+    envelopeSignals,
     events,
     viewStart,
     viewEnd,
@@ -164,6 +234,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     onCursorChange,
     onSelectEvent,
     onResetView,
+    onPlotWidthChange,
     onRendered,
   };
 
@@ -235,7 +306,8 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       const t = ev.key.time;
       if (t < props.viewStart || t > props.viewEnd) continue;
       const x = plotLeft + timeToPixel(t, props.viewStart, props.viewEnd, plotWidth);
-      const isSelected = props.selectedEventSequence !== null && ev.key.sequence === props.selectedEventSequence;
+      const isSelected =
+        props.selectedEventSequence !== null && ev.key.sequence === props.selectedEventSequence;
       ctx.save();
       ctx.strokeStyle = isSelected ? 'rgba(250, 204, 21, 0.85)' : 'rgba(250, 204, 21, 0.25)';
       ctx.lineWidth = isSelected ? 1.5 : 1;
@@ -246,7 +318,6 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       ctx.stroke();
       ctx.restore();
 
-      // Ruler triangle marker
       ctx.fillStyle = isSelected ? '#fde047' : '#ca8a04';
       ctx.beginPath();
       ctx.moveTo(x, TOP_RULER_PX - 2);
@@ -256,136 +327,313 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       ctx.fill();
     }
 
-    const visibleSignals = props.signals.filter((s) => s.visible !== false);
+    const usingEnvelope = Array.isArray(props.envelopeSignals) && props.envelopeSignals.length > 0;
     let totalRenderedVertices = 0;
     let totalRawSamples = 0;
+    let visibleSignalCount = 0;
+    let totalEnvelopeBuckets = 0;
+
     for (const s of props.signals) {
-      totalRawSamples += s.samples.length;
+      totalRawSamples += s.rawSampleCount ?? s.samples.length;
     }
 
-    if (visibleSignals.length === 0) {
-      ctx.fillStyle = '#64748b';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('No visible signals selected', plotLeft + plotWidth / 2, plotTop + plotHeight / 2);
-    } else {
-      const laneCount = props.displayMode === 'stacked' ? visibleSignals.length : 1;
-      const laneGap = props.displayMode === 'stacked' && laneCount > 1 ? 8 : 0;
-      const laneHeight = (plotHeight - laneGap * (laneCount - 1)) / laneCount;
+    if (usingEnvelope && props.envelopeSignals) {
+      const signalMetaById = new Map<string, SignalSeries>();
+      for (const s of props.signals) {
+        signalMetaById.set(s.descriptor.id, s);
+      }
 
-      visibleSignals.forEach((sig, idx) => {
-        const color = sig.color ?? DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length];
-        const laneTop = props.displayMode === 'stacked'
-          ? plotTop + idx * (laneHeight + laneGap)
-          : plotTop;
-        const laneH = props.displayMode === 'stacked' ? laneHeight : plotHeight;
-
-        const trace = buildTraceVertices(
-          sig.samples,
-          props.viewStart,
-          props.viewEnd,
-          plotWidth,
-          sig.descriptor.kind,
-        );
-        totalRenderedVertices += trace.vertices.length;
-
-        const { minY, maxY } = computeSeriesYRange(trace);
-        const ySpan = Math.max(1e-18, maxY - minY);
-        const toCanvasY = (val: number): number =>
-          laneTop + laneH - ((val - minY) / ySpan) * (laneH - 12) - 6;
-
-        if (props.displayMode === 'stacked') {
-          ctx.strokeStyle = '#1b2638';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(plotLeft + 0.5, laneTop + 0.5, plotWidth - 1, laneH - 1);
-
-          // Horizontal mid-line & Y bounds
-          ctx.strokeStyle = '#151e2c';
-          ctx.beginPath();
-          ctx.moveTo(plotLeft, laneTop + laneH / 2);
-          ctx.lineTo(plotLeft + plotWidth, laneTop + laneH / 2);
-          ctx.stroke();
-
-          ctx.fillStyle = color;
-          ctx.textAlign = 'right';
-          ctx.textBaseline = 'top';
-          ctx.fillText(formatSIValue(maxY, sig.descriptor.unit), plotLeft - 6, laneTop + 4);
-          ctx.textBaseline = 'bottom';
-          ctx.fillText(formatSIValue(minY, sig.descriptor.unit), plotLeft - 6, laneTop + laneH - 4);
-          ctx.fillStyle = '#cbd5e1';
-          ctx.textBaseline = 'middle';
-          ctx.fillText(sig.descriptor.id, plotLeft - 6, laneTop + laneH / 2);
-        } else if (idx === 0) {
-          ctx.fillStyle = '#94a3b8';
-          ctx.textAlign = 'left';
-          ctx.textBaseline = 'top';
-          ctx.fillText('Overlay (per-signal auto scale)', plotLeft + 8, plotTop + 6);
-        }
-
-        // Clip trace inside lane
-        ctx.save();
-        ctx.beginPath();
-        ctx.rect(plotLeft, laneTop, plotWidth, laneH);
-        ctx.clip();
-
-        if (trace.vertices.length > 0) {
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 1.65;
-          ctx.lineJoin = 'miter';
-          ctx.beginPath();
-
-          const isStepKind =
-            sig.descriptor.kind === 'discrete' || sig.descriptor.kind === 'register';
-          const v0 = trace.vertices[0];
-          ctx.moveTo(plotLeft + v0.px, toCanvasY(v0.value));
-
-          for (let i = 1; i < trace.vertices.length; i += 1) {
-            const prev = trace.vertices[i - 1];
-            const curr = trace.vertices[i];
-            const x = plotLeft + curr.px;
-            const y = toCanvasY(curr.value);
-            if (isStepKind && curr.time > prev.time && prev.side !== 'left' && curr.side !== 'left') {
-              ctx.lineTo(x, toCanvasY(prev.value));
-            }
-            ctx.lineTo(x, y);
-          }
-          ctx.stroke();
-
-          // Explicit left/right jump endpoint glyphs when zoomed in
-          if (trace.jumpMarkers.length > 0 && trace.jumpMarkers.length <= 200) {
-            for (const jm of trace.jumpMarkers) {
-              const jx = plotLeft + jm.px;
-              const yLeft = toCanvasY(jm.leftValue);
-              const yRight = toCanvasY(jm.rightValue);
-
-              // Highlight exact vertical step segment
-              ctx.strokeStyle = color;
-              ctx.lineWidth = 2.2;
-              ctx.beginPath();
-              ctx.moveTo(jx, yLeft);
-              ctx.lineTo(jx, yRight);
-              ctx.stroke();
-
-              // Open circle at t- (left limit)
-              ctx.fillStyle = '#0b1018';
-              ctx.strokeStyle = color;
-              ctx.lineWidth = 1.5;
-              ctx.beginPath();
-              ctx.arc(jx, yLeft, 3, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.stroke();
-
-              // Solid circle at t+ (right limit)
-              ctx.fillStyle = color;
-              ctx.beginPath();
-              ctx.arc(jx, yRight, 3, 0, Math.PI * 2);
-              ctx.fill();
-            }
-          }
-        }
-
-        ctx.restore();
+      const visibleEnvSignals = props.envelopeSignals.filter((envSig) => {
+        const meta = signalMetaById.get(envSig.descriptor.id);
+        if (meta && meta.visible === false) return false;
+        return envSig.visible !== false;
       });
+      visibleSignalCount = visibleEnvSignals.length;
+
+      if (visibleEnvSignals.length === 0) {
+        ctx.fillStyle = '#64748b';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          'No visible signals selected',
+          plotLeft + plotWidth / 2,
+          plotTop + plotHeight / 2,
+        );
+      } else {
+        const laneCount = props.displayMode === 'stacked' ? visibleEnvSignals.length : 1;
+        const laneGap = props.displayMode === 'stacked' && laneCount > 1 ? 8 : 0;
+        const laneHeight = (plotHeight - laneGap * (laneCount - 1)) / laneCount;
+
+        visibleEnvSignals.forEach((envSig, idx) => {
+          const meta = signalMetaById.get(envSig.descriptor.id);
+          const color = meta?.color ?? envSig.color ?? DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length];
+          const laneTop =
+            props.displayMode === 'stacked' ? plotTop + idx * (laneHeight + laneGap) : plotTop;
+          const laneH = props.displayMode === 'stacked' ? laneHeight : plotHeight;
+
+          totalEnvelopeBuckets += envSig.bucketCount;
+          totalRenderedVertices += envSig.bucketCount * 2 + envSig.jumpCount * 2;
+
+          const { minY, maxY } = computeEnvelopeYRange(envSig);
+          const ySpan = Math.max(1e-18, maxY - minY);
+          const toCanvasY = (val: number): number =>
+            laneTop + laneH - ((val - minY) / ySpan) * (laneH - 12) - 6;
+
+          if (props.displayMode === 'stacked') {
+            ctx.strokeStyle = '#1b2638';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(plotLeft + 0.5, laneTop + 0.5, plotWidth - 1, laneH - 1);
+
+            ctx.strokeStyle = '#151e2c';
+            ctx.beginPath();
+            ctx.moveTo(plotLeft, laneTop + laneH / 2);
+            ctx.lineTo(plotLeft + plotWidth, laneTop + laneH / 2);
+            ctx.stroke();
+
+            ctx.fillStyle = color;
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'top';
+            ctx.fillText(formatSIValue(maxY, envSig.descriptor.unit), plotLeft - 6, laneTop + 4);
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(
+              formatSIValue(minY, envSig.descriptor.unit),
+              plotLeft - 6,
+              laneTop + laneH - 4,
+            );
+            ctx.fillStyle = '#cbd5e1';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(envSig.descriptor.id, plotLeft - 6, laneTop + laneH / 2);
+          } else if (idx === 0) {
+            ctx.fillStyle = '#94a3b8';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText('Overlay (Min-Max Envelope)', plotLeft + 8, plotTop + 6);
+          }
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(plotLeft, laneTop, plotWidth, laneH);
+          ctx.clip();
+
+          const bf = envSig.bucketFloats;
+          const isStepKind =
+            envSig.descriptor.kind === 'discrete' || envSig.descriptor.kind === 'register';
+
+          // 1. Min-Max vertical envelope bands per bucket
+          if (envSig.bucketCount > 0) {
+            ctx.save();
+            ctx.strokeStyle = color;
+            ctx.globalAlpha = 0.38;
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            for (let b = 0; b < envSig.bucketCount; b += 1) {
+              const base = b * DDEAENV1_BUCKET_FLOATS;
+              const tStart = bf[base];
+              const tEnd = bf[base + 1];
+              const vMin = bf[base + 2];
+              const vMax = bf[base + 3];
+              const xMid =
+                plotLeft +
+                timeToPixel(0.5 * (tStart + tEnd), props.viewStart, props.viewEnd, plotWidth);
+              const yTop = toCanvasY(vMax);
+              const yBot = toCanvasY(vMin);
+              if (Math.abs(yBot - yTop) >= 0.5) {
+                ctx.moveTo(xMid, yTop);
+                ctx.lineTo(xMid, yBot);
+              }
+            }
+            ctx.stroke();
+            ctx.restore();
+
+            // 2. Entry-to-exit polyline trace
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.6;
+            ctx.lineJoin = 'miter';
+            ctx.beginPath();
+            let prevExitX = plotLeft + timeToPixel(bf[0], props.viewStart, props.viewEnd, plotWidth);
+            let prevExitY = toCanvasY(bf[4]);
+            let prevEndTime = bf[0];
+            ctx.moveTo(prevExitX, prevExitY);
+
+            const jf = envSig.jumpFloats;
+            let jumpScanIdx = 0;
+
+            for (let b = 0; b < envSig.bucketCount; b += 1) {
+              const base = b * DDEAENV1_BUCKET_FLOATS;
+              const tStart = bf[base];
+              const tEnd = bf[base + 1];
+              const vEntry = bf[base + 4];
+              const vExit = bf[base + 5];
+
+              const xStart = plotLeft + timeToPixel(tStart, props.viewStart, props.viewEnd, plotWidth);
+              const yEntry = toCanvasY(vEntry);
+              const xEnd = plotLeft + timeToPixel(tEnd, props.viewStart, props.viewEnd, plotWidth);
+              const yExit = toCanvasY(vExit);
+
+              // Check if a jump marker separates prevEndTime and tStart
+              let separatedByJump = false;
+              while (jumpScanIdx < envSig.jumpCount) {
+                const jt = jf[jumpScanIdx * DDEAENV1_JUMP_FLOATS];
+                if (jt < prevEndTime) {
+                  jumpScanIdx += 1;
+                  continue;
+                }
+                if (jt <= tStart) {
+                  separatedByJump = true;
+                  jumpScanIdx += 1;
+                } else {
+                  break;
+                }
+              }
+
+              if (b > 0) {
+                if (separatedByJump) {
+                  ctx.moveTo(xStart, yEntry);
+                } else if (isStepKind && tStart > prevEndTime) {
+                  ctx.lineTo(xStart, prevExitY);
+                  ctx.lineTo(xStart, yEntry);
+                } else {
+                  ctx.lineTo(xStart, yEntry);
+                }
+              }
+
+              if (isStepKind && tEnd > tStart) {
+                ctx.lineTo(xEnd, yEntry);
+              }
+              ctx.lineTo(xEnd, yExit);
+              prevExitX = xEnd;
+              prevExitY = yExit;
+              prevEndTime = tEnd;
+            }
+            ctx.stroke();
+          }
+
+          // 3. Exact (Left, Right) jump markers
+          if (envSig.jumpCount > 0 && envSig.jumpCount <= 250) {
+            const jf = envSig.jumpFloats;
+            for (let j = 0; j < envSig.jumpCount; j += 1) {
+              const jBase = j * DDEAENV1_JUMP_FLOATS;
+              const jt = jf[jBase];
+              const lv = jf[jBase + 1];
+              const rv = jf[jBase + 2];
+              const jx = plotLeft + timeToPixel(jt, props.viewStart, props.viewEnd, plotWidth);
+              drawJumpGlyph(ctx, jx, toCanvasY(lv), toCanvasY(rv), color);
+            }
+          }
+
+          ctx.restore();
+        });
+      }
+    } else {
+      // Stage A1 inline samples rendering
+      const visibleSignals = props.signals.filter((s) => s.visible !== false);
+      visibleSignalCount = visibleSignals.length;
+
+      if (visibleSignals.length === 0) {
+        ctx.fillStyle = '#64748b';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          'No visible signals selected',
+          plotLeft + plotWidth / 2,
+          plotTop + plotHeight / 2,
+        );
+      } else {
+        const laneCount = props.displayMode === 'stacked' ? visibleSignals.length : 1;
+        const laneGap = props.displayMode === 'stacked' && laneCount > 1 ? 8 : 0;
+        const laneHeight = (plotHeight - laneGap * (laneCount - 1)) / laneCount;
+
+        visibleSignals.forEach((sig, idx) => {
+          const color = sig.color ?? DEFAULT_PALETTE[idx % DEFAULT_PALETTE.length];
+          const laneTop =
+            props.displayMode === 'stacked' ? plotTop + idx * (laneHeight + laneGap) : plotTop;
+          const laneH = props.displayMode === 'stacked' ? laneHeight : plotHeight;
+
+          const trace = buildTraceVertices(
+            sig.samples,
+            props.viewStart,
+            props.viewEnd,
+            plotWidth,
+            sig.descriptor.kind,
+          );
+          totalRenderedVertices += trace.vertices.length;
+
+          const { minY, maxY } = computeSeriesYRange(trace);
+          const ySpan = Math.max(1e-18, maxY - minY);
+          const toCanvasY = (val: number): number =>
+            laneTop + laneH - ((val - minY) / ySpan) * (laneH - 12) - 6;
+
+          if (props.displayMode === 'stacked') {
+            ctx.strokeStyle = '#1b2638';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(plotLeft + 0.5, laneTop + 0.5, plotWidth - 1, laneH - 1);
+
+            ctx.strokeStyle = '#151e2c';
+            ctx.beginPath();
+            ctx.moveTo(plotLeft, laneTop + laneH / 2);
+            ctx.lineTo(plotLeft + plotWidth, laneTop + laneH / 2);
+            ctx.stroke();
+
+            ctx.fillStyle = color;
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'top';
+            ctx.fillText(formatSIValue(maxY, sig.descriptor.unit), plotLeft - 6, laneTop + 4);
+            ctx.textBaseline = 'bottom';
+            ctx.fillText(formatSIValue(minY, sig.descriptor.unit), plotLeft - 6, laneTop + laneH - 4);
+            ctx.fillStyle = '#cbd5e1';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(sig.descriptor.id, plotLeft - 6, laneTop + laneH / 2);
+          } else if (idx === 0) {
+            ctx.fillStyle = '#94a3b8';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            ctx.fillText('Overlay (per-signal auto scale)', plotLeft + 8, plotTop + 6);
+          }
+
+          ctx.save();
+          ctx.beginPath();
+          ctx.rect(plotLeft, laneTop, plotWidth, laneH);
+          ctx.clip();
+
+          if (trace.vertices.length > 0) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.65;
+            ctx.lineJoin = 'miter';
+            ctx.beginPath();
+
+            const isStepKind =
+              sig.descriptor.kind === 'discrete' || sig.descriptor.kind === 'register';
+            const v0 = trace.vertices[0];
+            ctx.moveTo(plotLeft + v0.px, toCanvasY(v0.value));
+
+            for (let i = 1; i < trace.vertices.length; i += 1) {
+              const prev = trace.vertices[i - 1];
+              const curr = trace.vertices[i];
+              const x = plotLeft + curr.px;
+              const y = toCanvasY(curr.value);
+              if (
+                isStepKind &&
+                curr.time > prev.time &&
+                prev.side !== 'left' &&
+                curr.side !== 'left'
+              ) {
+                ctx.lineTo(x, toCanvasY(prev.value));
+              }
+              ctx.lineTo(x, y);
+            }
+            ctx.stroke();
+
+            if (trace.jumpMarkers.length > 0 && trace.jumpMarkers.length <= 200) {
+              for (const jm of trace.jumpMarkers) {
+                const jx = plotLeft + jm.px;
+                drawJumpGlyph(ctx, jx, toCanvasY(jm.leftValue), toCanvasY(jm.rightValue), color);
+              }
+            }
+          }
+
+          ctx.restore();
+        });
+      }
     }
 
     // Draw dual cursors C1 & C2
@@ -418,14 +666,17 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     ctx.restore();
 
     if (props.onRendered) {
-      const renderKey = `${props.fixtureId}|${visibleSignals.length}|${totalRenderedVertices}|${totalRawSamples}`;
+      const renderKey = `${props.fixtureId}|${visibleSignalCount}|${totalRenderedVertices}|${totalRawSamples}|${usingEnvelope ? 1 : 0}|${totalEnvelopeBuckets}`;
       if (lastReportedRenderKeyRef.current !== renderKey) {
         lastReportedRenderKeyRef.current = renderKey;
         props.onRendered({
           fixtureId: props.fixtureId,
-          signalCount: visibleSignals.length,
+          signalCount: visibleSignalCount,
           renderedVertexCount: totalRenderedVertices,
           rawSampleCount: totalRawSamples,
+          sharedBufferReceived: usingEnvelope,
+          envelopeSignalCount: usingEnvelope ? visibleSignalCount : 0,
+          envelopeBucketCount: totalEnvelopeBuckets,
         });
       }
     }
@@ -441,10 +692,11 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     if (!el) return;
     const updateSize = (): void => {
       const rect = el.getBoundingClientRect();
-      sizeRef.current = {
-        width: Math.max(100, Math.floor(rect.width)),
-        height: Math.max(120, Math.floor(rect.height)),
-      };
+      const nextWidth = Math.max(100, Math.floor(rect.width));
+      const nextHeight = Math.max(120, Math.floor(rect.height));
+      sizeRef.current = { width: nextWidth, height: nextHeight };
+      const plotWidth = Math.max(40, nextWidth - LEFT_GUTTER_PX - RIGHT_GUTTER_PX);
+      latestPropsRef.current.onPlotWidthChange?.(plotWidth);
       scheduleDraw();
     };
     updateSize();
@@ -464,6 +716,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   }, [
     fixtureId,
     signals,
+    envelopeSignals,
     events,
     viewStart,
     viewEnd,
@@ -476,6 +729,14 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   const getPlotMetrics = () => {
     const plotWidth = Math.max(40, sizeRef.current.width - LEFT_GUTTER_PX - RIGHT_GUTTER_PX);
     return { plotLeft: LEFT_GUTTER_PX, plotWidth };
+  };
+
+  const getSnapEvents = (): readonly SnapEventLike[] => {
+    const primarySamples = signals[0]?.samples ?? [];
+    if (primarySamples.length > 0 || !envelopeSignals || envelopeSignals.length === 0) {
+      return events;
+    }
+    return [...events, ...extractEnvelopeJumpSnapTargets(envelopeSignals[0])];
   };
 
   const handleWheel: React.WheelEventHandler<HTMLCanvasElement> = (e) => {
@@ -499,7 +760,6 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     const px = e.clientX - rect.left - plotLeft;
     const py = e.clientY - rect.top;
 
-    // Check ruler event click
     if (py <= TOP_RULER_PX && events.length > 0 && onSelectEvent) {
       const span = viewEnd - viewStart;
       const hitTolS = (SNAP_RADIUS_PX / plotWidth) * span;
@@ -520,7 +780,6 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       }
     }
 
-    // Check cursor handle hit
     const c1Px = cursor1 !== null ? timeToPixel(cursor1, viewStart, viewEnd, plotWidth) : null;
     const c2Px = cursor2 !== null ? timeToPixel(cursor2, viewStart, viewEnd, plotWidth) : null;
     if (c1Px !== null && Math.abs(px - c1Px) <= CURSOR_HIT_PX) {
@@ -534,12 +793,11 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       return;
     }
 
-    // Alt/Shift click places cursor directly, otherwise start pan (click without move places active cursor)
     if (e.shiftKey || e.button === 2) {
       const rawT = pixelToTime(Math.max(0, Math.min(plotWidth, px)), viewStart, viewEnd, plotWidth);
       const snapTolS = (SNAP_RADIUS_PX / plotWidth) * (viewEnd - viewStart);
       const primarySamples = signals[0]?.samples ?? [];
-      const snap = findSnapTarget(primarySamples, events, rawT, snapTolS);
+      const snap = findSnapTarget(primarySamples, getSnapEvents(), rawT, snapTolS);
       onCursorChange(e.button === 2 ? 2 : activeCursor, snap.time, snap.isDiscontinuity);
       return;
     }
@@ -566,7 +824,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       const rawT = pixelToTime(px, viewStart, viewEnd, plotWidth);
       const snapTolS = (SNAP_RADIUS_PX / plotWidth) * (viewEnd - viewStart);
       const primarySamples = signals[0]?.samples ?? [];
-      const snap = findSnapTarget(primarySamples, events, rawT, snapTolS);
+      const snap = findSnapTarget(primarySamples, getSnapEvents(), rawT, snapTolS);
       onCursorChange(drag.cursorIndex, snap.time, snap.isDiscontinuity);
       return;
     }
@@ -599,7 +857,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       const rawT = pixelToTime(px, viewStart, viewEnd, plotWidth);
       const snapTolS = (SNAP_RADIUS_PX / plotWidth) * (viewEnd - viewStart);
       const primarySamples = signals[0]?.samples ?? [];
-      const snap = findSnapTarget(primarySamples, events, rawT, snapTolS);
+      const snap = findSnapTarget(primarySamples, getSnapEvents(), rawT, snapTolS);
       onCursorChange(activeCursor, snap.time, snap.isDiscontinuity);
     }
   };

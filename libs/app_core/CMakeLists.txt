@@ -9,7 +9,11 @@ add_library(ddea_app_core STATIC
     src/fixture_loader.cpp
     src/diff_engine.cpp
     src/metrics.cpp
-    src/raw_export.cpp)
+    src/raw_export.cpp
+    src/run_reader.cpp
+    src/shm_consumer.cpp
+    src/minmax_envelope.cpp
+    src/regression.cpp)
 target_include_directories(ddea_app_core PUBLIC include)
 target_compile_features(ddea_app_core PUBLIC cxx_std_20)
 target_link_libraries(ddea_app_core PUBLIC ddea_platform nlohmann_json::nlohmann_json)

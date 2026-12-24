@@ -18,6 +18,8 @@ namespace ddea::host {
 
 struct HostLaunchConfig {
     std::optional<std::filesystem::path> fixture_path;
+    std::optional<std::filesystem::path> run_dir;
+    std::optional<std::string> shm_name;
     std::string mode = "circuit";
     std::optional<std::filesystem::path> ui_dir;
     std::optional<std::string> dev_url;
@@ -60,11 +62,13 @@ private:
                             std::string_view stage,
                             std::string_view message,
                             const ScopeRenderedInfo* render_info = nullptr,
-                            const std::vector<ddea::app::Diagnostic>* diags = nullptr);
+                            const std::vector<ddea::app::Diagnostic>* diags = nullptr,
+                            const std::vector<ddea::app::RunDiagnosticEntry>* run_diags = nullptr);
     void shutdown_webview_and_quit(int exit_code);
     void cleanup_temp_user_data_dir();
 
     std::optional<std::filesystem::path> show_open_file_dialog();
+    std::optional<std::filesystem::path> show_open_dir_dialog();
     std::optional<std::filesystem::path> show_save_file_dialog(ddea::app::RawExportFormat fmt);
 
     HostLaunchConfig config_;
@@ -76,8 +80,10 @@ private:
 
     HWND hwnd_ = nullptr;
     Microsoft::WRL::ComPtr<ICoreWebView2Environment> webview_env_;
+    Microsoft::WRL::ComPtr<ICoreWebView2Environment12> webview_env12_;
     Microsoft::WRL::ComPtr<ICoreWebView2Controller> webview_controller_;
     Microsoft::WRL::ComPtr<ICoreWebView2> webview_;
+    Microsoft::WRL::ComPtr<ICoreWebView2_17> webview17_;
     EventRegistrationToken web_message_token_{};
     EventRegistrationToken nav_completed_token_{};
 
@@ -90,6 +96,9 @@ private:
     bool fixture_sent_ = false;
     bool smoke_finished_ = false;
     bool report_written_ = false;
+    bool a2_mode_active_ = false;
+    bool shared_buffer_posted_ = false;
+    std::size_t shared_buffer_bytes_ = 0;
     int exit_code_ = 0;
 };
 

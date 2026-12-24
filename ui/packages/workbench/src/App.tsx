@@ -4,8 +4,11 @@ import {
   computeWindowMetrics,
   formatSIValue,
   sampleAtTime,
+  sampleEnvelopeAtTime,
   type AppMode,
   type DiscreteEventRecord,
+  type EnvelopeDataset,
+  type EnvelopeProbeResult,
   type SampleProbeResult,
   type ScopeRenderStats,
   type SignalDisplayMode,
@@ -18,6 +21,9 @@ import {
   type HostExportCompletedPayload,
   type HostExportErrorPayload,
   type HostFixtureErrorPayload,
+  type RunLoadedMetadata,
+  type ScopeEnvelopeBufferMeta,
+  type ShmStatusPayload,
 } from './bridge.js';
 import type { BuiltinFixtureId } from './fixtures.js';
 
@@ -27,7 +33,18 @@ function getInitialMode(): AppMode {
   return params.get('mode') === 'control' ? 'control' : 'circuit';
 }
 
-function computeDatasetBounds(dataset: WaveformDataset): { minTime: number; maxTime: number } {
+function computeDatasetBounds(
+  dataset: WaveformDataset,
+  explicitBounds?: { minTime: number; maxTime: number },
+): { minTime: number; maxTime: number } {
+  if (
+    explicitBounds &&
+    Number.isFinite(explicitBounds.minTime) &&
+    Number.isFinite(explicitBounds.maxTime) &&
+    explicitBounds.maxTime > explicitBounds.minTime
+  ) {
+    return explicitBounds;
+  }
   let minTime = Infinity;
   let maxTime = -Infinity;
   for (const sig of dataset.signals) {
@@ -55,13 +72,45 @@ function formatProbeCell(probe: SampleProbeResult, unit: string): string {
   return formatSIValue(probe.value, unit);
 }
 
+function formatEnvelopeProbeCell(probe: EnvelopeProbeResult, unit: string): string {
+  if (!probe.inRange || probe.vMin === null || probe.vMax === null) return 'out of range';
+  if (
+    probe.atDiscontinuity &&
+    probe.leftValue !== undefined &&
+    probe.rightValue !== undefined
+  ) {
+    return `t⁻=${formatSIValue(probe.leftValue, unit)} | t⁺=${formatSIValue(probe.rightValue, unit)}`;
+  }
+  if (Math.abs(probe.vMax - probe.vMin) <= 1e-12 * Math.max(1, Math.abs(probe.vMax))) {
+    return formatSIValue(probe.vMin, unit);
+  }
+  return `[${formatSIValue(probe.vMin, unit)}, ${formatSIValue(probe.vMax, unit)}]`;
+}
+
+export function buildIncompleteBannerText(meta: RunLoadedMetadata | null): string {
+  if (!meta || meta.isComplete) return '';
+  const dLabel = meta.verifiedPrefixD > 0 ? String(meta.verifiedPrefixD) : '未知';
+  return `不完整前缀（截至 D=${dLabel}）`;
+}
+
 export const App: React.FC = () => {
   const mode = useMemo(getInitialMode, []);
   const hostAvailable = useMemo(isWebViewHostAvailable, []);
 
   const [dataset, setDataset] = useState<WaveformDataset | null>(null);
+  const [runMeta, setRunMeta] = useState<RunLoadedMetadata | null>(null);
+  const [runBounds, setRunBounds] = useState<{ minTime: number; maxTime: number } | undefined>(
+    undefined,
+  );
+  const [envelopeDataset, setEnvelopeDataset] = useState<EnvelopeDataset | null>(null);
+  const [envelopeMeta, setEnvelopeMeta] = useState<ScopeEnvelopeBufferMeta | null>(null);
+  const [shmStatus, setShmStatus] = useState<ShmStatusPayload | null>(null);
+  const [shmMappingInput, setShmMappingInput] = useState<string>('Local\\DDEASim_Preview');
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState<boolean>(false);
+
   const [viewStart, setViewStart] = useState<number>(0);
   const [viewEnd, setViewEnd] = useState<number>(1e-3);
+  const [plotWidthPx, setPlotWidthPx] = useState<number>(960);
   const [cursor1, setCursor1] = useState<number | null>(null);
   const [cursor2, setCursor2] = useState<number | null>(null);
   const [activeCursor, setActiveCursor] = useState<1 | 2>(1);
@@ -73,9 +122,17 @@ export const App: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bridgeRef = useRef<WorkbenchBridge | null>(null);
+  const plotWidthRef = useRef<number>(960);
+  const lastEnvelopeReqRef = useRef<string>('');
 
   const applyLoadedDataset = (loaded: WaveformDataset): void => {
     const b = computeDatasetBounds(loaded);
+    setRunMeta(null);
+    setRunBounds(undefined);
+    setEnvelopeDataset(null);
+    setEnvelopeMeta(null);
+    setShmStatus(null);
+    setDiagnosticsOpen(false);
     setDataset(loaded);
     setViewStart(b.minTime);
     setViewEnd(b.maxTime);
@@ -84,7 +141,9 @@ export const App: React.FC = () => {
     setCursor2(b.minTime + span * 0.75);
     setSelectedEvent(loaded.events[0] ?? null);
     setErrorBanner(null);
-    setStatusMessage(`Loaded ${loaded.fixtureId} (${loaded.signals.length} signals, ${loaded.events.length} events)`);
+    setStatusMessage(
+      `Loaded ${loaded.fixtureId} (${loaded.signals.length} signals, ${loaded.events.length} events)`,
+    );
   };
 
   useEffect(() => {
@@ -95,6 +154,84 @@ export const App: React.FC = () => {
       onFixtureError: (err) => {
         setErrorBanner(err);
         setStatusMessage(`Load failed (${err.source ?? 'fixture'})`);
+      },
+      onRunLoaded: (loaded, meta) => {
+        const b = computeDatasetBounds(loaded, meta.timeBounds);
+        lastEnvelopeReqRef.current = '';
+        setRunMeta(meta);
+        setRunBounds(meta.timeBounds);
+        setEnvelopeDataset(null);
+        setEnvelopeMeta(null);
+        setDataset(loaded);
+        setViewStart(b.minTime);
+        setViewEnd(b.maxTime);
+        const span = b.maxTime - b.minTime;
+        setCursor1(b.minTime + span * 0.25);
+        setCursor2(b.minTime + span * 0.75);
+        setSelectedEvent(loaded.events[0] ?? null);
+        setErrorBanner(null);
+        setStatusMessage(
+          `Loaded run ${meta.runId} [${meta.status}] · D=${meta.verifiedPrefixD} · S=${meta.lastCommitS ?? '未知'}`,
+        );
+
+        if (meta.envelopeMode === 'shared_buffer' && loaded.signals.length > 0) {
+          const reqKey = `${b.minTime}|${b.maxTime}|${plotWidthRef.current}`;
+          lastEnvelopeReqRef.current = reqKey;
+          bridge.requestEnvelope(b.minTime, b.maxTime, plotWidthRef.current);
+        }
+      },
+      onRunError: (err) => {
+        setErrorBanner(err);
+        setStatusMessage(`Run error (${err.source ?? 'run'})`);
+      },
+      onShmStatus: (st) => {
+        setShmStatus(st);
+        if (st.timeBounds) {
+          setRunBounds(st.timeBounds);
+        }
+        setRunMeta((prev) => {
+          if (!prev) return prev;
+          const mergedDiags =
+            st.diagnostics && st.diagnostics.length > 0
+              ? [...prev.diagnostics, ...st.diagnostics]
+              : prev.diagnostics;
+          return {
+            ...prev,
+            status: st.status,
+            isComplete: st.isComplete,
+            verifiedPrefixD: st.verifiedPrefixD,
+            lastCommitS: st.lastCommitS,
+            hasGap: st.hasGap,
+            firstGapBlockSeq: st.firstGapBlockSeq ?? prev.firstGapBlockSeq,
+            hasPartialTail: st.hasPartialTail ?? prev.hasPartialTail,
+            diagnostics: mergedDiags,
+          };
+        });
+      },
+      onEnvelopeReceived: (env, meta, byteLen) => {
+        setEnvelopeDataset(env);
+        setEnvelopeMeta(meta);
+        setRunMeta((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            status: meta.status ?? prev.status,
+            isComplete: typeof meta.isComplete === 'boolean' ? meta.isComplete : env.isComplete,
+            verifiedPrefixD:
+              typeof meta.verifiedPrefixD === 'number' ? meta.verifiedPrefixD : env.verifiedPrefixD,
+            lastCommitS:
+              meta.lastCommitS === null
+                ? null
+                : typeof meta.lastCommitS === 'number'
+                  ? meta.lastCommitS
+                  : env.lastCommitS,
+            hasGap: typeof meta.hasGap === 'boolean' ? meta.hasGap : env.hasGap,
+            hasPartialTail: env.hasPartialTail,
+          };
+        });
+        setStatusMessage(
+          `DDEAENV1 frame #${meta.generation ?? 1} (${byteLen} B, ${env.signals.length} signals, D=${env.verifiedPrefixD})`,
+        );
       },
       onExportCompleted: (info: HostExportCompletedPayload) => {
         setErrorBanner(null);
@@ -114,7 +251,6 @@ export const App: React.FC = () => {
     bridgeRef.current = bridge;
     bridge.connect(mode);
 
-    // In standalone browser preview mode (no WebView2 host), auto-load B0 Buck fixture
     if (!hostAvailable) {
       bridge.loadBuiltin('b0_buck');
     }
@@ -126,9 +262,19 @@ export const App: React.FC = () => {
   }, [mode, hostAvailable]);
 
   const bounds = useMemo(
-    () => (dataset ? computeDatasetBounds(dataset) : { minTime: 0, maxTime: 1e-3 }),
-    [dataset],
+    () => (dataset ? computeDatasetBounds(dataset, runBounds) : { minTime: 0, maxTime: 1e-3 }),
+    [dataset, runBounds],
   );
+
+  // Request fresh DDEAENV1 envelope whenever viewport or canvas width changes in shared_buffer mode.
+  useEffect(() => {
+    if (!runMeta || runMeta.envelopeMode !== 'shared_buffer') return;
+    if (!dataset || dataset.signals.length === 0) return;
+    const reqKey = `${viewStart}|${viewEnd}|${plotWidthPx}`;
+    if (lastEnvelopeReqRef.current === reqKey) return;
+    lastEnvelopeReqRef.current = reqKey;
+    bridgeRef.current?.requestEnvelope(viewStart, viewEnd, plotWidthPx);
+  }, [runMeta?.runId, runMeta?.envelopeMode, dataset, viewStart, viewEnd, plotWidthPx]);
 
   const statWindow = useMemo(() => {
     if (!dataset) return { startTime: 0, endTime: 1e-3 };
@@ -144,21 +290,47 @@ export const App: React.FC = () => {
     const map = new Map<string, WindowMetrics>();
     if (!dataset) return map;
     for (const sig of dataset.signals) {
-      if (sig.samples.length < 2) continue;
-      const sigMin = sig.samples[0].time;
-      const sigMax = sig.samples[sig.samples.length - 1].time;
-      const s = Math.max(sigMin, statWindow.startTime);
-      const e = Math.min(sigMax, statWindow.endTime);
-      if (e > s) {
-        try {
-          map.set(sig.descriptor.id, computeWindowMetrics(sig.samples, s, e, sig.descriptor.kind));
-        } catch {
-          // ignore invalid partial window
+      if (sig.samples.length >= 2) {
+        const sigMin = sig.samples[0].time;
+        const sigMax = sig.samples[sig.samples.length - 1].time;
+        const s = Math.max(sigMin, statWindow.startTime);
+        const e = Math.min(sigMax, statWindow.endTime);
+        if (e > s) {
+          try {
+            map.set(
+              sig.descriptor.id,
+              computeWindowMetrics(sig.samples, s, e, sig.descriptor.kind),
+            );
+          } catch {
+            // ignore invalid partial window
+          }
         }
+      } else if (runMeta?.metrics?.signals?.[sig.descriptor.id]) {
+        const rm = runMeta.metrics.signals[sig.descriptor.id];
+        map.set(sig.descriptor.id, {
+          sampleCount: rm.sampleCount ?? sig.rawSampleCount ?? 0,
+          mean: rm.mean,
+          rms: rm.rms,
+          min: rm.min,
+          max: rm.max,
+          startTime: statWindow.startTime,
+          endTime: statWindow.endTime,
+        });
       }
     }
     return map;
-  }, [dataset, statWindow]);
+  }, [dataset, statWindow, runMeta]);
+
+  const envelopeSignalById = useMemo(() => {
+    const map = new Map<string, EnvelopeDataset['signals'][number]>();
+    if (!envelopeDataset) return map;
+    for (const sig of envelopeDataset.signals) {
+      map.set(sig.descriptor.id, sig);
+    }
+    return map;
+  }, [envelopeDataset]);
+
+  const incompleteBannerText = useMemo(() => buildIncompleteBannerText(runMeta), [runMeta]);
 
   const handleToggleSignal = (signalId: string): void => {
     setDataset((prev) => {
@@ -189,6 +361,21 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleOpenRunDirClick = (): void => {
+    if (hostAvailable) {
+      bridgeRef.current?.openRunDirectory();
+    }
+  };
+
+  const handleToggleShm = (): void => {
+    if (!hostAvailable) return;
+    if (shmStatus?.connected) {
+      bridgeRef.current?.detachShm();
+    } else if (shmMappingInput.trim()) {
+      bridgeRef.current?.attachShm(shmMappingInput.trim(), 50);
+    }
+  };
+
   const handleFileInputChange: React.ChangeEventHandler<HTMLInputElement> = async (e) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -198,12 +385,44 @@ export const App: React.FC = () => {
   };
 
   const handleExport = (format: 'json' | 'csv'): void => {
-    bridgeRef.current?.exportRaw(format, { startTime: bounds.minTime, endTime: bounds.maxTime }, dataset);
+    bridgeRef.current?.exportRaw(
+      format,
+      { startTime: bounds.minTime, endTime: bounds.maxTime },
+      dataset,
+    );
+  };
+
+  const handlePlotWidthChange = (widthPx: number): void => {
+    plotWidthRef.current = widthPx;
+    setPlotWidthPx(widthPx);
   };
 
   const handleCanvasRendered = (stats: ScopeRenderStats): void => {
     setLastStats(stats);
-    bridgeRef.current?.notifyScopeRendered(stats);
+
+    // Wait for shared buffer DDEAENV1 frame before reporting scope.rendered in shared_buffer mode.
+    if (
+      runMeta?.envelopeMode === 'shared_buffer' &&
+      dataset &&
+      dataset.signals.length > 0 &&
+      !stats.sharedBufferReceived
+    ) {
+      return;
+    }
+
+    const incompleteBannerRendered = Boolean(runMeta && !runMeta.isComplete);
+    bridgeRef.current?.notifyScopeRendered({
+      ...stats,
+      incompleteBannerRendered,
+      incompleteBannerText: incompleteBannerRendered ? incompleteBannerText : '',
+      ...(runMeta
+        ? {
+            verifiedPrefixD: runMeta.verifiedPrefixD,
+            isComplete: runMeta.isComplete,
+            diagnosticCount: runMeta.diagnostics.length,
+          }
+        : {}),
+    });
   };
 
   const handleSelectEventRow = (ev: DiscreteEventRecord): void => {
@@ -226,6 +445,21 @@ export const App: React.FC = () => {
           <span className={`badge ${hostAvailable ? 'badge-host' : 'badge-browser'}`}>
             {hostAvailable ? 'WebView2 Host' : 'Browser Fallback'}
           </span>
+          {runMeta && (
+            <span
+              className={`badge ${runMeta.isComplete ? 'badge-complete' : 'badge-incomplete'}`}
+            >
+              {runMeta.isComplete
+                ? `COMPLETE · D=S=${runMeta.verifiedPrefixD}`
+                : `${runMeta.status.toUpperCase()} · D=${runMeta.verifiedPrefixD}`}
+            </span>
+          )}
+          {shmStatus?.connected && (
+            <span className="badge badge-shm">
+              SHM · D={shmStatus.verifiedPrefixD}/S={shmStatus.lastCommitS} · skip=
+              {shmStatus.previewSkippedFrames}
+            </span>
+          )}
         </div>
 
         <div className="toolbar-group">
@@ -241,6 +475,11 @@ export const App: React.FC = () => {
           <button type="button" className="btn btn-secondary" onClick={handleOpenFileClick}>
             Open JSON…
           </button>
+          {hostAvailable && (
+            <button type="button" className="btn btn-secondary" onClick={handleOpenRunDirClick}>
+              Open Run Dir…
+            </button>
+          )}
           <input
             ref={fileInputRef}
             type="file"
@@ -249,6 +488,22 @@ export const App: React.FC = () => {
             style={{ display: 'none' }}
           />
         </div>
+
+        {hostAvailable && (
+          <div className="toolbar-group">
+            <input
+              type="text"
+              className="shm-input"
+              value={shmMappingInput}
+              onChange={(e) => setShmMappingInput(e.target.value)}
+              placeholder="SHM mapping name"
+              aria-label="Shared memory mapping name"
+            />
+            <button type="button" className="btn" onClick={handleToggleShm}>
+              {shmStatus?.connected ? 'Detach SHM' : 'Attach SHM'}
+            </button>
+          </div>
+        )}
 
         <div className="toolbar-group">
           <button
@@ -269,6 +524,15 @@ export const App: React.FC = () => {
           >
             Active: C{activeCursor}
           </button>
+          {runMeta && (
+            <button
+              type="button"
+              className={`btn ${diagnosticsOpen ? 'btn-primary' : ''}`}
+              onClick={() => setDiagnosticsOpen((v) => !v)}
+            >
+              Diagnostics ({runMeta.diagnostics.length})
+            </button>
+          )}
         </div>
 
         <div className="toolbar-group">
@@ -291,6 +555,32 @@ export const App: React.FC = () => {
         </div>
       </header>
 
+      {runMeta && !runMeta.isComplete && (
+        <div className="incomplete-banner" role="alert" data-testid="incomplete-banner">
+          <div className="incomplete-banner-main">
+            <span className="incomplete-banner-title">{incompleteBannerText}</span>
+            <span className="incomplete-banner-meta">
+              status={runMeta.status}
+              {runMeta.terminationReason ? ` · reason=${runMeta.terminationReason}` : ''}
+              {` · S=${runMeta.lastCommitS ?? '未知'}`}
+              {runMeta.hasGap
+                ? ` · gap@${runMeta.firstGapBlockSeq ?? '?'}`
+                : ''}
+              {runMeta.inferredCrash ? ' · inferredCrash' : ''}
+            </span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-diag-open"
+            onClick={() => setDiagnosticsOpen((v) => !v)}
+          >
+            {diagnosticsOpen
+              ? '隐藏诊断 (Hide Diagnostics)'
+              : `查看诊断 (Diagnostics: ${runMeta.diagnostics.length})`}
+          </button>
+        </div>
+      )}
+
       {errorBanner && (
         <div className="error-banner" role="alert">
           <strong>{errorBanner.source ? `[${errorBanner.source}] ` : ''}Error:</strong>{' '}
@@ -310,15 +600,77 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      {diagnosticsOpen && runMeta && (
+        <section className="diagnostics-drawer" aria-label="Run Diagnostics">
+          <div className="diagnostics-header">
+            <div className="diagnostics-summary">
+              <strong>Run Diagnostics</strong>
+              <span>runId: {runMeta.runId}</span>
+              <span>format: {runMeta.format}</span>
+              <span>status: {runMeta.status}</span>
+              <span>reason: {runMeta.terminationReason ?? '—'}</span>
+              <span>S: {runMeta.lastCommitS ?? '未知'}</span>
+              <span>D: {runMeta.verifiedPrefixD}</span>
+              <span>firstGapBlockSeq: {runMeta.firstGapBlockSeq ?? '—'}</span>
+              {runMeta.diagnosticsPath && <span>path: {runMeta.diagnosticsPath}</span>}
+            </div>
+            <button type="button" className="btn" onClick={() => setDiagnosticsOpen(false)}>
+              Close
+            </button>
+          </div>
+          <div className="diagnostics-table-wrap">
+            {runMeta.diagnostics.length === 0 ? (
+              <div className="empty-hint">No diagnostic entries recorded.</div>
+            ) : (
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Severity</th>
+                    <th>Code</th>
+                    <th>Instance / Pointer</th>
+                    <th>Time</th>
+                    <th>Message</th>
+                    <th>Suggestion</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {runMeta.diagnostics.map((d, idx) => (
+                    <tr key={idx}>
+                      <td className={`sev-${d.severity ?? 'info'}`}>{d.severity ?? 'info'}</td>
+                      <td>
+                        <code>{d.code ?? 'diag'}</code>
+                      </td>
+                      <td>{d.instancePath ?? d.pointer ?? d.sourceLocation ?? '—'}</td>
+                      <td>{d.time !== undefined ? formatSIValue(d.time, 's') : '—'}</td>
+                      <td className="diag-msg-cell">{d.message}</td>
+                      <td>{d.suggestion ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </section>
+      )}
+
       <div className="workspace-main">
         <aside className="sidebar">
           <div className="panel-title">Signals</div>
-          {!dataset && <div className="empty-hint">Waiting for fixture…</div>}
+          {!dataset && <div className="empty-hint">Waiting for fixture or run directory…</div>}
           {dataset && (
             <div className="signal-list">
               {dataset.signals.map((sig) => {
                 const metrics = signalMetrics.get(sig.descriptor.id);
                 const visible = sig.visible !== false;
+                const envSig = envelopeSignalById.get(sig.descriptor.id);
+                const pointLabel =
+                  sig.samples.length > 0
+                    ? `${sig.samples.length} pts`
+                    : sig.rawSampleCount !== undefined
+                      ? `${sig.rawSampleCount} raw`
+                      : envSig
+                        ? `${envSig.bucketCount} bkt`
+                        : '0 pts';
                 return (
                   <div key={sig.descriptor.id} className="signal-card">
                     <label className="signal-header">
@@ -338,7 +690,7 @@ export const App: React.FC = () => {
                     </label>
                     <div className="signal-sub">
                       <span>{sig.descriptor.name}</span>
-                      <span>{sig.samples.length} pts</span>
+                      <span>{pointLabel}</span>
                     </div>
                     {metrics && (
                       <div className="signal-stats">
@@ -381,6 +733,7 @@ export const App: React.FC = () => {
               <OscilloscopeCanvas
                 fixtureId={dataset.fixtureId}
                 signals={dataset.signals}
+                envelopeSignals={envelopeDataset?.signals}
                 events={dataset.events}
                 viewStart={viewStart}
                 viewEnd={viewEnd}
@@ -400,11 +753,12 @@ export const App: React.FC = () => {
                 }}
                 onSelectEvent={(ev) => setSelectedEvent(ev)}
                 onResetView={handleResetView}
+                onPlotWidthChange={handlePlotWidthChange}
                 onRendered={handleCanvasRendered}
               />
             ) : (
               <div className="canvas-placeholder">
-                Load a built-in fixture (`B0 Buck`, `V01 RC`, `V01 RL`) or open a JSON waveform file.
+                Load a built-in fixture (`B0 Buck`, `V01 RC`, `V01 RL`), open a JSON waveform file, or open a Run Directory.
               </div>
             )}
           </div>
@@ -420,9 +774,7 @@ export const App: React.FC = () => {
                   <span className="c2-text">
                     C2: {cursor2 !== null ? formatSIValue(cursor2, 's') : '—'}
                   </span>
-                  <span>
-                    Δt: {deltaT !== null ? formatSIValue(deltaT, 's') : '—'}
-                  </span>
+                  <span>Δt: {deltaT !== null ? formatSIValue(deltaT, 's') : '—'}</span>
                 </span>
               </div>
 
@@ -441,24 +793,44 @@ export const App: React.FC = () => {
                     {dataset.signals
                       .filter((s) => s.visible !== false)
                       .map((sig) => {
-                        const p1 =
-                          cursor1 !== null
-                            ? sampleAtTime(sig.samples, cursor1, sig.descriptor.kind)
-                            : { inRange: false, time: 0, value: null, atDiscontinuity: false };
-                        const p2 =
-                          cursor2 !== null
-                            ? sampleAtTime(sig.samples, cursor2, sig.descriptor.kind)
-                            : { inRange: false, time: 0, value: null, atDiscontinuity: false };
+                        const envSig = envelopeSignalById.get(sig.descriptor.id);
+                        let c1Cell = '—';
+                        let c2Cell = '—';
+                        let c1Jump = false;
+                        let c2Jump = false;
+
+                        if (sig.samples.length > 0) {
+                          const p1 =
+                            cursor1 !== null
+                              ? sampleAtTime(sig.samples, cursor1, sig.descriptor.kind)
+                              : { inRange: false, time: 0, value: null, atDiscontinuity: false };
+                          const p2 =
+                            cursor2 !== null
+                              ? sampleAtTime(sig.samples, cursor2, sig.descriptor.kind)
+                              : { inRange: false, time: 0, value: null, atDiscontinuity: false };
+                          c1Cell = formatProbeCell(p1, sig.descriptor.unit);
+                          c2Cell = formatProbeCell(p2, sig.descriptor.unit);
+                          c1Jump = p1.atDiscontinuity;
+                          c2Jump = p2.atDiscontinuity;
+                        } else if (envSig) {
+                          if (cursor1 !== null) {
+                            const ep1 = sampleEnvelopeAtTime(envSig, cursor1);
+                            c1Cell = formatEnvelopeProbeCell(ep1, sig.descriptor.unit);
+                            c1Jump = ep1.atDiscontinuity;
+                          }
+                          if (cursor2 !== null) {
+                            const ep2 = sampleEnvelopeAtTime(envSig, cursor2);
+                            c2Cell = formatEnvelopeProbeCell(ep2, sig.descriptor.unit);
+                            c2Jump = ep2.atDiscontinuity;
+                          }
+                        }
+
                         const m = signalMetrics.get(sig.descriptor.id);
                         return (
                           <tr key={sig.descriptor.id}>
                             <td style={{ color: sig.color }}>{sig.descriptor.id}</td>
-                            <td className={p1.atDiscontinuity ? 'jump-cell' : ''}>
-                              {formatProbeCell(p1, sig.descriptor.unit)}
-                            </td>
-                            <td className={p2.atDiscontinuity ? 'jump-cell' : ''}>
-                              {formatProbeCell(p2, sig.descriptor.unit)}
-                            </td>
+                            <td className={c1Jump ? 'jump-cell' : ''}>{c1Cell}</td>
+                            <td className={c2Jump ? 'jump-cell' : ''}>{c2Cell}</td>
                             <td>{m ? formatSIValue(m.mean, sig.descriptor.unit) : '—'}</td>
                             <td>{m ? formatSIValue(m.rms, sig.descriptor.unit) : '—'}</td>
                           </tr>
@@ -525,7 +897,9 @@ export const App: React.FC = () => {
         <span>
           View: [{formatSIValue(viewStart, 's')}, {formatSIValue(viewEnd, 's')}]
           {lastStats
-            ? ` · Rendered ${lastStats.renderedVertexCount} vertices / ${lastStats.rawSampleCount} raw samples`
+            ? envelopeMeta
+              ? ` · SharedBuf #${envelopeMeta.generation ?? 1}: ${lastStats.envelopeBucketCount ?? 0} buckets / ${lastStats.rawSampleCount} raw`
+              : ` · Rendered ${lastStats.renderedVertexCount} vertices / ${lastStats.rawSampleCount} raw samples`
             : ''}
         </span>
       </footer>
