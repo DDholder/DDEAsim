@@ -26,10 +26,14 @@
 #![forbid(unsafe_code)]
 
 mod bracket;
+mod charge;
 mod circuit;
 mod devices;
 mod events;
 mod initial;
+mod llc;
+mod magnetics;
+mod pfm;
 mod project;
 mod solver;
 mod stepper;
@@ -37,10 +41,14 @@ mod switching;
 mod transient;
 
 pub use bracket::*;
+pub use charge::*;
 pub use circuit::*;
 pub use devices::*;
 pub use events::*;
 pub use initial::*;
+pub use llc::*;
+pub use magnetics::*;
+pub use pfm::*;
 pub use project::*;
 pub use solver::*;
 pub use stepper::*;
