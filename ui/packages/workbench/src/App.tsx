@@ -29,7 +29,6 @@ import {
   validateSchematic,
   type CBlockSpec,
   type CanvasCommand,
-  type ComponentDecl,
   type InstanceDecl,
   type Point,
   type SchematicDocument,
@@ -59,6 +58,7 @@ import {
   applyBuckTiming,
   applyBuckTuning,
   applyCanvasCommand,
+  applyDraftRestore,
   applyCBlockSpecConfirmation,
   applyDockLayoutChange,
   applyExternalDiff,
@@ -101,7 +101,10 @@ import { Icon, StudioDialog, Tool, type PanelId } from './components/StudioTools
 import { defaultRun, frequencyGrid, SimulationSettings } from './components/SimulationSettings.js';
 import { defaultGateVoltage, defaultThresholdVoltage, isSignalSource, signalDefaults, simulateSignals } from './signals.js';
 import { BuckPwmParameters } from './components/ComponentParameters.js';
-import { instrumentDiagram, instrumentCommand, isLocalSignalDiagram, scopeSignalIds, localInstrumentSignals } from './measurements.js';
+import { instrumentDiagram, instrumentCommand, isLocalSignalDiagram, scopeSignalIds, localInstrumentSignals, voltageProbeEnvelope } from './measurements.js';
+import { canPlaceComponent, createCatalogComponent } from './componentCatalog.js';
+import { runPreflight } from './runPreflight.js';
+import { restoreEditorDraft, serializeEditorDraft } from './editorDraft.js';
 import { localEnvelope, useScopeWindow } from './scopeWindow.js';
 import { activePwm, buckPwmId, driveError, dutySource, projectDrive, restorePi } from './buckDrive.js';
 import { changeResistance, loadError } from './resistance.js';
@@ -316,6 +319,7 @@ export const App: React.FC = () => {
   const [scopeName, setScopeName] = useState('');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const draftInputRef = useRef<HTMLInputElement | null>(null);
   const bridgeRef = useRef<WorkbenchBridge | null>(null);
   const plotWidthRef = useRef<number>(960);
   const lastEnvelopeReqRef = useRef<string>('');
@@ -341,6 +345,8 @@ export const App: React.FC = () => {
   const jobActive = isJobActive(wb.job.status);
   const deviceBusy = devicePhase !== 'idle';
   const busy = jobActive || deviceBusy || !!wb.batchSummary?.running;
+  const draftContext = useRef({ doc, busy, navigating, digest: wb.savedDigest });
+  draftContext.current = { doc, busy, navigating, digest: wb.savedDigest };
   const runReadiness = useMemo(() => getJobRunReadiness(wb), [wb]);
   const buck = (doc.experiment?.workload as { kind?: string } | undefined)?.kind === 'buck-g1';
   const switchPart = useMemo(() => buckStage(doc, true)?.gate, [doc]);
@@ -349,20 +355,11 @@ export const App: React.FC = () => {
   const analysis = useMemo(() => level === 'L0' ? circuitAnalysis(doc) : undefined, [level, doc]);
   const deviceSpec = deviceRequest(device, 'preview', doc);
   const replayOrigin = (deviceResult?.evidence?.replay as { source?: { runId?: string } } | undefined)?.source?.runId;
-  const runReason = doc.view?.openNets?.length ? driveProblem : local ? undefined
-    : doc.kind === 'control' && !doc.experiment ? '这是工程模板。请返回组合工程，或新建控制图运行信号源。'
-    : !hostAvailable || !wb.projectLoaded ? '请在桌面工作台打开工程，或新建控制图进行本地仿真。'
-    : driveProblem && !(level === 'L2' && device.kind === 'dpt') ? driveProblem
-    : loadProblem && !(level === 'L2' && device.kind === 'dpt') ? loadProblem
-    : level === 'L0' ? analysis?.error
-    : level === 'L2' && device.kind !== 'dpt' && buckStage(doc)?.inputResistors.length ? 'L2 短窗不支持输入串联电阻，请使用 L1。'
-    : level === 'L2' && dirty ? '请先保存模型修改，再授予原生信任。'
-    : level === 'L2' && !wb.trust.trustGranted ? '确认工程及器件模型可信后，请点击工具栏的「授予原生信任」。'
-    : level === 'L2' && typeof deviceSpec === 'string' ? deviceSpec
-    : level === 'L2' && device.kind === 'dpt' ? undefined
-    : level === 'L2' && !buck ? '短窗需要标准 Buck 组合工程。也可选择独立双脉冲。'
-    : !doc.experiment ? '当前模板不含实验，请返回组合工程运行。'
-    : runReadiness.reasons.join('；');
+  const runReason = runPreflight({
+    doc, local, level, deviceKind: device.kind, deviceSpec, hostAvailable,
+    projectLoaded: wb.projectLoaded, trustGranted: wb.trust.trustGranted, dirty,
+    driveProblem, loadProblem, analysisError: analysis?.error, reasons: runReadiness.reasons,
+  });
 
   useEffect(() => {
     setDeviceResult(undefined);
@@ -443,7 +440,7 @@ export const App: React.FC = () => {
         const source = measurement.current;
         if (source && source.runId === meta.runId && !pendingDevice.current) {
           try {
-            const extra = localInstrumentSignals(source.model, meta.timeBounds?.maxTime ?? 0);
+            const extra = localInstrumentSignals(source.model, meta.timeBounds?.maxTime ?? 0, loaded.signals);
             if (extra.length) loaded = { ...loaded, signals: [...loaded.signals, ...extra] };
           } catch (err) {
             setErrorBanner({ source: '示波器', message: String(err), diagnostics: [] });
@@ -894,8 +891,12 @@ export const App: React.FC = () => {
     for (const sig of envelopeDataset.signals) {
       map.set(sig.descriptor.id, sig);
     }
+    for (const signal of dataset?.signals ?? []) {
+      const trace = voltageProbeEnvelope(signal, envelopeDataset.signals);
+      if (trace) map.set(signal.descriptor.id, trace);
+    }
     return map;
-  }, [envelopeDataset]);
+  }, [dataset, envelopeDataset]);
 
   const incompleteBannerText = useMemo(() => buildIncompleteBannerText(runMeta), [runMeta]);
 
@@ -906,7 +907,7 @@ export const App: React.FC = () => {
     if (scopeIds.length) {
       const selected = scopeIds.flatMap(id => signals.filter(s => s.descriptor.id === id));
       const traces = envelope && selected.flatMap(s => {
-        const trace = envelope.find(e => e.descriptor.id === s.descriptor.id);
+        const trace = envelopeSignalById.get(s.descriptor.id);
         return trace ? [trace] : s.samples.length ? [localEnvelope(s)] : [];
       });
       return { signals: selected, envelope: traces };
@@ -917,7 +918,7 @@ export const App: React.FC = () => {
     const compare = (a: { descriptor: { id: string } }, b: { descriptor: { id: string } }) =>
       rank(a.descriptor.id) - rank(b.descriptor.id);
     return { signals: signals.slice().sort(compare), envelope: envelope?.slice().sort(compare) };
-  }, [dataset, envelopeDataset, scopeIds]);
+  }, [dataset, envelopeDataset, envelopeSignalById, scopeIds]);
 
   // ---------- Handlers ----------
 
@@ -1029,6 +1030,39 @@ export const App: React.FC = () => {
       if (hostAvailable) bridgeRef.current?.openProjectDialog();
       else fileInputRef.current?.click();
     });
+  };
+
+  const exportDraft = () => {
+    try {
+      const data = serializeEditorDraft(doc, wb.savedDigest);
+      triggerBrowserDownload(`${doc.projectId}.ddraft`, data, 'application/json');
+      setStatusMessage('已请求下载独立草稿，请确认文件已保存。正式工程未更改。');
+    } catch (err) {
+      setErrorBanner({ source: '另存草稿', message: err instanceof Error ? err.message : String(err), diagnostics: [] });
+    }
+  };
+
+  const importDraft: React.ChangeEventHandler<HTMLInputElement> = async e => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const current = draftContext.current;
+      if (current.doc !== doc || current.busy || current.navigating || current.digest !== wb.savedDigest) {
+        throw new Error('工程已发生变化或作业正在进行，请稍后重新选择草稿。');
+      }
+      const next = restoreEditorDraft(text, doc, wb.savedDigest);
+      // 恢复是一笔未保存的编辑，不接受草稿中的目标路径、作业状态或授权。
+      if (hostAvailable) bridgeRef.current?.revokeTrust();
+      resetProjectScope();
+      setWb(prev => applyDraftRestore(prev, next));
+      closePanel();
+      setErrorBanner(null);
+      setStatusMessage('已恢复草稿，可撤销。正式工程未更改，请重新校验接线及引用。');
+    } catch (err) {
+      setErrorBanner({ source: '恢复草稿', message: err instanceof Error ? err.message : String(err), diagnostics: [] });
+    }
   };
 
   const handleSaveProject = (viewOnly = false): void => {
@@ -1248,8 +1282,10 @@ export const App: React.FC = () => {
       const command = instrumentCommand(doc, cmd);
       setWb(prev => applyCanvasCommand(prev, command));
       setErrorBanner(null);
+      return true;
     } catch (err) {
       setErrorBanner({ source: '接线', message: err instanceof Error ? err.message : String(err), diagnostics: [] });
+      return false;
     }
   };
 
@@ -1287,7 +1323,7 @@ export const App: React.FC = () => {
   };
 
   const handlePlaceComponent = (type: string, worldPt: Point) => {
-    if (busy) return;
+    if (!canPlaceComponent(doc.kind, type, busy)) return;
     const existing = editable.components ?? [];
     if (buck && type === 'IGBT' && switchPart) {
       const p = editable.view?.components[switchPart.id];
@@ -1296,7 +1332,7 @@ export const App: React.FC = () => {
         setWb(prev => ({ ...prev, activePlacementType: null }));
         return;
       }
-      if (switchPart.type !== 'IGBT') executeDiagram(createUpdateComponentPropsCommand(switchPart.id, { type, thresholdVoltage: threshold }));
+      if (switchPart.type !== 'IGBT' && !executeDiagram(createUpdateComponentPropsCommand(switchPart.id, { type, thresholdVoltage: threshold }))) return;
       setWb(prev => ({ ...prev, activePlacementType: null, selectedIds: [switchPart.id] }));
       setStatusMessage(`已使用 IGBT ${switchPart.id}，保留 C、G、E 接线。双击修改栅射阈值。`);
       return;
@@ -1307,7 +1343,7 @@ export const App: React.FC = () => {
         return c.type === 'R' && p && Math.hypot(p.x - worldPt.x, p.y - worldPt.y) <= 32;
       });
       if (target) {
-        executeDiagram(changeResistance(target.id, 'variable', 0));
+        if (!executeDiagram(changeResistance(target.id, 'variable', 0))) return;
         setWb(prev => ({ ...prev, activePlacementType: null, selectedIds: [target.id] }));
         setStatusMessage('已保留原电阻的电气接线，请将数值信号接到阻值输入端。');
         return;
@@ -1315,51 +1351,19 @@ export const App: React.FC = () => {
     }
     let num = existing.length + 1;
     let id = `${type}_${num}`;
-    while (existing.some((c) => c.id === id)) {
+    while (existing.some(c => c.id === id) || doc.instances?.some(i => i.instanceId === id)) {
       num += 1;
       id = `${type}_${num}`;
     }
-    const comp: ComponentDecl = {
-      id,
-      type,
-      ...(type === 'R' ? { value: 10 } : {}),
-      ...(type === 'IGBT' ? { thresholdVoltage: defaultThresholdVoltage } : {}),
-      ...signalDefaults(type),
-      ...(type === 'PWM' && buck ? { switchFrequency: doc.experiment?.switchFrequency } : {}),
-      ...(type === 'L' ? { value: 1e-4, initialCurrent: 0 } : {}),
-      ...(type === 'C' ? { value: 2.2e-4, initialVoltage: 0 } : {}),
-      ...(type === 'Voltage' ? { value: 24 } : {}),
-      ...(type === 'Current' ? { value: 1 } : {}),
-      ...(type === 'Sum' ? { bias: 0, signs: [1, 1] } : {}),
-      ...(type === 'TransferFn' ? { num: [1], den: [1, 1] } : {}),
-      ...(type === 'UnitDelay' ? { initialValue: 0 } : {}),
-      ...(type === 'Saturation' ? { lowerLimit: -1, upperLimit: 1 } : {}),
-      ...(type === 'BuckAveragePlant' ? { vin: 24, l: 1e-4, c: 2.2e-4, rLoad: 12, duty: 0.5, switchingHz: 100000 } : {}),
-      ...(type === 'PI' ? { kp: 0.01, ki: 10, clockId: doc.clocks?.[0]?.clockId ?? 'sample' } : {}),
-      ...(type === 'PID'
-        ? { kp: 0.01, ki: 10, kd: 0, filterRadS: 1000, clockId: doc.clocks?.[0]?.clockId ?? 'sample' }
-        : {}),
-      ...(['Gain', 'VCVS', 'VCCS', 'ControlledSource'].includes(type) ? { gain: 1 } : {}),
-      ...(type === 'CBlock'
-        ? {
-            blockName: id.toLowerCase(),
-            cblock: {
-              blockName: id.toLowerCase(),
-              params: [{ id: 'kp', dtype: 'double', width: 1 }],
-              inputs: [{ id: 'u', dtype: 'double', width: 1 }],
-              outputs: [{ id: 'y', dtype: 'double', width: 1 }],
-              state: [],
-            },
-          }
-        : {}),
-    };
-    executeDiagram(createAddComponentCommand(comp, { ...worldPt, rotation: 0 }));
+    const comp = createCatalogComponent(doc, type, id);
+    if (!executeDiagram(createAddComponentCommand(comp, { ...worldPt, rotation: 0 }))) return;
     setWb((prev) => ({
       ...prev,
       activePlacementType: null,
       selectedIds: [id],
     }));
     if (type === 'Scope') setStatusMessage('点击示波器左侧输入端，再点击要测量的信号线或输出端。运行后双击示波器查看。');
+    else if (type === 'MeasurementProbe' && buck) setStatusMessage('将正端接到输出节点，负端接地，右侧输出接示波器。交换表笔可查看反向电压。');
     else if (type === 'VariableResistor') setStatusMessage('将两端接入电路，再用正值数值信号控制阻值（Ω）。');
     else if (isSignalSource(type) && buck) setStatusMessage('将数值输出接到 PWM 输入端控制占空比（0 至 1）。双击信号源设置参数。');
     else if (type === 'PWM') setStatusMessage('PWM 输入接占空比，正端（+）接 IGBT 栅极 G，负端（−）接发射极 E。双击设置高电平电压。');
@@ -1788,7 +1792,7 @@ export const App: React.FC = () => {
 
                       const m = signalMetrics.get(sig.descriptor.id);
                       return (
-                        <tr key={sig.descriptor.id}>
+                        <tr key={sig.descriptor.id} data-testid="scope-reading" data-signal-id={sig.descriptor.id}>
                           <td style={{ color: sig.color }}>{sig.descriptor.id}</td>
                           <td className={c1Jump ? 'jump-cell' : ''}>{c1Cell}</td>
                           <td className={c2Jump ? 'jump-cell' : ''}>{c2Cell}</td>
@@ -2113,6 +2117,8 @@ export const App: React.FC = () => {
 
         <input ref={fileInputRef} type="file" accept=".json,.raw.json,.ddec,.ddea"
           onChange={handleFileInputChange} style={{ display: 'none' }} />
+        <input ref={draftInputRef} type="file" accept=".ddraft" data-testid="draft-file-input"
+          onChange={importDraft} style={{ display: 'none' }} />
         {showScopeControls && scopeToolbar(<div className="scope-ribbon">
         <Tool icon="open" data-testid="scope-data-btn" onClick={() => setPanel('data')}>波形数据</Tool>
         {panel === 'data' && <StudioDialog title="波形数据与连接" onClose={closePanel}>
@@ -2348,6 +2354,14 @@ export const App: React.FC = () => {
           panel={panel} closePanel={closePanel}
           leftProjectContent={
             <div className="project-dock-panel">
+              <div className="toolbar-group">
+                <button type="button" className="btn" data-testid="export-draft-btn"
+                  disabled={busy || navigating} onClick={exportDraft}
+                  title="下载独立草稿，保留断线和未完成的编辑，不覆盖正式工程">另存草稿</button>
+                <button type="button" className="btn" data-testid="restore-draft-btn"
+                  disabled={busy || navigating} onClick={() => guardNavigation(() => draftInputRef.current?.click())}
+                  title="从当前基准工程的 .ddraft 文件恢复，可撤销">恢复草稿</button>
+              </div>
               <div className="toolbar-group">
             <button
               type="button"

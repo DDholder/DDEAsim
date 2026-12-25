@@ -714,6 +714,7 @@ export function applyCanvasCommand(
   command: CanvasCommand,
 ): WorkbenchState {
   const res = pushCommand(state.history, command);
+  if (!res.command) return state;
   const nextProbeTree = res.modelChanged
     ? syncProbeTreeNamesFromDoc(state.probeTree, res.state.present)
     : state.probeTree;
@@ -732,6 +733,22 @@ export function applyCanvasCommand(
     history: res.state,
     probeTree: nextProbeTree,
     trust: nextTrust,
+  };
+}
+
+/** 恢复只替换编辑内容。保存位置和外部依赖信息来自当前工作台，作业结果与授权不继承。 */
+export function applyDraftRestore(state: WorkbenchState, document: SchematicDocument): WorkbenchState {
+  const previous = state.history.present;
+  const edited = applyCanvasCommand(state, {
+    category: 'model', label: '恢复独立草稿', apply: () => document, revert: () => previous,
+  });
+  const clean = createInitialWorkbenchState(state.surfaceMode, document);
+  return {
+    ...clean, history: edited.history, trust: edited.trust,
+    parentProject: state.parentProject, projectLoaded: state.projectLoaded, sourcePath: state.sourcePath,
+    entryProjectId: state.entryProjectId, savedRevision: state.savedRevision, savedDigest: state.savedDigest,
+    knownDigests: state.knownDigests, treeSummary: state.treeSummary,
+    projectDiagnostics: state.projectDiagnostics, externalDiff: state.externalDiff, externalDiffOpen: state.externalDiffOpen,
   };
 }
 

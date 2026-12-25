@@ -6,6 +6,8 @@ import {
   createAddConnectionCommand,
   createAddInstanceCommand,
   createAddProbeCommand,
+  createBatchCommand,
+  createRemoveSelectionCommand,
   createEmptyDocument,
   createMoveNodeCommand,
   createRemoveComponentCommand,
@@ -17,6 +19,55 @@ import {
   createUpdateOverridesCommand,
   stripView,
 } from '../src/index.js';
+
+describe('编辑事务与历史快照', () => {
+  it('混合批次失败或无操作时历史、重做和修订保持不变，重做不重放副作用', () => {
+    const history = new CommandHistory(createEmptyDocument('circuit'));
+    let executions = 0;
+    const add = createAddComponentCommand({ id: 'R', type: 'R' });
+    const batch = createBatchCommand('放置并设置参数', [add, {
+      ...createUpdateComponentPropsCommand('R', { value: 12 }),
+      apply(doc) {
+        executions++;
+        return createUpdateComponentPropsCommand('R', { value: 12 }).apply(doc);
+      },
+    }]);
+    history.pushCommand(batch);
+    const after = history.getDocument();
+    expect(history.getState().undoStack).toHaveLength(1);
+    history.undo();
+    const before = history.getState();
+    expect(() => history.pushCommand(createBatchCommand('操作中断', [add, {
+      ...add, apply() { throw new Error('端子冲突'); },
+    }]))).toThrow('端子冲突');
+    history.pushCommand(createRemoveComponentCommand('未放置'));
+    expect(history.getState()).toBe(before);
+    expect(history.getDocument().components).toEqual([]);
+    history.redo();
+    expect(history.getDocument()).toBe(after);
+    expect(executions).toBe(1);
+    expect(history.getModelRevision()).toBe(3);
+  });
+
+  it('一次删除混合选区，未命名连线的折点随原端点保留，撤销恢复整组', () => {
+    const doc = createEmptyDocument('circuit');
+    doc.components = ['A','B','C','D'].map(id => ({ id, type: 'R' }));
+    doc.connections = ['A','B','C'].map(instanceId => ({
+      from: { instanceId, portId: 'p' }, to: { instanceId: 'D', portId: 'n' },
+    }));
+    doc.view!.wires['C:p->D:n#2'] = { waypoints: [{ x: 7, y: 9 }] };
+    doc.view!.wires['A:p->D:n#0'] = { waypoints: [{ x: 1, y: 2 }] };
+    const history = new CommandHistory(doc);
+    const initial = history.getDocument();
+    history.pushCommand(createRemoveSelectionCommand(['A', 'A'], ['B:p->D:n#1']));
+    expect(history.getDocument().view!.wires).toEqual({ 'C:p->D:n#0': { waypoints: [{ x: 7, y: 9 }] } });
+    expect(history.getDocument().connections).toEqual([doc.connections[2]]);
+    history.undo();
+    expect(history.getDocument()).toEqual(initial);
+    history.pushCommand(createRemoveComponentCommand('D'));
+    expect(history.canRedo()).toBe(false);
+  });
+});
 
 describe('model & CommandHistory: view-only vs model separation and undo/redo', () => {
   it('keeps structural model digest completely invariant across view-only edits', () => {

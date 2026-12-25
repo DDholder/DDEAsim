@@ -7,8 +7,10 @@ import { endpointId, measuredOutputs, sampleInstrumentGraph } from './signals.js
 import { activePwm, buckPwmId, compileDrive, dutySource, projectDrive, withDriveSource } from './buckDrive.js';
 import { compileLoads, projectLoads, signalSources } from './resistance.js';
 import { bindTerminals, projectTerminals } from './terminalLinks.js';
+import { probeSeries, splitProbeWires, voltageFactor } from './voltageProbe.js';
 
 export { isLocalSignalDiagram } from './signals.js';
+export { voltageProbeEnvelope } from './voltageProbe.js';
 
 function nativeBuck(doc: SchematicDocument): boolean {
   return doc.kind === 'circuit' && (doc.experiment?.workload as { kind?: string } | undefined)?.kind === 'buck-g1';
@@ -20,10 +22,21 @@ function readInstruments(doc: SchematicDocument) {
   if (!nativeBuck(doc) || !Array.isArray(stored?.components) || !Array.isArray(stored?.connections)) return;
   const reserved = new Set(['self', buckPwmId, ...signalSources(doc).map(c => c.id),
     ...(doc.components ?? []).map(c => c.id), ...(doc.instances ?? []).map(i => i.instanceId)]);
-  const components = stored.components.filter(c => c?.id && !reserved.has(c.id) && isLocalSignalBlock(c.type));
+  const components: ComponentDecl[] = [];
+  for (const c of stored.components) {
+    if (!c?.id || typeof c.id !== 'string' || reserved.has(c.id)) continue;
+    // 不接受探针自带的 p/n 节点、伪造端口或驱动参数，仅保留身份。
+    if (c.type === 'MeasurementProbe') components.push({ id: c.id, type: c.type });
+    else if (isLocalSignalBlock(c.type)) components.push(c);
+    else continue;
+    reserved.add(c.id);
+  }
   const ids = new Set(components.map(c => c.id));
   const connections = stored.connections.filter(w => w?.from && w.to && ids.has(endpointId(w.to)));
-  return { components, connections };
+  const native = doc.components ?? [];
+  const { remaining, observations } = splitProbeWires([...native, ...components], connections,
+    new Set(native.map(c => c.id)), true);
+  return { components, connections: [...remaining, ...observations] };
 }
 
 /** 仪器只在编辑图中展开一次；保存、校验与原生求解仍使用未经展开的文档。 */
@@ -61,6 +74,10 @@ export function scopeSignalIds(doc: SchematicDocument, scopeId?: string): string
     }
     if (id === stage.gate.id && pin === 'drive' && stage.gate.drive) return 'vge';
     const component = diagram.components?.find(c => c.id === id);
+    if (component?.type === 'MeasurementProbe' && pin === 'out' && nativeBuck(diagram)) {
+      voltageFactor(diagram, id, stage.coil.n);
+      return `${id}.out`;
+    }
     if ((pin === 'p' || pin === 'n') && component?.[pin] === stage.coil.n) return 'vout';
   });
 }
@@ -82,9 +99,13 @@ function checkInstrumentWire(wire: ConnectionDecl, local: Map<string, ComponentD
 
 function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): SchematicDocument {
   const diagram = projectDrive(instrumentDiagram(doc));
-  const compiled = compileDrive(doc, ensureDocumentView(command.apply(diagram)));
-  const edited = compileLoads(doc, bindTerminals(doc, compiled));
+  const applied = command.apply(diagram);
+  if (applied === diagram) return doc;
+  const candidate = ensureDocumentView(applied);
   const nativeIds = new Set(doc.components?.map(c => c.id));
+  const { probes, remaining, observations } = splitProbeWires(candidate.components ?? [], candidate.connections ?? [], nativeIds);
+  const compiled = compileDrive(doc, probes.size ? { ...candidate, connections: remaining } : candidate);
+  const edited = compileLoads(doc, bindTerminals(doc, compiled));
   const used = new Set(['self', ...(edited.instances ?? []).map(i => i.instanceId)]);
   const local = new Map<string, ComponentDecl>();
   const components: ComponentDecl[] = [];
@@ -92,7 +113,9 @@ function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): Sc
     if (!c.id || used.has(c.id)) throw new Error(`元件标识「${c.id}」无效或重复。`);
     used.add(c.id);
     // 既有模型即便含同名类型也不能因为放入仪器而被挪到视图中。
-    if (!isLocalSignalBlock(c.type) || nativeIds.has(c.id)) {
+    if (probes.has(c.id)) {
+      local.set(c.id, { id: c.id, type: 'MeasurementProbe' });
+    } else if (!isLocalSignalBlock(c.type) || nativeIds.has(c.id)) {
       components.push(c);
     } else {
       local.set(c.id, c);
@@ -114,7 +137,7 @@ function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): Sc
   const view = edited.view!;
   const next: SchematicDocument = {
     ...edited,
-    view: local.size ? { ...view, instruments: { components: [...local.values()], connections: wires } } : view,
+    view: local.size ? { ...view, instruments: { components: [...local.values()], connections: [...wires, ...observations] } } : view,
     components, connections,
   };
   // 原生工程可能未声明空数组；不能因仪器编辑而补字段、改变模型摘要。
@@ -123,7 +146,7 @@ function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): Sc
   return next;
 }
 
-/** 先校验再提交历史。框选删除会在同一帧发出多条命令，后续命令必须基于前一条的结果。 */
+/** 先校验再提交历史。同一帧的独立命令仍须基于前一条命令的结果。 */
 export function instrumentCommand(doc: SchematicDocument, command: CanvasCommand): CanvasCommand {
   if (!nativeBuck(doc) || command.category === 'view') return command;
   const next = applyInstrumentEdit(doc, command);
@@ -139,12 +162,14 @@ export function instrumentCommand(doc: SchematicDocument, command: CanvasCommand
 }
 
 /** 与原生结果共用时间范围，仅采样接到示波器的独立支路，不重算或补造任何原生通道。 */
-export function localInstrumentSignals(doc: SchematicDocument, stopTimeS: number): SignalSeries[] {
+export function localInstrumentSignals(doc: SchematicDocument, stopTimeS: number, nativeSignals: readonly SignalSeries[] = []): SignalSeries[] {
   const instruments = readInstruments(doc);
   if (!instruments?.components.length) return [];
   const selected = scopeSignalIds(doc).filter(id => id.endsWith('.out'));
   if (!selected.length) return [];
-  const needed = new Set(selected.map(id => id.slice(0, -4)));
+  const diagram = instrumentDiagram(doc);
+  const probes = new Set(instruments.components.filter(c => c.type === 'MeasurementProbe').map(c => c.id));
+  const needed = new Set(selected.map(id => id.slice(0, -4)).filter(id => !probes.has(id)));
   // 按反向依赖收集 PWM 的占空比输入；未接入的独立支路不影响原生仿真。
   const inputs = new Map<string, ConnectionDecl[]>();
   for (const wire of instruments.connections) {
@@ -159,15 +184,18 @@ export function localInstrumentSignals(doc: SchematicDocument, stopTimeS: number
       needed.add(endpointId(wire.from));
     }
   }
-  const diagram = instrumentDiagram(doc);
   const components = diagram.components!.filter(c => needed.has(c.id) && isLocalSignalBlock(c.type));
   const loadSignals = new Set(diagram.components!.filter(c => c.type === 'VariableResistor').map(c => c.resistanceSource));
   const local: SchematicDocument = {
     schemaVersion: doc.schemaVersion, interfaceVersion: doc.interfaceVersion, projectId: doc.projectId,
     kind: 'control', ports: [], components, connections,
   };
-  const series = new Map(sampleInstrumentGraph(local, stopTimeS).map(s => [s.descriptor.id, s]));
+  const series = new Map((components.length ? sampleInstrumentGraph(local, stopTimeS) : []).map(s => [s.descriptor.id, s]));
   return selected.map(id => {
+    const sourceId = id.slice(0, -4);
+    if (probes.has(sourceId)) {
+      return probeSeries(sourceId, voltageFactor(diagram, sourceId, buckStage(diagram)?.coil.n), nativeSignals);
+    }
     const signal = series.get(id);
     if (!signal) throw new Error(`本地仪器未生成信号 ${id}。`);
     const source = components.find(c => c.id === id.slice(0, -4));

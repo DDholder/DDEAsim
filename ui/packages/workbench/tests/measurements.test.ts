@@ -5,8 +5,10 @@ import {
   type CanvasCommand, type ConnectionDecl, type SchematicDocument,
 } from '@ddea/canvas';
 import { describe, expect, it } from 'vitest';
+import type { EnvelopeSignalTrace, SignalSeries } from '@ddea/scope';
 import {
   instrumentCommand, instrumentDiagram, isLocalSignalDiagram, localInstrumentSignals, scopeSignalIds,
+  voltageProbeEnvelope,
 } from '../src/measurements.js';
 import { createDemoCircuitDocument } from '../src/workbenchState.js';
 
@@ -25,6 +27,111 @@ function setup(doc = createDemoCircuitDocument()) {
   const connect = (...args: Parameters<typeof wire>) => edit(createAddConnectionCommand(wire(...args)));
   return { history, raw, edit, connect };
 }
+
+describe('原生 Buck 只读电压表', () => {
+  const probe = { id: 'VM', type: 'MeasurementProbe' };
+  const native: SignalSeries = {
+    descriptor: { id: 'vout', name: '输出电压', kind: 'analog', quantity: 'voltage', unit: 'V' },
+    samples: [{ time: 0, side: 'continuous', value: 12 }, { time: 0.01, side: 'left', value: 13 },
+      { time: 0.01, side: 'right', value: 11 }],
+  };
+  function attach(doc = createDemoCircuitDocument()) {
+    const editor = setup(doc);
+    editor.edit(createAddComponentCommand(scope));
+    editor.edit(createAddComponentCommand(probe));
+    editor.connect('VM', 'out');
+    return editor;
+  }
+
+  it.each([
+    ['load', 'p', 'C1', 'n', [12, 13, 11]],
+    ['L1', 'n', 'Vin', 'n', [12, 13, 11]],
+    ['load', 'n', 'C1', 'p', [-12, -13, -11]],
+    ['Q1', 'n', 'L1', 'p', [0, 0, 0]],
+  ] as const)('正端接 %s.%s，负端接 %s.%s，保存重开与撤销均保留被测电路', (a, ap, b, bp, values) => {
+    const original = createDemoCircuitDocument();
+    const { connect, raw, history, edit } = attach(original);
+    connect('VM', 'p', a, ap);
+    connect(b, bp, 'VM', 'n');
+    const reopened = ensureDocumentView(JSON.parse(JSON.stringify(raw())) as SchematicDocument);
+    expect(stripView(reopened)).toEqual(stripView(original));
+    expect(computeModelDigest(reopened)).toBe(computeModelDigest(original));
+    expect(scopeSignalIds(reopened)).toEqual(['VM.out']);
+    const [signal] = localInstrumentSignals(reopened, 0.02, [native]);
+    expect(signal.descriptor).toMatchObject({ id: 'VM.out', name: '电压表 VM', unit: 'V' });
+    expect(signal.samples).toEqual(native.samples.map((s, i) => ({ ...s, value: values[i] })));
+    expect(native.samples.map(s => s.value)).toEqual([12, 13, 11]);
+    const positive = raw().view!.instruments!.connections.find(w => w.to.portId === 'p')!;
+    edit(createRemoveConnectionCommand(positive.id!));
+    expect(() => scopeSignalIds(raw())).toThrow(/正端/);
+    history.undo();
+    expect(scopeSignalIds(raw())).toEqual(['VM.out']);
+    history.redo();
+    expect(() => scopeSignalIds(raw())).toThrow(/正端/);
+    expect(computeModelDigest(raw())).toBe(computeModelDigest(original));
+  });
+
+  it('拒绝缺端、未知通道、重复绑定和观察反馈，不给原生模型增加支路', () => {
+    const doc = createDemoCircuitDocument();
+    const { raw, connect } = attach(doc);
+    expect(() => scopeSignalIds(raw())).toThrow(/正端/);
+    connect('Q1', 'n', 'VM', 'p');
+    expect(() => scopeSignalIds(raw())).toThrow(/负端/);
+    expect(() => connect('VM', 'p', 'C1', 'p')).toThrow(/已接线/);
+    expect(() => connect('VM', 'out', 'BuckPWM', 'in')).toThrow(/只能接示波器/);
+    expect(() => connect('VM', 'out', 'load', 'resistance')).toThrow(/只能接示波器/);
+    expect(() => connect('VM', 'n', 'Q1', 'drive')).toThrow(/已有电气节点/);
+    connect('VM', 'n', 'load', 'n');
+    expect(() => scopeSignalIds(raw())).toThrow(/缺少节点 sw 与 0/);
+    expect(stripView(raw())).toEqual(stripView(doc));
+  });
+
+  it('不接收外部视图伪造的探针端口、节点、反馈、跨域驱动或同名原生器件', () => {
+    const doc = createDemoCircuitDocument();
+    doc.view!.instruments = {
+      components: [scope, { ...probe, p: 'in', n: 'out', ports: [] }, { ...probe, id: 'Q1' }],
+      connections: [wire('VM', 'out'), wire('VM', 'out', 'Q1', 'drive'), wire('VM', 'out', 'load', 'resistance'),
+        wire('VM', 'out', 'self', 'duty'), wire('self', 'vout', 'VM', 'p'), wire('load', 'n', 'VM', 'n')],
+    };
+    const { raw, connect } = setup(doc);
+    expect(() => scopeSignalIds(raw())).toThrow(/正端/);
+    connect('load', 'p', 'VM', 'p');
+    expect(raw().view?.instruments?.components).toEqual([scope, probe]);
+    expect(raw().view?.instruments?.connections).toHaveLength(3);
+    expect(stripView(raw())).toEqual(stripView(doc));
+    expect(scopeSignalIds(raw())).toEqual(['VM.out']);
+  });
+
+  it('外部视图同一表笔接到两个不同网络时不合并节点、不猜测读数', () => {
+    const doc = createDemoCircuitDocument();
+    doc.view!.instruments = {
+      components: [scope, probe],
+      connections: [wire('VM', 'out'), wire('load', 'p', 'VM', 'p'),
+        wire('Vin', 'p', 'VM', 'p'), wire('load', 'n', 'VM', 'n')],
+    };
+    expect(() => scopeSignalIds(doc)).toThrow(/正端/);
+    expect(instrumentDiagram(doc).connections?.some(w => w.to.instanceId === 'VM' && w.to.portId === 'p')).toBe(false);
+  });
+
+  it('反接使用同次原生包络，反转上下界和跳变两侧，不改原始缓冲区', () => {
+    const { raw, connect } = attach();
+    connect('VM', 'p', 'load', 'n');
+    connect('VM', 'n', 'load', 'p');
+    expect(() => localInstrumentSignals(raw(), 0.02)).toThrow(/有效输出电压/);
+    expect(() => localInstrumentSignals(raw(), 0.02, [{ ...native, descriptor: { ...native.descriptor, unit: 'A' } }])).toThrow(/有效输出电压/);
+    const [signal] = localInstrumentSignals(raw(), 0.02, [{ ...native, samples: [], rawSampleCount: 3 }]);
+    const source: EnvelopeSignalTrace = {
+      descriptor: native.descriptor, bucketCount: 1, bucketFloats: new Float64Array([0, 0.01, 11, 13, 12, 11]),
+      jumpCount: 1, jumpFloats: new Float64Array([0.01, 13, 11]),
+    };
+    const trace = voltageProbeEnvelope(signal, [source])!;
+    expect(trace.descriptor).toEqual(signal.descriptor);
+    expect([...trace.bucketFloats]).toEqual([0, 0.01, -13, -11, -12, -11]);
+    expect([...trace.jumpFloats]).toEqual([0.01, -13, -11]);
+    expect([...source.bucketFloats]).toEqual([0, 0.01, 11, 13, 12, 11]);
+    expect([...source.jumpFloats]).toEqual([0.01, 13, 11]);
+  });
+});
 
 describe('示波器按实际接线选择测量通道', () => {
   it('未添加示波器时保留全通道；控制图和纯信号电路直接编辑模型', () => {
@@ -115,7 +222,7 @@ describe('原生工程仪器隔离', () => {
     expect(scopeSignalIds(raw())).toEqual(['vout']);
   });
 
-  it('同一帧框选删除多个模块时不覆盖前一条命令，撤销可逐条还原', () => {
+  it('同一帧的独立删除命令互不覆盖，撤销可逐条还原', () => {
     const { raw, history, edit, connect } = setup();
     edit(createAddComponentCommand(scope));
     edit(createAddComponentCommand(duty));

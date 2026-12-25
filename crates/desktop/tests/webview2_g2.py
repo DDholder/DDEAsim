@@ -53,13 +53,13 @@ def execution_plan(editor):
     return {'connections': editor['connections'], 'instances': instances}
 
 
-def exercise(entry, *, demo=False, drive=False, load=False, pwm_step='', igbt_voltage=0, branch=False, series=''):
+def exercise(entry, *, demo=False, drive=False, load=False, pwm_step='', igbt_voltage=0, branch=False, series='', meter=False):
     # Restrict the loopback origin to the bundle and test driver only.
     assets = {'/assets/' + p.name: p for p in (UI / 'assets').iterdir() if p.is_file()}
     html = (UI / 'index.html').read_text(encoding='utf8').replace(
         '<head>', f'<head><script src="/driver.js" data-drive="{int(drive)}" data-load="{int(load)}" '
                   f'data-pwm-step="{pwm_step}" data-igbt-voltage="{igbt_voltage}" data-branch="{int(branch)}" '
-                  f'data-series="{series}"></script>')
+                  f'data-series="{series}" data-meter="{int(meter)}"></script>')
     assets['/driver.js'] = Path(__file__).with_suffix('.js')
     evidence = {}
 
@@ -120,6 +120,24 @@ def exercise(entry, *, demo=False, drive=False, load=False, pwm_step='', igbt_vo
 
 
 class WebView2G2(unittest.TestCase):
+    def test_voltage_probe(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / 'example'
+            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            root = folder / 'buck_coupled.ddec'
+            original = read(root)
+            attached, _ = exercise(root, meter=True)
+            saved = read(root)
+            self.assertEqual({k: v for k, v in saved.items() if k != 'view'},
+                             {k: v for k, v in original.items() if k != 'view'})
+            self.assertEqual(len(saved['view']['instruments']['connections']), 4)
+            self.assertFalse(attached['reopened'])
+            measured, _ = exercise(root, meter=True)
+            self.assertTrue(measured['reopened'])
+            self.assertEqual(measured['meter'], attached['meter'])
+            self.assertEqual(measured['readings'], measured['reference'])
+            self.assertTrue(all('V' in cell for cell in measured['readings']))
+
     def test_series_rewire(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work) / 'example'

@@ -90,6 +90,61 @@ function setup(options: Partial<SchematicCanvasProps> = {}) {
 }
 
 describe('原理图画布交互', () => {
+  it('画布按编辑图拒绝直接短接两个命名网，重复反向接线不写历史', () => {
+    const doc = ensureDocumentView({
+      ...createEmptyDocument('circuit'),
+      components: [{ id: 'A', type: 'R', p: 'in' }, { id: 'B', type: 'R', p: 'out' }],
+      connections: [{ id: 'shared', from: { instanceId: 'A', portId: 'n' }, to: { instanceId: 'B', portId: 'n' } }],
+    });
+    const view = setup({ document: doc, selectedIds: [] });
+    const at = (owner: string, port: string) => {
+      const p = resolveAllWorldPorts(doc).find(p => p.resolved.ownerId === owner && p.resolved.port.portId === port)!;
+      return view.pointer(p.position.x, p.position.y);
+    };
+    for (const id of ['p', 'n']) {
+      view.handlers.onPointerDown!(at('B', id));
+      view.handlers.onPointerUp!(at('A', id));
+    }
+    expect(view.onExecuteCommand).not.toHaveBeenCalled();
+    view.handlers.onPointerDown!(at('A', 'p'));
+    view.handlers.onPointerUp!(at('B', 'n'));
+    expect(view.onExecuteCommand).toHaveBeenCalledOnce();
+  });
+
+  it('多选移动保留相对间距，释放只提交一次，取消不产生历史', () => {
+    for (const end of ['pointerup', 'pointercancel', 'Escape']) {
+      const { handlers, pointer, key, onExecuteCommand, doc } = setup({ selectedIds: ['源', '代码'] });
+      handlers.onPointerDown!(pointer(120, 120));
+      handlers.onPointerMove!(pointer(140, 140));
+      handlers.onPointerMove!(pointer(160, 160));
+      expect(onExecuteCommand).not.toHaveBeenCalled();
+      if (end === 'Escape') key(end);
+      handlers.onPointerUp!(pointer(160, 160, { type: end }));
+      expect(onExecuteCommand).toHaveBeenCalledTimes(end === 'pointerup' ? 1 : 0);
+      if (end !== 'pointerup') continue;
+      const [move] = onExecuteCommand.mock.calls[0];
+      expect(move.category).toBe('view');
+      expect(move.apply(doc).view!.components).toMatchObject({
+        源: { x: 160, y: 160 }, 代码: { x: 360, y: 160 },
+      });
+    }
+  });
+  it('多选删除只提交一次，包含不可删除的实例时整组保持', () => {
+    const { key, onExecuteCommand, doc } = setup({ selectedIds: ['源', '代码'] });
+    key('Delete');
+    expect(onExecuteCommand).toHaveBeenCalledTimes(1);
+    const [remove] = onExecuteCommand.mock.calls[0];
+    const deleted = remove.apply(doc);
+    expect(deleted.components).toEqual([]);
+    expect(remove.revert(deleted)).toEqual(doc);
+    const blocked = setup({ selectedIds: ['源', '子系统'] });
+    blocked.key('Delete');
+    expect(blocked.onExecuteCommand).not.toHaveBeenCalled();
+    const select = vi.fn();
+    const denied = setup({ selectedIds: ['源', '代码'], onExecuteCommand: () => false, onSelectionChange: select });
+    denied.key('Delete');
+    expect(select).not.toHaveBeenCalled();
+  });
   it('回流线只选中 D1 和 C1 之间的线段，删除保留两侧接线和地，撤销恢复', () => {
     const doc = ensureDocumentView(JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8')));
     const select = (document: typeof doc, x: number, y: number) => {
@@ -222,6 +277,7 @@ describe('原理图画布交互', () => {
     expect(onEditNode).not.toHaveBeenCalled();
     marker.onPointerDown(canvas.pointer(200, 324));
     marker.onPointerMove(canvas.pointer(340, 280));
+    canvas.handlers.onPointerUp!(canvas.pointer(340, 280));
     expect(onSelectionChange).toHaveBeenLastCalledWith(['BuckPWM']);
     const move = canvas.onExecuteCommand.mock.calls[0][0];
     expect(move.category).toBe('view');
@@ -370,6 +426,12 @@ describe('原理图画布交互', () => {
     const key = selectAt(doc, 410, 260);
     expect(key).toMatch(/^segment:0:/);
 
+    const cancelled = setup({ document: doc, selectedIds: [key] });
+    cancelled.handlers.onPointerDown!(cancelled.pointer(420, 260));
+    cancelled.handlers.onPointerMove!(cancelled.pointer(420, 295));
+    cancelled.handlers.onPointerCancel!(cancelled.pointer(420, 295, { type: 'pointercancel' }));
+    expect(cancelled.onExecuteCommand).not.toHaveBeenCalled();
+
     // 1. 直接拖动中点手柄（默认细网格 5）
     const selected = setup({ document: doc, selectedIds: [key] });
     selected.handlers.onPointerDown!(selected.pointer(420, 260));
@@ -390,6 +452,7 @@ describe('原理图画布交互', () => {
     const fineSel = setup({ document: doc, selectedIds: [key] });
     fineSel.handlers.onPointerDown!(fineSel.pointer(420, 260));
     fineSel.handlers.onPointerMove!(fineSel.pointer(420, 293, { shiftKey: true }));
+    fineSel.handlers.onPointerUp!(fineSel.pointer(420, 293));
     const fineDoc = fineSel.onExecuteCommand.mock.calls[0][0].apply(doc);
     expect(fineDoc.view!.wires[layoutKey]?.waypoints[1].y).toBe(293);
 
@@ -397,6 +460,7 @@ describe('原理图画布交互', () => {
     const cornerSel = setup({ document: draggedDoc, selectedIds: [key] });
     cornerSel.handlers.onPointerDown!(cornerSel.pointer(320, 295));
     cornerSel.handlers.onPointerMove!(cornerSel.pointer(342, 312));
+    cornerSel.handlers.onPointerUp!(cornerSel.pointer(342, 312));
     const cornerDoc = cornerSel.onExecuteCommand.mock.calls[0][0].apply(draggedDoc);
     expect(cornerDoc.view!.wires[layoutKey]?.waypoints).toContainEqual({ x: 340, y: 310 });
 
@@ -404,6 +468,7 @@ describe('原理图画布交互', () => {
     const splitSel = setup({ document: doc, selectedIds: [key] });
     splitSel.handlers.onPointerDown!(splitSel.pointer(370, 260, { ctrlKey: true }));
     splitSel.handlers.onPointerMove!(splitSel.pointer(370, 285));
+    splitSel.handlers.onPointerUp!(splitSel.pointer(370, 285));
     const splitDoc = splitSel.onExecuteCommand.mock.calls[0][0].apply(doc);
     expect(splitDoc.view!.wires[layoutKey]?.waypoints).toEqual([
       { x: 320, y: 260 },
@@ -451,6 +516,8 @@ describe('原理图画布交互', () => {
     const view = setup({ document: doc, selectedIds: ['tap_r2'] });
     view.handlers.onPointerDown!(view.pointer(600, 72));
     view.handlers.onPointerMove!(view.pointer(578, 72));
+    expect(view.onExecuteCommand).not.toHaveBeenCalled();
+    view.handlers.onPointerUp!(view.pointer(578, 72));
     const slideCmd = view.onExecuteCommand.mock.calls[0][0];
     const slidDoc = slideCmd.apply(doc);
     expect(slidDoc.view!.wires.tap_r2.tap).toEqual({ x: 580, y: 100 });

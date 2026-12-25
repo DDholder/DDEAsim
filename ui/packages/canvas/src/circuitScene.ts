@@ -274,10 +274,14 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     }
     // 新接入的支路不参与原母线布局，否则落点会随支路端子一起移动。
     const ends = new Set(spurs.map(s => s.pin));
-    const railPins = pins.filter(p => !ends.has(p) && !isPwmTerminal(types.get(p.resolved.ownerId), p.resolved.port.portId));
-    const rail = railPins.length > 1 && edges.every(([a, b]) => railPins.includes(a) !== railPins.includes(b)) &&
-      pins.every(p => railPins.includes(p) || edges.some(pair => pair.includes(p))) ? bus(railPins, obstacles) : undefined;
-    const branches = rail ?? bridgeGroups(pins, edges, obstacles);
+    // 已显式接线的电压表只保留观察线。选母线与补连功率端子时不得经由表笔绕行。
+    const probeEnds = new Set(edges.flat().filter(p => types.get(p.resolved.ownerId) === 'MeasurementProbe'));
+    const networkPins = pins.filter(p => !probeEnds.has(p));
+    const networkEdges = edges.filter(([a, b]) => !probeEnds.has(a) && !probeEnds.has(b));
+    const railPins = networkPins.filter(p => !ends.has(p) && !isPwmTerminal(types.get(p.resolved.ownerId), p.resolved.port.portId));
+    const rail = railPins.length > 1 && networkEdges.every(([a, b]) => railPins.includes(a) !== railPins.includes(b)) &&
+      networkPins.every(p => railPins.includes(p) || networkEdges.some(pair => pair.includes(p))) ? bus(railPins, obstacles) : undefined;
+    const branches = rail ?? bridgeGroups(networkPins, networkEdges, obstacles);
     segments.unshift(...branches.map(path => ({ path })));
     let ground: Point | undefined;
     if (net.isGround && !net.terminals.some(t => t.isGroundPin)) {

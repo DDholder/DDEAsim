@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { isBuckPwm } from './buckView.js';
+import { checkCanvasConnection } from './editorGraph.js';
 import { buildCircuitScene, fitDiagram } from './circuitScene.js';
 import { drawNetLayer, drawPartLabel, engineeringValue, hasCircuitGlyph } from './electricalSymbols.js';
 import {
@@ -18,9 +19,10 @@ import {
 } from './geometry.js';
 import {
   createAddConnectionCommand,
+  createBatchCommand,
   createMoveNodeCommand,
-  createRemoveComponentCommand,
   createRemoveConnectionCommand,
+  createRemoveSelectionCommand,
   createRotateNodeCommand,
   createSetViewportCommand,
   createSetWireLayoutCommand,
@@ -215,7 +217,8 @@ export interface SchematicCanvasProps {
   shortcutsDisabled?: boolean;
   activePlacementType?: string | null;
   highlightedNetId?: string | null;
-  onExecuteCommand: (command: CanvasCommand) => void;
+  /** 工作台可返回 false 拒绝提交，此时保留选区。 */
+  onExecuteCommand: (command: CanvasCommand) => void | boolean;
   onSelectionChange?: (selectedIds: string[]) => void;
   onPlaceComponent?: (type: string, worldPoint: Point) => void;
   /** 统一编辑入口；未提供时才使用下方按类型区分的双击回调。 */
@@ -619,7 +622,7 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
 }
 
 export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
-  document,
+  document: committed,
   validation: externalValidation,
   selectedIds = [],
   readOnly = false,
@@ -635,6 +638,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   onOpenCBlock,
   onDoubleClickComponent,
 }) => {
+  const [preview, setPreview] = useState<{ base: SchematicDocument; next: SchematicDocument } | null>(null);
+  const document = preview?.base === committed ? preview.next : committed;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const pwmRef = useRef<HTMLButtonElement | null>(null);
@@ -687,20 +692,18 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const [hoverHandle, setHoverHandle] = useState<HoverWireHandle | null>(null);
   const [alignGuide, setAlignGuide] = useState<{ axis: 'x' | 'y'; value: number } | null>(null);
   const activeSegmentRef = useRef<{ key: string; segmentIndex: number } | null>(null);
-  const dragSeqRef = useRef(0);
+  type DragTransaction = { base: SchematicDocument; pending?: CanvasCommand };
 
   const dragRef = useRef<
     | { mode: 'none' }
-    | { mode: 'pan'; startScreen: Point; startViewport: ViewportState; original: ViewportState }
-    | {
+    | DragTransaction & { mode: 'pan'; startScreen: Point; startViewport: ViewportState; original: ViewportState }
+    | DragTransaction & {
         mode: 'moveNode';
-        ownerKind: 'component' | 'instance' | 'port';
-        id: string;
+        nodes: { kind: 'component' | 'instance' | 'port'; id: string; placement: NodePlacement }[];
         startWorld: Point;
         origPlacement: NodePlacement;
-        mergeKey: string;
       }
-    | {
+    | DragTransaction & {
         mode: 'dragWireHandle';
         wire: EditableWireInfo;
         segmentIndex: number;
@@ -712,9 +715,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         moved: boolean;
         alignX: number[];
         alignY: number[];
-        mergeKey: string;
       }
-    | {
+    | DragTransaction & {
         mode: 'dragWireCorner';
         wire: EditableWireInfo;
         vertexIndex: number;
@@ -722,7 +724,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         prevLayout: WireViewLayout | undefined;
         alignX: number[];
         alignY: number[];
-        mergeKey: string;
       }
   >({ mode: 'none' });
 
@@ -1425,6 +1426,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const open = document.view?.openNets ?? [];
     const repair = reconnectSegment(open, from, to);
     if (repair) return onExecuteCommand(repair);
+    const check = checkCanvasConnection(document, from, to);
+    if (check?.error) return setWireError(check.error);
+    if (check?.duplicate) return;
     onExecuteCommand(createAddConnectionCommand(result.connection, undefined, result.tap));
   };
 
@@ -1500,7 +1504,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
     // Middle mouse or Alt+click -> Pan
     if (e.button === 1 || e.altKey) {
-      dragRef.current = { mode: 'pan', startScreen: screenPt, startViewport: viewport,
+      dragRef.current = { mode: 'pan', base: committed, startScreen: screenPt, startViewport: viewport,
         original: document.view?.viewport ?? DEFAULT_VIEWPORT };
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
@@ -1524,7 +1528,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             ...(stored.tap ? { tap: { x: stored.tap.x, y: stored.tap.y } } : {}),
           }
         : undefined;
-      dragSeqRef.current += 1;
       if (kind === 'corner') {
         dragRef.current = {
           mode: 'dragWireCorner',
@@ -1534,7 +1537,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           prevLayout,
           alignX,
           alignY,
-          mergeKey: `wireCorner:${wire.layoutKey}:${index}:${dragSeqRef.current}`,
+          base: committed,
         };
       } else {
         activeSegmentRef.current = { key: wire.key, segmentIndex: index };
@@ -1550,7 +1553,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           moved: kind === 'midpoint',
           alignX,
           alignY,
-          mergeKey: `wire:${wire.layoutKey}:${index}:${dragSeqRef.current}`,
+          base: committed,
         };
       }
       e.currentTarget.setPointerCapture(e.pointerId);
@@ -1593,20 +1596,27 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         ? selectedIds.includes(selKey)
           ? selectedIds.filter((x) => x !== selKey)
           : [...selectedIds, selKey]
-        : [selKey];
+        : selectedIds.includes(selKey) ? [...selectedIds] : [selKey];
       onSelectionChange?.(nextSel);
-      if (readOnly) return;
+      if (readOnly || !nextSel.includes(selKey)) return;
 
       const ownerKind = hit.kind === 'projectPort' ? 'port' : hit.kind;
       const nodeId = hit.kind === 'projectPort' ? hit.portId : hit.id;
       const origPlacement = resolveNodePlacement(document, ownerKind, nodeId);
+      const nodes = [...new Set(nextSel)].flatMap(key => {
+        const kind = key.startsWith('port:') ? 'port' as const
+          : document.instances?.some(i => i.instanceId === key) ? 'instance' as const
+          : document.components?.some(c => c.id === key) ? 'component' as const : undefined;
+        if (!kind) return [];
+        const id = kind === 'port' ? key.slice(5) : key;
+        return [{ kind, id, placement: resolveNodePlacement(document, kind, id) }];
+      });
       dragRef.current = {
         mode: 'moveNode',
-        ownerKind,
-        id: nodeId,
+        base: committed,
+        nodes,
         startWorld: worldPt,
         origPlacement,
-        mergeKey: `move:${ownerKind}:${nodeId}:${Date.now()}`,
       };
       e.currentTarget.setPointerCapture(e.pointerId);
       return;
@@ -1630,7 +1640,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
 
     onSelectionChange?.([]);
-    dragRef.current = { mode: 'pan', startScreen: screenPt, startViewport: viewport,
+    dragRef.current = { mode: 'pan', base: committed, startScreen: screenPt, startViewport: viewport,
       original: document.view?.viewport ?? DEFAULT_VIEWPORT };
     e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -1670,15 +1680,21 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
 
+    if (drag.base !== committed || (readOnly && drag.mode !== 'pan')) return;
+    const previewCommand = (command?: CanvasCommand) => {
+      drag.pending = command;
+      setPreview(command ? { base: committed, next: command.apply(committed) } : null);
+    };
     if (drag.mode === 'pan') {
       const dx = screenPt.x - drag.startScreen.x;
       const dy = screenPt.y - drag.startScreen.y;
-      onExecuteCommand(
+      if (!dx && !dy) return previewCommand();
+      previewCommand(
         createSetViewportCommand(drag.original, {
           ...drag.startViewport,
           panX: drag.startViewport.panX + dx,
           panY: drag.startViewport.panY + dy,
-        }),
+        }, ''),
       );
       return;
     }
@@ -1693,15 +1709,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const dy = worldPt.y - drag.startWorld.y;
       const rawPos = { x: drag.origPlacement.x + dx, y: drag.origPlacement.y + dy };
       const finalPos = snap ? snapPointToGrid(rawPos, gridSize) : rawPos;
-      onExecuteCommand(
-        createMoveNodeCommand(
-          drag.ownerKind,
-          drag.id,
-          drag.origPlacement,
-          { ...drag.origPlacement, x: finalPos.x, y: finalPos.y },
-          drag.mergeKey,
-        ),
-      );
+      const shiftX = finalPos.x - drag.origPlacement.x, shiftY = finalPos.y - drag.origPlacement.y;
+      if ((!shiftX && !shiftY) || (!dx && !dy)) return previewCommand();
+      const commands = drag.nodes.map(({ kind, id, placement }) =>
+        createMoveNodeCommand(kind, id, placement, { ...placement, x: placement.x + shiftX, y: placement.y + shiftY }));
+      previewCommand(commands.length === 1 ? commands[0] : createBatchCommand('移动所选对象', commands));
       return;
     }
 
@@ -1740,12 +1752,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         }
       }
       setAlignGuide(guide);
-      onExecuteCommand(
+      previewCommand(
         createSetWireLayoutCommand(
           drag.wire.layoutKey,
           drag.prevLayout,
           { waypoints: nextPath, ...(nextTap ? { tap: nextTap } : {}) },
-          drag.mergeKey,
         ),
       );
       return;
@@ -1755,12 +1766,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const opts: WireSnapOptions = { ...snapOptions, alignX: drag.alignX, alignY: drag.alignY };
       const res = dragWireCornerHandle(drag.basePath, drag.vertexIndex, worldPt, opts);
       setAlignGuide(res.alignGuide ?? null);
-      onExecuteCommand(
+      previewCommand(
         createSetWireLayoutCommand(
           drag.wire.layoutKey,
           drag.prevLayout,
           { waypoints: res.path, ...(drag.prevLayout?.tap ? { tap: drag.prevLayout.tap } : {}) },
-          drag.mergeKey,
         ),
       );
     }
@@ -1797,6 +1807,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
     if (dragRef.current.mode !== 'none') {
+      const drag = dragRef.current;
+      setPreview(null);
+      if ((!readOnly || drag.mode === 'pan') && e.type !== 'pointercancel' && drag.base === committed && drag.pending) {
+        onExecuteCommand(drag.pending);
+      }
       dragRef.current = { mode: 'none' };
       setAlignGuide(null);
       try {
@@ -1836,18 +1851,33 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const removeSelection = () => {
     cancelWire();
-    for (const id of selectedIds) {
-      if (id === buck?.id) continue;
+    const parts: string[] = [], lines: string[] = [];
+    const commands: CanvasCommand[] = [];
+    for (const id of new Set(selectedIds)) {
+      if (id === buck?.id) return setWireError('内置 PWM 不能删除，请先取消选中该元件。');
       const edge = scene?.conductors.find(c => c.key === id);
-      if (edge && !wirePaths.has(id)) onExecuteCommand(editSegment(edge.graph, id));
-      else if (wirePaths.has(id)) onExecuteCommand(createRemoveConnectionCommand(id));
-      else if (document.components?.some(c => c.id === id)) onExecuteCommand(createRemoveComponentCommand(id));
+      if (edge && !wirePaths.has(id)) commands.push(editSegment(edge.graph, id));
+      else if (wirePaths.has(id)) lines.push(id);
+      else if (document.components?.some(c => c.id === id)) parts.push(id);
+      else if (selectedIds.length > 1) return setWireError(`选区中的 ${id} 无法删除，请重新选择。`);
     }
-    onSelectionChange?.([]);
+    if (parts.length || lines.length) commands.push(parts.length === 0 && lines.length === 1
+      ? createRemoveConnectionCommand(lines[0]) : createRemoveSelectionCommand(parts, lines));
+    if (!commands.length) return;
+    const accepted = onExecuteCommand(commands.length === 1 ? commands[0] : createBatchCommand('删除所选对象', commands));
+    if (accepted !== false) onSelectionChange?.([]);
   };
 
   const handleKeyDown: React.KeyboardEventHandler<HTMLDivElement> = (e) => {
     if (shortcutsDisabled || e.defaultPrevented || e.currentTarget.ownerDocument.querySelector('dialog[open], [aria-modal="true"]')) return;
+    if (dragRef.current.mode !== 'none') {
+      if (e.key === 'Escape') {
+        setPreview(null);
+        setAlignGuide(null);
+        dragRef.current = { mode: 'none' };
+      }
+      return;
+    }
     if (e.key === 'Escape' && (pendingWireStart || wireError)) {
       cancelWire();
       return;

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   computeModelDigest, ensureDocumentView, findWorldPortForEndpoint, getDocumentObstacleRects,
-  hitTestDocument, isOrthogonalPath, resolveAllWorldPorts, screenToWorld, updateNodePlacement,
+  hitTestDocument, isOrthogonalPath, resolveAllWorldPorts, routeOrthogonalWire, screenToWorld, updateNodePlacement,
   validateCircuitDomain, worldToScreen, type Point, type SchematicDocument,
 } from '../src/index.js';
 import { buildCircuitScene, derivedWireKey, fitDiagram } from '../src/circuitScene.js';
@@ -19,6 +19,37 @@ function scene(doc: SchematicDocument, paths = new Map<string, Point[]>()) {
 }
 
 describe('降压电路的模型投影', () => {
+  it.each([false, true])('电压表两端均有观察线，保留原有母线和地线，接入线段 %s', tap => {
+    const initial = ensureDocumentView(fixture());
+    const base = scene(initial);
+    const wires = ['p', 'n'].map(portId => ({
+      id: portId, from: { instanceId: 'load', portId }, to: { instanceId: 'VM', portId },
+    }));
+    const doc = ensureDocumentView({ ...initial, components: [...initial.components!, { id: 'VM', type: 'MeasurementProbe' }],
+      connections: [...initial.connections!, ...wires],
+    });
+    doc.view!.components.VM = { x: 940, y: 175 };
+    const ports = resolveAllWorldPorts(doc);
+    const paths = new Map(wires.map(w => {
+      const first = findWorldPortForEndpoint(ports, w.from)!, last = findWorldPortForEndpoint(ports, w.to)!;
+      if (tap) doc.view!.wires[w.id] = { waypoints: [], tap: { x: 605, y: w.id === 'p' ? 100 : 260 } };
+      return [w.id, routeOrthogonalWire({ start: first.position, startSide: first.side, end: last.position, endSide: last.side })];
+    }));
+    const measured = scene(doc, paths);
+    for (const wire of wires) {
+      const id = wire.id === 'p' ? 'out' : '0';
+      const after = measured.networks.find(n => n.netId === id)!;
+      const before = base.networks.find(n => n.netId === id)!;
+      expect(after.branches).toEqual(before.branches);
+      expect(after.ground).toEqual(before.ground);
+      const pin = findWorldPortForEndpoint(ports, wire.to)!;
+      const branch = measured.conductors.filter(c => c.id === wire.id && c.netId === id);
+      expect(branch.flatMap(c => c.path)).toContainEqual(pin.position);
+      expect(branch.every(c => c.source.resolved.ownerId !== 'VM')).toBe(true);
+      if (tap) expect(measured.projectedPaths.get(wire.id)?.[0]).toEqual(doc.view!.wires[wire.id].tap);
+    }
+  });
+
   it('从工程真实端子绘制母线、结点、采样、驱动和地，不改变模型摘要', () => {
     const source = fixture();
     const digest = computeModelDigest(source);

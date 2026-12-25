@@ -73,7 +73,9 @@ export function canRedo(state: HistoryState): boolean {
 }
 
 export function pushCommand(state: HistoryState, command: CanvasCommand): HistoryStepResult {
-  const nextDoc = ensureDocumentView(command.apply(state.present));
+  const edited = command.apply(state.present);
+  if (edited === state.present) return { state, modelChanged: false, command: null };
+  const nextDoc = ensureDocumentView(edited);
   const modelChanged = command.category === 'model';
 
   const lastEntry =
@@ -86,19 +88,21 @@ export function pushCommand(state: HistoryState, command: CanvasCommand): Histor
 
   let nextUndoStack: HistoryEntry[];
   if (shouldMerge && lastEntry) {
+    // 闭包只保留手势起点。捕获整个 lastEntry 会串起每一帧的中间文档。
+    const beforeDoc = lastEntry.beforeDoc;
     const mergedCommand: CanvasCommand = {
       id: command.id ?? lastEntry.command.id,
       label: command.label,
       category: command.category,
       mergeKey: command.mergeKey,
       apply: () => nextDoc,
-      revert: () => lastEntry.beforeDoc,
+      revert: () => beforeDoc,
     };
     nextUndoStack = [
       ...state.undoStack.slice(0, -1),
       {
         command: mergedCommand,
-        beforeDoc: lastEntry.beforeDoc,
+        beforeDoc,
         afterDoc: nextDoc,
       },
     ];
@@ -131,12 +135,11 @@ export function undo(state: HistoryState): HistoryStepResult {
     return { state, modelChanged: false, command: null };
   }
   const entry = state.undoStack[state.undoStack.length - 1];
-  const revertedDoc = ensureDocumentView(entry.command.revert(state.present));
   const modelChanged = entry.command.category === 'model';
 
   return {
     state: {
-      present: revertedDoc,
+      present: entry.beforeDoc,
       undoStack: state.undoStack.slice(0, -1),
       redoStack: [...state.redoStack, entry],
       modelRevision: state.modelRevision + (modelChanged ? 1 : 0),
@@ -152,12 +155,11 @@ export function redo(state: HistoryState): HistoryStepResult {
     return { state, modelChanged: false, command: null };
   }
   const entry = state.redoStack[state.redoStack.length - 1];
-  const reappliedDoc = ensureDocumentView(entry.command.apply(state.present));
   const modelChanged = entry.command.category === 'model';
 
   return {
     state: {
-      present: reappliedDoc,
+      present: entry.afterDoc,
       undoStack: [...state.undoStack, entry],
       redoStack: state.redoStack.slice(0, -1),
       modelRevision: state.modelRevision + (modelChanged ? 1 : 0),
@@ -165,6 +167,22 @@ export function redo(state: HistoryState): HistoryStepResult {
     },
     modelChanged,
     command: entry.command,
+  };
+}
+
+/** 将同一手势的子操作在候选文档上一起执行，全部成功才交给历史栈。 */
+export function createBatchCommand(label: string, commands: readonly CanvasCommand[], mergeKey?: string): CanvasCommand {
+  const steps = [...commands];
+  let before: SchematicDocument | undefined;
+  return {
+    label, mergeKey,
+    category: steps.some(step => step.category === 'model') ? 'model' : 'view',
+    apply(doc) {
+      const result = steps.reduce((candidate, step) => step.apply(candidate), doc);
+      before = doc;
+      return result;
+    },
+    revert: doc => before ?? doc,
   };
 }
 
@@ -363,64 +381,46 @@ export function createAddComponentCommand(
 }
 
 export function createRemoveComponentCommand(componentId: string): CanvasCommand {
-  let removedComp: ComponentDecl | null = null;
-  let removedIndex = -1;
-  let removedPlacement: NodePlacement | undefined;
-  let removedConnections: { index: number; conn: ConnectionDecl }[] = [];
+  return createRemoveSelectionCommand([componentId], [], `移除器件 ${componentId}`);
+}
 
+/** 在原数组上统一解析选区，避免先删一条无 ID 边后其余边的下标漂移。 */
+export function createRemoveSelectionCommand(
+  components: readonly string[], connections: readonly string[], label = '删除所选对象',
+): CanvasCommand {
+  const ids = new Set(components);
+  const lines = new Set(connections);
+  let before: SchematicDocument | undefined;
   return {
-    label: `移除器件 ${componentId}`,
-    category: 'model',
-    apply: (doc) => {
-      const comps = doc.components ?? [];
-      removedIndex = comps.findIndex((c) => c.id === componentId);
-      removedComp = removedIndex >= 0 ? comps[removedIndex] : null;
-      removedPlacement = doc.view?.components[componentId];
-      const conns = doc.connections ?? [];
-      removedConnections = [];
-      const keptConnections: ConnectionDecl[] = [];
-      conns.forEach((conn, idx) => {
-        const touches =
-          conn.from.instanceId === componentId ||
-          conn.from.componentId === componentId ||
-          conn.to.instanceId === componentId ||
-          conn.to.componentId === componentId;
-        if (touches) {
-          removedConnections.push({ index: idx, conn });
-        } else {
-          keptConnections.push(conn);
+    label, category: 'model',
+    apply(doc) {
+      before = doc;
+      const parts = doc.components?.filter(c => !ids.has(c.id));
+      const kept: ConnectionDecl[] = [];
+      const wires = { ...doc.view?.wires };
+      for (const [index, wire] of (doc.connections ?? []).entries()) {
+        const key = getConnectionId(wire, index);
+        if (lines.has(key) || [wire.from, wire.to].some(p => ids.has(p.componentId ?? p.instanceId))) {
+          delete wires[key];
+          continue;
         }
-      });
-      return withUpdatedView(
-        {
-          ...doc,
-          components: comps.filter((c) => c.id !== componentId),
-          connections: keptConnections,
-        },
-        (view) => {
-          const components = { ...view.components };
-          delete components[componentId];
-          return { ...view, components };
-        },
-      );
-    },
-    revert: (doc) => {
-      if (!removedComp) return doc;
-      const comps = [...(doc.components ?? [])];
-      comps.splice(Math.max(0, removedIndex), 0, removedComp);
-      const conns = [...(doc.connections ?? [])];
-      for (const item of removedConnections) {
-        conns.splice(Math.min(item.index, conns.length), 0, item.conn);
+        const nextKey = getConnectionId(wire, kept.length);
+        if (key !== nextKey && wires[key]) {
+          wires[nextKey] = wires[key];
+          delete wires[key];
+        }
+        kept.push(wire);
       }
-      const restored: SchematicDocument = {
-        ...doc,
-        components: comps,
-        connections: conns,
-      };
-      return removedPlacement
-        ? updateNodePlacement(restored, 'component', componentId, removedPlacement)
-        : restored;
+      if (parts?.length === doc.components?.length && kept.length === (doc.connections?.length ?? 0)) return doc;
+      const next = { ...doc };
+      if (parts) next.components = parts;
+      if (doc.connections) next.connections = kept;
+      return withUpdatedView(next, view => {
+        for (const id of ids) delete view.components[id];
+        return { ...view, wires };
+      });
     },
+    revert: doc => before ?? doc,
   };
 }
 

@@ -42,8 +42,15 @@ describe('图形元件库', () => {
     expect(matches('control', '示波器')).toEqual(['Scope']);
     expect(matches('circuit', '开关频率')).toEqual(['PWM']);
     expect(matches('circuit', '场效应管')).toEqual(['MOSFET']);
+    expect(matches('circuit', '电压表')).toEqual(['MeasurementProbe']);
+    expect(matches('control', '电压表')).toEqual([]);
     expect(componentLabel('SineWave')).toBe('正弦波');
     expect(componentLabel('ZOH')).toBe('零阶保持');
+  });
+
+  it('电压表提示接线方向与测量限制', () => {
+    const html = renderToStaticMarkup(<ComponentLibrary kind="circuit" activeType="MeasurementProbe" onSelect={vi.fn()} />);
+    expect(html).toMatch(/data-testid="library-MeasurementProbe"[^>]*title="将正负端接到被测节点，右侧输出接示波器。可测范围取决于仿真记录。"/);
   });
 
   it('选中状态与只读限制由工作台传入', () => {

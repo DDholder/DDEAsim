@@ -30,6 +30,16 @@ function variableBuck() {
 }
 
 describe('直接接入已有导线', () => {
+  it('电压表输出可双向点击接入示波器，测量端不能代替数值输出', () => {
+    const doc = ensureDocumentView({ ...createEmptyDocument('circuit'),
+      components: [scope, { id: 'VM', type: 'MeasurementProbe' }] });
+    const { connect, pin } = setup(doc);
+    const input = pin('scope', 'in1'), output = pin('VM', 'out');
+    expect(connect(input, output)).toMatchObject({ connection: { from: ep('VM', 'out'), to: ep('scope', 'in1') } });
+    expect(connect(output, input)).toEqual(connect(input, output));
+    for (const port of ['p', 'n']) expect(connect(pin('VM', port), input)).toHaveProperty('error');
+  });
+
   it('不同电网的交叉点不能误接，移开后只接到选中的一条线', () => {
     const doc = ensureDocumentView({ ...createEmptyDocument('circuit'),
       components: ['A','B','C'].map(id => ({ id, type: 'R', value: 10 })),

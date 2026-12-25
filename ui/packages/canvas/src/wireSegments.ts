@@ -138,7 +138,9 @@ export function editSegment(graph: WireGraph, key: string, reconnect = false): C
       before = doc;
       const view = { ...doc.view! };
       const others = (view.openNets ?? []).filter(g => g.netId !== graph.netId);
-      const removed = reconnect ? graph.removed.filter(k => k !== key) : [...graph.removed, key];
+      const current = view.openNets?.find(g => g.netId === graph.netId) ?? graph;
+      if (current.removed.includes(key) !== reconnect) return doc;
+      const removed = reconnect ? current.removed.filter(k => k !== key) : [...current.removed, key];
       if (removed.length) others.push({ ...graph, removed });
       if (others.length) view.openNets = others;
       else delete view.openNets;
@@ -163,6 +165,9 @@ export function reconnectSegment(graphs: WireGraph[], from: ConnectionEndpoint, 
 export function rewireOpenNets(doc: SchematicDocument, wire: ConnectionDecl): SchematicDocument {
   const view = doc.view;
   if (!view?.openNets?.length || ![wire.from, wire.to].every(p => p.portId === 'p' || p.portId === 'n')) return doc;
+  // 只读测量不串入支路，接入任意一侧都不能消除已有断口。
+  if ([wire.from, wire.to].some(ep => doc.components?.some(c =>
+    c.id === (ep.componentId ?? ep.instanceId) && c.type === 'MeasurementProbe'))) return doc;
   const originals = { ...view.splitNodes };
   const nodes = new Set(doc.components?.flatMap(c => [c.p, c.n, c.gnd]).filter(Boolean));
   const changes = new Map<string, string>();

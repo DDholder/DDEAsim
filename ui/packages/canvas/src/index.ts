@@ -1,4 +1,5 @@
 export * from './types.js';
+export * from './editorGraph.js';
 export { classifyPort, isPowerSwitch, isPwmTerminal } from './portRules.js';
 export {
   DEFAULT_GRID_SIZE,
@@ -30,9 +31,11 @@ export {
   createAddConnectionCommand,
   createAddInstanceCommand,
   createAddProbeCommand,
+  createBatchCommand,
   createHistory,
   createMoveNodeCommand,
   createRemoveComponentCommand,
+  createRemoveSelectionCommand,
   createRemoveConnectionCommand,
   createRenameProbeCommand,
   createRotateNodeCommand,

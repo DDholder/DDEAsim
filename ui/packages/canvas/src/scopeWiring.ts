@@ -56,6 +56,7 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
     if (doc.kind === 'control') {
       return p.resolved.port.direction === (ep.instanceId === 'self' ? 'input' : 'output') ? ep : undefined;
     }
+    if (typeOf(p) === 'MeasurementProbe' && ep.portId === 'out') return ep;
     if (isLocalSignalBlock(typeOf(p)) && p.resolved.port.direction === 'output') return ep;
     if (stage && (ep.instanceId === 'self' || doc.instances?.some(i => i.instanceId === ep.instanceId && i.targetProjectId === 'buck-pi')) &&
         ['vout', 'duty'].includes(ep.portId)) return ep;

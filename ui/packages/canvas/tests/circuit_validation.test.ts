@@ -158,6 +158,45 @@ describe('circuitValidation: electrical nets, ground, floating, voltage loops & 
     expect(floatRes.diagnostics.some((d) => d.code === 'circuit.floating_island')).toBe(true);
   });
 
+  it('电压表接地不掩盖被测网络的悬空端子与孤岛', () => {
+    const doc: SchematicDocument = {
+      ...createEmptyDocument('circuit'),
+      components: [
+        { id: 'R1', type: 'R', p: 'dangling', n: '0', value: 12 },
+        { id: 'R2', type: 'R', p: 'a', n: 'b', value: 10 },
+        { id: 'R3', type: 'R', p: 'b', n: 'a', value: 20 },
+      ],
+    };
+    const before = validateCircuitDomain(doc);
+    const measured = validateCircuitDomain({
+      ...doc,
+      components: [...doc.components!, { id: 'V1', type: 'MeasurementProbe', p: 'dangling', n: '0' },
+        { id: 'V2', type: 'MeasurementProbe' }],
+      connections: [
+        { from: { instanceId: 'R2', portId: 'p' }, to: { instanceId: 'V2', portId: 'p' } },
+        { from: { instanceId: 'R1', portId: 'n' }, to: { instanceId: 'V2', portId: 'n' } },
+      ],
+    });
+    expect(measured.terminalToNet).toMatchObject({ 'V1.p': 'dangling', 'V2.p': 'a', 'V2.n': '0' });
+    expect(measured.diagnostics).toEqual(before.diagnostics);
+    expect(measured.diagnostics).toMatchObject([
+      { code: 'circuit.floating_terminal', componentIds: ['R1'] },
+      { code: 'circuit.floating_island', componentIds: ['R2', 'R3'] },
+    ]);
+  });
+
+  it('只有电压表的网络不能被当作有效测点', () => {
+    const checked = validateCircuitDomain({
+      ...createEmptyDocument('circuit'),
+      components: [{ id: 'V1', type: 'MeasurementProbe', p: 'x', n: '0' },
+        { id: 'V2', type: 'MeasurementProbe', p: 'x', n: '0' }],
+    });
+    expect(checked.diagnostics).toMatchObject([
+      { code: 'circuit.floating_terminal', componentIds: ['V1'] },
+      { code: 'circuit.floating_terminal', componentIds: ['V2'] },
+    ]);
+  });
+
   it('detects shorted and parallel ideal voltage-source loops (circuit.voltage_loop)', () => {
     const shortedDoc: SchematicDocument = {
       ...createEmptyDocument('circuit', 'shorted-v'),

@@ -4,6 +4,7 @@
   const driveTest = document.currentScript.dataset.drive === '1';
   const loadTest = document.currentScript.dataset.load === '1';
   const branchTest = document.currentScript.dataset.branch === '1';
+  const meterTest = document.currentScript.dataset.meter === '1';
   const series = document.currentScript.dataset.series;
   const pwmStep = document.currentScript.dataset.pwmStep;
   const igbtVoltage = Number(document.currentScript.dataset.igbtVoltage);
@@ -356,6 +357,50 @@
     return send('/result', { id, outDir: result.outDir });
   }
 
+  async function testVoltageProbe() {
+    const { canvas, frame, pin, point, options, press } = await driveCanvas();
+    const part = type => JSON.parse(canvas.dataset.ports).find(p => p.instanceId.startsWith(type + '_'))?.instanceId;
+    const place = async (type, x, y) => {
+      const dataTransfer = new DataTransfer();
+      test('library-' + type).dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
+      canvas.dispatchEvent(new DragEvent('drop', { ...options(point(x, y)), dataTransfer }));
+      return until(() => part(type), '放置 ' + type);
+    };
+    if (!part('MeasurementProbe')) {
+      const meter = await place('MeasurementProbe', 880, 160);
+      const scope = await place('Scope', 1080, 160);
+      await click('canvas-fit');
+      await frame();
+      await press(pin(meter, 'p'));
+      await press(point(600, 100));
+      await press(pin('load', 'n'));
+      await press(pin(meter, 'n'));
+      await press(pin(meter, 'out'));
+      await press(pin(scope, 'in1'));
+      await press(pin(scope, 'in2'));
+      await press(pin('C1', 'p'));
+      if (+canvas.dataset.measurementCount !== 2) throw Error('电压表或参考通道未接通');
+      await click('save-project-btn');
+      await reply('project.saved');
+      return send('/result', { meter, reopened: false });
+    }
+    const meter = part('MeasurementProbe');
+    if (+canvas.dataset.measurementCount !== 2 || +canvas.dataset.wireErrors) throw Error('重开后电压表接线异常');
+    await click('job-run-btn');
+    await reply('job.status', 0, p => p.status === 'completed');
+    const details = await until(() => test('scope-details'), '查看示波器读数');
+    if (details.getAttribute('aria-expanded') !== 'true') details.click();
+    const readings = id => {
+      const row = find(`[data-testid="scope-reading"][data-signal-id="${id}"]`);
+      const values = row && [row.cells[1].textContent, row.cells[2].textContent];
+      return values?.every(v => v.includes('V')) && values;
+    };
+    const reference = await until(() => readings('vout'), '原生输出电压读数');
+    const values = await until(() => readings(meter + '.out'), '电压表双光标读数');
+    popup?.close();
+    return send('/result', { meter, reopened: true, reference, readings: values });
+  }
+
   async function testWireBranches() {
     const { canvas, frame, pin, point, options, press } = await driveCanvas();
     const added = () => JSON.parse(canvas.dataset.ports).find(p => p.instanceId.startsWith('R_'))?.instanceId;
@@ -474,6 +519,10 @@
   }
 
   async function run() {
+    if (meterTest) {
+      await reply('project.loaded');
+      return testVoltageProbe();
+    }
     if (series) {
       await reply('project.loaded');
       return testSeriesRewire();

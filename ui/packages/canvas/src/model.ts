@@ -25,8 +25,12 @@ export const DEFAULT_VIEWPORT: ViewportState = {
 };
 
 export function createDefaultView(partial?: Partial<CanvasViewState>): CanvasViewState {
+  // 旧版 pan/zoom 和未来的布局扩展应能无损往返。已知的引用字段仍由下方逐项规范化。
+  const { terminalLinks, openNets, voltageLinks, ...extensions } = partial ?? {};
   return {
+    ...extensions,
     viewport: {
+      ...partial?.viewport,
       panX: partial?.viewport?.panX ?? 0,
       panY: partial?.viewport?.panY ?? 0,
       zoom: partial?.viewport?.zoom ?? 1,
@@ -38,10 +42,10 @@ export function createDefaultView(partial?: Partial<CanvasViewState>): CanvasVie
     gridSize: partial?.gridSize ?? DEFAULT_GRID_SIZE,
     snapToGrid: partial?.snapToGrid ?? true,
     ...(partial?.dockLayout !== undefined ? { dockLayout: partial.dockLayout } : {}),
-    ...(Array.isArray(partial?.terminalLinks) ? { terminalLinks: [...partial.terminalLinks] } : {}),
-    ...(partial?.openNets?.length ? { openNets: [...partial.openNets] } : {}),
+    ...(Array.isArray(terminalLinks) ? { terminalLinks: [...terminalLinks] } : {}),
+    ...(Array.isArray(openNets) && openNets.length ? { openNets: [...openNets] } : {}),
     ...(partial?.splitNodes ? { splitNodes: { ...partial.splitNodes } } : {}),
-    ...(Array.isArray(partial?.voltageLinks) ? { voltageLinks: [...partial.voltageLinks] } : {}),
+    ...(Array.isArray(voltageLinks) ? { voltageLinks: [...voltageLinks] } : {}),
     ...(partial?.instruments !== undefined ? { instruments: partial.instruments } : {}),
     ...(partial?.buckDrive !== undefined ? { buckDrive: { ...partial.buckDrive } } : {}),
   };

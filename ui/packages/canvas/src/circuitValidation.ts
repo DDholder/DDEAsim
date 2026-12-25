@@ -470,12 +470,12 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
     });
   }
 
-  // 5. Floating terminal detection (degree-1 net excluding probes/grounds)
+  // 5. 只读探针不能使悬空的功率端子变成闭合支路。只有探针的网络仍需报告悬空。
   for (const net of nets) {
     if (net.isGround) continue;
-    if (net.terminals.length === 1) {
-      const solo = net.terminals[0];
-      // A single-terminal dangling pin on any circuit component is floating
+    const conducting = net.terminals.filter(t => !t.isProbePin);
+    if (conducting.length > 1) continue;
+    for (const solo of conducting.length ? conducting : net.terminals) {
       errorComponentSet.add(solo.componentId);
       diagnostics.push({
         severity: 'error',
@@ -493,6 +493,8 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
     const netAdj = new Map<string, Set<string>>();
     const compToNets = new Map<string, string[]>();
     for (const t of terminals) {
+      // 理想电压表两端不导通，负端接地不能给正端所在孤岛提供回路。
+      if (t.isProbePin) continue;
       const netId = terminalToNet[`${t.componentId}.${t.pinId}`];
       if (!netId) continue;
       const list = compToNets.get(t.componentId) ?? [];
