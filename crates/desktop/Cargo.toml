@@ -7,6 +7,10 @@ edition = "2024"
 name = "desktop_host"
 path = "src/main.rs"
 
+[[bin]]
+name = "ddea_cblock_runner"
+path = "src/bin/ddea_cblock_runner.rs"
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

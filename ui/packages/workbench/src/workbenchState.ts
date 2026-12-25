@@ -19,6 +19,9 @@ import {
   type SchematicDocument,
 } from '@ddea/canvas';
 import type {
+  BatchCaseResult,
+  BatchSummary,
+  CBlockBuildResult,
   CBlockHeaderDiff,
   CompositeTreeSummary,
   DiagnosticItem,
@@ -27,18 +30,23 @@ import type {
   JobStatusPayload,
   JobStatusValue,
   L1PiParameters,
+  L2ShortWindowResult,
+  ModelDiffReport,
   PeerUnavailablePayload,
   ProbeItem,
   ProbeTreeNode,
   ProjectLoadedPayload,
   ProjectSavedPayload,
   ProjectTreeValidatedPayload,
+  ShortWindowPreview,
+  SweepCurveInput,
+  SweepOverlayResult,
   TrustStatusPayload,
   TuningAnalyzeResult,
 } from './bridge.js';
 
 export type SurfaceMode = 'scope' | 'circuit' | 'control';
-export type CenterTabId = 'schematic' | 'scope' | 'tuning';
+export type CenterTabId = 'schematic' | 'scope' | 'tuning' | 'l2' | 'sweep' | 'batch';
 export type LeftDockTabId = 'project' | 'probes' | 'library';
 export type RightDockTabId = 'inspector' | 'diagnostics';
 
@@ -103,6 +111,18 @@ export interface WorkbenchState {
   peerFallback: PeerUnavailablePayload | null;
   peerNotice: string | null;
   tuningResult: TuningAnalyzeResult | null;
+  // A4 state (view/session-only, never alters model digest)
+  modelDiffReport: ModelDiffReport | null;
+  doublePulseResult: L2ShortWindowResult | null;
+  shortWindowSelection: { startTime: number; endTime: number } | null;
+  shortWindowPreview: ShortWindowPreview | null;
+  l2ShortWindowResult: L2ShortWindowResult | null;
+  sweepCurves: SweepCurveInput[];
+  sweepOverlayResult: SweepOverlayResult | null;
+  sweepImportDiagnostics: DiagnosticItem[];
+  batchSummary: BatchSummary | null;
+  cblockBuildResult: CBlockBuildResult | null;
+  reportExportStatus: { ok: boolean; format?: string; outputPath?: string; message: string } | null;
 }
 
 export const DEFAULT_DOCK_LAYOUT: DockLayoutState = {
@@ -359,7 +379,12 @@ export function resolveDockLayout(doc: SchematicDocument): DockLayoutState {
         ? Math.max(120, Math.min(420, obj.bottomHeightPx))
         : DEFAULT_DOCK_LAYOUT.bottomHeightPx,
     centerTab:
-      obj.centerTab === 'schematic' || obj.centerTab === 'scope' || obj.centerTab === 'tuning'
+      obj.centerTab === 'schematic' ||
+      obj.centerTab === 'scope' ||
+      obj.centerTab === 'tuning' ||
+      obj.centerTab === 'l2' ||
+      obj.centerTab === 'sweep' ||
+      obj.centerTab === 'batch'
         ? obj.centerTab
         : DEFAULT_DOCK_LAYOUT.centerTab,
     leftTab:
@@ -449,6 +474,17 @@ export function createInitialWorkbenchState(
     peerFallback: null,
     peerNotice: null,
     tuningResult: null,
+    modelDiffReport: null,
+    doublePulseResult: null,
+    shortWindowSelection: null,
+    shortWindowPreview: null,
+    l2ShortWindowResult: null,
+    sweepCurves: [],
+    sweepOverlayResult: null,
+    sweepImportDiagnostics: [],
+    batchSummary: null,
+    cblockBuildResult: null,
+    reportExportStatus: null,
   };
 }
 
@@ -612,6 +648,11 @@ export function applyProjectLoaded(
     },
     peerFallback: null,
     peerNotice: null,
+    modelDiffReport: null,
+    doublePulseResult: null,
+    shortWindowPreview: null,
+    l2ShortWindowResult: null,
+    cblockBuildResult: null,
   };
 }
 
@@ -922,5 +963,86 @@ export function applyPeerOpened(
     ...state,
     peerFallback: null,
     peerNotice: `Opened ${targetKind} peer editor for ${targetPath}`,
+  };
+}
+
+export function sortBatchCasesByCaseId<T extends { caseId: string }>(cases: readonly T[]): T[] {
+  return [...cases].sort((a, b) => (a.caseId < b.caseId ? -1 : a.caseId > b.caseId ? 1 : 0));
+}
+
+export function normalizeBatchSummary(summary: BatchSummary): BatchSummary {
+  const sortedCases = sortBatchCasesByCaseId<BatchCaseResult>(summary.cases ?? []);
+  const completedCount = sortedCases.filter((c) => c.status === 'completed').length;
+  const failedCount = sortedCases.filter((c) => c.status === 'failed').length;
+  const cancelledCount = sortedCases.filter((c) => c.status === 'cancelled').length;
+  const notExecutedCount = sortedCases.filter((c) => c.status === 'not_executed').length;
+  const totalCases = sortedCases.length;
+  const allPassed =
+    totalCases > 0 &&
+    completedCount === totalCases &&
+    failedCount === 0 &&
+    cancelledCount === 0 &&
+    notExecutedCount === 0;
+
+  return {
+    ...summary,
+    totalCases,
+    completedCount,
+    failedCount,
+    cancelledCount,
+    notExecutedCount,
+    allPassed,
+    cases: sortedCases,
+  };
+}
+
+export function upsertSweepCurve(
+  curves: readonly SweepCurveInput[],
+  nextCurve: SweepCurveInput,
+): SweepCurveInput[] {
+  const idx = curves.findIndex((c) => c.curveId === nextCurve.curveId);
+  if (idx >= 0) {
+    return curves.map((c, i) => (i === idx ? nextCurve : c));
+  }
+  return [...curves, nextCurve];
+}
+
+export function convertTuningResultToSweepCurve(
+  result: TuningAnalyzeResult,
+  curveKind: 'continuous' | 'discrete' = 'continuous',
+  label?: string,
+): SweepCurveInput | null {
+  const curve = curveKind === 'discrete' ? result.discrete : result.continuous;
+  if (!curve || curve.points.length === 0) return null;
+
+  const op = result.buckOperatingPoint;
+  return {
+    curveId: `l0_${curveKind}`,
+    label:
+      label ??
+      (curveKind === 'discrete'
+        ? `L0 Analytical (${curve.method?.kind?.toUpperCase() ?? 'Discrete'})`
+        : 'L0 Analytical (Continuous)'),
+    sourceKind: 'L0_analytical',
+    frequencyUnit: 'rad/s',
+    phaseUnit: 'deg',
+    loopSign: 1,
+    operatingCondition: op
+      ? {
+          vinV: op.vin,
+          voutV: op.voltageV,
+          ioutA: op.currentA,
+          loadOhm: op.rLoad,
+          switchingHz: op.switchingHz,
+          note: op.ccm ? 'CCM' : 'DCM',
+        }
+      : undefined,
+    points: curve.points.map((pt) => ({
+      freq: pt.omegaRadS,
+      magDb: pt.gainDb,
+      phase: pt.phaseDeg,
+      valid: pt.valid,
+      ...(pt.reason ? { invalidReason: pt.reason } : {}),
+    })),
   };
 }

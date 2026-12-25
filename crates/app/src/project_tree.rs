@@ -262,10 +262,116 @@ fn check_buck_profile_shape(model: &Value) -> std::result::Result<(), Diagnostic
     Ok(())
 }
 
+fn doc_has_l2_annotations(doc: &Value) -> bool {
+    doc["components"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|c| c.get("l2Model").is_some() || c.get("l2Config").is_some())
+}
+
+fn project_l1_without_l2(doc: &mut Value) {
+    let mut l1_models = std::collections::HashSet::<String>::new();
+    let mut l2_models = std::collections::HashSet::<String>::new();
+    if let Some(comps) = doc["components"].as_array() {
+        for c in comps {
+            if let Some(m) = c["model"].as_str() {
+                l1_models.insert(m.replace('\\', "/"));
+            }
+            if let Some(m) = c["l2Model"].as_str() {
+                l2_models.insert(m.replace('\\', "/"));
+            }
+            if let Some(m) = c["l2Config"]["spiceFile"].as_str() {
+                l2_models.insert(m.replace('\\', "/"));
+            }
+        }
+    }
+    if let Some(comps) = doc.get_mut("components").and_then(Value::as_array_mut) {
+        for c in comps {
+            if let Some(obj) = c.as_object_mut() {
+                obj.remove("l2Model");
+                obj.remove("l2Config");
+            }
+        }
+    }
+    if let Some(resources) = doc.get_mut("resources").and_then(Value::as_array_mut) {
+        resources.retain(|r| {
+            let Some(rel) = r["relativePath"].as_str() else {
+                return true;
+            };
+            let norm = rel.replace('\\', "/");
+            if l1_models.contains(&norm) {
+                return true;
+            }
+            if l2_models.contains(&norm) {
+                return false;
+            }
+            norm.ends_with(".json")
+        });
+    }
+}
+
+struct TempStagingDir(PathBuf);
+
+impl TempStagingDir {
+    fn new() -> Result<Self> {
+        static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("ddea-l1-stage-{}-{id}", std::process::id()));
+        std::fs::create_dir_all(&path).map_err(|e| {
+            Diagnostic::new("io.error", format!("Failed creating L1 staging dir: {e}"))
+        })?;
+        Ok(Self(path))
+    }
+
+    fn path(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for TempStagingDir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn copy_projected_resources(
+    src_root: &Path,
+    dst_root: &Path,
+    templates: &BTreeMap<String, Value>,
+) -> Result<()> {
+    for (src, doc) in templates {
+        let base_rel = src.rsplit_once('/').map(|(d, _)| d);
+        for res in doc["resources"].as_array().into_iter().flatten() {
+            let Some(rel) = res["relativePath"].as_str() else {
+                continue;
+            };
+            let norm = rel.replace('\\', "/");
+            let full_rel = match base_rel {
+                Some(dir) => format!("{dir}/{norm}"),
+                None => norm,
+            };
+            let src_file = src_root.join(&full_rel);
+            let dst_file = dst_root.join(&full_rel);
+            if src_file.is_file() {
+                if let Some(parent) = dst_file.parent() {
+                    std::fs::create_dir_all(parent).map_err(|e| {
+                        Diagnostic::new("io.error", format!("Create dir failed: {e}"))
+                    })?;
+                }
+                std::fs::copy(&src_file, &dst_file).map_err(|e| {
+                    Diagnostic::new("io.error", format!("Copy resource failed: {e}"))
+                })?;
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Lower a validated standalone or composite project (from either `circuit` or `control` entry)
 /// into the canonical `ddea_worker.exe` input payload.
 pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
-    let resolved = resolve_project_tree(project).map_err(project_error)?;
+    let mut resolved = resolve_project_tree(project).map_err(project_error)?;
     let root_dir = resolved
         .root_path
         .parent()
@@ -285,6 +391,17 @@ pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
         }
     }
 
+    let any_l2 = resolved.templates.values().any(doc_has_l2_annotations);
+    let child_has_l2 = resolved
+        .templates
+        .iter()
+        .any(|(src, doc)| !src.is_empty() && doc_has_l2_annotations(doc));
+    if any_l2 {
+        for doc in resolved.templates.values_mut() {
+            project_l1_without_l2(doc);
+        }
+    }
+
     let root_doc = &resolved.templates[""];
     let workload = &root_doc["experiment"]["workload"];
     let workload_kind = workload["kind"]
@@ -300,7 +417,47 @@ pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
             if buck {
                 check_buck_profile_shape(root_doc)?;
             }
-            let (base, snapshot) = prepare_input(project).map_err(project_error)?;
+            let (base, snapshot, expected_base) = if !any_l2 {
+                let (base, snapshot) = prepare_input(project).map_err(project_error)?;
+                (base, snapshot, root_dir.clone())
+            } else if !resolved.redirected_from_entry && !child_has_l2 {
+                let mut projected = project.clone();
+                project_l1_without_l2(&mut projected.document);
+                let (base, snapshot) = prepare_input(&projected).map_err(project_error)?;
+                (base, snapshot, root_dir.clone())
+            } else {
+                let tmp = TempStagingDir::new()?;
+                copy_projected_resources(&root_dir, tmp.path(), &resolved.templates)?;
+                for (src, doc) in &resolved.templates {
+                    if src.is_empty() {
+                        continue;
+                    }
+                    let dst = tmp.path().join(src);
+                    if let Some(parent) = dst.parent() {
+                        std::fs::create_dir_all(parent).map_err(|e| {
+                            Diagnostic::new("io.error", format!("Create dir failed: {e}"))
+                        })?;
+                    }
+                    std::fs::write(&dst, serde_json::to_vec(doc).unwrap()).map_err(|e| {
+                        Diagnostic::new("io.error", format!("Write staged template failed: {e}"))
+                    })?;
+                }
+                let root_name = resolved
+                    .root_path
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or("root.ddec");
+                let staged_root = tmp.path().join(root_name);
+                let staged_project = Project {
+                    source: staged_root,
+                    document: resolved.templates[""].clone(),
+                };
+                let (base, snapshot) = prepare_input(&staged_project).map_err(project_error)?;
+                let tmp_abs = std::path::absolute(tmp.path()).map_err(|e| {
+                    Diagnostic::new("io.error", format!("Resolve staged root failed: {e}"))
+                })?;
+                (base, snapshot, tmp_abs)
+            };
             // Resolution and freezing can observe different disk revisions. Compare
             // all model fields (not view data) before pairing a plan with a snapshot.
             let mut templates = resolved.templates;
@@ -313,7 +470,7 @@ pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
             if !templates.is_empty() {
                 inspected["templates"] = Value::Object(templates.into_iter().collect());
             }
-            if base != root_dir || inspected != snapshot["model"] {
+            if base != expected_base || inspected != snapshot["model"] {
                 return Err(unsupported_topology("Project changed during preparation"));
             }
             authorize_builtin(&snapshot).map_err(project_error)?;

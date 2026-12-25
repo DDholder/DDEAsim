@@ -1,0 +1,66 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "buck-l2-valid",
+  "kind": "circuit",
+  "clocks": [
+    {"clockId": "sample", "period": 0.00001}
+  ],
+  "ports": [
+    {"portId": "duty", "name": "Duty", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample"},
+    {"portId": "vout", "name": "Output Voltage", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample", "directInputs": []}
+  ],
+  "components": [
+    {"id": "Vin", "type": "Voltage", "p": "in", "n": "0", "value": 24},
+    {
+      "id": "Q1",
+      "type": "Switch",
+      "p": "in",
+      "n": "sw",
+      "model": "buck-model.json",
+      "drive": "duty",
+      "l2Model": "sic_mosfet_1200v.json",
+      "l2Config": {
+        "subckt": "SIC_MOS_1200V",
+        "pinMap": {"p": "D", "drive": "G", "n": "S"},
+        "driveRef": "S",
+        "rgOnOhm": 4.7,
+        "rgOffOhm": 2.2,
+        "vgsOnV": 18.0,
+        "vgsOffV": -4.0,
+        "tempC": 125.0,
+        "parasiticPolicy": "keep"
+      }
+    },
+    {
+      "id": "D1",
+      "type": "Diode",
+      "p": "0",
+      "n": "sw",
+      "model": "buck-model.json",
+      "l2Model": "diode_1200v.json",
+      "l2Config": {
+        "subckt": "SIC_DIODE_1200V",
+        "pinMap": {"p": "A", "n": "K"},
+        "tempC": 125.0,
+        "parasiticPolicy": "keep"
+      }
+    },
+    {"id": "L1", "type": "L", "p": "sw", "n": "out", "value": 0.0001, "initialCurrent": 1},
+    {"id": "C1", "type": "C", "p": "out", "n": "0", "value": 0.00022, "initialVoltage": 12},
+    {"id": "load", "type": "R", "p": "out", "n": "0", "value": 12}
+  ],
+  "resources": [
+    {"relativePath": "buck-model.json", "restricted": false},
+    {"relativePath": "sic_mosfet_1200v.json", "restricted": false},
+    {"relativePath": "diode_1200v.json", "restricted": false},
+    {"relativePath": "sic_mosfet_1200v.lib", "restricted": false}
+  ],
+  "experiment": {
+    "seed": 1,
+    "toolchain": "a4-test",
+    "endTime": 0.005,
+    "switchFrequency": 100000,
+    "workload": {"kind": "buck-g1", "mode": "open"}
+  }
+}

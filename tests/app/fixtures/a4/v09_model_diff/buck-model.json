@@ -1,0 +1,5 @@
+{
+  "fixture": "A4 V09 Buck L1 model",
+  "switch": {"onResistance": 0.01, "offConductance": 1e-9},
+  "diode": {"forwardVoltage": 0.7, "onResistance": 0.01}
+}

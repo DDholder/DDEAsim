@@ -1,0 +1,30 @@
+{
+  "curveId": "l0_buck_analytical",
+  "label": "Buck L0 Analytical (rad/s)",
+  "sourceKind": "L0_analytical",
+  "frequencyUnit": "rad/s",
+  "phaseUnit": "deg",
+  "loopSign": 1,
+  "operatingCondition": {
+    "vinV": 24.0,
+    "voutV": 12.0,
+    "ioutA": 1.0,
+    "loadOhm": 12.0,
+    "switchingHz": 100000.0,
+    "tempC": 25.0,
+    "injectionPoint": "duty_sum",
+    "returnPoint": "vout_fb",
+    "note": "Continuous + ZOH analytical loop"
+  },
+  "points": [
+    {"freq": 100.0, "magDb": 38.0, "phase": -92.0},
+    {"freq": 300.0, "magDb": 28.5, "phase": -96.0},
+    {"freq": 1000.0, "magDb": 18.0, "phase": -105.0},
+    {"freq": 3000.0, "magDb": 8.2, "phase": -118.0},
+    {"freq": 7500.0, "magDb": 0.0, "phase": -130.0},
+    {"freq": 15000.0, "magDb": -6.5, "phase": -148.0},
+    {"freq": 30000.0, "magDb": -14.0, "phase": -175.0},
+    {"freq": 50000.0, "magDb": -20.5, "phase": -198.0},
+    {"freq": 100000.0, "magDb": -30.0, "phase": -235.0}
+  ]
+}

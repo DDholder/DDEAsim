@@ -13,13 +13,16 @@ import {
   zoomViewAtCursor,
   type ViewBounds,
 } from './transform.js';
-import type {
-  DiscreteEventRecord,
-  EnvelopeSignalTrace,
-  ScopeRenderStats,
-  SignalSeries,
-  SnapEventLike,
-  TraceBuildResult,
+import {
+  OPEN_LOOP_REPLAY_LABEL,
+  type DiscreteEventRecord,
+  type EnvelopeSignalTrace,
+  type ScopeRenderStats,
+  type ScopeSelectionMode,
+  type SignalSeries,
+  type SnapEventLike,
+  type TimeWindowRange,
+  type TraceBuildResult,
 } from './types.js';
 
 export type SignalDisplayMode = 'stacked' | 'overlay';
@@ -28,6 +31,8 @@ export interface OscilloscopeCanvasProps {
   fixtureId: string;
   signals: readonly SignalSeries[];
   envelopeSignals?: readonly EnvelopeSignalTrace[];
+  overlaySeries?: readonly SignalSeries[];
+  overlayLabel?: string;
   events: readonly DiscreteEventRecord[];
   viewStart: number;
   viewEnd: number;
@@ -36,13 +41,46 @@ export interface OscilloscopeCanvasProps {
   cursor2: number | null;
   activeCursor: 1 | 2;
   displayMode?: SignalDisplayMode;
+  selectionMode?: ScopeSelectionMode;
+  selectedWindow?: TimeWindowRange | null;
   selectedEventSequence?: number | null;
   onViewChange: (viewStart: number, viewEnd: number) => void;
   onCursorChange: (cursorIndex: 1 | 2, time: number, isDiscontinuity: boolean) => void;
+  onWindowSelect?: (range: TimeWindowRange) => void;
   onSelectEvent?: (event: DiscreteEventRecord) => void;
   onResetView?: () => void;
   onPlotWidthChange?: (plotWidthPx: number) => void;
   onRendered?: (stats: ScopeRenderStats) => void;
+}
+
+export function computeTimeWindowFromDrag(
+  startPx: number,
+  endPx: number,
+  plotWidthPx: number,
+  viewStart: number,
+  viewEnd: number,
+  minDragPx = 6,
+): TimeWindowRange | null {
+  if (
+    !Number.isFinite(startPx) ||
+    !Number.isFinite(endPx) ||
+    !Number.isFinite(plotWidthPx) ||
+    plotWidthPx <= 0 ||
+    !Number.isFinite(viewStart) ||
+    !Number.isFinite(viewEnd) ||
+    viewEnd <= viewStart
+  ) {
+    return null;
+  }
+  const clampedStart = Math.max(0, Math.min(plotWidthPx, startPx));
+  const clampedEnd = Math.max(0, Math.min(plotWidthPx, endPx));
+  if (Math.abs(clampedEnd - clampedStart) < minDragPx) {
+    return null;
+  }
+  const tA = pixelToTime(Math.min(clampedStart, clampedEnd), viewStart, viewEnd, plotWidthPx);
+  const tB = pixelToTime(Math.max(clampedStart, clampedEnd), viewStart, viewEnd, plotWidthPx);
+  if (!(tB > tA)) return null;
+  return { startTime: tA, endTime: tB };
 }
 
 const DEFAULT_PALETTE = [
@@ -175,6 +213,8 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   fixtureId,
   signals,
   envelopeSignals,
+  overlaySeries,
+  overlayLabel,
   events,
   viewStart,
   viewEnd,
@@ -183,9 +223,12 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   cursor2,
   activeCursor,
   displayMode = 'stacked',
+  selectionMode = 'pan',
+  selectedWindow = null,
   selectedEventSequence = null,
   onViewChange,
   onCursorChange,
+  onWindowSelect,
   onSelectEvent,
   onResetView,
   onPlotWidthChange,
@@ -201,6 +244,8 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     fixtureId,
     signals,
     envelopeSignals,
+    overlaySeries,
+    overlayLabel,
     events,
     viewStart,
     viewEnd,
@@ -209,9 +254,12 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     cursor2,
     activeCursor,
     displayMode,
+    selectionMode,
+    selectedWindow,
     selectedEventSequence,
     onViewChange,
     onCursorChange,
+    onWindowSelect,
     onSelectEvent,
     onResetView,
     onPlotWidthChange,
@@ -221,6 +269,8 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     fixtureId,
     signals,
     envelopeSignals,
+    overlaySeries,
+    overlayLabel,
     events,
     viewStart,
     viewEnd,
@@ -229,9 +279,12 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     cursor2,
     activeCursor,
     displayMode,
+    selectionMode,
+    selectedWindow,
     selectedEventSequence,
     onViewChange,
     onCursorChange,
+    onWindowSelect,
     onSelectEvent,
     onResetView,
     onPlotWidthChange,
@@ -242,6 +295,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     | { mode: 'none' }
     | { mode: 'pan'; startX: number; lastX: number; moved: boolean }
     | { mode: 'cursor'; cursorIndex: 1 | 2 }
+    | { mode: 'window'; startPx: number; currentPx: number }
   >({ mode: 'none' });
 
   const drawFrame = (): void => {
@@ -636,6 +690,145 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       }
     }
 
+    // Draw open-loop L2 overlay traces (time-aligned, never modifying L1 base series)
+    const visibleOverlays = (props.overlaySeries ?? []).filter((s) => s.visible !== false);
+    if (visibleOverlays.length > 0) {
+      visibleOverlays.forEach((ovSig, ovIdx) => {
+        const ovColor = ovSig.color ?? '#fb7185';
+        const trace = buildTraceVertices(
+          ovSig.samples,
+          props.viewStart,
+          props.viewEnd,
+          plotWidth,
+          ovSig.descriptor.kind,
+        );
+        if (trace.vertices.length === 0) return;
+
+        // Match stacked lane if a base signal shares the same id or base prefix; else overlay full plot
+        const visibleBase = props.signals.filter((s) => s.visible !== false);
+        const matchIdx = visibleBase.findIndex(
+          (b) =>
+            b.descriptor.id === ovSig.descriptor.id ||
+            ovSig.descriptor.id.endsWith(`_${b.descriptor.id}`),
+        );
+        const laneCount =
+          props.displayMode === 'stacked' && visibleBase.length > 0 ? visibleBase.length : 1;
+        const laneGap = props.displayMode === 'stacked' && laneCount > 1 ? 8 : 0;
+        const laneHeight = (plotHeight - laneGap * (laneCount - 1)) / laneCount;
+        const laneTop =
+          props.displayMode === 'stacked' && matchIdx >= 0
+            ? plotTop + matchIdx * (laneHeight + laneGap)
+            : plotTop;
+        const laneH =
+          props.displayMode === 'stacked' && matchIdx >= 0 ? laneHeight : plotHeight;
+
+        const { minY, maxY } = computeSeriesYRange(trace);
+        const ySpan = Math.max(1e-18, maxY - minY);
+        const toCanvasY = (val: number): number =>
+          laneTop + laneH - ((val - minY) / ySpan) * (laneH - 12) - 6;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(plotLeft, laneTop, plotWidth, laneH);
+        ctx.clip();
+
+        ctx.strokeStyle = ovColor;
+        ctx.lineWidth = 1.9;
+        ctx.setLineDash([6, 3]);
+        ctx.beginPath();
+        ctx.moveTo(plotLeft + trace.vertices[0].px, toCanvasY(trace.vertices[0].value));
+        for (let i = 1; i < trace.vertices.length; i += 1) {
+          const curr = trace.vertices[i];
+          ctx.lineTo(plotLeft + curr.px, toCanvasY(curr.value));
+        }
+        ctx.stroke();
+
+        ctx.setLineDash([]);
+        ctx.fillStyle = ovColor;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(`L2:${ovSig.descriptor.id}`, plotLeft + 8, laneTop + 6 + ovIdx * 13);
+        ctx.restore();
+      });
+    }
+
+    // Draw committed selectedWindow or active box-selection rectangle
+    const drawWindowRect = (
+      xStartPx: number,
+      xEndPx: number,
+      fillStyle: string,
+      strokeStyle: string,
+      labelText?: string,
+    ): void => {
+      const left = plotLeft + Math.max(0, Math.min(plotWidth, Math.min(xStartPx, xEndPx)));
+      const right = plotLeft + Math.max(0, Math.min(plotWidth, Math.max(xStartPx, xEndPx)));
+      const rectW = Math.max(1, right - left);
+      ctx.save();
+      ctx.fillStyle = fillStyle;
+      ctx.fillRect(left, plotTop, rectW, plotHeight);
+      ctx.strokeStyle = strokeStyle;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 3]);
+      ctx.strokeRect(left + 0.5, plotTop + 0.5, rectW, plotHeight - 1);
+      if (labelText) {
+        ctx.setLineDash([]);
+        ctx.fillStyle = strokeStyle;
+        ctx.font = 'bold 10px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'top';
+        ctx.fillText(labelText, left + 4, plotTop + 4);
+      }
+      ctx.restore();
+    };
+
+    if (
+      props.selectedWindow &&
+      Number.isFinite(props.selectedWindow.startTime) &&
+      Number.isFinite(props.selectedWindow.endTime) &&
+      props.selectedWindow.endTime > props.selectedWindow.startTime
+    ) {
+      const sx1 = timeToPixel(
+        props.selectedWindow.startTime,
+        props.viewStart,
+        props.viewEnd,
+        plotWidth,
+      );
+      const sx2 = timeToPixel(
+        props.selectedWindow.endTime,
+        props.viewStart,
+        props.viewEnd,
+        plotWidth,
+      );
+      if (sx2 >= 0 && sx1 <= plotWidth) {
+        drawWindowRect(
+          sx1,
+          sx2,
+          'rgba(250, 204, 21, 0.14)',
+          '#facc15',
+          `L2 Win Δ=${formatSIValue(props.selectedWindow.endTime - props.selectedWindow.startTime, 's')}`,
+        );
+      }
+    }
+
+    if (dragStateRef.current.mode === 'window') {
+      const { startPx, currentPx } = dragStateRef.current;
+      const preview = computeTimeWindowFromDrag(
+        startPx,
+        currentPx,
+        plotWidth,
+        props.viewStart,
+        props.viewEnd,
+        1,
+      );
+      drawWindowRect(
+        startPx,
+        currentPx,
+        'rgba(56, 189, 248, 0.18)',
+        '#38bdf8',
+        preview ? `Δ=${formatSIValue(preview.endTime - preview.startTime, 's')}` : undefined,
+      );
+    }
+
     // Draw dual cursors C1 & C2
     const drawCursor = (time: number | null, label: string, color: string): void => {
       if (time === null || !Number.isFinite(time)) return;
@@ -717,12 +910,16 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     fixtureId,
     signals,
     envelopeSignals,
+    overlaySeries,
+    overlayLabel,
     events,
     viewStart,
     viewEnd,
     cursor1,
     cursor2,
     displayMode,
+    selectionMode,
+    selectedWindow,
     selectedEventSequence,
   ]);
 
@@ -793,6 +990,18 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       return;
     }
 
+    if (selectionMode === 'window' || e.altKey) {
+      const clampedPx = Math.max(0, Math.min(plotWidth, px));
+      dragStateRef.current = {
+        mode: 'window',
+        startPx: clampedPx,
+        currentPx: clampedPx,
+      };
+      canvas.setPointerCapture(e.pointerId);
+      scheduleDraw();
+      return;
+    }
+
     if (e.shiftKey || e.button === 2) {
       const rawT = pixelToTime(Math.max(0, Math.min(plotWidth, px)), viewStart, viewEnd, plotWidth);
       const snapTolS = (SNAP_RADIUS_PX / plotWidth) * (viewEnd - viewStart);
@@ -817,6 +1026,13 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const { plotLeft, plotWidth } = getPlotMetrics();
+
+    if (drag.mode === 'window') {
+      const rect = canvas.getBoundingClientRect();
+      drag.currentPx = Math.max(0, Math.min(plotWidth, e.clientX - rect.left - plotLeft));
+      scheduleDraw();
+      return;
+    }
 
     if (drag.mode === 'cursor') {
       const rect = canvas.getBoundingClientRect();
@@ -850,6 +1066,20 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       canvas.releasePointerCapture(e.pointerId);
     }
 
+    if (drag.mode === 'window') {
+      const rect = canvas?.getBoundingClientRect();
+      const { plotLeft, plotWidth } = getPlotMetrics();
+      const endPx = rect
+        ? Math.max(0, Math.min(plotWidth, e.clientX - rect.left - plotLeft))
+        : drag.currentPx;
+      const win = computeTimeWindowFromDrag(drag.startPx, endPx, plotWidth, viewStart, viewEnd);
+      scheduleDraw();
+      if (win && onWindowSelect) {
+        onWindowSelect(win);
+      }
+      return;
+    }
+
     if (drag.mode === 'pan' && !drag.moved && canvas) {
       const rect = canvas.getBoundingClientRect();
       const { plotLeft, plotWidth } = getPlotMetrics();
@@ -861,6 +1091,9 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       onCursorChange(activeCursor, snap.time, snap.isDiscontinuity);
     }
   };
+
+  const hasOpenLoopOverlay = Boolean(overlaySeries && overlaySeries.some((s) => s.visible !== false));
+  const resolvedOverlayLabel = overlayLabel?.trim() ? overlayLabel : OPEN_LOOP_REPLAY_LABEL;
 
   return (
     <div
@@ -874,6 +1107,27 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
         userSelect: 'none',
       }}
     >
+      {hasOpenLoopOverlay && (
+        <div
+          data-testid="scope-open-loop-banner"
+          style={{
+            position: 'absolute',
+            top: 34,
+            right: 24,
+            zIndex: 5,
+            padding: '3px 9px',
+            borderRadius: 4,
+            background: 'rgba(124, 45, 18, 0.92)',
+            border: '1px solid #f97316',
+            color: '#ffedd5',
+            fontSize: 11,
+            fontWeight: 700,
+            pointerEvents: 'none',
+          }}
+        >
+          {resolvedOverlayLabel}
+        </div>
+      )}
       <canvas
         ref={canvasRef}
         onWheel={handleWheel}
@@ -886,7 +1140,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
           display: 'block',
           width: '100%',
           height: '100%',
-          cursor: 'crosshair',
+          cursor: selectionMode === 'window' ? 'col-resize' : 'crosshair',
         }}
       />
     </div>

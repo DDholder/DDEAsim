@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  OPEN_LOOP_REPLAY_LABEL,
   OscilloscopeCanvas,
   computeWindowMetrics,
   formatSIValue,
@@ -11,7 +12,9 @@ import {
   type EnvelopeProbeResult,
   type SampleProbeResult,
   type ScopeRenderStats,
+  type ScopeSelectionMode,
   type SignalDisplayMode,
+  type TimeWindowRange,
   type WaveformDataset,
   type WindowMetrics,
 } from '@ddea/scope';
@@ -30,6 +33,7 @@ import {
   WorkbenchBridge,
   isWebViewHostAvailable,
   toCBlockHeaderSpec,
+  type BatchCaseResult,
   type CBlockHeaderSpec,
   type DiagnosticItem,
   type HostExportCompletedPayload,
@@ -39,6 +43,8 @@ import {
   type RunLoadedMetadata,
   type ScopeEnvelopeBufferMeta,
   type ShmStatusPayload,
+  type SweepCurveInput,
+  type SweepOverlayResult,
 } from './bridge.js';
 import type { BuiltinFixtureId } from './fixtures.js';
 import {
@@ -55,6 +61,7 @@ import {
   applyProjectTreeValidated,
   applyTrustStatus,
   canApplyBuckTuning,
+  convertTuningResultToSweepCurve,
   createDemoCircuitDocument,
   createDemoControlDocument,
   createInitialWorkbenchState,
@@ -62,12 +69,14 @@ import {
   getJobRunReadiness,
   isJobActive,
   isWorkbenchDirty,
+  normalizeBatchSummary,
   prepareJobRun,
   redoWorkbench,
   renameProbeInWorkbench,
   resolveDockLayout,
   toggleProbeSelection,
   undoWorkbench,
+  upsertSweepCurve,
   type SurfaceMode,
   type WorkbenchState,
 } from './workbenchState.js';
@@ -78,6 +87,9 @@ import { InspectorPanel } from './components/InspectorPanel.js';
 import { CBlockWizardModal } from './components/CBlockWizardModal.js';
 import { ExternalDiffModal } from './components/ExternalDiffModal.js';
 import { TuningBodePanel } from './components/TuningBodePanel.js';
+import { ModelL2Panel } from './components/ModelL2Panel.js';
+import { SweepOverlayPanel } from './components/SweepOverlayPanel.js';
+import { BatchPanel } from './components/BatchPanel.js';
 
 function getInitialMode(): AppMode {
   if (typeof window === 'undefined') return 'circuit';
@@ -232,12 +244,15 @@ export const App: React.FC = () => {
   // A3 Workbench State
   const [wb, setWb] = useState<WorkbenchState>(() => createInitialWorkbenchState('scope'));
   const [breakpointInput, setBreakpointInput] = useState<string>('');
+  const [scopeSelectionMode, setScopeSelectionMode] = useState<ScopeSelectionMode>('pan');
+  const [l2OverlayActive, setL2OverlayActive] = useState<boolean>(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bridgeRef = useRef<WorkbenchBridge | null>(null);
   const plotWidthRef = useRef<number>(960);
   const lastEnvelopeReqRef = useRef<string>('');
   const lastA3RenderedKeyRef = useRef<string>('');
+  const lastL2RequestKindRef = useRef<'shortWindow' | 'dpt'>('shortWindow');
 
   const doc = wb.history.present;
   const dockLayout = useMemo(() => resolveDockLayout(doc), [doc]);
@@ -469,6 +484,127 @@ export const App: React.FC = () => {
       onPeerUnavailable: (payload) => {
         setWb((prev) => applyPeerUnavailable(prev, payload));
         setStatusMessage(`Peer editor unavailable (${payload.targetPath}): ${payload.reason}`);
+      },
+      // A4 handlers
+      onModelDiffResult: (payload) => {
+        setWb((prev) => ({ ...prev, modelDiffReport: payload }));
+        setStatusMessage(
+          payload.ok
+            ? `Model L1/L2 diff OK (${payload.items.length} device(s))`
+            : `Model L1/L2 diff found ${payload.diagnostics.length} issue(s)`,
+        );
+      },
+      onL2ShortWindowPreview: (payload) => {
+        setWb((prev) => ({ ...prev, shortWindowPreview: payload }));
+        const vbusStr =
+          typeof payload.initialBusVoltageV === 'number' &&
+          Number.isFinite(payload.initialBusVoltageV)
+            ? `${payload.initialBusVoltageV.toFixed(1)}V`
+            : '—';
+        setStatusMessage(
+          `Short-window preview: ${(payload.gateTransitions ?? []).length} gate edge(s), Vbus=${vbusStr}`,
+        );
+      },
+      onL2Result: (payload) => {
+        const runId = typeof payload.runId === 'string' ? payload.runId : 'l2_result';
+        const isDpt =
+          lastL2RequestKindRef.current === 'dpt' ||
+          runId.toLowerCase().includes('dpt');
+        const vdsPk = payload.metrics?.vdsPeakV;
+        const vdsStr =
+          typeof vdsPk === 'number' && Number.isFinite(vdsPk)
+            ? `${vdsPk.toFixed(1)}V`
+            : '—';
+        const firstDiag = payload.diagnostics?.[0]?.message;
+        if (isDpt) {
+          setWb((prev) => ({ ...prev, doublePulseResult: payload }));
+          setStatusMessage(
+            firstDiag
+              ? `Double-Pulse Test (${runId}): ${firstDiag}`
+              : `Loaded Double-Pulse Test (${runId}): VdsPk=${vdsStr}`,
+          );
+        } else {
+          setWb((prev) => ({ ...prev, l2ShortWindowResult: payload }));
+          setL2OverlayActive(Boolean(payload.dataset?.signals?.length));
+          setStatusMessage(
+            firstDiag
+              ? `${payload.openLoopLabel || OPEN_LOOP_REPLAY_LABEL} (${runId}): ${firstDiag}`
+              : `${payload.openLoopLabel || OPEN_LOOP_REPLAY_LABEL} · VdsPk=${vdsStr}`,
+          );
+        }
+      },
+      onSweepCurveImported: (payload) => {
+        setWb((prev) => {
+          const nextCurves = payload.curve
+            ? upsertSweepCurve(prev.sweepCurves, payload.curve)
+            : prev.sweepCurves;
+          if (payload.curve && hostAvailable) {
+            bridge.analyzeSweepOverlay({ curves: nextCurves });
+          }
+          return {
+            ...prev,
+            sweepCurves: nextCurves,
+            sweepImportDiagnostics: payload.diagnostics ?? [],
+          };
+        });
+        if (payload.curve) {
+          setStatusMessage(
+            `Imported sweep curve "${payload.curve.label}" (${payload.curve.sourceKind})`,
+          );
+        }
+      },
+      onSweepOverlayResult: (payload) => {
+        setWb((prev) => ({ ...prev, sweepOverlayResult: payload }));
+        setStatusMessage(`Sweep overlay analyzed (${payload.curves.length} curve(s))`);
+      },
+      onBatchUpdated: (payload) => {
+        const normalized = normalizeBatchSummary(payload);
+        setWb((prev) => ({ ...prev, batchSummary: normalized }));
+        setStatusMessage(
+          `Batch ${normalized.batchId ?? ''}: ${normalized.completedCount}/${normalized.totalCases} completed`,
+        );
+      },
+      onReportExported: (payload) => {
+        setWb((prev) => ({
+          ...prev,
+          reportExportStatus: {
+            ok: true,
+            format: payload.format,
+            outputPath: payload.outputPath,
+            message: payload.message ?? `Exported comparison report (${payload.format})`,
+          },
+        }));
+        setStatusMessage(payload.message ?? `Exported ${payload.format} report`);
+      },
+      onReportError: (err) => {
+        setWb((prev) => ({
+          ...prev,
+          reportExportStatus: { ok: false, message: err.message },
+        }));
+        setStatusMessage(`Report export failed: ${err.message}`);
+      },
+      onCBlockBuildResult: (payload) => {
+        const denied = payload.diagnostics.some((d) => d.code === 'trust.denied');
+        setWb((prev) => ({
+          ...prev,
+          cblockBuildResult: payload,
+          ...(denied
+            ? {
+                trust: {
+                  trustGranted: false,
+                  pinnedDigest: null,
+                  readOnlyReason:
+                    payload.diagnostics.find((d) => d.code === 'trust.denied')?.message ??
+                    'Native trust required for C-Block build.',
+                },
+              }
+            : {}),
+        }));
+        setStatusMessage(
+          payload.ok
+            ? `C-Block ${payload.profile} build succeeded (${payload.toolchain})`
+            : `C-Block build failed (${payload.diagnostics[0]?.code ?? 'error'})`,
+        );
       },
     });
     bridgeRef.current = bridge;
@@ -820,6 +956,134 @@ export const App: React.FC = () => {
     }
   };
 
+  // ---------- A4 Handlers ----------
+
+  const handlePreviewModelDiff = () => {
+    if (hostAvailable) {
+      bridgeRef.current?.previewModelDiff({ path: wb.sourcePath, document: doc });
+    } else {
+      setStatusMessage('Model L1/L2 diff preview requested (host required for SPICE files)');
+    }
+    setWb((prev) =>
+      prev.surfaceMode !== 'scope'
+        ? applyDockLayoutChange(prev, { centerTab: 'l2' })
+        : prev,
+    );
+  };
+
+  const handleWindowSelect = (range: TimeWindowRange) => {
+    setScopeSelectionMode('pan');
+    setWb((prev) => ({ ...prev, shortWindowSelection: range }));
+    setStatusMessage(
+      `Box-selected L2 short window [${formatSIValue(range.startTime, 's')}, ${formatSIValue(range.endTime, 's')}]`,
+    );
+    if (hostAvailable) {
+      bridgeRef.current?.previewShortWindow({
+        startTime: range.startTime,
+        endTime: range.endTime,
+        gateSignalId: dataset?.signals[0]?.descriptor.id,
+      });
+    }
+  };
+
+  const handleAnalyzeSweepOverlay = (
+    curvesToAnalyze: readonly SweepCurveInput[],
+    displayFreqUnit: 'Hz' | 'rad/s' = 'Hz',
+  ) => {
+    if (hostAvailable) {
+      bridgeRef.current?.analyzeSweepOverlay({
+        curves: [...curvesToAnalyze],
+        displayFreqUnit,
+      });
+    } else {
+      const fallbackResult: SweepOverlayResult = {
+        ok: true,
+        displayFreqUnit,
+        diagnostics: [],
+        curves: curvesToAnalyze.map((c) => ({
+          curveId: c.curveId,
+          label: c.label,
+          sourceKind: c.sourceKind,
+          loopSign: c.loopSign ?? 1,
+          operatingCondition: c.operatingCondition,
+          missingBands: [],
+          crossovers: [],
+          points: c.points.map((pt) => {
+            const omegaRadS =
+              c.frequencyUnit === 'Hz' ? pt.freq * 2 * Math.PI : pt.freq;
+            const freqHz = omegaRadS / (2 * Math.PI);
+            const phaseDeg =
+              (c.phaseUnit === 'rad' ? (pt.phase * 180) / Math.PI : pt.phase) +
+              (c.loopSign === -1 ? 180 : 0);
+            const valid =
+              pt.valid !== false &&
+              pt.settled !== false &&
+              !pt.clipped &&
+              !pt.unlocked &&
+              !pt.modeChanged;
+            return {
+              omegaRadS,
+              freqHz,
+              magDb: pt.magDb,
+              phaseDeg,
+              valid,
+              ...(pt.invalidReason ? { invalidReason: pt.invalidReason } : {}),
+            };
+          }),
+        })),
+      };
+      setWb((prev) => ({ ...prev, sweepOverlayResult: fallbackResult }));
+      setStatusMessage(`Analyzed ${fallbackResult.curves.length} sweep curve(s) (browser preview)`);
+    }
+  };
+
+  const handleImportL0FromTuning = (kind: 'continuous' | 'discrete') => {
+    if (!wb.tuningResult) return;
+    const curve = convertTuningResultToSweepCurve(wb.tuningResult, kind);
+    if (!curve) return;
+    const nextCurves = upsertSweepCurve(wb.sweepCurves, curve);
+    setWb((prev) => ({ ...prev, sweepCurves: nextCurves }));
+    handleAnalyzeSweepOverlay(nextCurves);
+  };
+
+  const handleDrillDownBatchCase = (caseResult: BatchCaseResult) => {
+    if (caseResult.runDir) {
+      if (hostAvailable) {
+        bridgeRef.current?.loadRunPath(caseResult.runDir);
+      }
+      setWb((prev) => applyDockLayoutChange(prev, { centerTab: 'scope', bottomOpen: true }));
+      setStatusMessage(`Drilled down into batch case ${caseResult.caseId} (${caseResult.runDir})`);
+      return;
+    }
+    if (caseResult.l2Result) {
+      setWb((prev) => ({
+        ...applyDockLayoutChange(prev, { centerTab: 'l2' }),
+        l2ShortWindowResult: caseResult.l2Result!,
+      }));
+      setL2OverlayActive(true);
+      setStatusMessage(`Drilled down into L2 batch case ${caseResult.caseId}`);
+      return;
+    }
+    const caseDiags: DiagnosticItem[] =
+      caseResult.diagnostics.length > 0
+        ? caseResult.diagnostics
+        : [
+            {
+              severity: caseResult.status === 'failed' ? 'error' : 'warning',
+              code: `batch.${caseResult.status}`,
+              pointer: caseResult.caseId,
+              message:
+                caseResult.notExecutedReason ??
+                `Batch case ${caseResult.caseId} ended with status "${caseResult.status}".`,
+            },
+          ];
+    setWb((prev) => ({
+      ...applyDockLayoutChange(prev, { rightTab: 'diagnostics', rightOpen: true }),
+      projectDiagnostics: caseDiags,
+    }));
+    setStatusMessage(`Opened diagnostics for batch case ${caseResult.caseId}`);
+  };
+
   const deltaT = cursor1 !== null && cursor2 !== null ? cursor2 - cursor1 : null;
   const allProbeItems = useMemo(() => flattenProbeTreeItems(wb.probeTree), [wb.probeTree]);
   const cblockWizardComponent = useMemo(
@@ -924,6 +1188,14 @@ export const App: React.FC = () => {
               fixtureId={dataset.fixtureId}
               signals={dataset.signals}
               envelopeSignals={envelopeDataset?.signals}
+              overlaySeries={
+                l2OverlayActive && wb.l2ShortWindowResult
+                  ? wb.l2ShortWindowResult.dataset.signals
+                  : undefined
+              }
+              overlayLabel={
+                wb.l2ShortWindowResult?.openLoopLabel || OPEN_LOOP_REPLAY_LABEL
+              }
               events={dataset.events}
               viewStart={viewStart}
               viewEnd={viewEnd}
@@ -932,6 +1204,8 @@ export const App: React.FC = () => {
               cursor2={cursor2}
               activeCursor={activeCursor}
               displayMode={displayMode}
+              selectionMode={scopeSelectionMode}
+              selectedWindow={wb.shortWindowSelection}
               selectedEventSequence={selectedEvent?.key.sequence ?? null}
               onViewChange={(s, e) => {
                 setViewStart(s);
@@ -941,6 +1215,7 @@ export const App: React.FC = () => {
                 if (idx === 1) setCursor1(t);
                 else setCursor2(t);
               }}
+              onWindowSelect={handleWindowSelect}
               onSelectEvent={(ev) => setSelectedEvent(ev)}
               onResetView={handleResetView}
               onPlotWidthChange={handlePlotWidthChange}
@@ -1338,6 +1613,27 @@ export const App: React.FC = () => {
           >
             View: {displayMode === 'stacked' ? 'Stacked' : 'Overlay'}
           </button>
+          <button
+            type="button"
+            className={`btn ${scopeSelectionMode === 'window' ? 'btn-primary' : ''}`}
+            onClick={() =>
+              setScopeSelectionMode((m) => (m === 'window' ? 'pan' : 'window'))
+            }
+            data-testid="scope-box-select-btn"
+            title="Toggle box-select mode to select an L1 gate short window for L2 open-loop replay"
+          >
+            {scopeSelectionMode === 'window' ? 'Box-Select: ON' : 'Box-Select L2 Window'}
+          </button>
+          {l2OverlayActive && wb.l2ShortWindowResult && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => setL2OverlayActive(false)}
+              data-testid="scope-clear-l2-overlay-btn"
+            >
+              Hide L2 Overlay
+            </button>
+          )}
           <button type="button" className="btn" onClick={handleResetView}>
             Reset Zoom
           </button>
@@ -1683,6 +1979,132 @@ export const App: React.FC = () => {
               }
             />
           }
+          centerL2Content={
+            <ModelL2Panel
+              document={doc}
+              modelDiff={wb.modelDiffReport}
+              doublePulseResult={wb.doublePulseResult}
+              selectedWindow={wb.shortWindowSelection}
+              shortWindowPreview={wb.shortWindowPreview}
+              l2Result={wb.l2ShortWindowResult}
+              availableGateSignals={(dataset?.signals ?? []).map((s) => s.descriptor.id)}
+              onPreviewDiff={handlePreviewModelDiff}
+              onLoadDoublePulse={(compId) => {
+                lastL2RequestKindRef.current = 'dpt';
+                bridgeRef.current?.loadDoublePulse({
+                  path: wb.sourcePath,
+                  componentId: compId,
+                  document: doc,
+                });
+              }}
+              onPreviewShortWindow={(params) => {
+                setWb((prev) => ({
+                  ...prev,
+                  shortWindowSelection: { startTime: params.startTime, endTime: params.endTime },
+                }));
+                bridgeRef.current?.previewShortWindow(params);
+              }}
+              onRunShortWindow={(params) => {
+                lastL2RequestKindRef.current = 'shortWindow';
+                setWb((prev) => ({
+                  ...prev,
+                  shortWindowSelection: { startTime: params.startTime, endTime: params.endTime },
+                }));
+                bridgeRef.current?.runShortWindow(params);
+              }}
+              onSelectComponent={(compId) =>
+                setWb((prev) => ({
+                  ...applyDockLayoutChange(prev, { centerTab: 'schematic', rightTab: 'inspector' }),
+                  selectedIds: [compId],
+                }))
+              }
+              onEnableScopeBoxSelect={() => {
+                setScopeSelectionMode('window');
+                setWb((prev) => applyDockLayoutChange(prev, { centerTab: 'scope' }));
+              }}
+              onShowL2InScope={(res) => {
+                setWb((prev) => ({
+                  ...applyDockLayoutChange(prev, { centerTab: 'scope' }),
+                  l2ShortWindowResult: res,
+                }));
+                setL2OverlayActive(true);
+              }}
+            />
+          }
+          centerSweepContent={
+            <SweepOverlayPanel
+              curves={wb.sweepCurves}
+              overlayResult={wb.sweepOverlayResult}
+              importDiagnostics={wb.sweepImportDiagnostics}
+              tuningResult={wb.tuningResult}
+              reportExportStatus={wb.reportExportStatus}
+              onImportCurve={(params) => {
+                if (hostAvailable) {
+                  bridgeRef.current?.importSweepCurve(params);
+                } else if (params.contentText) {
+                  try {
+                    const parsed = JSON.parse(params.contentText) as SweepCurveInput;
+                    const nextCurves = upsertSweepCurve(wb.sweepCurves, parsed);
+                    setWb((prev) => ({
+                      ...prev,
+                      sweepCurves: nextCurves,
+                      sweepImportDiagnostics: [],
+                    }));
+                    handleAnalyzeSweepOverlay(nextCurves);
+                  } catch (err) {
+                    setWb((prev) => ({
+                      ...prev,
+                      sweepImportDiagnostics: [
+                        {
+                          severity: 'error',
+                          code: 'sweep.parse_error',
+                          message: err instanceof Error ? err.message : String(err),
+                        },
+                      ],
+                    }));
+                  }
+                }
+              }}
+              onImportL0FromTuning={handleImportL0FromTuning}
+              onRemoveCurve={(curveId) => {
+                const nextCurves = wb.sweepCurves.filter((c) => c.curveId !== curveId);
+                setWb((prev) => ({ ...prev, sweepCurves: nextCurves }));
+                if (nextCurves.length > 0) {
+                  handleAnalyzeSweepOverlay(nextCurves);
+                } else {
+                  setWb((prev) => ({ ...prev, sweepOverlayResult: null }));
+                }
+              }}
+              onAnalyzeOverlay={(freqUnit) => handleAnalyzeSweepOverlay(wb.sweepCurves, freqUnit)}
+              onExportReport={(format) => {
+                bridgeRef.current?.exportComparisonReport({
+                  format,
+                  title: `${doc.projectId} Sweep & Batch Comparison`,
+                  sweepOverlay: wb.sweepOverlayResult,
+                  batchSummary: wb.batchSummary,
+                });
+              }}
+            />
+          }
+          centerBatchContent={
+            <BatchPanel
+              batchSummary={wb.batchSummary}
+              runMeta={runMeta}
+              reportExportStatus={wb.reportExportStatus}
+              onLoadBatch={(path) => bridgeRef.current?.loadBatch(path)}
+              onRunBatch={(spec) => bridgeRef.current?.runBatch(spec)}
+              onCancelBatch={(batchId) => bridgeRef.current?.cancelBatch(batchId)}
+              onDrillDownCase={handleDrillDownBatchCase}
+              onExportReport={(format) => {
+                bridgeRef.current?.exportComparisonReport({
+                  format,
+                  title: `${doc.projectId} Batch & Sweep Comparison`,
+                  sweepOverlay: wb.sweepOverlayResult,
+                  batchSummary: wb.batchSummary,
+                });
+              }}
+            />
+          }
           rightInspectorContent={
             <InspectorPanel
               document={doc}
@@ -1701,6 +2123,7 @@ export const App: React.FC = () => {
                 }))
               }
               onOpenPeerEditor={handleOpenPeerInstance}
+              onPreviewModelDiff={handlePreviewModelDiff}
             />
           }
           rightDiagnosticsContent={
@@ -1740,6 +2163,10 @@ export const App: React.FC = () => {
         generatedHeader={wb.cblockGeneratedHeader}
         pendingDiff={wb.cblockPendingDiff}
         diagnostics={wb.cblockDiagnostics}
+        trustGranted={wb.trust.trustGranted}
+        buildResult={wb.cblockBuildResult}
+        activeJobRunId={wb.job.runId}
+        activeJobStatus={wb.job.status}
         onGenerateHeader={(spec) => {
           if (hostAvailable) {
             bridgeRef.current?.generateCBlockHeader(spec);
@@ -1785,6 +2212,32 @@ export const App: React.FC = () => {
             ),
           );
           setStatusMessage(`Updated C-Block "${cblockWizardComponent.id}" ports`);
+        }}
+        onGrantTrust={() => bridgeRef.current?.grantTrust('native')}
+        onCompileCBlock={(config) => {
+          if (!cblockWizardComponent) return;
+          bridgeRef.current?.compileCBlock({
+            sourcePath: wb.sourcePath,
+            document: doc,
+            componentId: cblockWizardComponent.id,
+            config,
+          });
+        }}
+        onDebugRunCBlock={({ config, breakpoints, pauseForDebugger }) => {
+          if (!cblockWizardComponent) return;
+          bridgeRef.current?.debugRunCBlock({
+            sourcePath: wb.sourcePath,
+            document: doc,
+            componentId: cblockWizardComponent.id,
+            config,
+            breakpoints,
+            pauseForDebugger,
+          });
+        }}
+        onForceStop={() => {
+          if (wb.job.runId) {
+            bridgeRef.current?.cancelJob(wb.job.runId, true);
+          }
         }}
         onClose={() =>
           setWb((prev) => ({

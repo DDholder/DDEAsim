@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import type { CBlockSpec, ComponentDecl, PortDtype } from '@ddea/canvas';
 import {
   toCBlockHeaderSpec,
+  type CBlockBuildConfig,
+  type CBlockBuildResult,
   type CBlockField,
   type CBlockHeaderDiff,
   type CBlockHeaderSpec,
@@ -14,9 +16,21 @@ export interface CBlockWizardModalProps {
   generatedHeader: string;
   pendingDiff: CBlockHeaderDiff | null;
   diagnostics: DiagnosticItem[];
+  trustGranted?: boolean;
+  buildResult?: CBlockBuildResult | null;
+  activeJobRunId?: string | null;
+  activeJobStatus?: string;
   onGenerateHeader: (spec: CBlockHeaderSpec) => void;
   onImportHeader: (portTable: CBlockHeaderSpec, headerText?: string) => void;
   onConfirmApply: (spec: CBlockSpec) => void;
+  onGrantTrust?: () => void;
+  onCompileCBlock?: (config: CBlockBuildConfig) => void;
+  onDebugRunCBlock?: (params: {
+    config: CBlockBuildConfig;
+    breakpoints?: number[];
+    pauseForDebugger?: boolean;
+  }) => void;
+  onForceStop?: () => void;
   onClose: () => void;
 }
 
@@ -45,25 +59,92 @@ export function resolveImportHeaderText(headerInput: string): string | undefined
   return headerInput.trim() ? headerInput : undefined;
 }
 
+function splitCsvList(text: string): string[] {
+  return text
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0);
+}
+
+function initialBuildConfig(comp: ComponentDecl | null): CBlockBuildConfig {
+  const rec = (comp ?? {}) as Record<string, unknown>;
+  const sources = comp?.cblock?.sources ?? (Array.isArray(rec.sources) ? (rec.sources as string[]) : []);
+  const includeDirs = Array.isArray(rec.includeDirs) ? (rec.includeDirs as string[]) : [];
+  const defines = Array.isArray(rec.defines) ? (rec.defines as string[]) : [];
+  const extraOptions = Array.isArray(rec.options)
+    ? (rec.options as string[])
+    : Array.isArray(rec.extraOptions)
+      ? (rec.extraOptions as string[])
+      : [];
+  return {
+    sources,
+    includeDirs,
+    defines,
+    extraOptions,
+    toolchain: 'auto',
+    profile: 'debug',
+  };
+}
+
 export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
   open,
   component,
   generatedHeader,
   pendingDiff,
   diagnostics,
+  trustGranted = false,
+  buildResult = null,
+  activeJobRunId = null,
+  activeJobStatus = 'idle',
   onGenerateHeader,
   onImportHeader,
   onConfirmApply,
+  onGrantTrust,
+  onCompileCBlock,
+  onDebugRunCBlock,
+  onForceStop,
   onClose,
 }) => {
   const [spec, setSpec] = useState<CBlockHeaderSpec>(() => initialSpecFromComponent(component));
   const [headerInput, setHeaderInput] = useState<string>(generatedHeader);
+  const [sourcesText, setSourcesText] = useState<string>('');
+  const [includeDirsText, setIncludeDirsText] = useState<string>('');
+  const [definesText, setDefinesText] = useState<string>('');
+  const [extraOptionsText, setExtraOptionsText] = useState<string>('');
+  const [profile, setProfile] = useState<'debug' | 'release'>('debug');
+  const [toolchain, setToolchain] = useState<'auto' | 'clang' | 'msvc'>('auto');
+  const [breakpointsText, setBreakpointsText] = useState<string>('');
+  const [pauseForDebugger, setPauseForDebugger] = useState<boolean>(false);
 
   useEffect(() => {
     if (open) {
       setSpec(initialSpecFromComponent(component));
+      const cfg = initialBuildConfig(component);
+      setSourcesText(cfg.sources.join(', '));
+      setIncludeDirsText(cfg.includeDirs.join(', '));
+      setDefinesText(cfg.defines.join(', '));
+      setExtraOptionsText(cfg.extraOptions.join(', '));
+      setProfile(cfg.profile);
+      setToolchain(cfg.toolchain);
     }
   }, [open, component?.id]);
+
+  const buildConfig: CBlockBuildConfig = {
+    sources: splitCsvList(sourcesText),
+    includeDirs: splitCsvList(includeDirsText),
+    defines: splitCsvList(definesText),
+    extraOptions: splitCsvList(extraOptionsText),
+    toolchain,
+    profile,
+  };
+
+  const parseBreakpoints = (): number[] | undefined => {
+    const arr = splitCsvList(breakpointsText)
+      .map((s) => Number(s))
+      .filter((n) => Number.isFinite(n) && n > 0)
+      .map((n) => Math.floor(n));
+    return arr.length > 0 ? arr : undefined;
+  };
 
   useEffect(() => {
     if (generatedHeader) {
@@ -321,6 +402,213 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                 )}
               </div>
             )}
+
+            {/* Stage A4 Controlled C-Block Build & Symbolic Debug */}
+            <div className="cblock-diff-box" data-testid="cblock-build-debug-box">
+              <div className="panel-title-row">
+                <span className="panel-title">Controlled Build &amp; Symbolic Debug</span>
+                <span
+                  className={`badge ${trustGranted ? 'badge-complete' : 'badge-incomplete'}`}
+                  data-testid="cblock-trust-badge"
+                >
+                  {trustGranted ? 'TRUSTED (NATIVE)' : 'trust.denied · READ-ONLY'}
+                </span>
+              </div>
+
+              {!trustGranted && (
+                <div className="trust-banner" data-testid="cblock-trust-guard">
+                  <span>
+                    Native C-Block compilation and symbolic debug execution are blocked until
+                    explicit Trust Grant.
+                  </span>
+                  {onGrantTrust && (
+                    <button
+                      type="button"
+                      className="btn btn-xs btn-primary"
+                      onClick={onGrantTrust}
+                      data-testid="cblock-grant-trust-btn"
+                    >
+                      Grant Native Trust
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="a4-form-grid">
+                <label className="tuning-ctl">
+                  <span>Build Profile</span>
+                  <select
+                    className="a3-input a3-input-sm"
+                    value={profile}
+                    onChange={(e) => setProfile(e.target.value as 'debug' | 'release')}
+                    data-testid="cblock-profile-select"
+                  >
+                    <option value="debug">debug (-O0 -g / symbols)</option>
+                    <option value="release">release (-O2)</option>
+                  </select>
+                </label>
+                <label className="tuning-ctl">
+                  <span>Toolchain</span>
+                  <select
+                    className="a3-input a3-input-sm"
+                    value={toolchain}
+                    onChange={(e) => setToolchain(e.target.value as 'auto' | 'clang' | 'msvc')}
+                    data-testid="cblock-toolchain-select"
+                  >
+                    <option value="auto">auto</option>
+                    <option value="clang">clang / lld</option>
+                    <option value="msvc">msvc</option>
+                  </select>
+                </label>
+                <label className="tuning-ctl">
+                  <span>Sources (comma-sep relative)</span>
+                  <input
+                    type="text"
+                    className="a3-input a3-input-sm"
+                    placeholder="src/ctrl.c"
+                    value={sourcesText}
+                    onChange={(e) => setSourcesText(e.target.value)}
+                    data-testid="cblock-sources-input"
+                  />
+                </label>
+                <label className="tuning-ctl">
+                  <span>Include Dirs</span>
+                  <input
+                    type="text"
+                    className="a3-input a3-input-sm"
+                    placeholder="include"
+                    value={includeDirsText}
+                    onChange={(e) => setIncludeDirsText(e.target.value)}
+                  />
+                </label>
+                <label className="tuning-ctl">
+                  <span>Defines</span>
+                  <input
+                    type="text"
+                    className="a3-input a3-input-sm"
+                    placeholder="GAIN=2"
+                    value={definesText}
+                    onChange={(e) => setDefinesText(e.target.value)}
+                  />
+                </label>
+                <label className="tuning-ctl">
+                  <span>Allowlisted Options</span>
+                  <input
+                    type="text"
+                    className="a3-input a3-input-sm"
+                    placeholder="-std=c11, -Wall"
+                    value={extraOptionsText}
+                    onChange={(e) => setExtraOptionsText(e.target.value)}
+                  />
+                </label>
+                <label className="tuning-ctl">
+                  <span>Debug Breakpoints (ticks)</span>
+                  <input
+                    type="text"
+                    className="a3-input a3-input-sm"
+                    placeholder="e.g. 5, 25"
+                    value={breakpointsText}
+                    onChange={(e) => setBreakpointsText(e.target.value)}
+                    data-testid="cblock-breakpoints-input"
+                  />
+                </label>
+                <label
+                  className="tuning-ctl"
+                  style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'end' }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={pauseForDebugger}
+                    onChange={(e) => setPauseForDebugger(e.target.checked)}
+                    data-testid="cblock-pause-debugger-checkbox"
+                  />
+                  <span>Pause for LLDB/Debugger Attach</span>
+                </label>
+              </div>
+
+              <div className="toolbar-group">
+                {onCompileCBlock && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={() => onCompileCBlock(buildConfig)}
+                    data-testid="cblock-compile-btn"
+                  >
+                    Compile C-Block ({profile})
+                  </button>
+                )}
+                {onDebugRunCBlock && (
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() =>
+                      onDebugRunCBlock({
+                        config: buildConfig,
+                        breakpoints: parseBreakpoints(),
+                        pauseForDebugger,
+                      })
+                    }
+                    data-testid="cblock-debug-run-btn"
+                  >
+                    Symbolic Debug Run
+                  </button>
+                )}
+                {onForceStop &&
+                  activeJobRunId &&
+                  (activeJobStatus === 'accepted' ||
+                    activeJobStatus === 'running' ||
+                    activeJobStatus === 'paused') && (
+                    <button
+                      type="button"
+                      className="btn btn-danger"
+                      onClick={onForceStop}
+                      data-testid="cblock-force-stop-btn"
+                    >
+                      Force Stop ({activeJobRunId})
+                    </button>
+                  )}
+              </div>
+
+              {buildResult && (
+                <div className="a3-card" data-testid="cblock-build-result">
+                  <div className="inspector-kv">
+                    <span>Build Status</span>
+                    <span className={`badge ${buildResult.ok ? 'badge-complete' : 'badge-error'}`}>
+                      {buildResult.ok ? 'OK' : 'FAILED'} · {buildResult.profile} ·{' '}
+                      {buildResult.toolchain}
+                    </span>
+                  </div>
+                  <div className="inspector-kv">
+                    <span>Worker PID / Symbols</span>
+                    <code>
+                      pid={buildResult.workerPid ?? '—'} ·{' '}
+                      {buildResult.hasDebugSymbols ? 'DEBUG SYMBOLS' : 'NO SYMBOLS'}
+                    </code>
+                  </div>
+                  {buildResult.dllPath && (
+                    <div className="inspector-kv">
+                      <span>DLL</span>
+                      <code>{buildResult.dllPath}</code>
+                    </div>
+                  )}
+                  {buildResult.symbolPath && (
+                    <div className="inspector-kv">
+                      <span>Symbol Path (.pdb/.dll)</span>
+                      <code>{buildResult.symbolPath}</code>
+                    </div>
+                  )}
+                  {buildResult.diagnostics.length > 0 && (
+                    <ul className="diag-list">
+                      {buildResult.diagnostics.map((d, i) => (
+                        <li key={i}>
+                          <code>{d.code ?? 'cblock.build'}</code>: {d.message}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

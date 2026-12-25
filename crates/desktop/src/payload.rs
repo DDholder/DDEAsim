@@ -48,9 +48,103 @@ pub fn run(path: &Path, result: &RunDirectoryResult) -> Value {
         data["diagnosticsPath"] = json!(d);
     }
     if let Some(metrics) = &result.recorded_metrics {
-        data["metrics"] = json!(metrics);
+        let mut mval = json!(metrics);
+        enrich_run_metrics(&result.dataset, &mut mval);
+        data["metrics"] = mval;
+    } else if result.has_waveforms && !result.dataset.signals.is_empty() {
+        let mut mval = json!({});
+        enrich_run_metrics(&result.dataset, &mut mval);
+        if mval.as_object().is_some_and(|o| !o.is_empty()) {
+            data["metrics"] = mval;
+        }
     }
     data
+}
+
+fn enrich_run_metrics(ds: &WaveformDataset, metrics_val: &mut Value) {
+    let Some(obj) = metrics_val.as_object_mut() else {
+        return;
+    };
+    let Some(win) = default_statistical_window(ds) else {
+        return;
+    };
+
+    if obj.get("energy").is_none() && obj.get("energyBreakdown").is_none() {
+        let has_p = ds.find_signal("pin").is_some() && ds.find_signal("pout").is_some();
+        let has_vi = ds.find_signal("vin").is_some()
+            && ds.find_signal("iin").is_some()
+            && ds.find_signal("vout").is_some()
+            && ds.find_signal("iout").is_some();
+        if has_p || has_vi {
+            let mut cfg = EnergyConfig {
+                window: StatisticalWindow::new(win.start_time, win.end_time),
+                ..Default::default()
+            };
+            if has_p {
+                cfg.inputs.push(PowerChannelSpec {
+                    power_signal_id: "pin".into(),
+                    ..Default::default()
+                });
+                cfg.outputs.push(PowerChannelSpec {
+                    power_signal_id: "pout".into(),
+                    ..Default::default()
+                });
+                if ds.find_signal("ploss").is_some() {
+                    cfg.losses.push(PowerChannelSpec {
+                        power_signal_id: "ploss".into(),
+                        ..Default::default()
+                    });
+                }
+            } else {
+                cfg.inputs.push(PowerChannelSpec {
+                    voltage_signal_id: "vin".into(),
+                    current_signal_id: "iin".into(),
+                    ..Default::default()
+                });
+                cfg.outputs.push(PowerChannelSpec {
+                    voltage_signal_id: "vout".into(),
+                    current_signal_id: "iout".into(),
+                    ..Default::default()
+                });
+            }
+            if let Ok(eb) = compute_energy_breakdown(ds, &cfg) {
+                obj.insert("energyBreakdown".into(), json!(eb));
+            }
+        }
+    }
+
+    if obj.get("thd").is_none() {
+        let mut thd_map = serde_json::Map::new();
+        let f0 = 50.0;
+        for cand in ["i_ac", "iac", "i_in", "v_ac", "vac"] {
+            if let Some(sig) = ds.find_signal(cand)
+                && sig.samples.len() >= 16
+            {
+                let t_start = sig.samples.first().map_or(0.0, |s| s.time);
+                let t_end = sig.samples.last().map_or(0.0, |s| s.time);
+                let max_cycles = ((t_end - t_start) * f0).floor() as usize;
+                if max_cycles >= 1 {
+                    let cycle_count = 10usize.min(max_cycles);
+                    let steady_start_time = (t_end - (cycle_count as f64) / f0).max(t_start);
+                    let cfg = ThdConfig {
+                        fundamental_hz: f0,
+                        steady_start_time,
+                        cycle_count,
+                        min_harmonic: 2,
+                        max_harmonic: 40,
+                        resample_rate_hz: 0.0,
+                        antialias_strategy: "cell_average_boxcar".into(),
+                    };
+                    if let Ok(thd) = compute_thd(sig, &cfg) {
+                        thd_map.insert(sig.descriptor.id.clone(), json!(thd));
+                    }
+                }
+            }
+        }
+        if !thd_map.is_empty() {
+            obj.insert("thd".into(), Value::Object(thd_map));
+        }
+    }
 }
 
 pub fn shm(status: &ShmStatusSnapshot, diags: &[RunDiagnosticEntry]) -> Value {
@@ -181,6 +275,31 @@ pub fn diag_item(severity: &str, code: &str, message: &str, pointer: &str) -> Va
     v
 }
 
+#[allow(clippy::too_many_arguments)]
+pub fn cblock_build_result(
+    ok: bool,
+    profile: &str,
+    toolchain: &str,
+    cache_key: Option<&str>,
+    dll_path: Option<&Path>,
+    symbol_path: Option<&Path>,
+    has_debug_symbols: bool,
+    worker_pid: Option<u32>,
+    diagnostics: &[Value],
+) -> Value {
+    json!({
+        "ok": ok,
+        "profile": profile,
+        "toolchain": toolchain,
+        "cacheKey": cache_key,
+        "dllPath": dll_path.map(|p| p.to_string_lossy().into_owned()),
+        "symbolPath": symbol_path.map(|p| p.to_string_lossy().into_owned()),
+        "hasDebugSymbols": has_debug_symbols,
+        "workerPid": worker_pid,
+        "diagnostics": diagnostics,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,5 +351,27 @@ mod tests {
             &json!({"ok":true,"sharedBufferPosted":true,"sharedBufferReceived":false,"stage":"ok"}),
         );
         assert_eq!(fields, json!({"sharedBufferReceived":false}));
+    }
+
+    #[test]
+    fn run_payload_auto_populates_thd_and_energy_breakdown() {
+        let fixture_path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/app/fixtures/a4/v10_pfc_batch/pfc_10khz_harmonics_waveform.json");
+        let ds = load_waveform_fixture(&fixture_path).unwrap();
+        let mut res = RunDirectoryResult::default();
+        res.manifest.run_id = "pfc_test".into();
+        res.manifest.format = "ddea.run/1".into();
+        res.manifest.status = "completed".into();
+        res.has_waveforms = true;
+        res.is_complete = true;
+        res.dataset = ds;
+
+        let p = run(Path::new("pfc_run"), &res);
+        let thd_pct = p["metrics"]["thd"]["i_ac"]["thdPercent"].as_f64().unwrap();
+        assert!((thd_pct - 5.0).abs() < 0.05, "thdPercent={thd_pct}");
+        let eff = p["metrics"]["energyBreakdown"]["efficiency"]
+            .as_f64()
+            .unwrap();
+        assert!((eff - 0.98).abs() < 1e-6, "efficiency={eff}");
     }
 }

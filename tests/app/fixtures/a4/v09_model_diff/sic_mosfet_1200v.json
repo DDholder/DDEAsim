@@ -1,0 +1,24 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "device-model-l2",
+  "modelId": "sic_mosfet_1200v",
+  "version": "1.0.0",
+  "deviceType": "Switch",
+  "subcktName": "SIC_MOS_1200V",
+  "spiceFile": "sic_mosfet_1200v.lib",
+  "pins": ["D", "G", "S"],
+  "defaultDriveRef": "S",
+  "defaultRgOnOhm": 4.7,
+  "defaultRgOffOhm": 2.2,
+  "defaultVgsOnV": 18.0,
+  "defaultVgsOffV": -4.0,
+  "defaultTempC": 25.0,
+  "parasitics": {
+    "lDrainH": 5e-9,
+    "lSourceH": 3e-9,
+    "lGateH": 4e-9,
+    "cGsF": 1.5e-9,
+    "cGdF": 8e-11,
+    "cDsF": 2.5e-10
+  }
+}

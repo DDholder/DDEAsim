@@ -1,0 +1,21 @@
+# curveId=proto_vna_bench
+# label=Prototype VNA Measured (Inverted Loop Sign)
+# sourceKind=prototype_measured
+# frequencyUnit=Hz
+# phaseUnit=deg
+# loopSign=-1
+# vinV=24.0
+# voutV=12.0
+# ioutA=1.0
+# tempC=38.5
+# injectionPoint=R_inj_10ohm
+# returnPoint=VFB_node
+freq_hz,mag_db,phase_deg,retest_mag_db,retest_phase_deg,settled
+50,29.8,85.0,29.7,85.5,true
+150,20.1,76.0,20.2,75.4,true
+400,11.0,62.0,11.1,62.5,true
+1200,1.6,47.0,1.5,46.8,true
+2000,-2.8,34.0,-2.7,34.2,true
+4500,-11.5,8.0,-11.4,7.8,true
+8000,-19.2,-22.0,-19.1,-22.4,true
+15000,-28.5,-60.0,-28.4,-60.5,true

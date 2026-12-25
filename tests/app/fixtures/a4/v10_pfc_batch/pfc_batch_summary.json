@@ -1,0 +1,87 @@
+{
+  "schemaVersion": "1.0",
+  "batchId": "v10-pfc-recorded-summary",
+  "title": "V10 Totem-Pole PFC Recorded Batch Summary",
+  "cases": [
+    {
+      "caseId": "case_03_fault",
+      "status": "failed",
+      "parameters": {"vinV": 110.0, "mode": "cold_start"},
+      "seed": 103,
+      "elapsedMs": 1450,
+      "peakMemoryBytes": 67108864,
+      "outputBytes": 16384,
+      "diagnostics": [
+        {
+          "severity": "error",
+          "code": "solver.overcurrent",
+          "message": "Inductor current exceeded limit during cold start at t=0.0042s"
+        }
+      ]
+    },
+    {
+      "caseId": "case_04_follow_on",
+      "status": "not_executed",
+      "dependsOnCaseId": "case_03_fault",
+      "notExecutedReason": "Upstream steady-state snapshot case_03_fault failed",
+      "parameters": {"vinV": 110.0, "mode": "steady"},
+      "seed": 104,
+      "elapsedMs": 0,
+      "peakMemoryBytes": 0,
+      "outputBytes": 0,
+      "diagnostics": []
+    },
+    {
+      "caseId": "case_01_pfc_nominal",
+      "status": "completed",
+      "waveformPath": "pfc_10khz_harmonics_waveform.json",
+      "parameters": {"vinV": 220.0, "fswHz": 50000.0},
+      "seed": 101,
+      "elapsedMs": 1850,
+      "peakMemoryBytes": 75497472,
+      "outputBytes": 2097152,
+      "solverStats": {
+        "acceptedSteps": 10000,
+        "rejectedSteps": 12,
+        "rootEvents": 20000,
+        "luFactorizations": 10024
+      },
+      "metrics": {
+        "voutMean": 400.0,
+        "voutRms": 400.0025,
+        "thdPercent": 5.0,
+        "efficiency": 0.98,
+        "vdsPeakV": 428.0,
+        "inputEnergyJ": 450.0,
+        "outputEnergyJ": 441.0,
+        "explicitLossEnergyJ": 9.0,
+        "deltaStoredEnergyJ": 0.0,
+        "balanceResidualJ": 0.0
+      },
+      "diagnostics": []
+    },
+    {
+      "caseId": "case_02_pfc_lowline",
+      "status": "completed",
+      "parameters": {"vinV": 180.0, "fswHz": 50000.0},
+      "seed": 102,
+      "elapsedMs": 2100,
+      "peakMemoryBytes": 83886080,
+      "outputBytes": 2150000,
+      "solverStats": {
+        "acceptedSteps": 10250,
+        "rejectedSteps": 18,
+        "rootEvents": 20500,
+        "luFactorizations": 10280
+      },
+      "metrics": {
+        "voutMean": 399.8,
+        "voutRms": 399.82,
+        "thdPercent": 5.42,
+        "efficiency": 0.976,
+        "vdsPeakV": 435.0
+      },
+      "diagnostics": []
+    }
+  ]
+}

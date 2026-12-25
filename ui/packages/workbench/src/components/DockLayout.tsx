@@ -17,6 +17,9 @@ export interface DockLayoutProps {
   centerSchematicContent: React.ReactNode;
   centerScopeContent: React.ReactNode;
   centerTuningContent: React.ReactNode;
+  centerL2Content?: React.ReactNode;
+  centerSweepContent?: React.ReactNode;
+  centerBatchContent?: React.ReactNode;
   rightInspectorContent: React.ReactNode;
   rightDiagnosticsContent: React.ReactNode;
   bottomContent?: React.ReactNode;
@@ -33,6 +36,9 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
   centerSchematicContent,
   centerScopeContent,
   centerTuningContent,
+  centerL2Content,
+  centerSweepContent,
+  centerBatchContent,
   rightInspectorContent,
   rightDiagnosticsContent,
   bottomContent,
@@ -184,6 +190,30 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
               >
                 L0 / Bode Tuning
               </button>
+              <button
+                type="button"
+                className={`dock-tab ${layout.centerTab === 'l2' ? 'active' : ''}`}
+                onClick={() => setCenterTab('l2')}
+                data-testid="tab-l2"
+              >
+                L1/L2 Model &amp; Short-Window
+              </button>
+              <button
+                type="button"
+                className={`dock-tab ${layout.centerTab === 'sweep' ? 'active' : ''}`}
+                onClick={() => setCenterTab('sweep')}
+                data-testid="tab-sweep"
+              >
+                Sweep Overlay
+              </button>
+              <button
+                type="button"
+                className={`dock-tab ${layout.centerTab === 'batch' ? 'active' : ''}`}
+                onClick={() => setCenterTab('batch')}
+                data-testid="tab-batch"
+              >
+                Batch &amp; Metrics
+              </button>
             </div>
             <div className="dock-tabs-right">
               <button
@@ -200,6 +230,9 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
             {layout.centerTab === 'schematic' && centerSchematicContent}
             {layout.centerTab === 'scope' && centerScopeContent}
             {layout.centerTab === 'tuning' && centerTuningContent}
+            {layout.centerTab === 'l2' && centerL2Content}
+            {layout.centerTab === 'sweep' && centerSweepContent}
+            {layout.centerTab === 'batch' && centerBatchContent}
           </div>
 
           {layout.bottomOpen && bottomContent && (

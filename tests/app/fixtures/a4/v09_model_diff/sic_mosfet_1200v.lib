@@ -1,0 +1,14 @@
+* DDEA A4 V09 Reference SiC MOSFET & Diode L2 Library
+.SUBCKT SIC_MOS_1200V D G S PARAMS: TEMP=25
+Ld D D_int 5n
+Ls S_int S 3n
+Lg G_int G 4n
+Cgs G_int S_int 1.5n
+Cgd G_int D_int 80p
+Cds D_int S_int 250p
+M1 D_int G_int S_int S_int SIC_CORE W=1 L=1u
+.ENDS SIC_MOS_1200V
+
+.SUBCKT SIC_DIODE_1200V A K
+D1 A K SIC_JBS
+.ENDS SIC_DIODE_1200V

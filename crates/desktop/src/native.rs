@@ -477,13 +477,28 @@ impl Host {
                 w!("csv"),
                 "waveform.raw.csv",
             ),
+            Some("markdown" | "md") => (
+                w!("Markdown Report\0*.md\0All Files\0*.*\0"),
+                w!("md"),
+                "comparison_report.md",
+            ),
+            Some("html") => (
+                w!("HTML Report\0*.html\0All Files\0*.*\0"),
+                w!("html"),
+                "comparison_report.html",
+            ),
+            Some("report_json") => (
+                w!("JSON Report\0*.json\0All Files\0*.*\0"),
+                w!("json"),
+                "comparison_report.json",
+            ),
             Some(_) => (
                 w!("Raw JSON\0*.json\0All Files\0*.*\0"),
                 w!("json"),
                 "waveform.raw.json",
             ),
             None => (
-                w!("DDEAsim Fixtures\0*.json;*.ddea;*.ddec\0All Files\0*.*\0"),
+                w!("DDEAsim Files\0*.json;*.ddea;*.ddec;*.lib;*.subckt;*.csv\0All Files\0*.*\0"),
                 PCWSTR::null(),
                 "",
             ),
@@ -493,6 +508,22 @@ impl Host {
     pub fn pick_header_file(&self) -> Option<PathBuf> {
         self.run_file_dialog(
             w!("C Header Files\0*.h\0All Files\0*.*\0"),
+            PCWSTR::null(),
+            "",
+            false,
+        )
+    }
+    pub fn pick_sweep_file(&self) -> Option<PathBuf> {
+        self.run_file_dialog(
+            w!("Sweep Files\0*.json;*.csv\0All Files\0*.*\0"),
+            PCWSTR::null(),
+            "",
+            false,
+        )
+    }
+    pub fn pick_batch_file(&self) -> Option<PathBuf> {
+        self.run_file_dialog(
+            w!("Batch Manifests\0*.json\0All Files\0*.*\0"),
             PCWSTR::null(),
             "",
             false,

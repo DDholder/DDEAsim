@@ -37,6 +37,8 @@ export interface ComponentTypeDescriptor {
   breaksAlgebraicLoop?: boolean;
   isIsr?: boolean;
   isNonlinear?: boolean;
+  supportsL2Model?: boolean;
+  l2Pins?: string[];
 }
 
 const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
@@ -97,6 +99,8 @@ const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
     width: 80,
     height: 56,
     isNonlinear: true,
+    supportsL2Model: true,
+    l2Pins: ['A', 'K'],
     ports: [
       { portId: 'p', name: 'A', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
       { portId: 'n', name: 'K', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
@@ -108,6 +112,22 @@ const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
     width: 96,
     height: 68,
     isNonlinear: true,
+    supportsL2Model: true,
+    l2Pins: ['D', 'G', 'S'],
+    ports: [
+      { portId: 'p', name: 'D', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
+      { portId: 'n', name: 'S', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
+      { portId: 'drive', name: 'Gate', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'bottom' },
+    ],
+  },
+  MOSFET: {
+    type: 'MOSFET',
+    domain: 'circuit',
+    width: 96,
+    height: 68,
+    isNonlinear: true,
+    supportsL2Model: true,
+    l2Pins: ['D', 'G', 'S'],
     ports: [
       { portId: 'p', name: 'D', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
       { portId: 'n', name: 'S', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
@@ -361,6 +381,20 @@ const CONTROL_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
 
 export function getComponentTypeDescriptor(type: string): ComponentTypeDescriptor | undefined {
   return CIRCUIT_DESCRIPTORS[type] ?? CONTROL_DESCRIPTORS[type];
+}
+
+export function isSwitchingDeviceType(type: string): boolean {
+  const desc = getComponentTypeDescriptor(type);
+  if (desc?.supportsL2Model) return true;
+  const lower = type.toLowerCase();
+  return lower === 'switch' || lower === 'diode' || lower === 'mosfet';
+}
+
+export function getDefaultL2Pins(type: string): string[] {
+  const desc = getComponentTypeDescriptor(type);
+  if (desc?.l2Pins) return [...desc.l2Pins];
+  if (type.toLowerCase() === 'diode') return ['A', 'K'];
+  return ['D', 'G', 'S'];
 }
 
 export function isIdealVoltageSourceType(type: string): boolean {

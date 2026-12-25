@@ -198,3 +198,12 @@ export interface ScopeRenderStats {
 }
 
 export type AppMode = 'circuit' | 'control';
+
+export type ScopeSelectionMode = 'pan' | 'window';
+
+export interface TimeWindowRange {
+  startTime: number;
+  endTime: number;
+}
+
+export const OPEN_LOOP_REPLAY_LABEL = '开环重放（不向 L1 反馈）' as const;

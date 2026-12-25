@@ -1,5 +1,9 @@
 use crate::payload;
 use anyhow::{Context, Result, bail};
+use ddea_app::cblock_build::{
+    CBlockBuildConfig, CBlockBuildProfile, CBlockToolchain, scan_transitive_includes,
+    validate_cblock_build_config,
+};
 use ddea_app::cblock_header::{CBlockSpec, generate_cblock_header, parse_and_diff_cblock_header};
 use ddea_app::project_tree::{
     diff_composite_project, inspect_composite_project, validate_composite_document,
@@ -21,13 +25,28 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PinnedCBlockConfig {
+    pub sources: Vec<String>,
+    pub include_dirs: Vec<String>,
+    pub defines: Vec<String>,
+    pub extra_options: Vec<String>,
+    pub toolchain: CBlockToolchain,
+    pub profile: CBlockBuildProfile,
+    pub generated_interface: Option<String>,
+    pub closure_digest: String,
+    pub file_hashes: BTreeMap<String, String>,
+}
+
 #[derive(Default)]
 pub struct HostTrustPin {
     pub granted: bool,
     pub project_root: Option<PathBuf>,
     pub pinned_digest: Option<String>,
+    pub closure_digest: Option<String>,
     pub build_cache_key: Option<String>,
     pub build_inputs: Option<BuildInputs>,
+    pub pinned_cblock_config: Option<PinnedCBlockConfig>,
     pub runtime_gate: Option<TrustGate>,
     pub read_only_reason: Option<String>,
 }
@@ -45,8 +64,10 @@ impl HostTrustPin {
         self.granted = false;
         self.project_root = None;
         self.pinned_digest = None;
+        self.closure_digest = None;
         self.build_cache_key = None;
         self.build_inputs = None;
+        self.pinned_cblock_config = None;
         self.runtime_gate = None;
         self.read_only_reason = Some(reason.into());
     }
@@ -137,9 +158,6 @@ impl BuildInputAccumulator {
             }
         };
         let mut collect_obj = |cb: &Value| {
-            let has_sources = cb["sources"]
-                .as_array()
-                .is_some_and(|arr| arr.iter().any(|v| v.as_str().is_some()));
             for s in cb["sources"].as_array().into_iter().flatten() {
                 if let Some(s) = s.as_str() {
                     let p = prefix_path(s);
@@ -147,9 +165,6 @@ impl BuildInputAccumulator {
                         self.sources.push(p);
                     }
                 }
-            }
-            if !has_sources {
-                return;
             }
             for h in cb["headers"].as_array().into_iter().flatten() {
                 if let Some(h) = h.as_str() {
@@ -216,11 +231,13 @@ impl BuildInputAccumulator {
                 }
                 _ => {}
             }
-            for opt in cb["options"].as_array().into_iter().flatten() {
-                if let Some(opt) = opt.as_str() {
-                    let opt_s = opt.to_owned();
-                    if self.seen_options.insert(opt_s.clone()) {
-                        self.options.push(opt_s);
+            for key in ["options", "extraOptions"] {
+                for opt in cb[key].as_array().into_iter().flatten() {
+                    if let Some(opt) = opt.as_str() {
+                        let opt_s = opt.to_owned();
+                        if self.seen_options.insert(opt_s.clone()) {
+                            self.options.push(opt_s);
+                        }
                     }
                 }
             }
@@ -237,10 +254,188 @@ impl BuildInputAccumulator {
         }
         for comp in doc["components"].as_array().into_iter().flatten() {
             if comp["type"] == "CBlock" {
+                if let Some(nested) = comp.get("cblock").filter(|v| v.is_object()) {
+                    collect_obj(nested);
+                }
                 collect_obj(comp);
             }
         }
     }
+}
+
+#[derive(Default)]
+struct CBlockConfigAccumulator {
+    sources: Vec<String>,
+    seen_sources: BTreeSet<String>,
+    include_dirs: Vec<String>,
+    seen_include_dirs: BTreeSet<String>,
+    defines: Vec<String>,
+    seen_defines: BTreeSet<String>,
+    extra_options: Vec<String>,
+    seen_extra_options: BTreeSet<String>,
+    generated_interface: Option<String>,
+    toolchain: Option<CBlockToolchain>,
+    profile: Option<CBlockBuildProfile>,
+}
+
+impl CBlockConfigAccumulator {
+    fn collect(&mut self, doc: &Value, subdir: Option<&str>, target_comp_id: Option<&str>) {
+        let prefix_path = |raw: &str| -> String {
+            let norm = raw.replace('\\', "/");
+            match subdir {
+                Some(sub) => {
+                    if norm == "." {
+                        sub.to_owned()
+                    } else {
+                        format!("{sub}/{norm}")
+                    }
+                }
+                None => norm,
+            }
+        };
+        let mut collect_obj = |cb: &Value| {
+            for s in cb["sources"].as_array().into_iter().flatten() {
+                if let Some(s) = s.as_str() {
+                    let p = prefix_path(s.trim());
+                    if self.seen_sources.insert(p.clone()) {
+                        self.sources.push(p);
+                    }
+                }
+            }
+            if self.generated_interface.is_none()
+                && let Some(gi) = cb["generatedInterface"].as_str()
+                && !gi.trim().is_empty()
+            {
+                self.generated_interface = Some(prefix_path(gi.trim()));
+            }
+            for inc in cb["includeDirs"].as_array().into_iter().flatten() {
+                if let Some(inc) = inc.as_str()
+                    && !inc.trim().is_empty()
+                {
+                    let p = prefix_path(inc.trim());
+                    if self.seen_include_dirs.insert(p.clone()) {
+                        self.include_dirs.push(p);
+                    }
+                }
+            }
+            match &cb["defines"] {
+                Value::Array(arr) => {
+                    for def in arr {
+                        if let Some(def) = def.as_str()
+                            && !def.trim().is_empty()
+                        {
+                            let d = def.trim().to_owned();
+                            if self.seen_defines.insert(d.clone()) {
+                                self.defines.push(d);
+                            }
+                        }
+                    }
+                }
+                Value::Object(map) => {
+                    for (k, v) in map {
+                        if k.trim().is_empty() {
+                            continue;
+                        }
+                        let d = match v {
+                            Value::Null => k.trim().to_owned(),
+                            Value::String(s) => format!("{}={s}", k.trim()),
+                            other => format!("{}={other}", k.trim()),
+                        };
+                        if self.seen_defines.insert(d.clone()) {
+                            self.defines.push(d);
+                        }
+                    }
+                }
+                _ => {}
+            }
+            for key in ["options", "extraOptions"] {
+                for opt in cb[key].as_array().into_iter().flatten() {
+                    if let Some(opt) = opt.as_str()
+                        && !opt.trim().is_empty()
+                    {
+                        let s = opt.trim().to_owned();
+                        if self.seen_extra_options.insert(s.clone()) {
+                            self.extra_options.push(s);
+                        }
+                    }
+                }
+            }
+            if self.toolchain.is_none()
+                && let Some(tc) = cb["toolchain"].as_str()
+            {
+                self.toolchain = match tc.to_ascii_lowercase().as_str() {
+                    "clang" => Some(CBlockToolchain::Clang),
+                    "msvc" => Some(CBlockToolchain::Msvc),
+                    "auto" => Some(CBlockToolchain::Auto),
+                    _ => None,
+                };
+            }
+            if self.profile.is_none()
+                && let Some(pr) = cb["profile"].as_str()
+            {
+                self.profile = match pr.to_ascii_lowercase().as_str() {
+                    "release" => Some(CBlockBuildProfile::Release),
+                    "debug" => Some(CBlockBuildProfile::Debug),
+                    _ => None,
+                };
+            }
+        };
+
+        if target_comp_id.is_none() {
+            if let Some(cb) = doc.get("cblock").filter(|v| v.is_object()) {
+                collect_obj(cb);
+            }
+            if let Some(cb) = doc
+                .pointer("/experiment/workload/cblock")
+                .filter(|v| v.is_object())
+            {
+                collect_obj(cb);
+            }
+        }
+        for comp in doc["components"].as_array().into_iter().flatten() {
+            if comp["type"] == "CBlock"
+                && target_comp_id.is_none_or(|id| comp["id"].as_str() == Some(id))
+            {
+                if let Some(nested) = comp.get("cblock").filter(|v| v.is_object()) {
+                    collect_obj(nested);
+                }
+                collect_obj(comp);
+            }
+        }
+    }
+}
+
+pub fn extract_cblock_build_config(
+    doc: &Value,
+    templates: Option<&BTreeMap<String, Value>>,
+    component_id: Option<&str>,
+) -> Option<(CBlockBuildConfig, Option<String>)> {
+    let mut acc = CBlockConfigAccumulator::default();
+    acc.collect(doc, None, component_id);
+    if let Some(tmpls) = templates {
+        for (src, tdoc) in tmpls {
+            let subdir = if src.is_empty() {
+                None
+            } else {
+                src.rsplit_once('/').map(|(s, _)| s)
+            };
+            acc.collect(tdoc, subdir, component_id);
+        }
+    }
+    if acc.sources.is_empty() {
+        return None;
+    }
+    Some((
+        CBlockBuildConfig {
+            sources: acc.sources,
+            include_dirs: acc.include_dirs,
+            defines: acc.defines,
+            extra_options: acc.extra_options,
+            toolchain: acc.toolchain.unwrap_or(CBlockToolchain::Auto),
+            profile: acc.profile.unwrap_or(CBlockBuildProfile::Debug),
+        },
+        acc.generated_interface,
+    ))
 }
 
 pub fn extract_tree_build_inputs(
@@ -332,26 +527,94 @@ fn compute_closure_digest(source_path: &Path, doc: &Value) -> Result<(PathBuf, S
     Ok((root_dir, template_digest(doc)))
 }
 
+struct NativePinComputation {
+    cache_key: String,
+    closure_digest: String,
+    build_inputs: Option<BuildInputs>,
+    pinned_cblock_config: Option<PinnedCBlockConfig>,
+    runtime_gate: Option<TrustGate>,
+}
+
 fn compute_native_cache_key(
     project_root: &Path,
     closure_digest: &str,
     build_inputs: Option<&BuildInputs>,
-) -> Result<(String, Option<TrustGate>)> {
+    cblock_cfg: Option<&(CBlockBuildConfig, Option<String>)>,
+) -> Result<NativePinComputation> {
     if let Some(inputs) = build_inputs {
-        if !inputs.headers.is_empty() && !inputs.generated_interface.is_empty() {
-            let key = build_cache_key(project_root, inputs)?;
-            let gate = TrustGate::approve_fixture(project_root, inputs, NativeAction::Load)?;
-            return Ok((key, Some(gate)));
+        let mut enriched_inputs = inputs.clone();
+        let mut header_set: BTreeSet<String> = enriched_inputs.headers.iter().cloned().collect();
+        let mut cblock_closure_digest = closure_digest.to_owned();
+        let mut pinned_cblock_config: Option<PinnedCBlockConfig> = None;
+
+        if let Some((cfg, gi)) = cblock_cfg {
+            validate_cblock_build_config(project_root, cfg, gi.as_deref())
+                .map_err(|d| anyhow::anyhow!("{}: {}", d.code, d.message))?;
+            let scanned = scan_transitive_includes(project_root, cfg, gi.as_deref())
+                .map_err(|d| anyhow::anyhow!("{}: {}", d.code, d.message))?;
+            let mut file_hashes = BTreeMap::new();
+            for s in &scanned.sources {
+                file_hashes.insert(s.relative_path.clone(), s.sha256.clone());
+            }
+            for h in &scanned.headers {
+                header_set.insert(h.relative_path.clone());
+                file_hashes.insert(h.relative_path.clone(), h.sha256.clone());
+            }
+            enriched_inputs.headers = header_set.into_iter().collect();
+            cblock_closure_digest = scanned.closure_digest.clone();
+            pinned_cblock_config = Some(PinnedCBlockConfig {
+                sources: cfg.sources.iter().map(|s| s.replace('\\', "/")).collect(),
+                include_dirs: cfg
+                    .include_dirs
+                    .iter()
+                    .map(|s| s.replace('\\', "/"))
+                    .collect(),
+                defines: cfg.defines.clone(),
+                extra_options: cfg.extra_options.clone(),
+                toolchain: cfg.toolchain,
+                profile: cfg.profile,
+                generated_interface: gi.as_ref().map(|s| s.replace('\\', "/")),
+                closure_digest: scanned.closure_digest,
+                file_hashes,
+            });
         }
-        // Sources declared without headers/generatedInterface: hash all sources, headers,
-        // options, and closure digest on disk.
+
+        if !enriched_inputs.headers.is_empty() && !enriched_inputs.generated_interface.is_empty() {
+            let gate_key = build_cache_key(project_root, &enriched_inputs)?;
+            let gate =
+                TrustGate::approve_fixture(project_root, &enriched_inputs, NativeAction::Load)?;
+            let key = sha256(
+                canonical_json(&json!({
+                    "gateKey": gate_key,
+                    "closureDigest": closure_digest,
+                    "cblockClosureDigest": cblock_closure_digest,
+                    "options": enriched_inputs.options,
+                }))
+                .as_bytes(),
+            );
+            return Ok(NativePinComputation {
+                cache_key: key,
+                closure_digest: cblock_closure_digest,
+                build_inputs: Some(enriched_inputs),
+                pinned_cblock_config,
+                runtime_gate: Some(gate),
+            });
+        }
+
+        // Sources declared without explicit headers/generatedInterface: hash all sources,
+        // scanned transitive headers, options, and closure digest on disk.
         let mut file_hashes = Vec::new();
-        let extra_gi: Vec<&String> = if inputs.generated_interface.is_empty() {
+        let extra_gi: Vec<&String> = if enriched_inputs.generated_interface.is_empty() {
             Vec::new()
         } else {
-            vec![&inputs.generated_interface]
+            vec![&enriched_inputs.generated_interface]
         };
-        for rel in inputs.sources.iter().chain(&inputs.headers).chain(extra_gi) {
+        for rel in enriched_inputs
+            .sources
+            .iter()
+            .chain(&enriched_inputs.headers)
+            .chain(extra_gi)
+        {
             let norm = rel.replace('\\', "/");
             if norm.contains("..") || Path::new(&norm).is_absolute() {
                 bail!("Unsafe C-Block source path: {rel}");
@@ -367,15 +630,23 @@ fn compute_native_cache_key(
             canonical_json(&json!({
                 "root": project_root.to_string_lossy(),
                 "closureDigest": closure_digest,
-                "toolchain": inputs.toolchain,
-                "architecture": inputs.architecture,
-                "options": inputs.options,
+                "cblockClosureDigest": cblock_closure_digest,
+                "toolchain": enriched_inputs.toolchain,
+                "architecture": enriched_inputs.architecture,
+                "options": enriched_inputs.options,
                 "files": file_hashes,
             }))
             .as_bytes(),
         );
-        return Ok((key, None));
+        return Ok(NativePinComputation {
+            cache_key: key,
+            closure_digest: cblock_closure_digest,
+            build_inputs: Some(enriched_inputs),
+            pinned_cblock_config,
+            runtime_gate: None,
+        });
     }
+
     let key = sha256(
         canonical_json(&json!({
             "root": project_root.to_string_lossy(),
@@ -383,13 +654,20 @@ fn compute_native_cache_key(
         }))
         .as_bytes(),
     );
-    Ok((key, None))
+    Ok(NativePinComputation {
+        cache_key: key,
+        closure_digest: closure_digest.to_owned(),
+        build_inputs: None,
+        pinned_cblock_config: None,
+        runtime_gate: None,
+    })
 }
 
 impl ProjectOps {
     pub fn restore_editor_numbers(&self, kind: &str, payload: &mut Value) {
         let (path_key, doc_key) = match kind {
             "job.run" => ("sourcePath", "frozenDocument"),
+            "cblock.compile" | "cblock.debugRun" => ("sourcePath", "document"),
             "project.save" | "project.validateTree" | "project.checkExternalDiff" => {
                 ("path", "document")
             }
@@ -848,6 +1126,7 @@ impl ProjectOps {
         .map(|r| r.templates);
 
         let build_inputs = extract_tree_build_inputs(doc, templates.as_ref());
+        let cblock_cfg = extract_cblock_build_config(doc, templates.as_ref(), None);
         let (project_root, pinned_digest) = match compute_closure_digest(entry_or_root, doc) {
             Ok(pair) => pair,
             Err(e) => {
@@ -857,23 +1136,29 @@ impl ProjectOps {
             }
         };
 
-        let (cache_key, runtime_gate) =
-            match compute_native_cache_key(&project_root, &pinned_digest, build_inputs.as_ref()) {
-                Ok(pair) => pair,
-                Err(e) => {
-                    self.trust
-                        .revoke(format!("Cannot verify native build inputs: {e}"));
-                    return self.trust.to_status_payload();
-                }
-            };
+        let pin = match compute_native_cache_key(
+            &project_root,
+            &pinned_digest,
+            build_inputs.as_ref(),
+            cblock_cfg.as_ref(),
+        ) {
+            Ok(p) => p,
+            Err(e) => {
+                self.trust
+                    .revoke(format!("Cannot verify native build inputs: {e}"));
+                return self.trust.to_status_payload();
+            }
+        };
 
         self.trust = HostTrustPin {
             granted: true,
             project_root: Some(project_root),
             pinned_digest: Some(pinned_digest),
-            build_cache_key: Some(cache_key),
-            build_inputs,
-            runtime_gate,
+            closure_digest: Some(pin.closure_digest),
+            build_cache_key: Some(pin.cache_key),
+            build_inputs: pin.build_inputs,
+            pinned_cblock_config: pin.pinned_cblock_config,
+            runtime_gate: pin.runtime_gate,
             read_only_reason: None,
         };
         self.trust.to_status_payload()
@@ -923,14 +1208,21 @@ impl ProjectOps {
             }
 
             let current_inputs = extract_tree_build_inputs(frozen_doc, templates.as_ref());
-            let (current_key, _) =
-                compute_native_cache_key(&project_root, &frozen_digest, current_inputs.as_ref())
-                    .map_err(|e| format!("Native build inputs verification failed: {e}"))?;
-            if self.trust.build_cache_key.as_deref() != Some(current_key.as_str()) {
+            let current_cblock = extract_cblock_build_config(frozen_doc, templates.as_ref(), None);
+            let pin = compute_native_cache_key(
+                &project_root,
+                &frozen_digest,
+                current_inputs.as_ref(),
+                current_cblock.as_ref(),
+            )
+            .map_err(|e| format!("Native build inputs verification failed: {e}"))?;
+            if self.trust.build_cache_key.as_deref() != Some(pin.cache_key.as_str())
+                || self.trust.closure_digest.as_deref() != Some(pin.closure_digest.as_str())
+            {
                 return Err("Native build inputs changed since trust was granted".into());
             }
 
-            if let (Some(gate), Some(inputs)) = (&self.trust.runtime_gate, &current_inputs) {
+            if let (Some(gate), Some(inputs)) = (&self.trust.runtime_gate, &pin.build_inputs) {
                 gate.authorize(
                     &project_root,
                     inputs,
@@ -950,6 +1242,144 @@ impl ProjectOps {
                 payload::diag_item("error", "trust.denied", &msg, ""),
             )
         })
+    }
+
+    /// Verify host-pinned trust and security validation for `cblock.compile` and
+    /// `cblock.debugRun`. Rejects ungranted/tampered state with `trust.denied`,
+    /// and unsafe paths/defines/options with the corresponding `cblock.*` diagnostic.
+    pub fn verify_cblock_trust(
+        &mut self,
+        source_path: Option<&Path>,
+        doc: &Value,
+        component_id: &str,
+        cfg: &CBlockBuildConfig,
+    ) -> std::result::Result<(PathBuf, Option<String>), (Option<Value>, Value)> {
+        if !self.trust.granted {
+            return Err((
+                Some(self.trust.to_status_payload()),
+                payload::diag_item(
+                    "error",
+                    "trust.denied",
+                    "C-Block compilation and execution require explicit native trust grant",
+                    "",
+                ),
+            ));
+        }
+
+        let eff_source = source_path
+            .map(|p| absolute(p).unwrap_or_else(|_| p.to_path_buf()))
+            .or_else(|| self.root_path.clone())
+            .or_else(|| self.entry_path.clone());
+        let Some(eff_path) = eff_source else {
+            self.trust
+                .revoke("C-Block project must be saved or opened from disk before native build");
+            return Err((
+                Some(self.trust.to_status_payload()),
+                payload::diag_item(
+                    "error",
+                    "trust.denied",
+                    "C-Block project has no pinned project root on disk",
+                    "",
+                ),
+            ));
+        };
+
+        let (project_root, doc_digest) = match compute_closure_digest(&eff_path, doc) {
+            Ok(pair) => pair,
+            Err(e) => {
+                let msg = format!("Cannot verify C-Block project closure: {e}");
+                self.trust.revoke(msg.clone());
+                return Err((
+                    Some(self.trust.to_status_payload()),
+                    payload::diag_item("error", "trust.denied", &msg, ""),
+                ));
+            }
+        };
+
+        if self.trust.project_root.as_ref() != Some(&project_root)
+            || self.trust.pinned_digest.as_deref() != Some(doc_digest.as_str())
+        {
+            self.trust
+                .revoke("Project root or document changed since native trust was granted");
+            return Err((
+                Some(self.trust.to_status_payload()),
+                payload::diag_item(
+                    "error",
+                    "trust.denied",
+                    "C-Block document changed since native trust grant; fresh grant required",
+                    "",
+                ),
+            ));
+        }
+
+        let comp_gi = extract_cblock_build_config(doc, None, Some(component_id))
+            .and_then(|(_, gi)| gi)
+            .or_else(|| {
+                self.trust
+                    .pinned_cblock_config
+                    .as_ref()
+                    .and_then(|p| p.generated_interface.clone())
+            });
+
+        if let Err(diag) = validate_cblock_build_config(&project_root, cfg, comp_gi.as_deref()) {
+            return Err((None, json!(diag)));
+        }
+
+        let scanned = match scan_transitive_includes(&project_root, cfg, comp_gi.as_deref()) {
+            Ok(s) => s,
+            Err(diag) => return Err((None, json!(diag))),
+        };
+
+        let Some(pinned) = self.trust.pinned_cblock_config.as_ref() else {
+            self.trust
+                .revoke("C-Block build inputs were not pinned during trust grant");
+            return Err((
+                Some(self.trust.to_status_payload()),
+                payload::diag_item(
+                    "error",
+                    "trust.denied",
+                    "C-Block build config was not pinned when native trust was granted",
+                    "",
+                ),
+            ));
+        };
+
+        let req_sources: Vec<String> = cfg.sources.iter().map(|s| s.replace('\\', "/")).collect();
+        let req_inc: Vec<String> = cfg
+            .include_dirs
+            .iter()
+            .map(|s| s.replace('\\', "/"))
+            .collect();
+        let config_matches = req_sources == pinned.sources
+            && req_inc == pinned.include_dirs
+            && cfg.defines == pinned.defines
+            && cfg.extra_options == pinned.extra_options
+            && cfg.toolchain == pinned.toolchain
+            && cfg.profile == pinned.profile
+            && scanned.closure_digest == pinned.closure_digest;
+
+        let files_match = scanned
+            .sources
+            .iter()
+            .chain(&scanned.headers)
+            .all(|f| pinned.file_hashes.get(&f.relative_path) == Some(&f.sha256));
+
+        if !config_matches || !files_match {
+            self.trust.revoke(
+                "C-Block build config or transitive source/header closure changed since trust was granted",
+            );
+            return Err((
+                Some(self.trust.to_status_payload()),
+                payload::diag_item(
+                    "error",
+                    "trust.denied",
+                    "C-Block config or transitive source/header files changed since trust grant",
+                    "",
+                ),
+            ));
+        }
+
+        Ok((project_root, comp_gi))
     }
 
     pub fn resolve_peer_summary(&self, raw_target_path: &str) -> (PathBuf, bool, Option<String>) {
@@ -1538,5 +1968,116 @@ mod tests {
         assert_eq!(diff3["breaking"], true);
         assert_eq!(diff3["items"][0]["code"], "reference.port_breaking");
         assert_eq!(trust_upd3.unwrap()["trustGranted"], false);
+    }
+
+    #[test]
+    fn nested_comp_cblock_pins_transitive_headers_and_rejects_tamper_and_unsafe_paths() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        fs::create_dir_all(dir.join("inc/sub")).unwrap();
+        fs::write(dir.join("inc/sub/helper.h"), "#define SCALE 1.0\n").unwrap();
+        fs::write(
+            dir.join("inc/ctrl.h"),
+            "#include \"sub/helper.h\"\nvoid ddea_step(double t, double dt, const void *u, void *y, void *s, const void *p);\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("ctrl.c"),
+            "#include \"ctrl.h\"\nvoid ddea_step(double t, double dt, const void *u, void *y, void *s, const void *p) { (void)t;(void)dt;(void)u;(void)y;(void)s;(void)p; }\n",
+        )
+        .unwrap();
+
+        let doc = json!({
+            "schemaVersion": "1.0",
+            "interfaceVersion": "1.0",
+            "projectId": "cblock-nested-schema",
+            "kind": "control",
+            "clocks": [{"clockId": "pwm", "period": 1e-5}],
+            "ports": [
+                {"portId": "u", "name": "U", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "pwm"},
+                {"portId": "y", "name": "Y", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "pwm", "directInputs": ["u"]}
+            ],
+            "components": [{
+                "id": "CB1",
+                "type": "CBlock",
+                "cblock": {
+                    "blockName": "ctrl",
+                    "sources": ["ctrl.c"],
+                    "includeDirs": ["inc"],
+                    "defines": ["GAIN=1"],
+                    "extraOptions": ["-std=c11"]
+                }
+            }]
+        });
+        let p = dir.join("nested.ddea");
+        fs::write(&p, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+
+        let mut ops = ProjectOps::default();
+        ops.open_path(&p);
+        assert_eq!(ops.grant_trust("native")["trustGranted"], true);
+        let bi = ops.trust.build_inputs.as_ref().unwrap();
+        assert!(bi.headers.contains(&"inc/ctrl.h".to_owned()));
+        assert!(bi.headers.contains(&"inc/sub/helper.h".to_owned()));
+
+        let valid_cfg = CBlockBuildConfig {
+            sources: vec!["ctrl.c".into()],
+            include_dirs: vec!["inc".into()],
+            defines: vec!["GAIN=1".into()],
+            extra_options: vec!["-std=c11".into()],
+            toolchain: CBlockToolchain::Auto,
+            profile: CBlockBuildProfile::Debug,
+        };
+        assert!(
+            ops.verify_cblock_trust(Some(&p), &doc, "CB1", &valid_cfg)
+                .is_ok()
+        );
+
+        // Unsafe path rejected even while trusted
+        let bad_cfg = CBlockBuildConfig {
+            sources: vec!["../escape.c".into()],
+            ..valid_cfg.clone()
+        };
+        let (_, bad_diag) = ops
+            .verify_cblock_trust(Some(&p), &doc, "CB1", &bad_cfg)
+            .unwrap_err();
+        assert_eq!(bad_diag["code"], "cblock.unsafe_path");
+
+        // Changing defines without re-granting trust -> trust.denied
+        let mut changed_cfg = valid_cfg.clone();
+        changed_cfg.defines = vec!["GAIN=2".into()];
+        let (trust_upd, denied_diag) = ops
+            .verify_cblock_trust(Some(&p), &doc, "CB1", &changed_cfg)
+            .unwrap_err();
+        assert_eq!(denied_diag["code"], "trust.denied");
+        assert_eq!(trust_upd.unwrap()["trustGranted"], false);
+
+        // Re-grant and mutate profile (debug -> release) -> trust.denied
+        assert_eq!(ops.grant_trust("native")["trustGranted"], true);
+        let mut release_cfg = valid_cfg.clone();
+        release_cfg.profile = CBlockBuildProfile::Release;
+        let (trust_upd_prof, denied_prof) = ops
+            .verify_cblock_trust(Some(&p), &doc, "CB1", &release_cfg)
+            .unwrap_err();
+        assert_eq!(denied_prof["code"], "trust.denied");
+        assert_eq!(trust_upd_prof.unwrap()["trustGranted"], false);
+
+        // Re-grant and mutate toolchain (auto -> clang) -> trust.denied
+        assert_eq!(ops.grant_trust("native")["trustGranted"], true);
+        let mut clang_cfg = valid_cfg.clone();
+        clang_cfg.toolchain = CBlockToolchain::Clang;
+        let (trust_upd_tc, denied_tc) = ops
+            .verify_cblock_trust(Some(&p), &doc, "CB1", &clang_cfg)
+            .unwrap_err();
+        assert_eq!(denied_tc["code"], "trust.denied");
+        assert_eq!(trust_upd_tc.unwrap()["trustGranted"], false);
+
+        // Re-grant and tamper transitive header inc/sub/helper.h -> trust.denied
+        assert_eq!(ops.grant_trust("native")["trustGranted"], true);
+        fs::write(dir.join("inc/sub/helper.h"), "#define SCALE 9.0\n").unwrap();
+        let (trust_upd2, denied_diag2) = ops
+            .verify_cblock_trust(Some(&p), &doc, "CB1", &valid_cfg)
+            .unwrap_err();
+        assert_eq!(denied_diag2["code"], "trust.denied");
+        assert_eq!(trust_upd2.unwrap()["trustGranted"], false);
     }
 }

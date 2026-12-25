@@ -23,6 +23,18 @@ pub mod project_tree;
 pub use project_tree::*;
 pub mod tuning;
 pub use tuning::*;
+pub mod model_diff;
+pub use model_diff::*;
+pub mod short_window;
+pub use short_window::*;
+pub mod sweep_overlay;
+pub use sweep_overlay::*;
+pub mod batch;
+pub use batch::*;
+pub mod report;
+pub use report::*;
+pub mod cblock_build;
+pub use cblock_build::*;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -32,7 +44,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Diagnostic {
     pub code: String,

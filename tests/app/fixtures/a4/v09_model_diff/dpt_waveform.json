@@ -1,0 +1,249 @@
+{
+  "schemaVersion": "1.0",
+  "fixtureId": "v09_dpt_sic_1200v",
+  "timescale": {
+    "timeUnit": "s",
+    "tickSeconds": 1e-09,
+    "epochSeconds": 0.0
+  },
+  "signals": [
+    {
+      "id": "vds",
+      "name": "Drain-Source Voltage",
+      "quantity": "voltage",
+      "unit": "V",
+      "kind": "analog",
+      "samples": [
+        {
+          "time": 0.0,
+          "value": 400.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1e-07,
+          "value": 400.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.3e-07,
+          "value": 1.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.08e-06,
+          "value": 1.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.1e-06,
+          "value": 100.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.125e-06,
+          "value": 485.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.15e-06,
+          "value": 420.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.18e-06,
+          "value": 400.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.58e-06,
+          "value": 400.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.6e-06,
+          "value": 360.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.625e-06,
+          "value": 140.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.65e-06,
+          "value": 1.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.18e-06,
+          "value": 1.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.205e-06,
+          "value": 460.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.24e-06,
+          "value": 400.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.5e-06,
+          "value": 400.0,
+          "side": "continuous"
+        }
+      ]
+    },
+    {
+      "id": "id",
+      "name": "Drain Current",
+      "quantity": "current",
+      "unit": "A",
+      "kind": "analog",
+      "samples": [
+        {
+          "time": 0.0,
+          "value": 0.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1e-07,
+          "value": 0.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.3e-07,
+          "value": 1.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.08e-06,
+          "value": 20.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.1e-06,
+          "value": 18.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.125e-06,
+          "value": 6.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.15e-06,
+          "value": 0.5,
+          "side": "continuous"
+        },
+        {
+          "time": 1.18e-06,
+          "value": 0.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.58e-06,
+          "value": 0.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.6e-06,
+          "value": 8.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.625e-06,
+          "value": 25.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.65e-06,
+          "value": 20.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.18e-06,
+          "value": 21.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.205e-06,
+          "value": 4.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.24e-06,
+          "value": 0.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.5e-06,
+          "value": 0.0,
+          "side": "continuous"
+        }
+      ]
+    },
+    {
+      "id": "vgs",
+      "name": "Gate-Source Voltage",
+      "quantity": "voltage",
+      "unit": "V",
+      "kind": "analog",
+      "samples": [
+        {
+          "time": 0.0,
+          "value": -4.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1e-07,
+          "value": -4.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.2e-07,
+          "value": 18.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.08e-06,
+          "value": 18.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.11e-06,
+          "value": -4.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.58e-06,
+          "value": -4.0,
+          "side": "continuous"
+        },
+        {
+          "time": 1.61e-06,
+          "value": 18.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.18e-06,
+          "value": 18.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.2e-06,
+          "value": -4.0,
+          "side": "continuous"
+        },
+        {
+          "time": 2.5e-06,
+          "value": -4.0,
+          "side": "continuous"
+        }
+      ]
+    }
+  ],
+  "events": []
+}

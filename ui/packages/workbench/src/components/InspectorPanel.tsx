@@ -2,10 +2,14 @@ import React, { useState } from 'react';
 import {
   createUpdateComponentPropsCommand,
   createUpdateOverridesCommand,
+  getDefaultL2Pins,
+  isSwitchingDeviceType,
   type CanvasCommand,
   type ComponentDecl,
   type FidelityLevel,
   type InstanceDecl,
+  type L2DeviceConfig,
+  type ParasiticPolicy,
   type PathOverrideDecl,
   type SchematicDocument,
 } from '@ddea/canvas';
@@ -17,6 +21,7 @@ export interface InspectorPanelProps {
   onExecuteCommand: (command: CanvasCommand) => void;
   onOpenCBlockWizard: (component: ComponentDecl) => void;
   onOpenPeerEditor: (instance: InstanceDecl) => void;
+  onPreviewModelDiff?: () => void;
 }
 
 const NUMERIC_COMPONENT_KEYS = [
@@ -68,6 +73,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onExecuteCommand,
   onOpenCBlockWizard,
   onOpenPeerEditor,
+  onPreviewModelDiff,
 }) => {
   const [newOverrideKey, setNewOverrideKey] = useState('');
   const [newOverrideVal, setNewOverrideVal] = useState('0');
@@ -181,6 +187,198 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </button>
           </div>
         )}
+
+        {isSwitchingDeviceType(selectedComp.type) && (() => {
+          const l2Cfg: L2DeviceConfig = selectedComp.l2Config ?? {};
+          const isDiode = selectedComp.type.toLowerCase() === 'diode';
+          const defaultPins = getDefaultL2Pins(selectedComp.type);
+          const schematicPins = isDiode ? ['p', 'n'] : ['p', 'n', 'drive'];
+          const pinMap = l2Cfg.pinMap ?? {};
+          const updateL2Cfg = (patch: Partial<L2DeviceConfig>) => {
+            onExecuteCommand(
+              createUpdateComponentPropsCommand(selectedComp.id, {
+                l2Config: { ...l2Cfg, ...patch },
+              }),
+            );
+          };
+          return (
+            <div className="inspector-section" data-testid="inspector-l2-binding">
+              <div className="panel-title">L1 / L2 Device Model Binding</div>
+              <div className="inspector-kv">
+                <span>L1 Model</span>
+                <code>{selectedComp.model ?? '—'}</code>
+              </div>
+              <label className="inspector-field">
+                <span>L2 Model Card / SPICE (.json / .lib)</span>
+                <input
+                  type="text"
+                  className="a3-input a3-input-sm"
+                  disabled={readOnly}
+                  data-testid="inspector-l2-model-input"
+                  placeholder="e.g. sic_mosfet_1200v.model.json"
+                  value={selectedComp.l2Model ?? ''}
+                  onChange={(e) =>
+                    onExecuteCommand(
+                      createUpdateComponentPropsCommand(selectedComp.id, {
+                        l2Model: e.target.value,
+                      }),
+                    )
+                  }
+                />
+              </label>
+              <label className="inspector-field">
+                <span>Subckt Name</span>
+                <input
+                  type="text"
+                  className="a3-input a3-input-sm"
+                  disabled={readOnly}
+                  data-testid="inspector-l2-subckt-input"
+                  placeholder="e.g. SIC_MOS_1200V"
+                  value={l2Cfg.subckt ?? ''}
+                  onChange={(e) => updateL2Cfg({ subckt: e.target.value })}
+                />
+              </label>
+              {!isDiode && (
+                <label className="inspector-field">
+                  <span>Drive Return Ref (driveRef)</span>
+                  <input
+                    type="text"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    data-testid="inspector-l2-driveref-input"
+                    placeholder="e.g. S or sw"
+                    value={l2Cfg.driveRef ?? ''}
+                    onChange={(e) => updateL2Cfg({ driveRef: e.target.value })}
+                  />
+                </label>
+              )}
+              <div className="inline-add-row">
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>Rg,on (Ω)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    value={l2Cfg.rgOnOhm ?? ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateL2Cfg({ rgOnOhm: Number.isFinite(v) ? v : undefined });
+                    }}
+                  />
+                </label>
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>Rg,off (Ω)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    value={l2Cfg.rgOffOhm ?? ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateL2Cfg({ rgOffOhm: Number.isFinite(v) ? v : undefined });
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="inline-add-row">
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>Vgs,on (V)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    value={l2Cfg.vgsOnV ?? ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateL2Cfg({ vgsOnV: Number.isFinite(v) ? v : undefined });
+                    }}
+                  />
+                </label>
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>Vgs,off (V)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    value={l2Cfg.vgsOffV ?? ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateL2Cfg({ vgsOffV: Number.isFinite(v) ? v : undefined });
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="inline-add-row">
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>Temp (°C)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    value={l2Cfg.tempC ?? ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateL2Cfg({ tempC: Number.isFinite(v) ? v : undefined });
+                    }}
+                  />
+                </label>
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>Parasitic Policy</span>
+                  <select
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    data-testid="inspector-l2-parasitic-select"
+                    value={l2Cfg.parasiticPolicy ?? 'keep'}
+                    onChange={(e) =>
+                      updateL2Cfg({ parasiticPolicy: e.target.value as ParasiticPolicy })
+                    }
+                  >
+                    <option value="keep">keep</option>
+                    <option value="open">open</option>
+                    <option value="short">short</option>
+                  </select>
+                </label>
+              </div>
+              <div className="inspector-field">
+                <span>Pin Mapping (Schematic → Subckt)</span>
+                <div className="inline-add-row">
+                  {schematicPins.map((pin, idx) => (
+                    <label key={pin} style={{ flex: 1, fontSize: 10 }}>
+                      {pin}→
+                      <input
+                        type="text"
+                        className="a3-input a3-input-sm"
+                        disabled={readOnly}
+                        placeholder={defaultPins[idx] ?? pin}
+                        value={pinMap[pin] ?? ''}
+                        onChange={(e) =>
+                          updateL2Cfg({
+                            pinMap: { ...pinMap, [pin]: e.target.value },
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+              {onPreviewModelDiff && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onPreviewModelDiff}
+                  data-testid="inspector-preview-l2-diff-btn"
+                >
+                  Preview L1/L2 Diff
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </div>
     );
   }

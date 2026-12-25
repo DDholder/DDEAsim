@@ -1,0 +1,909 @@
+import React, { useMemo, useRef, useState } from 'react';
+import type {
+  DiagnosticItem,
+  MissingBand,
+  SweepCurveInput,
+  SweepCurveResult,
+  SweepNormalizedPoint,
+  SweepOperatingCondition,
+  SweepOverlayResult,
+  SweepSourceKind,
+  TuningAnalyzeResult,
+} from '../bridge.js';
+
+export interface SweepOverlayPanelProps {
+  curves: readonly SweepCurveInput[];
+  overlayResult: SweepOverlayResult | null;
+  importDiagnostics: readonly DiagnosticItem[];
+  tuningResult: TuningAnalyzeResult | null;
+  reportExportStatus?: { ok: boolean; format?: string; outputPath?: string; message: string } | null;
+  onImportCurve: (params: {
+    path?: string;
+    contentText?: string;
+    format?: 'json' | 'csv';
+    sourceKind: SweepSourceKind;
+    label?: string;
+    frequencyUnit?: 'Hz' | 'rad/s';
+    phaseUnit?: 'deg' | 'rad';
+    loopSign?: 1 | -1;
+    operatingCondition?: SweepOperatingCondition;
+  }) => void;
+  onImportL0FromTuning: (kind: 'continuous' | 'discrete') => void;
+  onRemoveCurve: (curveId: string) => void;
+  onAnalyzeOverlay: (displayFreqUnit: 'Hz' | 'rad/s') => void;
+  onExportReport: (format: 'json' | 'markdown' | 'html') => void;
+}
+
+const CURVE_COLORS = ['#38bdf8', '#4ade80', '#f97316', '#f472b6', '#a78bfa', '#facc15'];
+
+function sourceKindLabel(kind: SweepSourceKind): string {
+  switch (kind) {
+    case 'L0_analytical':
+      return 'L0 Analytical';
+    case 'L1_injection':
+      return 'L1 Injection';
+    case 'prototype_measured':
+      return 'Prototype Measured';
+  }
+}
+
+function sourceKindBadgeClass(kind: SweepSourceKind): string {
+  switch (kind) {
+    case 'L0_analytical':
+      return 'badge-mode';
+    case 'L1_injection':
+      return 'badge-shm';
+    case 'prototype_measured':
+      return 'badge-complete';
+  }
+}
+
+export function pointCrossesMissingBand(
+  prevOmegaRadS: number,
+  currOmegaRadS: number,
+  missingBands: readonly MissingBand[],
+): boolean {
+  const lo = Math.min(prevOmegaRadS, currOmegaRadS);
+  const hi = Math.max(prevOmegaRadS, currOmegaRadS);
+  for (const band of missingBands) {
+    if (lo <= band.endRadS && hi >= band.startRadS) {
+      // If segment spans across or into a missing band interval, break the path
+      if (lo < band.endRadS && hi > band.startRadS) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Builds SVG path commands that strictly break (`M` instead of `L`) across:
+ * 1) invalid points (`!pt.valid`),
+ * 2) band index changes (`curr.bandIndex !== prev.bandIndex`), and
+ * 3) any `MissingBand` interval between adjacent valid points.
+ */
+export function buildBandAwareSvgPath(
+  points: readonly SweepNormalizedPoint[],
+  missingBands: readonly MissingBand[],
+  xOf: (omegaRadS: number) => number,
+  yOf: (pt: SweepNormalizedPoint) => number,
+): string {
+  const sorted = [...points].sort((a, b) => a.omegaRadS - b.omegaRadS);
+  const commands: string[] = [];
+  let prevValid: SweepNormalizedPoint | null = null;
+
+  for (const pt of sorted) {
+    if (!pt.valid || pt.omegaRadS <= 0 || !Number.isFinite(pt.magDb) || !Number.isFinite(pt.phaseDeg)) {
+      prevValid = null;
+      continue;
+    }
+    const x = xOf(pt.omegaRadS);
+    const y = yOf(pt);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      prevValid = null;
+      continue;
+    }
+
+    const shouldBreak =
+      prevValid === null ||
+      (prevValid.bandIndex !== undefined &&
+        pt.bandIndex !== undefined &&
+        prevValid.bandIndex !== pt.bandIndex) ||
+      pointCrossesMissingBand(prevValid.omegaRadS, pt.omegaRadS, missingBands);
+
+    commands.push(`${shouldBreak ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`);
+    prevValid = pt;
+  }
+
+  return commands.join(' ');
+}
+
+export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
+  curves,
+  overlayResult,
+  importDiagnostics,
+  tuningResult,
+  reportExportStatus,
+  onImportCurve,
+  onImportL0FromTuning,
+  onRemoveCurve,
+  onAnalyzeOverlay,
+  onExportReport,
+}) => {
+  const [displayFreqUnit, setDisplayFreqUnit] = useState<'Hz' | 'rad/s'>('Hz');
+  const [sourceKind, setSourceKind] = useState<SweepSourceKind>('L1_injection');
+  const [freqUnit, setFreqUnit] = useState<'Hz' | 'rad/s'>('Hz');
+  const [phaseUnit, setPhaseUnit] = useState<'deg' | 'rad'>('deg');
+  const [loopSign, setLoopSign] = useState<1 | -1>(1);
+  const [label, setLabel] = useState<string>('');
+  const [vinText, setVinText] = useState<string>('');
+  const [voutText, setVoutText] = useState<string>('');
+  const [ioutText, setIoutText] = useState<string>('');
+  const [format, setFormat] = useState<'json' | 'csv'>('csv');
+  const [pasteText, setPasteText] = useState<string>('');
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const buildOpCondition = (): SweepOperatingCondition | undefined => {
+    const op: SweepOperatingCondition = {};
+    const vin = Number(vinText);
+    const vout = Number(voutText);
+    const iout = Number(ioutText);
+    if (vinText.trim() && Number.isFinite(vin)) op.vinV = vin;
+    if (voutText.trim() && Number.isFinite(vout)) op.voutV = vout;
+    if (ioutText.trim() && Number.isFinite(iout)) op.ioutA = iout;
+    return Object.keys(op).length > 0 ? op : undefined;
+  };
+
+  const handleFileChange: React.ChangeEventHandler<HTMLInputElement> = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const text = await file.text();
+    const detectedFormat = file.name.toLowerCase().endsWith('.json') ? 'json' : 'csv';
+    onImportCurve({
+      contentText: text,
+      format: detectedFormat,
+      sourceKind,
+      label: label.trim() || file.name,
+      frequencyUnit: freqUnit,
+      phaseUnit,
+      loopSign,
+      operatingCondition: buildOpCondition(),
+    });
+  };
+
+  const toggleFreqUnit = () => {
+    const next = displayFreqUnit === 'Hz' ? 'rad/s' : 'Hz';
+    setDisplayFreqUnit(next);
+    if (curves.length > 0) {
+      onAnalyzeOverlay(next);
+    }
+  };
+
+  const chart = useMemo(() => {
+    const resCurves: readonly SweepCurveResult[] = overlayResult?.curves ?? [];
+    const allPoints = resCurves.flatMap((c) => [...c.points, ...(c.invalidPoints ?? [])]);
+    const validPoints = allPoints.filter((p) => p.valid && p.omegaRadS > 0);
+
+    const toDisplayFreq = (omegaRadS: number) =>
+      displayFreqUnit === 'Hz' ? omegaRadS / (2 * Math.PI) : omegaRadS;
+
+    const allDispFreqs = allPoints
+      .filter((p) => p.omegaRadS > 0)
+      .map((p) => toDisplayFreq(p.omegaRadS));
+    const minLogF = allDispFreqs.length > 0 ? Math.floor(Math.log10(Math.min(...allDispFreqs))) : 0;
+    const maxLogF = allDispFreqs.length > 0 ? Math.ceil(Math.log10(Math.max(...allDispFreqs))) : 5;
+    const logSpan = Math.max(1, maxLogF - minLogF);
+
+    let minMag = -60;
+    let maxMag = 40;
+    let minPhase = -270;
+    let maxPhase = 90;
+    if (validPoints.length > 0) {
+      const mags = validPoints.map((p) => p.magDb);
+      const phases = validPoints.map((p) => p.phaseDeg);
+      minMag = Math.floor(Math.min(...mags, -20) / 10) * 10 - 10;
+      maxMag = Math.ceil(Math.max(...mags, 10) / 10) * 10 + 10;
+      minPhase = Math.floor(Math.min(...phases, -180) / 45) * 45 - 15;
+      maxPhase = Math.ceil(Math.max(...phases, 0) / 45) * 45 + 15;
+    }
+
+    const svgW = 720;
+    const padL = 56;
+    const padR = 20;
+    const plotW = svgW - padL - padR;
+    const magH = 175;
+    const phaseH = 175;
+
+    const xOfOmega = (omegaRadS: number) => {
+      const disp = toDisplayFreq(omegaRadS);
+      return padL + ((Math.log10(Math.max(1e-12, disp)) - minLogF) / logSpan) * plotW;
+    };
+    const yMag = (db: number) =>
+      14 + ((maxMag - db) / Math.max(1, maxMag - minMag)) * (magH - 28);
+    const yPhase = (deg: number) =>
+      14 + ((maxPhase - deg) / Math.max(1, maxPhase - minPhase)) * (phaseH - 28);
+
+    const renderedCurves = resCurves.map((c, idx) => {
+      const color = CURVE_COLORS[idx % CURVE_COLORS.length];
+      const combinedPts = [...c.points];
+      const invalidPts = [
+        ...c.points.filter((p) => !p.valid),
+        ...(c.invalidPoints ?? []),
+      ];
+      return {
+        curve: c,
+        color,
+        magPath: buildBandAwareSvgPath(combinedPts, c.missingBands, xOfOmega, (p) => yMag(p.magDb)),
+        phasePath: buildBandAwareSvgPath(
+          combinedPts,
+          c.missingBands,
+          xOfOmega,
+          (p) => yPhase(p.phaseDeg),
+        ),
+        invalidMarkers: invalidPts.filter((p) => p.omegaRadS > 0),
+      };
+    });
+
+    const allMissingBands = resCurves.flatMap((c, idx) =>
+      c.missingBands.map((b) => ({
+        curveId: c.curveId,
+        color: CURVE_COLORS[idx % CURVE_COLORS.length],
+        x1: xOfOmega(b.startRadS),
+        x2: xOfOmega(b.endRadS),
+        reason: b.reason ?? 'gap',
+      })),
+    );
+
+    return {
+      svgW,
+      padL,
+      plotW,
+      magH,
+      phaseH,
+      minLogF,
+      maxLogF,
+      xOfOmega,
+      yMag,
+      yPhase,
+      yMagZero: yMag(0),
+      yPhase180: yPhase(-180),
+      renderedCurves,
+      allMissingBands,
+    };
+  }, [overlayResult, displayFreqUnit]);
+
+  const allCrossovers = useMemo(() => {
+    if (!overlayResult) return [];
+    return overlayResult.curves.flatMap((c) =>
+      c.crossovers.map((co) => ({
+        curveId: c.curveId,
+        label: c.label,
+        sourceKind: c.sourceKind,
+        ...co,
+      })),
+    );
+  }, [overlayResult]);
+
+  const allInvalidPoints = useMemo(() => {
+    if (!overlayResult) return [];
+    return overlayResult.curves.flatMap((c) => {
+      const invalids = [
+        ...c.points.filter((p) => !p.valid),
+        ...(c.invalidPoints ?? []),
+      ];
+      return invalids.map((pt) => ({
+        curveId: c.curveId,
+        sourceKind: c.sourceKind,
+        ...pt,
+      }));
+    });
+  }, [overlayResult]);
+
+  return (
+    <div className="a4-panel" data-testid="sweep-overlay-panel">
+      {/* Import & Controls */}
+      <div className="a4-toolbar">
+        <div className="toolbar-group">
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => fileInputRef.current?.click()}
+            data-testid="sweep-import-file-btn"
+          >
+            Import JSON / CSV File…
+          </button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".json,.csv"
+            style={{ display: 'none' }}
+            onChange={handleFileChange}
+          />
+          <button
+            type="button"
+            className="btn"
+            disabled={!tuningResult?.continuous}
+            onClick={() => onImportL0FromTuning('continuous')}
+            data-testid="sweep-import-l0-btn"
+          >
+            Import Active L0 Continuous
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={!tuningResult?.discrete}
+            onClick={() => onImportL0FromTuning('discrete')}
+            data-testid="sweep-import-l0-discrete-btn"
+          >
+            Import Active L0 Discrete
+          </button>
+        </div>
+
+        <div className="toolbar-group">
+          <button
+            type="button"
+            className="btn"
+            onClick={toggleFreqUnit}
+            data-testid="sweep-freq-unit-toggle"
+          >
+            Freq Unit: {displayFreqUnit}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={curves.length === 0}
+            onClick={() => onAnalyzeOverlay(displayFreqUnit)}
+            data-testid="sweep-analyze-btn"
+          >
+            Analyze Overlay ({curves.length})
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={!overlayResult}
+            onClick={() => onExportReport('json')}
+            data-testid="sweep-export-json-btn"
+          >
+            Export JSON
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={!overlayResult}
+            onClick={() => onExportReport('markdown')}
+            data-testid="sweep-export-md-btn"
+          >
+            Export MD
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={!overlayResult}
+            onClick={() => onExportReport('html')}
+            data-testid="sweep-export-html-btn"
+          >
+            Export HTML
+          </button>
+        </div>
+      </div>
+
+      {/* Inline Curve Import Bar */}
+      <details className="a3-card">
+        <summary className="panel-title" style={{ cursor: 'pointer' }}>
+          Curve Import Provenance &amp; Inline Paste Options
+        </summary>
+        <div className="a4-form-grid">
+          <label className="tuning-ctl">
+            <span>Source Kind (Provenance)</span>
+            <select
+              className="a3-input a3-input-sm"
+              value={sourceKind}
+              onChange={(e) => setSourceKind(e.target.value as SweepSourceKind)}
+              data-testid="sweep-source-kind-select"
+            >
+              <option value="L0_analytical">L0_analytical (Analytical)</option>
+              <option value="L1_injection">L1_injection (Switching Injection)</option>
+              <option value="prototype_measured">prototype_measured (Prototype Lab Data)</option>
+            </select>
+          </label>
+          <label className="tuning-ctl">
+            <span>Label</span>
+            <input
+              type="text"
+              className="a3-input a3-input-sm"
+              placeholder="e.g. Lab VNA Run 1"
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+            />
+          </label>
+          <label className="tuning-ctl">
+            <span>Input Freq Unit</span>
+            <select
+              className="a3-input a3-input-sm"
+              value={freqUnit}
+              onChange={(e) => setFreqUnit(e.target.value as 'Hz' | 'rad/s')}
+            >
+              <option value="Hz">Hz</option>
+              <option value="rad/s">rad/s</option>
+            </select>
+          </label>
+          <label className="tuning-ctl">
+            <span>Input Phase Unit</span>
+            <select
+              className="a3-input a3-input-sm"
+              value={phaseUnit}
+              onChange={(e) => setPhaseUnit(e.target.value as 'deg' | 'rad')}
+            >
+              <option value="deg">deg</option>
+              <option value="rad">rad</option>
+            </select>
+          </label>
+          <label className="tuning-ctl">
+            <span>Loop Sign</span>
+            <select
+              className="a3-input a3-input-sm"
+              value={String(loopSign)}
+              onChange={(e) => setLoopSign(Number(e.target.value) === -1 ? -1 : 1)}
+            >
+              <option value="1">+1 (Standard)</option>
+              <option value="-1">-1 (180° Normalized)</option>
+            </select>
+          </label>
+          <label className="tuning-ctl">
+            <span>Vin / Vout / Iout</span>
+            <div className="inline-add-row">
+              <input
+                type="text"
+                className="a3-input a3-input-xs"
+                placeholder="Vin"
+                value={vinText}
+                onChange={(e) => setVinText(e.target.value)}
+              />
+              <input
+                type="text"
+                className="a3-input a3-input-xs"
+                placeholder="Vout"
+                value={voutText}
+                onChange={(e) => setVoutText(e.target.value)}
+              />
+              <input
+                type="text"
+                className="a3-input a3-input-xs"
+                placeholder="Iout"
+                value={ioutText}
+                onChange={(e) => setIoutText(e.target.value)}
+              />
+            </div>
+          </label>
+        </div>
+        <div className="inline-add-row">
+          <select
+            className="a3-input a3-input-xs"
+            value={format}
+            onChange={(e) => setFormat(e.target.value as 'json' | 'csv')}
+          >
+            <option value="csv">CSV</option>
+            <option value="json">JSON</option>
+          </select>
+          <textarea
+            className="cblock-header-textarea"
+            style={{ minHeight: 72 }}
+            placeholder="Paste CSV (freq_hz,mag_db,phase_deg,...) or JSON SweepCurveInput..."
+            value={pasteText}
+            onChange={(e) => setPasteText(e.target.value)}
+            data-testid="sweep-paste-textarea"
+          />
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={!pasteText.trim()}
+            onClick={() => {
+              onImportCurve({
+                contentText: pasteText,
+                format,
+                sourceKind,
+                label: label.trim() || undefined,
+                frequencyUnit: freqUnit,
+                phaseUnit,
+                loopSign,
+                operatingCondition: buildOpCondition(),
+              });
+            }}
+            data-testid="sweep-import-paste-btn"
+          >
+            Import Text
+          </button>
+        </div>
+      </details>
+
+      {importDiagnostics.length > 0 && (
+        <div className="error-banner" data-testid="sweep-import-diagnostics">
+          {importDiagnostics.map((d, i) => (
+            <div key={i}>
+              <code>{d.code ?? 'sweep'}</code>: {d.message}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {reportExportStatus && (
+        <div
+          className={reportExportStatus.ok ? 'preservation-banner' : 'error-banner'}
+          data-testid="sweep-export-status"
+        >
+          {reportExportStatus.message}
+          {reportExportStatus.outputPath ? ` (${reportExportStatus.outputPath})` : ''}
+        </div>
+      )}
+
+      {/* Loaded Curves Provenance List */}
+      <div className="a4-section">
+        <div className="panel-title">Loaded Curves ({curves.length})</div>
+        {curves.length === 0 ? (
+          <div className="empty-hint">
+            Import L0 analytical, L1 injection sweep, or prototype measured data to overlay and
+            compare phase/gain margins.
+          </div>
+        ) : (
+          <table className="data-table" data-testid="sweep-curves-table">
+            <thead>
+              <tr>
+                <th>Label</th>
+                <th>Source Provenance</th>
+                <th>Points</th>
+                <th>Unit / Sign</th>
+                <th>Operating Condition</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {curves.map((c, idx) => (
+                <tr key={c.curveId}>
+                  <td>
+                    <span
+                      className="color-swatch"
+                      style={{
+                        display: 'inline-block',
+                        marginRight: 6,
+                        backgroundColor: CURVE_COLORS[idx % CURVE_COLORS.length],
+                      }}
+                    />
+                    {c.label}
+                  </td>
+                  <td>
+                    <span className={`badge ${sourceKindBadgeClass(c.sourceKind)}`}>
+                      {sourceKindLabel(c.sourceKind)}
+                    </span>
+                  </td>
+                  <td>{c.points.length}</td>
+                  <td>
+                    {c.frequencyUnit}, {c.phaseUnit}, sign={c.loopSign ?? 1}
+                  </td>
+                  <td>
+                    {c.operatingCondition
+                      ? Object.entries(c.operatingCondition)
+                          .map(([k, v]) => `${k}=${v}`)
+                          .join(', ')
+                      : '—'}
+                  </td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-xs"
+                      onClick={() => onRemoveCurve(c.curveId)}
+                    >
+                      Remove
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+
+      {/* Dual-Band Gap-Aware Bode Charts */}
+      {overlayResult && (
+        <div className="tuning-grid">
+          <div className="bode-charts-col">
+            <div className="bode-legend">
+              {chart.renderedCurves.map((rc) => (
+                <span key={rc.curve.curveId} className="legend-item">
+                  <span
+                    className="legend-line"
+                    style={{ borderColor: rc.color, borderTopStyle: 'solid' }}
+                  />
+                  {rc.curve.label} [{sourceKindLabel(rc.curve.sourceKind)}]
+                </span>
+              ))}
+              {chart.allMissingBands.length > 0 && (
+                <span className="legend-item">
+                  <span className="badge badge-incomplete">
+                    {chart.allMissingBands.length} Missing Band(s) (No Interpolation)
+                  </span>
+                </span>
+              )}
+              {allInvalidPoints.length > 0 && (
+                <span className="legend-item">
+                  <span className="badge badge-error">
+                    × {allInvalidPoints.length} Invalid Point(s) Excluded from Margins
+                  </span>
+                </span>
+              )}
+            </div>
+
+            {/* Magnitude SVG */}
+            <svg
+              className="bode-svg"
+              viewBox={`0 0 ${chart.svgW} ${chart.magH}`}
+              role="img"
+              aria-label="Sweep Overlay Magnitude Plot (dB)"
+              data-testid="sweep-mag-svg"
+            >
+              <rect
+                x={chart.padL}
+                y={10}
+                width={chart.plotW}
+                height={chart.magH - 20}
+                fill="#090d14"
+                stroke="#1e293b"
+              />
+              {chart.allMissingBands.map((b, i) => (
+                <rect
+                  key={`mb-mag-${i}`}
+                  data-testid="sweep-missing-band"
+                  x={Math.min(b.x1, b.x2)}
+                  y={10}
+                  width={Math.max(2, Math.abs(b.x2 - b.x1))}
+                  height={chart.magH - 20}
+                  fill="rgba(250, 204, 21, 0.12)"
+                  stroke="#facc15"
+                  strokeDasharray="3 3"
+                  strokeWidth={0.8}
+                />
+              ))}
+              {Array.from(
+                { length: chart.maxLogF - chart.minLogF + 1 },
+                (_, idx) => chart.minLogF + idx,
+              ).map((exp) => {
+                const omega =
+                  displayFreqUnit === 'Hz' ? 2 * Math.PI * 10 ** exp : 10 ** exp;
+                const x = chart.xOfOmega(omega);
+                return (
+                  <g key={exp}>
+                    <line
+                      x1={x}
+                      y1={10}
+                      x2={x}
+                      y2={chart.magH - 10}
+                      stroke="#172030"
+                      strokeWidth={1}
+                    />
+                    <text
+                      x={x}
+                      y={chart.magH - 1}
+                      fill="#94a3b8"
+                      fontSize="9"
+                      textAnchor="middle"
+                    >
+                      1e{exp} {displayFreqUnit}
+                    </text>
+                  </g>
+                );
+              })}
+              <line
+                x1={chart.padL}
+                y1={chart.yMagZero}
+                x2={chart.padL + chart.plotW}
+                y2={chart.yMagZero}
+                stroke="#334155"
+                strokeDasharray="3 3"
+              />
+              <text
+                x={chart.padL - 6}
+                y={chart.yMagZero + 3}
+                fill="#94a3b8"
+                fontSize="9"
+                textAnchor="end"
+              >
+                0 dB
+              </text>
+              {chart.renderedCurves.map((rc) => (
+                <g key={`mag-${rc.curve.curveId}`}>
+                  {rc.magPath && (
+                    <path
+                      d={rc.magPath}
+                      fill="none"
+                      stroke={rc.color}
+                      strokeWidth={2}
+                      data-testid={`sweep-mag-path-${rc.curve.curveId}`}
+                    />
+                  )}
+                  {rc.invalidMarkers.map((pt, i) => {
+                    const x = chart.xOfOmega(pt.omegaRadS);
+                    const y = chart.yMag(pt.magDb);
+                    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+                    return (
+                      <g key={`inv-mag-${i}`} data-testid="sweep-invalid-point">
+                        <circle
+                          cx={x}
+                          cy={y}
+                          r={4}
+                          fill="#090d14"
+                          stroke="#f87171"
+                          strokeWidth={1.5}
+                        />
+                        <line x1={x - 3} y1={y - 3} x2={x + 3} y2={y + 3} stroke="#f87171" strokeWidth={1.2} />
+                        <line x1={x - 3} y1={y + 3} x2={x + 3} y2={y - 3} stroke="#f87171" strokeWidth={1.2} />
+                      </g>
+                    );
+                  })}
+                </g>
+              ))}
+            </svg>
+
+            {/* Phase SVG */}
+            <svg
+              className="bode-svg"
+              viewBox={`0 0 ${chart.svgW} ${chart.phaseH}`}
+              role="img"
+              aria-label="Sweep Overlay Phase Plot (deg)"
+              data-testid="sweep-phase-svg"
+            >
+              <rect
+                x={chart.padL}
+                y={10}
+                width={chart.plotW}
+                height={chart.phaseH - 20}
+                fill="#090d14"
+                stroke="#1e293b"
+              />
+              {chart.allMissingBands.map((b, i) => (
+                <rect
+                  key={`mb-phase-${i}`}
+                  x={Math.min(b.x1, b.x2)}
+                  y={10}
+                  width={Math.max(2, Math.abs(b.x2 - b.x1))}
+                  height={chart.phaseH - 20}
+                  fill="rgba(250, 204, 21, 0.12)"
+                  stroke="#facc15"
+                  strokeDasharray="3 3"
+                  strokeWidth={0.8}
+                />
+              ))}
+              <line
+                x1={chart.padL}
+                y1={chart.yPhase180}
+                x2={chart.padL + chart.plotW}
+                y2={chart.yPhase180}
+                stroke="#334155"
+                strokeDasharray="3 3"
+              />
+              <text
+                x={chart.padL - 6}
+                y={chart.yPhase180 + 3}
+                fill="#94a3b8"
+                fontSize="9"
+                textAnchor="end"
+              >
+                -180°
+              </text>
+              {chart.renderedCurves.map((rc) => (
+                <g key={`phase-${rc.curve.curveId}`}>
+                  {rc.phasePath && (
+                    <path
+                      d={rc.phasePath}
+                      fill="none"
+                      stroke={rc.color}
+                      strokeWidth={2}
+                      data-testid={`sweep-phase-path-${rc.curve.curveId}`}
+                    />
+                  )}
+                  {rc.invalidMarkers.map((pt, i) => {
+                    const x = chart.xOfOmega(pt.omegaRadS);
+                    const y = chart.yPhase(pt.phaseDeg);
+                    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+                    return (
+                      <g key={`inv-ph-${i}`}>
+                        <circle
+                          cx={x}
+                          cy={y}
+                          r={4}
+                          fill="#090d14"
+                          stroke="#f87171"
+                          strokeWidth={1.5}
+                        />
+                      </g>
+                    );
+                  })}
+                </g>
+              ))}
+            </svg>
+          </div>
+
+          {/* Right column: Crossovers (mod 360°) & Invalid Points Table */}
+          <div className="bode-metrics-col">
+            <div className="a3-card">
+              <div className="panel-title">Crossovers &amp; Mod-360° Margins</div>
+              {allCrossovers.length === 0 ? (
+                <div className="empty-hint">No valid crossovers found in contiguous bands.</div>
+              ) : (
+                <table className="data-table" data-testid="sweep-crossovers-table">
+                  <thead>
+                    <tr>
+                      <th>Curve</th>
+                      <th>Type</th>
+                      <th>Freq ({displayFreqUnit})</th>
+                      <th>PM (°)</th>
+                      <th>GM (dB)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allCrossovers.map((co, i) => {
+                      const fVal = displayFreqUnit === 'Hz' ? co.freqHz : co.omegaRadS;
+                      return (
+                        <tr key={i}>
+                          <td>{co.label}</td>
+                          <td>{co.kind}</td>
+                          <td>
+                            {typeof fVal === 'number' && Number.isFinite(fVal)
+                              ? fVal.toPrecision(4)
+                              : '—'}
+                          </td>
+                          <td>
+                            {typeof co.phaseMarginDeg === 'number' &&
+                            Number.isFinite(co.phaseMarginDeg)
+                              ? co.phaseMarginDeg.toFixed(2)
+                              : '—'}
+                          </td>
+                          <td>
+                            {typeof co.gainMarginDb === 'number' &&
+                            Number.isFinite(co.gainMarginDb)
+                              ? co.gainMarginDb.toFixed(2)
+                              : '—'}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+            </div>
+
+            {allInvalidPoints.length > 0 && (
+              <div className="a3-card">
+                <div className="panel-title">Excluded Invalid Points ({allInvalidPoints.length})</div>
+                <table className="data-table" data-testid="sweep-invalid-table">
+                  <thead>
+                    <tr>
+                      <th>Curve</th>
+                      <th>Freq ({displayFreqUnit})</th>
+                      <th>Reason</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {allInvalidPoints.map((pt, i) => {
+                      const fVal = displayFreqUnit === 'Hz' ? pt.freqHz : pt.omegaRadS;
+                      return (
+                        <tr key={i}>
+                          <td>{pt.curveId}</td>
+                          <td>
+                            {typeof fVal === 'number' && Number.isFinite(fVal)
+                              ? fVal.toPrecision(4)
+                              : '—'}
+                          </td>
+                          <td className="sev-warning">{pt.invalidReason ?? 'invalid'}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
