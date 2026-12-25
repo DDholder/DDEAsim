@@ -28,6 +28,15 @@ impl Default for StepOptions {
     }
 }
 impl StepOptions {
+    pub(crate) fn survey(min_step: f64) -> Self {
+        Self {
+            rtol: 0.,
+            voltage_atol: f64::MAX,
+            current_atol: f64::MAX,
+            min_step,
+            max_retries: 0,
+        }
+    }
     pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             self.rtol >= 0.
@@ -59,6 +68,25 @@ pub struct Stepper<'a, S: StageSolver = LinearSolver> {
     plan: &'a CircuitPlan,
     solver: &'a mut S,
     key: FactorKey,
+}
+impl Stepper<'_> {
+    /// 寻根内点只取两个半步的终值。时变源保留整步的求值时刻、顺序和错误检查。
+    pub(crate) fn probe_end(&mut self, start: &State, h: f64) -> Result<State> {
+        if self.plan.elements().iter().any(|e| e.signal.is_some()) {
+            return Ok(self
+                .trial(start, h, StepOptions::survey(h))?
+                .second_half
+                .end);
+        }
+        self.validate(start, h)?;
+        let (_, second) = self.half_steps(start, h, start.time + h).map_err(|e| {
+            anyhow::anyhow!(
+                "TR-BDF2 事件探测失败，起点为 {}，步长为 {h}，{e}",
+                start.time
+            )
+        })?;
+        Ok(second.end)
+    }
 }
 impl<'a, S: StageSolver> Stepper<'a, S> {
     pub fn new(plan: &'a CircuitPlan, solver: &'a mut S) -> Self {
@@ -169,6 +197,12 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
         self.validate(start, h)?;
         self.advance(start, h, start.time + h)
     }
+    fn half_steps(&mut self, start: &State, h: f64, end: f64) -> Result<(FixedStep, FixedStep)> {
+        // 第二个半步使用整步的绝对终点，避免两次浮点加法改变探测时刻。
+        let first = self.advance(start, h / 2., start.time + h / 2.)?;
+        let second = self.advance(&first.end, h / 2., end)?;
+        Ok((first, second))
+    }
     fn wrms(&self, start: &State, full: &State, half: &State, o: StepOptions) -> Result<f64> {
         let c = self.plan.constraints();
         if c.units.is_empty() {
@@ -208,8 +242,7 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
             let end = start.time + h;
             let mut attempt = || -> Result<_> {
                 let full = self.advance(start, h, end)?;
-                let first_half = self.advance(start, h / 2., start.time + h / 2.)?;
-                let second_half = self.advance(&first_half.end, h / 2., end)?;
+                let (first_half, second_half) = self.half_steps(start, h, end)?;
                 let error = self.wrms(start, &full.end, &second_half.end, o)?;
                 Ok((full, first_half, second_half, error))
             };
@@ -289,5 +322,62 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
             values.insert(id.clone(), y);
         }
         from_storage(p, &values, time)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Element, Kind};
+
+    #[test]
+    fn probe_matches_trial_endpoint_in_four_solves() -> Result<()> {
+        let plan = CircuitPlan::new(vec![
+            Element::new(Kind::R, "R", "a", "0", 1.),
+            Element::new(Kind::C, "C", "a", "0", 1.),
+        ])?;
+        let start = State {
+            time: 1.,
+            x: vec![1.],
+        };
+        let h = 1.7 - start.time;
+        assert_ne!(start.time + h / 2. + h / 2., start.time + h);
+        let mut solver = LinearSolver::default();
+        let probe = Stepper::new(&plan, &mut solver).probe_end(&start, h)?;
+        assert_eq!(solver.stats().requests, 4);
+        let trial = Stepper::new(&plan, &mut solver).trial(&start, h, StepOptions::survey(h))?;
+        assert_eq!(solver.stats().requests, 4 + 6);
+        assert_eq!(probe, trial.second_half.end);
+        assert_eq!(probe.time, start.time + h);
+        Ok(())
+    }
+
+    #[test]
+    fn probe_rejects_invalid_state_and_algebraic_residual() -> Result<()> {
+        let plan = CircuitPlan::new(vec![Element::new(Kind::R, "R", "a", "0", 1.)])?;
+        let mut solver = LinearSolver::default();
+        let mut stepper = Stepper::new(&plan, &mut solver);
+        for x in [vec![], vec![f64::NAN], vec![1.]] {
+            assert!(stepper.probe_end(&State { time: 0., x }, 1.).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn probe_checks_time_dependent_source_at_full_stage() -> Result<()> {
+        let source = Element::new(Kind::Current, "I", "0", "a", 0.)
+            .with_signal(|t| if t == GAMMA { f64::NAN } else { 0. });
+        let plan = CircuitPlan::new(vec![source, Element::new(Kind::C, "C", "a", "0", 1.)])?;
+        let start = State {
+            time: 0.,
+            x: vec![0.],
+        };
+        let mut solver = LinearSolver::default();
+        assert!(
+            Stepper::new(&plan, &mut solver)
+                .probe_end(&start, 1.)
+                .is_err()
+        );
+        Ok(())
     }
 }

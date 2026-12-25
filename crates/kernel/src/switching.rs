@@ -155,6 +155,18 @@ pub(crate) fn root_seed(net: &Network, mut seed: Modes, roots: &[String]) -> Mod
     }
     seed
 }
+fn stages_clear(trial: &crate::Trial, indicators: &[Indicator<'_>]) -> bool {
+    [&trial.full, &trial.first_half, &trial.second_half]
+        .into_iter()
+        .flat_map(|step| [&step.stage, &step.end])
+        .all(|s| {
+            indicators.iter().all(|item| {
+                let margin = (item.value)(s);
+                margin.is_finite() && margin < -item.value_tolerance
+            })
+        })
+}
+
 pub(crate) fn next_step(
     stepper: &mut Stepper<'_>,
     start: &State,
@@ -162,7 +174,7 @@ pub(crate) fn next_step(
     boundary: f64,
     indicators: &[Indicator<'_>],
     o: SwitchOptions,
-    safe: bool,
+    excludes: impl FnOnce(f64) -> bool,
 ) -> Result<LocatedStep> {
     let remaining = boundary - start.time;
     let mut limit = suggested.min(o.max_step);
@@ -177,14 +189,17 @@ pub(crate) fn next_step(
         limit = remaining * 0.5;
     }
     let h = clip_step(start.time, limit, boundary)?;
-    let mut step = locate_step(
-        stepper,
-        start,
-        h,
-        if safe { &[] } else { indicators },
-        o.step,
-        o.roots,
-    )?;
+    // 排除界只覆盖本次实际试步，长预约区间可能含很多独立子步。
+    let safe = excludes(h);
+    // 区间界针对连续解。若离散试算的任何阶段接近边界，从原起点完整寻根。
+    let mut step = if safe
+        && let Ok(fast) = locate_step(stepper, start, h, &[], o.step, o.roots)
+        && stages_clear(&fast.trial, indicators)
+    {
+        fast
+    } else {
+        locate_step(stepper, start, h, indicators, o.step, o.roots)?
+    };
     let endpoint = &mut step.trial.second_half.end;
     // Only round to an actual appointment, never to an earlier retry or root.
     if step.trial.step == h && limit >= remaining && endpoint.time == boundary.next_down() {
@@ -202,6 +217,32 @@ pub(crate) fn next_step(
         );
     }
     Ok(step)
+}
+
+#[cfg(test)]
+#[test]
+fn internal_stage_can_override_exclusion() -> Result<()> {
+    use crate::{CircuitPlan, Element, Kind};
+    let plan = CircuitPlan::new(vec![Element::new(Kind::R, "R", "a", "0", 1.)])?;
+    let mut solver = LinearSolver::default();
+    let mut stepper = Stepper::new(&plan, &mut solver);
+    let start = State {
+        time: 0.,
+        x: vec![0.],
+    };
+    let opts = SwitchOptions {
+        max_step: 1.,
+        ..Default::default()
+    };
+    // 两端都安全，但阶段点跨界。即使先验界误判，也要回退并选最早的根。
+    let monitor = Indicator::new("pulse", |s| 0.0625 - (s.time - 0.5).powi(2));
+    let step = next_step(&mut stepper, &start, 1., 3., &[monitor], opts, |h| {
+        assert_eq!(h, 1.);
+        true
+    })?;
+    assert_eq!(step.roots, ["pulse"]);
+    assert!((step.trial.second_half.end.time - 0.25).abs() <= opts.roots.time_tolerance);
+    Ok(())
 }
 fn prepare(net: &Network, edges: &mut Vec<GateEdge>, stop: u64, o: SwitchOptions) -> Result<()> {
     let drives = o.validate(net)?;
@@ -280,7 +321,7 @@ pub fn run_switching(
             boundary,
             &monitors(net, &point, o.modes),
             o,
-            false,
+            |_| false,
         )?;
         point.state = step.trial.second_half.end;
         suggested = step.trial.suggested_step;

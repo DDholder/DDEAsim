@@ -32,15 +32,6 @@ pub struct LocatedStep {
     pub roots: Vec<String>,
     pub retries: usize,
 }
-fn survey(min_step: f64) -> StepOptions {
-    StepOptions {
-        rtol: 0.,
-        voltage_atol: f64::MAX,
-        current_atol: f64::MAX,
-        min_step,
-        max_retries: 0,
-    }
-}
 // Relax only LTE, never residual checks. A shortened trial would evaluate the
 // indicator at the wrong time. All indicators share the same probe cache.
 struct Probes<'a, 'b> {
@@ -64,12 +55,7 @@ impl Probes<'_, '_> {
             std::collections::btree_map::Entry::Occupied(o) => o.into_mut(),
             std::collections::btree_map::Entry::Vacant(v) => {
                 let h = clip_step(self.start.time, t - self.start.time, t)?;
-                v.insert(
-                    self.stepper
-                        .trial(self.start, h, survey(h))?
-                        .second_half
-                        .end,
-                )
+                v.insert(self.stepper.probe_end(self.start, h)?)
             }
         })
     }
@@ -234,7 +220,7 @@ pub fn locate_step(
             roots: vec![],
         });
     }
-    let mut trial = stepper.trial(start, max_step, survey(steps.min_step))?;
+    let mut trial = stepper.trial(start, max_step, StepOptions::survey(steps.min_step))?;
     let mut retries = 0;
     let mut accepted = false;
     let mut roots = vec![];

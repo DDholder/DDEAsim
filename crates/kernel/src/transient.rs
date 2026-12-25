@@ -1,81 +1,17 @@
 //! Incremental N2. One transaction applies a complete drive vector and
 //! advances to an absolute appointment, or leaves the old point intact.
 use crate::{
-    CircuitPlan, FactorKey, Gates, Indicator, Kind, LinearSolver, Matrix, Modes, Network, Resolved,
+    CircuitPlan, FactorKey, Gates, Indicator, Kind, LinearSolver, Modes, Network, Resolved,
     RunStats, Sample, State, Stepper, Storage, SwitchOptions, positive, resolve,
-    solver::{Lu, dot, norm},
+    solver::Lu,
     storage_at,
     switching::{monitors, next_step, root_seed, sample},
 };
 use anyhow::{Result, anyhow, ensure};
 
-struct ExcursionBound {
-    gain: f64,
-    feedback: f64,
-    rhs: Vec<f64>,
-}
-impl ExcursionBound {
-    // For constant sources A*d = [integral(b-G*x); 0], A = [E; Q*G].
-    // A verified left inverse L bounds the entire excursion, not just the two
-    // endpoints. Any doubtful conditioning sends us to the full root search.
-    fn new(p: &CircuitPlan) -> Option<Self> {
-        if p.elements().iter().any(|e| e.signal.is_some()) {
-            return None;
-        }
-        let n = p.rows().len();
-        let q = &p.constraints().q;
-        let mut a = Matrix::zeros(n + q.nr, n);
-        a.insert(0, 0, p.e());
-        a.insert(n, 0, &q.mul(p.g()));
-        if !a.valid() {
-            return None;
-        }
-        let lu = Lu::full(a.clone());
-        if lu.rank != n {
-            return None;
-        }
-        let left = lu.left_inverse();
-        if !left.valid() || left.norm() * a.norm() >= 1e8 {
-            return None;
-        }
-        let mut check = left.mul(&a);
-        for i in 0..n {
-            check[(i, i)] -= 1.;
-        }
-        if !check.valid() || check.norm() >= 0.125 {
-            return None;
-        }
-        let gain = (0..n)
-            .map(|i| left.row(i)[..n].iter().map(|v| v.abs()).sum::<f64>())
-            .fold(0., f64::max);
-        Some(Self {
-            gain,
-            feedback: gain * p.g().norm(),
-            rhs: p.rhs(0.).ok()?,
-        })
-    }
-    fn excludes(
-        &self,
-        p: &CircuitPlan,
-        start: &State,
-        h: f64,
-        indicators: &[Indicator<'_>],
-    ) -> bool {
-        if h * self.feedback >= 0.25 {
-            return false;
-        }
-        let residual = self
-            .rhs
-            .iter()
-            .enumerate()
-            .map(|(i, b)| (b - dot(p.g().row(i), &start.x)).abs())
-            .fold(0., f64::max);
-        let limit = 4. * h * self.gain * residual + 1e-10 * (1. + norm(&start.x));
-        indicators
-            .iter()
-            .all(|item| (item.value)(start) < -limit - item.value_tolerance)
-    }
-}
+mod bound;
+use bound::ExcursionBound;
+
 struct Segment {
     point: Resolved,
     indicators: Vec<Indicator<'static>>,
@@ -93,11 +29,7 @@ impl Segment {
     ) -> Result<Self> {
         let point = resolve(net, storage, time, gates, seed, o.modes)?;
         let indicators = monitors(net, &point, o.modes);
-        let bound = if indicators.is_empty() {
-            None
-        } else {
-            ExcursionBound::new(&point.plan)
-        };
+        let bound = ExcursionBound::new(net, &point, &indicators);
         Ok(Self {
             point,
             indicators,
@@ -378,14 +310,6 @@ impl Transient {
                 "switching step budget exhausted"
             );
             let segment = pending.as_ref().unwrap_or(&self.active);
-            let safe = segment.bound.as_ref().is_some_and(|bound| {
-                bound.excludes(
-                    &segment.point.plan,
-                    &state,
-                    end - state.time,
-                    &segment.indicators,
-                )
-            });
             let mut stepper =
                 Stepper::new(&segment.point.plan, &mut self.solver).with_key(FactorKey {
                     mode: version,
@@ -398,7 +322,11 @@ impl Transient {
                 end,
                 &segment.indicators,
                 o,
-                safe,
+                |h| {
+                    segment.bound.as_ref().is_some_and(|bound| {
+                        bound.excludes(&segment.point.plan, &state, h, &segment.indicators)
+                    })
+                },
             )?;
             if let Some(meter) = &mut meter {
                 meter.integrate(
