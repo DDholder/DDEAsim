@@ -65,6 +65,7 @@ $RequiredBinaries = @(
     "desktop_host.exe",
     "ddea.exe",
     "ddea_worker.exe",
+    "ddea_spice.exe",
     "ddea_diff.exe",
     "ddea_llc.exe",
     "ddea_cblock_runner.exe",

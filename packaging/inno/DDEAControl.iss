@@ -36,6 +36,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#BundleDir}\desktop_host.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\ddea.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\ddea_worker.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#BundleDir}\ddea_spice.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\ddea_diff.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\ddea_llc.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BundleDir}\ddea_cblock_runner.exe"; DestDir: "{app}"; Flags: ignoreversion

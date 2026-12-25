@@ -28,6 +28,7 @@ REQUIRED_BINARIES = (
     'desktop_host.exe',
     'ddea.exe',
     'ddea_worker.exe',
+    'ddea_spice.exe',
     'ddea_diff.exe',
     'ddea_llc.exe',
     'ddea_cblock_runner.exe',
@@ -653,7 +654,7 @@ class VerifyStandaloneBundles(unittest.TestCase):
             root_el = tree.getroot()
             self.assertTrue(root_el.tag.endswith('Wix'), f'Unexpected root tag in {wxs}: {root_el.tag}')
             raw = wxs.read_text(encoding='utf-8')
-            for expected in ('desktop_host.exe', 'ddea_cblock_runner.exe', 'bundle.json', 'licenses.json'):
+            for expected in (*REQUIRED_BINARIES, 'bundle.json', 'licenses.json'):
                 self.assertIn(expected, raw, f'{wxs} missing reference to {expected}')
 
         inno_files = [
@@ -664,7 +665,7 @@ class VerifyStandaloneBundles(unittest.TestCase):
             self.assertTrue(iss.is_file(), f'Missing Inno file: {iss}')
             text = iss.read_text(encoding='utf-8')
             self.assertGreater(len(text), 400)
-            for section in ('[Setup]', '[Files]', '[Icons]', 'desktop_host.exe', 'ddea_cblock_runner.exe', 'bundle.json'):
+            for section in ('[Setup]', '[Files]', '[Icons]', *REQUIRED_BINARIES, 'bundle.json'):
                 self.assertIn(section, text, f'{iss} missing {section}')
 
 

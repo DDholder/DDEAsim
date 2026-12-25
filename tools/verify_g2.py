@@ -221,7 +221,18 @@ class Gate:
         build = ("cargo", "build", "--workspace", "--release", "--locked")
         self.command(*build)
         passed, ignored, text = self.rust_tests("--workspace", "--", "--show-output")
-        check(ignored == 1 and "cpp_round_trip ... ignored" in text, "unexpected ignored tests")
+        # 外部依赖用例须逐名核对，不能让新增的跳过项掩盖回归。
+        external = {
+            "cpp_round_trip",
+            "real_callback_waveforms_have_expected_values_and_signs",
+            "real_bad_circuits_do_not_publish_partial_results",
+            "official_win46_rejects_startup_files_and_modified_dependencies",
+            "real_solver_can_be_killed_and_reaped",
+            "window::tests::verified_pi_record_and_inconsistent_sides",
+        }
+        skipped_names = set(re.findall(r"^test (\S+) \.\.\. ignored\b", text, re.MULTILINE))
+        check(ignored == len(external) and skipped_names == external,
+              f"跳过的测试与外部依赖清单不符：{ignored} 项，差异 {sorted(skipped_names ^ external)}")
         cases = [json.loads(line.removeprefix("V07 ")) for line in text.splitlines() if line.startswith("V07 {")]
         required = {"first_order", "algebraic", "buck_pid", "tr_bdf2_rc_pi"}
         check(required <= {c["case"] for c in cases} and
@@ -229,7 +240,8 @@ class Gate:
               "missing V07 numerical evidence")
         self.command(*build)
         artifacts = [CLI, DIFF, HOST, BIN / "ddea_worker.exe", BIN / "ddea_llc.exe", BIN / "ddea_g1_firmware.dll",
-                     BIN / "g1_variants.exe", BIN / "app_snapshot_seed.exe"]
+                     BIN / "g1_variants.exe", BIN / "app_snapshot_seed.exe",
+                     BIN / "ddea_spice.exe", BIN / "ddea_cblock_runner.exe"]
         self.report["binaries"] = {p.name: digest(p) for p in artifacts}
         self.v06()
         self.v07(cases)
@@ -257,7 +269,8 @@ class Gate:
             check((extra_passed, skipped) == (1, 0) and "cpp_round_trip ... ok" in text, "missing C++ replay")
             passed += extra_passed
             ignored -= extra_passed
-        self.report["rust"] = {"passed": passed, "ignored": ignored}
+            skipped_names.remove("cpp_round_trip")
+        self.report["rust"] = {"passed": passed, "ignored": ignored, "ignoredTests": sorted(skipped_names)}
         for p in artifacts:
             check(digest(p) == self.report["binaries"][p.name], f"binary changed during acceptance: {p}")
         self.report["ok"] = True

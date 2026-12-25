@@ -55,6 +55,9 @@
       <Component Id="DdeaWorkerExe" Guid="91A4C010-6D7B-4102-A844-100000000003">
         <File Id="ddea_worker.exe" Source="$(var.BundleDir)\ddea_worker.exe" KeyPath="yes" />
       </Component>
+      <Component Id="DdeaSpiceExe" Guid="91A4C010-6D7B-4102-A844-10000000000C">
+        <File Id="ddea_spice.exe" Source="$(var.BundleDir)\ddea_spice.exe" KeyPath="yes" />
+      </Component>
       <Component Id="DdeaDiffExe" Guid="91A4C010-6D7B-4102-A844-100000000004">
         <File Id="ddea_diff.exe" Source="$(var.BundleDir)\ddea_diff.exe" KeyPath="yes" />
       </Component>
