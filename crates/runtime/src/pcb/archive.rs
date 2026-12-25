@@ -24,7 +24,7 @@ const FIXED: [&str; 8] = [
     "report.md",
 ];
 
-fn invalid(name: &str) -> Diagnostic {
+pub(super) fn invalid(name: &str) -> Diagnostic {
     Diagnostic::new(
         "pcb.record.invalid",
         "record",
@@ -34,7 +34,7 @@ fn invalid(name: &str) -> Diagnostic {
     .at(name)
 }
 
-fn output(name: &str) -> Diagnostic {
+pub(super) fn output(name: &str) -> Diagnostic {
     Diagnostic::new(
         "pcb.record.write",
         "record",
@@ -95,9 +95,9 @@ struct Fields {
 }
 
 pub(super) struct Archive<'a> {
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
     cancel: &'a AtomicBool,
-    files: BTreeMap<String, String>,
+    pub(super) files: BTreeMap<String, String>,
 }
 
 impl<'a> Archive<'a> {
@@ -111,7 +111,7 @@ impl<'a> Archive<'a> {
         })
     }
 
-    fn write(
+    pub(super) fn write(
         &mut self,
         name: &str,
         save: impl FnOnce(&mut dyn Write) -> io::Result<()>,
@@ -138,7 +138,7 @@ impl<'a> Archive<'a> {
         Ok(())
     }
 
-    fn json(&mut self, name: &str, value: &impl Serialize) -> Result<()> {
+    pub(super) fn json(&mut self, name: &str, value: &impl Serialize) -> Result<()> {
         self.write(name, |w| {
             serde_json::to_writer(w, value).map_err(io::Error::other)
         })
@@ -218,15 +218,18 @@ impl<'a> Archive<'a> {
     }
 }
 
-fn versions() -> BTreeMap<String, String> {
+pub(super) fn versions() -> BTreeMap<String, String> {
     include_str!("../../../../Cargo.lock")
         .split("[[package]]")
         .filter_map(|package| {
             let mut lines = package.trim().lines();
             let name = lines.next()?.strip_prefix("name = ")?.trim_matches('"');
             let version = lines.next()?.strip_prefix("version = ")?.trim_matches('"');
-            matches!(name, "ddea-pcb" | "geo" | "spade" | "i_overlay")
-                .then(|| (name.to_owned(), version.to_owned()))
+            matches!(
+                name,
+                "ddea-pcb" | "geo" | "spade" | "i_overlay" | "num-complex" | "rustfft"
+            )
+            .then(|| (name.to_owned(), version.to_owned()))
         })
         .collect()
 }
@@ -239,12 +242,12 @@ fn block(dir: &Path, name: &str) -> Result<File> {
     File::open(path).map_err(|_| invalid(name))
 }
 
-fn read<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<T> {
+pub(super) fn read<T: DeserializeOwned>(dir: &Path, name: &str) -> Result<T> {
     serde_json::from_reader(BufReader::with_capacity(65536, block(dir, name)?))
         .map_err(|_| invalid(name))
 }
 
-fn verify_hash(dir: &Path, name: &str, hash: &str) -> Result<()> {
+pub(super) fn verify_hash(dir: &Path, name: &str, hash: &str) -> Result<()> {
     let mut file = block(dir, name)?;
     let mut h = Sha256::new();
     let mut bytes = [0; 65536];

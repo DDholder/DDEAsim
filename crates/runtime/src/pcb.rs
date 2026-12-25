@@ -3,6 +3,8 @@
 #![allow(clippy::result_large_err)]
 
 mod archive;
+pub mod demo;
+pub mod experiment;
 mod report;
 
 use archive::Archive;

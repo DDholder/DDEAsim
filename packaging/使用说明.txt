@@ -82,6 +82,12 @@ ngspice-46_dll_64.7z，解压后保留 Spice64_dll\dll-vs 下的两个 DLL，不
    .\runtime\ddea.exe g3-pfc .\fixtures\pfc\warm.json > warm-result.json
 将 warm.json 改成 cold.json 或 fault.json 可检查零态启动或跨零封波。
 
+PCB 工作台的 EKA 演示使用同一套双相 Buck 原理图与四层板。六组直流工况位于
+fixtures/pcb/studies/t04-*.json。单侧孔铜为假设值，整机实测表不能用作铜段压降。
+原作者工程、许可和使用说明在 fixtures/pcb/EKA-Buck-ab8d1e7 下。数据取自
+https://github.com/Blaze-Pascal/EKA-PiF-MCU_PSU 提交 ab8d1e7。
+请保留原件，派生分析另存到可写目录。
+
 runtime 目录中的程序是命令行和内部工作进程，不是独立桌面应用。
 C-Block 编译和调试需可用的本机或随附工具链。
 示例仅供软件联调，不代表实物校准或工程验收放行。

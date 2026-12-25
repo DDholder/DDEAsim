@@ -1,0 +1,156 @@
+{
+  "kind": "thermal",
+  "settings": {
+    "schemaVersion": 1,
+    "edgeM": 0.003,
+    "levels": 3,
+    "maxNodes": 150000,
+    "ambientC": 25,
+    "topHWpm2k": 10,
+    "bottomHWpm2k": 10,
+    "sideHWpm2k": 0,
+    "thresholdC": 40,
+    "copper": {
+      "source": "试验假设，铜，恒定物性",
+      "inPlaneWpmk": 400,
+      "throughWpmk": 400,
+      "densityKgpm3": 8960,
+      "specificHeatJpkgk": 385,
+      "rangeC": [
+        -50,
+        180
+      ]
+    },
+    "dielectric": {
+      "source": "试验假设，FR4，恒定物性",
+      "inPlaneWpmk": 0.6,
+      "throughWpmk": 0.3,
+      "densityKgpm3": 1850,
+      "specificHeatJpkgk": 1000,
+      "rangeC": [
+        -50,
+        180
+      ]
+    },
+    "mask": {
+      "source": "试验假设，阻焊层，恒定物性",
+      "inPlaneWpmk": 0.2,
+      "throughWpmk": 0.2,
+      "densityKgpm3": 1250,
+      "specificHeatJpkgk": 1200,
+      "rangeC": [
+        -50,
+        180
+      ]
+    },
+    "maskThicknessM": 0.000015,
+    "devices": [
+      {
+        "reference": "Q101",
+        "layer": "F.Cu",
+        "pins": [],
+        "source": "演示假设，8 A 负载下给定器件损耗和等效热路，未经同板校准",
+        "powerW": 0.62,
+        "coefficientPerK": 0.005,
+        "package": {
+          "caseBoardKpw": 4,
+          "caseJpk": 0.11,
+          "junctionCaseKpw": 2,
+          "junctionJpk": 0.012
+        }
+      },
+      {
+        "reference": "Q102",
+        "layer": "F.Cu",
+        "pins": [],
+        "source": "演示假设，8 A 负载下给定器件损耗和等效热路，未经同板校准",
+        "powerW": 0.41,
+        "coefficientPerK": 0.005,
+        "package": {
+          "caseBoardKpw": 4,
+          "caseJpk": 0.11,
+          "junctionCaseKpw": 2,
+          "junctionJpk": 0.012
+        }
+      },
+      {
+        "reference": "L101",
+        "layer": "F.Cu",
+        "pins": [],
+        "source": "演示假设，8 A 负载下给定器件损耗和等效热路，未经同板校准",
+        "powerW": 0.35,
+        "coefficientPerK": 0.00393,
+        "package": {
+          "caseBoardKpw": 7,
+          "caseJpk": 1.2
+        }
+      },
+      {
+        "reference": "R103",
+        "layer": "F.Cu",
+        "pins": [],
+        "source": "演示假设，8 A 负载下给定器件损耗和等效热路，未经同板校准",
+        "powerW": 0.08,
+        "coefficientPerK": 0.0001,
+        "package": {
+          "caseBoardKpw": 7,
+          "caseJpk": 0.05
+        }
+      },
+      {
+        "reference": "Q201",
+        "layer": "F.Cu",
+        "pins": [],
+        "source": "演示假设，8 A 负载下给定器件损耗和等效热路，未经同板校准",
+        "powerW": 0.62,
+        "coefficientPerK": 0.005,
+        "package": {
+          "caseBoardKpw": 4,
+          "caseJpk": 0.11,
+          "junctionCaseKpw": 2,
+          "junctionJpk": 0.012
+        }
+      },
+      {
+        "reference": "Q202",
+        "layer": "F.Cu",
+        "pins": [],
+        "source": "演示假设，8 A 负载下给定器件损耗和等效热路，未经同板校准",
+        "powerW": 0.41,
+        "coefficientPerK": 0.005,
+        "package": {
+          "caseBoardKpw": 4,
+          "caseJpk": 0.11,
+          "junctionCaseKpw": 2,
+          "junctionJpk": 0.012
+        }
+      },
+      {
+        "reference": "L201",
+        "layer": "F.Cu",
+        "pins": [],
+        "source": "演示假设，8 A 负载下给定器件损耗和等效热路，未经同板校准",
+        "powerW": 0.35,
+        "coefficientPerK": 0.00393,
+        "package": {
+          "caseBoardKpw": 7,
+          "caseJpk": 1.2
+        }
+      },
+      {
+        "reference": "R203",
+        "layer": "F.Cu",
+        "pins": [],
+        "source": "演示假设，8 A 负载下给定器件损耗和等效热路，未经同板校准",
+        "powerW": 0.08,
+        "coefficientPerK": 0.0001,
+        "package": {
+          "caseBoardKpw": 7,
+          "caseJpk": 0.05
+        }
+      }
+    ],
+    "contacts": [],
+    "transient": null
+  }
+}

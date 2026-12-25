@@ -13,7 +13,10 @@ use std::{
 const USAGE: &str = concat!(
     "用法为 ddea pcb inspect <板文件> | preview <配置> | run <配置> --out <新目录>",
     " [--cancel-file <取消标记文件>] [--progress] | verify <记录目录>",
-    " | compare <目录A> <目录B> [--out <新报告.md>]"
+    " | compare <目录A> <目录B> [--out <新报告.md>]",
+    " | analyze <配置或 eka> (--preset <工况> | --settings <参数文件>) --out <新目录>",
+    " [--copper <直流记录目录>] [--cancel-file <取消标记文件>] [--progress]",
+    " | plan <配置或 eka> (--preset <工况> | --settings <参数文件>)"
 );
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
@@ -57,7 +60,12 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
     }
     let input = Path::new(input);
     let err = |d| failure(input, d);
-    let load = || pcb::load(input).map_err(err);
+    let load = || {
+        if input == Path::new("eka") {
+            return pcb::load(&pcb::demo::case_path("t04-gnd-a").map_err(err)?).map_err(err);
+        }
+        pcb::load(input).map_err(err)
+    };
     let verify = || pcb::verify_record(input).map_err(err);
     match (command.to_str(), rest) {
         (Some("inspect"), []) => Ok(json!({"ok":true,"board":pcb::inspect(input).map_err(err)?})),
@@ -68,13 +76,42 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
             cancel_handler(false);
             Ok(json!({"ok":true,"preview":result.map_err(err)?}))
         }
+        (Some("verify"), []) if input.join("experiment.json").is_file() => {
+            Ok(json!({"ok":true,"record":pcb::experiment::verify(input).map_err(err)?}))
+        }
         (Some("verify"), []) => Ok(json!({"ok":true,"record":verify()?})),
-        (Some("run"), [flag, path, extra @ ..]) if flag == "--out" && !path.is_empty() => {
-            let mut extra = extra;
+        (Some(kind @ ("run" | "analyze" | "plan")), mut extra) => {
+            let mut path = None;
+            let mut setting = None;
+            let mut copper = None;
             let mut marker = None;
             let mut progress = false;
             while !extra.is_empty() {
                 match extra {
+                    [k, v, tail @ ..]
+                        if k == "--out" && !v.is_empty() && path.is_none() && kind != "plan" =>
+                    {
+                        path = Some(Path::new(v));
+                        extra = tail;
+                    }
+                    [k, v, tail @ ..]
+                        if (k == "--settings" || k == "--preset")
+                            && !v.is_empty()
+                            && setting.is_none()
+                            && kind != "run" =>
+                    {
+                        setting = Some((k, v));
+                        extra = tail;
+                    }
+                    [k, v, tail @ ..]
+                        if k == "--copper"
+                            && !v.is_empty()
+                            && copper.is_none()
+                            && kind == "analyze" =>
+                    {
+                        copper = Some(Path::new(v));
+                        extra = tail;
+                    }
                     [k, v, tail @ ..]
                         if k == "--cancel-file" && !v.is_empty() && marker.is_none() =>
                     {
@@ -93,6 +130,27 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
                 }
             }
             let frozen = load()?;
+            let spec = match setting {
+                Some((k, v)) if k == "--preset" => Some(
+                    pcb::experiment::preset(&frozen, v.to_str().ok_or_else(usage)?).map_err(err)?,
+                ),
+                Some((_, v)) => {
+                    Some(pcb::experiment::Experiment::from_file(Path::new(v)).map_err(err)?)
+                }
+                None if kind == "run" => None,
+                _ => return Err(usage()),
+            };
+            if kind == "plan" {
+                let exp = spec.ok_or_else(usage)?;
+                if marker.is_some() || progress {
+                    return Err(usage());
+                }
+                cancel_handler(true);
+                let preview = exp.preview(&frozen, &CANCEL);
+                cancel_handler(false);
+                return Ok(json!({"ok":true,"experiment":exp,"preview":preview.map_err(err)?}));
+            }
+            let path = path.ok_or_else(usage)?;
             cancel_handler(true);
             let result = std::thread::scope(|scope| {
                 let (end, watch) = std::sync::mpsc::channel::<()>();
@@ -112,12 +170,18 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
                         }
                     });
                 }
-                let result = pcb::run(&frozen, Path::new(path), &CANCEL, |event| {
+                let notify = |event: pcb::Progress| {
                     if progress {
                         use std::io::Write;
                         let _ = writeln!(std::io::stderr().lock(), "{}", json!(event));
                     }
-                });
+                };
+                let result = if let Some(spec) = spec {
+                    pcb::experiment::run(&frozen, &spec, copper, path, &CANCEL, notify)
+                        .map(|v| json!(v))
+                } else {
+                    pcb::run(&frozen, path, &CANCEL, notify).map(|v| json!(v))
+                };
                 drop(end);
                 result.map_err(err)
             });

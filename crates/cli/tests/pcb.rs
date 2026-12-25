@@ -32,6 +32,78 @@ fn invoke(dir: &Path, args: &[&str], code: i32) -> Value {
 }
 
 #[test]
+fn experiment_roundtrip_and_failures() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let run = |args: &[&str], code| invoke(dir, args, code);
+    let plan = run(&["plan", "eka", "--preset", "thermal"], 0);
+    assert_eq!(plan["preview"]["kind"], "thermal");
+    assert_eq!(plan["preview"]["estimate"].as_array().unwrap().len(), 3);
+    let a = run(
+        &[
+            "analyze",
+            "eka",
+            "--preset",
+            "thermal",
+            "--out",
+            "热场",
+            "--progress",
+        ],
+        0,
+    );
+    let record = &a["record"];
+    assert_eq!(record["format"], "ddea.pcb.experiment/1");
+    assert_eq!(record["converged"], true);
+    assert_eq!(run(&["verify", "热场"], 0)["record"], *record);
+    let repeat = run(
+        &[
+            "analyze",
+            "热场/study.json",
+            "--settings",
+            "热场/experiment.json",
+            "--out",
+            "复算",
+        ],
+        0,
+    );
+    assert_eq!(repeat["record"]["metrics"], record["metrics"]);
+    assert_eq!(repeat["record"]["inputDigest"], record["inputDigest"]);
+    run(
+        &[
+            "analyze",
+            "eka",
+            "--preset",
+            "thermal",
+            "--out",
+            "取消",
+            "--cancel-file",
+            "热场/study.json",
+            "--progress",
+        ],
+        130,
+    );
+    assert!(!dir.join("取消/manifest.json").is_file());
+    run(
+        &["analyze", "eka", "--preset", "thermal", "--out", "热场"],
+        4,
+    );
+    run(
+        &["analyze", "eka", "--preset", "不存在", "--out", "无效"],
+        2,
+    );
+    run(
+        &[
+            "analyze", "eka", "--preset", "thermal", "--out", "无效", "--preset", "pdn",
+        ],
+        1,
+    );
+    assert!(!dir.join("无效").exists());
+    std::fs::write(dir.join("热场/result.json"), b"{}").unwrap();
+    run(&["verify", "热场"], 3);
+    assert_eq!(run(&["verify", "复算"], 0)["record"], repeat["record"]);
+}
+
+#[test]
 fn command_roundtrip_and_cancel() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

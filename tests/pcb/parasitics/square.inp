@@ -1,0 +1,15 @@
+* T12
+.units mm
+.default sigma=58000 z=0 w=0.2 h=0.1 nwinc=1 nhinc=1
+Na x=0 y=0
+Nb x=1 y=0
+Nc x=1 y=1
+Nd x=0 y=1
+Ne x=0 y=0.01
+Eab Na Nb
+Ebc Nb Nc
+Ecd Nc Nd
+Ede Nd Ne
+.external Na Ne square
+.freq fmin=10000 fmax=100000000 ndec=1
+.end

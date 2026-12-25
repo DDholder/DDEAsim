@@ -505,7 +505,7 @@ impl Host {
     }
     pub fn pick_pcb(&self, action: &str) -> Option<PathBuf> {
         match action {
-            "history" => self.pick_folder(),
+            "history" | "experimentHistory" => self.pick_folder(),
             "open" => self.run_file_dialog(
                 w!("只读打开 KiCad 版图、PCB 分析配置或试片"),
                 w!("PCB 分析\0*.kicad_pcb;*.json\0KiCad 版图\0*.kicad_pcb\0分析配置与试片\0*.json\0"),

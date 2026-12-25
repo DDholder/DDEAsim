@@ -1,8 +1,10 @@
+import type { ExperimentRequests } from './experiment.js';
 import type { Chunk, Comparison, Diagnostic, DocumentData, Point, Preview, Progress, Run, Study } from './model.js';
 
 interface Target { runId: string; pathIndex: number; levelIndex: number }
 interface Pair { a: string; b: string }
-interface Requests {
+export interface PcbRequests extends ExperimentRequests {
+  demo: [{ case: string }, DocumentData & { demoCase: string }];
   open: [undefined, DocumentData];
   history: [undefined, DocumentData & Run];
   save: [{ study: Study }, { study: Study; path: string }];
@@ -13,7 +15,7 @@ interface Requests {
   export: [Pair, { path: string; comparison: Comparison }];
   section: [Target & { layer: number; start: Point; end: Point }, { meanApm2: number }];
 }
-export type Action = keyof Requests;
+export type Action = keyof PcbRequests;
 type Pending = {
   action: Action; requestId: string; sequence: number;
   progress?: (p: Progress) => void;
@@ -30,11 +32,11 @@ const nextId = () => 'pcb-ui-' + ++sequence;
 export class PcbClient {
   private pending?: Pending;
   constructor(private post: (type: 'pcb.request.v1', payload: object) => void) {}
-  async request<K extends Action>(action: K, input: Requests[K][0], progress?: (p: Progress) => void): Promise<Requests[K][1]> {
+  async request<K extends Action>(action: K, input: PcbRequests[K][0], progress?: (p: Progress) => void): Promise<PcbRequests[K][1]> {
     if (this.pending) throw new Error('请等待上一个 PCB 请求结束');
     const requestId = nextId();
     return new Promise((resolve, reject) => {
-      this.pending = { action, requestId, progress, sequence: -1, reject, resolve: data => resolve(data as Requests[K][1]) };
+      this.pending = { action, requestId, progress, sequence: -1, reject, resolve: data => resolve(data as PcbRequests[K][1]) };
       try { this.post('pcb.request.v1', { requestId, action, ...input }); }
       catch { this.pending = undefined; reject(new Error('发送 PCB 请求失败，请检查桌面连接')); }
     });

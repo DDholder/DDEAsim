@@ -25,6 +25,25 @@ fn distance(a: Point, b: Point) -> f64 {
 
 impl Prepared {
     pub fn mesh(&self, path: usize, level: usize, cancel: &AtomicBool) -> Result<Mesh, Diagnostic> {
+        let Some(g) = self.geometry.get(path) else {
+            return Err(invalid("paths", "激励路径不存在"));
+        };
+        self.mesh_contacts(
+            path,
+            level,
+            g.ports.each_ref().map(std::slice::from_ref),
+            cancel,
+        )
+    }
+
+    /// 联合提取保留原始焊盘身份，只在明确声明的接触组内约束等势。
+    pub(crate) fn mesh_contacts(
+        &self,
+        path: usize,
+        level: usize,
+        groups: [&[usize]; 2],
+        cancel: &AtomicBool,
+    ) -> Result<Mesh, Diagnostic> {
         poll(cancel)?;
         let settings = &self.study.mesh;
         let Some(geom) = self.geometry.get(path) else {
@@ -79,24 +98,39 @@ impl Prepared {
             let strip = board.version == "PCB-V07";
             // 接触实铜面单独剖分并约束为等势，外圈相接节点同样消元。
             // 这样孔洞面积不会注流，接触区内部也不会生成虚构的电场。
+            let mut boundaries: [Vec<LineString<f64>>; 2] = [vec![], vec![]];
             if !strip {
-                for (k, &p) in geom.ports.iter().enumerate() {
-                    if !r.sources.contains(&p) {
+                for (k, group) in groups.iter().enumerate() {
+                    let mut selected = group.iter().copied().filter(|p| r.sources.contains(p));
+                    let Some(p) = selected.next() else {
                         continue;
+                    };
+                    // 同号多焊盘可能有正面积重合。先取并集，以免在重叠区重复剖分。
+                    let pads = if group.len() == 1 {
+                        geo::MultiPolygon::new(vec![geom.sources[p].shape.clone()])
+                    } else {
+                        overlay::merge(
+                            std::iter::once(p)
+                                .chain(selected)
+                                .map(|idx| &geom.sources[idx].shape),
+                        )
+                    };
+                    for shape in &pads.0 {
+                        let pad = &contact_boundary(shape, &sheets);
+                        let face = cut(&sheets, pad, Rule::Intersect);
+                        if face.unsigned_area() <= 1e-18 {
+                            return Err(error("pcb.contact.empty", "端口接触面为空")
+                                .at(&board.copper[p].id));
+                        }
+                        sheets = cut(&sheets, pad, Rule::Difference);
+                        let from = mesh.nodes.len();
+                        for part in &face.0 {
+                            mesher.append(part, &mut mesh)?;
+                        }
+                        contacts[k].extend(from..mesh.nodes.len());
+                        boundaries[k].push(shape.exterior().clone());
+                        boundaries[k].extend_from_slice(shape.interiors());
                     }
-                    let pad = &contact_boundary(&geom.sources[p].shape, &sheets);
-                    let face = cut(&sheets, pad, Rule::Intersect);
-                    if face.unsigned_area() <= 1e-18 {
-                        return Err(
-                            error("pcb.contact.empty", "端口接触面为空").at(&board.copper[p].id)
-                        );
-                    }
-                    sheets = cut(&sheets, pad, Rule::Difference);
-                    let from = mesh.nodes.len();
-                    for part in &face.0 {
-                        mesher.append(part, &mut mesh)?;
-                    }
-                    contacts[k].extend(from..mesh.nodes.len());
                 }
             }
             let from = mesh.nodes.len();
@@ -111,15 +145,10 @@ impl Prepared {
                         .extend((from..end).filter(|&i| (mesh.nodes[i][0] - x).abs() < 1e-12));
                 }
             } else {
-                for (k, &p) in geom.ports.iter().enumerate() {
-                    if !r.sources.contains(&p) {
-                        continue;
+                for (k, rings) in boundaries.iter().enumerate() {
+                    for ring in rings {
+                        contacts[k].extend(boundary_nodes(&mesh, from..end, ring));
                     }
-                    contacts[k].extend(boundary_nodes(
-                        &mesh,
-                        from..end,
-                        geom.sources[p].shape.exterior(),
-                    ));
                 }
             }
             for &h in &r.holes {
@@ -441,5 +470,5 @@ fn contact_boundary(pad: &Shape, sheets: &geo::MultiPolygon<f64>) -> Shape {
             points.into_iter().map(|(_, p)| p)
         })
         .collect::<LineString<f64>>();
-    Shape::new(ring, vec![])
+    Shape::new(ring, pad.interiors().to_vec())
 }

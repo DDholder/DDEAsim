@@ -102,7 +102,7 @@ function Copy-BundleFixtures([string]$SourceDir, [string]$DestDir) {
     }
 }
 Copy-BundleFixtures $Fixtures (Join-Path $Bundle 'fixtures')
-# 只分发自编试片，保留分析配置引用的相对目录与原始字节。
+# 自编试片保留分析配置引用的相对目录与原始字节。
 $PcbFixtures = Join-Path $Bundle 'fixtures\pcb'
 foreach ($item in @(
     'analytical\strip_50mm.json', 'studies\t01.json', 'studies\neck.json', 'studies\v07.json',
@@ -112,6 +112,24 @@ foreach ($item in @(
     $destination = Join-Path $PcbFixtures $item
     [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
     Copy-Item -LiteralPath (Join-Path $RepoRoot "tests\pcb\$item") -Destination $destination
+}
+# EKA 的独立源工程及原许可同目录提供，按清单逐件核对，排除其他第三方研究资料。
+$PcbRoot = Join-Path $RepoRoot 'tests\pcb'
+foreach ($entry in Get-Content -LiteralPath (Join-Path $PcbRoot 'SHA256SUMS') -Encoding UTF8) {
+    if ($entry -notmatch '^([0-9a-f]{64})  (EKA-Buck-ab8d1e7/(?:KiCad/.+|LICENSE|README.md)|Buck负载实测.csv)$') { continue }
+    $expected = $Matches[1]
+    $relative = $Matches[2]
+    $source = Join-Path $PcbRoot $relative
+    if ((Get-FileHash -LiteralPath $source).Hash -ne $expected) { throw "EKA 演示原件校验失败 $relative" }
+    $destination = Join-Path $PcbFixtures $relative
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
+    Copy-Item -LiteralPath $source -Destination $destination
+}
+foreach ($section in 'gnd', 'l101', 'l201') {
+    foreach ($variant in 'a', 'b') {
+        $relative = "studies\t04-$section-$variant.json"
+        Copy-Item -LiteralPath (Join-Path $PcbRoot $relative) -Destination (Join-Path $PcbFixtures $relative)
+    }
 }
 # 保留原验收工况的独立副本。工作台从空白电路启动，以下工况仅供手动打开。
 $Example = Join-Path $Bundle 'fixtures\a3\v06_buck_coupled'

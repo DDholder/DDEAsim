@@ -1,6 +1,9 @@
 //! PCB 作业使用独立的文档、取消标志与历史记录。所有 I/O 和数值计算
 //! 在工作线程中执行，原生对话框和 IPC 回执留在窗口线程。
 
+#[path = "pcb/experiment.rs"]
+mod experiment_ui;
+
 use super::job_runner::{JobEvent, JobNotify};
 use crate::{config::Launch, native::Host};
 use ddea_app::pcb::{Document, chunk};
@@ -62,6 +65,7 @@ struct Session {
     document: Option<Document>,
     runs: BTreeMap<String, (PathBuf, String)>,
     cache: Option<Cache>,
+    experiments: experiment_ui::Experiments,
 }
 
 struct Cache {
@@ -123,8 +127,8 @@ impl Session {
             index(p, "levelIndex")?,
         );
         if self.cache.as_ref().is_none_or(|c| c.key != key) {
-            let (dir, _) = self.lookup(&p["runId"])?;
-            let (mesh, analysis) = pcb::read_level(dir, key.1, key.2)?;
+            let (dir, hash) = self.lookup(&p["runId"])?;
+            let (mesh, analysis) = pcb::read_bound_level(dir, key.1, key.2, &key.0, hash)?;
             self.cache = Some(Cache {
                 key,
                 mesh,
@@ -147,7 +151,24 @@ impl Session {
         }
         let selected = || chosen.ok_or_else(|| Box::new(Diagnostic::cancelled()));
         match p["action"].as_str().unwrap_or_default() {
+            "experimentPlan" | "experimentRun" | "experimentPart" | "experimentHistory" => {
+                self.experiment_request(p, chosen, runs, cancel, notify)
+            }
             "open" => Ok(self.bind(Document::open(selected()?)?)),
+            "demo" => {
+                let case = match p.get("case") {
+                    None => "t04-gnd-a",
+                    Some(v) => v.as_str().ok_or_else(invalid)?,
+                };
+                let path = pcb::demo::case_path(case)?;
+                let doc = Document::open(&path)?;
+                if doc.board.sha256 != pcb::demo::BOARD_SHA256 {
+                    return Err(error("pcb.demo.changed", "演示版图已变更，请恢复 EKA 原件"));
+                }
+                let mut value = self.bind(doc);
+                value["demoCase"] = json!(case);
+                Ok(value)
+            }
             "history" => {
                 let dir = selected()?;
                 let record = pcb::verify_record(dir)?;
@@ -309,7 +330,7 @@ impl Runner {
         let session = Arc::clone(&self.session);
         let request = p.clone();
         let worker = thread::Builder::new()
-            .name("PCB 直流分析".into())
+            .name("PCB 仿真分析".into())
             .spawn(move || {
                 let fail = || {
                     error(
@@ -354,7 +375,10 @@ impl Runner {
         } else if self.active.is_some() {
             Err(error("pcb.busy", "仍有未完成的 PCB 请求"))
         } else {
-            let selected = if matches!(action, "open" | "save" | "history" | "export") {
+            let selected = if matches!(
+                action,
+                "open" | "save" | "history" | "export" | "experimentHistory"
+            ) {
                 let path = if config.smoke {
                     smoke_path(config, action)
                 } else {
@@ -416,6 +440,30 @@ mod tests {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/pcb/studies")
             .join(name)
+    }
+
+    #[test]
+    fn desktop_demo_binds_eka_without_user_path() {
+        let mut session = Session::default();
+        let (tx, _rx) = channel();
+        let notify = JobNotify::new(tx, None, Arc::new(AtomicBool::new(false)));
+        let work = tempfile::tempdir().unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut request = |case: &str| {
+            session.handle(
+                &json!({"action":"demo","case":case}),
+                None,
+                work.path(),
+                &cancel,
+                &notify,
+            )
+        };
+        let value = request("t04-l101-a").unwrap();
+        assert_eq!(value["board"]["sha256"], pcb::demo::BOARD_SHA256);
+        assert_eq!(value["study"]["paths"][0]["inlet"]["reference"], "L101");
+        assert_eq!(value["demoCase"], "t04-l101-a");
+        assert_eq!(request("../bad").unwrap_err().code, "pcb.demo.invalid");
+        assert_eq!(session.document.unwrap().name, "t04-l101-a.json");
     }
 
     #[test]

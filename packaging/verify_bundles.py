@@ -316,6 +316,16 @@ class VerifyBundle(unittest.TestCase):
         """只使用包内样板，检查板级归档重开和两段独立电位。"""
         root = self.bundle / 'fixtures' / 'pcb'
         self.assertFalse(any(root.rglob('*.zip')))
+        eka = root / 'EKA-Buck-ab8d1e7'
+        self.assertTrue((eka / 'LICENSE').is_file())
+        self.assertTrue((eka / 'KiCad/MCU_PSU/buck_stage.kicad_sch').is_file())
+        for section in ('l101', 'l201', 'gnd'):
+            for variant in ('a', 'b'):
+                cfg = root / 'studies' / f't04-{section}-{variant}.json'
+                spec = read_json(cfg)
+                self.assertTrue((cfg.parent / spec['schematicPath']).is_file())
+                board = cfg.parent / spec['boardPath']
+                self.assertEqual(hashlib.sha256(board.read_bytes()).hexdigest(), spec['boardSha256'])
         for case in ('t01', 'v02', 'v05', 'v07', 'v09', 'v10'):
             dest = self.work / ('板级直流-' + case)
             config = root / 'studies' / (case + '.json')

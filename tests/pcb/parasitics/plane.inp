@@ -1,0 +1,15 @@
+* T12
+.units mils
+Gplane x1=0 y1=0 z1=0 x2=1000 y2=0 z2=0
++ x3=1000 y3=1000 z3=0 thick=1.2 seg1=20 seg2=20
++ Nref (0,200,0) Nin (800,800,0)
+.default nhinc=1 nwinc=8 w=8 h=1 z=1.5
+Na x=0 y=200
+Nb x=800 y=200
+Nc x=800 y=800
+Ex Na Nb
+Ey Nb Nc
+.equiv Nc Nin
+.external Na Nref plane
+.freq fmin=0.1 fmax=1e19 ndec=0.05
+.end
