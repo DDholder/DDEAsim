@@ -7,7 +7,7 @@ import {
   resolveInstancePorts,
 } from './library.js';
 import { getConnectionId } from './model.js';
-import { displayInstance } from './buckView.js';
+import { buckStage, displayInstance, isBuckPwm, isBuckSample } from './buckView.js';
 import type {
   CanvasDiagnostic,
   CircuitValidationResult,
@@ -93,7 +93,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   for (const comp of doc.components ?? []) {
     componentMap.set(comp.id, comp);
     const pMap = new Map<string, PortDecl>();
-    for (const rp of resolveComponentPorts(comp, defaultClockId)) {
+    for (const rp of resolveComponentPorts(comp, defaultClockId, doc.connections)) {
       pMap.set(rp.port.portId, rp.port);
     }
     componentPortsMap.set(comp.id, pMap);
@@ -210,7 +210,10 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   const signalDrivenInputs = new Set<string>();
 
   const connections = doc.connections ?? [];
+  const buck = isBuckPwm(componentMap.get('BuckPWM')) ? buckStage(doc) : undefined;
   connections.forEach((conn, index) => {
+    // 仪表只读旁路，既不并网也不计为信号驱动；保留其它边的原始下标。
+    if (componentMap.get(conn.to.componentId ?? conn.to.instanceId)?.type === 'Scope') return;
     const connId = getConnectionId(conn, index);
     const pointer = `/connections/${index}`;
     const fromPort = lookupEndpointPort(
@@ -248,6 +251,9 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
       });
       return;
     }
+
+    if (buck && isBuckSample(conn, buck.load.id) && toPort.kind === 'signal' &&
+        toPort.direction === 'output' && toPort.unit === 'V') return;
 
     // Cross-domain power interface enforcement (A3b, AP10):
     // physical cannot connect directly to signal/trigger.

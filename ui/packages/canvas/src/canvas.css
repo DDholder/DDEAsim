@@ -1,0 +1,108 @@
+.schematic-view-tools {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 3px;
+  border: 1px solid #d3dfec;
+  border-radius: 7px;
+  background: #fff;
+  box-shadow: 0 2px 7px #20354d12;
+}
+
+.schematic-view-tools button {
+  display: grid;
+  place-items: center;
+  height: 27px;
+  min-width: 28px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #344d69;
+  cursor: pointer;
+  font: 500 12px/1 "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.schematic-view-tools button:nth-child(2) { min-width: 46px; }
+.schematic-view-tools button:last-child { margin-left: 5px; box-shadow: -4px 0 0 -3px #d3dfec; }
+.schematic-view-tools button:disabled { opacity: .4; cursor: default; }
+.schematic-view-tools button:hover:not(:disabled),
+.schematic-view-tools button:focus-visible { background: #edf5ff; color: #1262e1; }
+.schematic-view-tools button:focus-visible { outline: 2px solid #1262e1; }
+
+.schematic-view-tools svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.schematic-pwm {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  background: #edf5ff;
+  color: #134da3;
+  border: 1.5px solid #2968c8;
+  border-radius: 5px;
+  font: 600 13px/1.2 "Segoe UI", sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+}
+.schematic-pwm:hover, .schematic-pwm:focus-visible { background: #d9eaff; }
+.schematic-pwm svg { width: 27px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
+
+/* 画布绘制元件边框与端子，蓝色图例保留双击入口，命中区域避开上下端子。 */
+.schematic-pwm[data-projected="true"] {
+  width: 156px;
+  height: 18px;
+  box-sizing: border-box;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: move;
+  touch-action: none;
+  overflow: hidden;
+}
+.schematic-pwm[data-projected="true"]:focus-visible { outline: 2px solid #1262e1; }
+
+.schematic-delete-wire {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  padding: 6px 12px;
+  color: #ad2525;
+  background: white;
+  border: 1px solid #e5bcbc;
+  border-radius: 5px;
+  cursor: pointer;
+  box-shadow: 0 2px 7px #20354d12;
+}
+.schematic-delete-wire:hover, .schematic-delete-wire:focus-visible { background: #fff0f0; }
+
+.schematic-wire-hint {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  max-width: calc(100% - 210px);
+  padding: 7px 10px;
+  border-radius: 5px;
+  color: #fff;
+  background: #20354d;
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+}

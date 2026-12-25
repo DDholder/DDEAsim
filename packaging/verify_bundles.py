@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,6 +22,15 @@ PACKAGES_DIR = ROOT / 'target/packages'
 NAME = 'DDEAsim-win-x64'
 HOST = 'DDEAsim.exe'
 BUCK = Path('fixtures/a3/v06_buck_coupled')
+TI_MODEL = None
+TI_LIB = 'CSD18543Q3A.LIB'
+TI_SHA256 = 'fa4ef72177bc7691b956ef047985e6fc0a490ae1e12d41295c787e6e51dba170'
+TI_URL = 'https://www.ti.com/lit/zip/slpm286'
+NGSPICE_DIR = None
+NGSPICE_DLLS = {
+    'ngspice.dll': 'e5ef5b70cfd08a63cdfdb40fa2b610735921f624c53848363f33b20d05169576',
+    'libomp140.x86_64.dll': '644c49149f8a5d9275a83e9331a0adbd14620f930190e985d30b842107123597',
+}
 TOOLS = (
     'ddea.exe', 'ddea_worker.exe', 'ddea_spice.exe', 'ddea_diff.exe', 'ddea_llc.exe',
     'ddea_cblock_runner.exe', 'ddea_g1_firmware.dll',
@@ -287,6 +298,104 @@ class VerifyBundle(unittest.TestCase):
         pfc = self.cli('g3-pfc', self.bundle / 'fixtures/pfc/warm.json')
         self.assertEqual((pfc['periods'], pfc['locked_periods']), (10000, 10000))
 
+    def test_l2(self):
+        """验证独立示范卡、外部依赖声明及无库预览；仅显式指定授权目录时实跑。"""
+        card = self.bundle / 'fixtures/p4/double.json'
+        self.assertEqual({p.name for p in card.parent.iterdir()}, {'double.json', 'demo.lib', 'csd18543q3a.json', 'csd18543q3a-fast.json'})
+        model = read_json(card)['model']
+        self.assertEqual(model['path'], 'demo.lib')
+        data = card.with_name('demo.lib').read_bytes().replace(b'\r\n', b'\n')
+        self.assertEqual(hashlib.sha256(data).hexdigest(), model['sha256'])
+        self.assertFalse((self.runtime / 'ngspice').exists())
+        self.assertFalse([p for p in self.bundle.rglob('*') if p.name.casefold() in NGSPICE_DLLS])
+        deps = {item['name']: item for item in read_json(self.bundle / 'licenses.json')['runtime']}
+        for name in NGSPICE_DLLS:
+            self.assertIs(deps[name]['bundled'], False)
+        script = self.bundle / 'configure_ngspice.ps1'
+        self.assertGreater(script.stat().st_size, 0)
+        self.assertEqual(self.cli('device-preview', card)['config']['model'], model)
+        if NGSPICE_DIR is None:
+            return
+
+        # 仅在临时解压副本中配置，退出测试时恢复无库状态，其他用例不继承原生依赖。
+        target = self.runtime / 'ngspice'
+        command = ['pwsh', '-NoProfile', '-NonInteractive', '-File', script, '-DllDir']
+        for broken in NGSPICE_DLLS:
+            bad = self.work / ('错误依赖 ' + broken)
+            bad.mkdir()
+            for name in NGSPICE_DLLS:
+                if name != broken:
+                    shutil.copyfile(NGSPICE_DIR / name, bad / name)
+            (bad / broken).write_bytes(b'invalid')
+            rejected = subprocess.run([*command, bad], cwd=self.work, capture_output=True, timeout=20)
+            self.assertNotEqual(rejected.returncode, 0, broken)
+            self.assertFalse(target.exists())
+            self.assertFalse(list(self.runtime.glob('.ngspice-*')))
+        subprocess.run([*command, NGSPICE_DIR], cwd=self.work, check=True, timeout=20)
+        self.addCleanup(shutil.rmtree, target)
+        repeat = subprocess.run([*command, NGSPICE_DIR], cwd=self.work, capture_output=True, timeout=20)
+        self.assertNotEqual(repeat.returncode, 0)
+        self.assertEqual({p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in target.iterdir()},
+                         NGSPICE_DLLS)
+        result = self.cli('device', card, '--out', self.work / '双脉冲', '--spice', target / 'ngspice.dll',
+                          '--sha256', NGSPICE_DLLS['ngspice.dll'])
+        self.assertEqual(result['status'], 'completed')
+        raw = read_json(self.work / '双脉冲/raw.json')
+        self.assertEqual(raw['solver'], 'ngspice-46')
+        self.assertGreater(len(raw['timeS']), 1)
+        for probe in ('vdsV', 'idsA', 'vgsV'):
+            self.assertEqual(len(raw[probe]), len(raw['timeS']))
+
+    def test_ti_model(self):
+        """默认仅带 TI 模型卡，拒绝伪件；显式授权后在临时副本配置、预览及可选实跑。"""
+        card = self.bundle / 'fixtures/p4/csd18543q3a.json'
+        model = read_json(card)['model']
+        self.assertEqual(model['path'], TI_LIB)
+        self.assertEqual(model['sha256'], TI_SHA256)
+        self.assertEqual(model['subcircuit'], 'CSD18543Q3A')
+        self.assertFalse([p for p in self.bundle.rglob('*') if p.name.casefold() == TI_LIB.casefold()])
+        deps = {item['name']: item for item in read_json(self.bundle / 'licenses.json')['runtime']}
+        self.assertIs(deps[TI_LIB]['bundled'], False)
+        self.assertEqual(deps[TI_LIB]['repository'], TI_URL)
+        self.assertIn(TI_LIB, (self.bundle / 'THIRD_PARTY_LICENSES.md').read_text(encoding='utf-8'))
+        guide = (self.bundle / '使用说明.txt').read_text(encoding='utf-8')
+        for token in (TI_URL, TI_LIB, TI_SHA256, 'configure_ti.ps1 -ModelPath', '有权使用', '未实物校准'):
+            self.assertIn(token, guide)
+
+        script = self.bundle / 'configure_ti.ps1'
+        self.assertIn(TI_SHA256, script.read_text(encoding='utf-8-sig'))
+        command = ['pwsh', '-NoProfile', '-NonInteractive', '-File', script, '-ModelPath']
+        target = card.with_name(TI_LIB)
+        original = set(card.parent.iterdir())
+        bad = self.work / TI_LIB
+        bad.write_bytes(b'invalid')
+        rejected = subprocess.run([*command, bad], cwd=self.work, capture_output=True, timeout=20)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn(b'SHA-256', rejected.stderr)
+        self.assertEqual(set(card.parent.iterdir()), original)
+        if TI_MODEL is None:
+            return
+
+        data = TI_MODEL.read_bytes()
+        self.assertEqual(hashlib.sha256(data.replace(b'\r\n', b'\n')).hexdigest(), TI_SHA256)
+        subprocess.run([*command, TI_MODEL], cwd=self.work, check=True, timeout=20)
+        self.addCleanup(target.unlink, missing_ok=True)
+        self.assertEqual(target.read_bytes(), data)
+        repeat = subprocess.run([*command, TI_MODEL], cwd=self.work, capture_output=True, timeout=20)
+        self.assertNotEqual(repeat.returncode, 0)
+        self.assertEqual(target.read_bytes(), data)
+        self.assertEqual(set(card.parent.iterdir()), original | {target})
+        self.assertEqual(self.cli('device-preview', card)['config']['model'], model)
+        if NGSPICE_DIR is not None:
+            out = self.work / '原厂模型双脉冲'
+            result = self.cli('device', card, '--out', out, '--spice', NGSPICE_DIR / 'ngspice.dll',
+                              '--sha256', NGSPICE_DLLS['ngspice.dll'])
+            self.assertEqual(result['status'], 'completed')
+            raw = read_json(out / 'raw.json')
+            self.assertGreater(len(raw['timeS']), 1)
+            for probe in ('vdsV', 'idsA', 'vgsV', 'vswV'):
+                self.assertEqual(len(raw[probe]), len(raw['timeS']))
+
     def test_cblock(self):
         """验证默认拒绝原生代码；仅对临时生成的受控工程授信，实跑三拍。"""
         denied = self.cli('run', self.bundle / 'fixtures/a3/cblock_sample/cblock_project.ddea',
@@ -347,6 +456,9 @@ class VerifyBundle(unittest.TestCase):
         self.assertEqual(root.find('.//{*}Shortcut').attrib['Target'], '[INSTALLFOLDER]' + HOST)
         self.assertEqual(root.find('.//{*}Files').attrib['Include'], r'$(var.BundleDir)\**')
         text = inno.read_text(encoding='utf-8-sig')
+        excluded = {PureWindowsPath(e.attrib['Files']).name for e in root.findall('.//{*}Files/{*}Exclude')}
+        self.assertTrue((NGSPICE_DLLS.keys() | {TI_LIB}) <= excluded)
+        self.assertIn('Excludes: "ngspice.dll,libomp140.x86_64.dll,CSD18543Q3A.LIB"', text)
         for token in ('[Setup]', '[Files]', '[Icons]', 'recursesubdirs', r'{#BundleDir}\*', r'{app}\DDEAsim.exe'):
             self.assertIn(token, text)
 
@@ -354,6 +466,10 @@ class VerifyBundle(unittest.TestCase):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__, add_help=False)
     parser.add_argument('--output-dir', type=Path, default=PACKAGES_DIR)
+    parser.add_argument('--ngspice-dir', type=Path, help='显式授权在临时解压副本中配置官方 46 dll-vs 并实跑双脉冲')
+    parser.add_argument('--ti-model', type=Path, help='显式授权在临时解压副本中配置 TI 原件；同时指定求解库时实跑双脉冲')
     args, remaining = parser.parse_known_args()
     PACKAGES_DIR = args.output_dir.resolve()
+    NGSPICE_DIR = args.ngspice_dir.resolve() if args.ngspice_dir else None
+    TI_MODEL = args.ti_model.resolve() if args.ti_model else None
     unittest.main(argv=[sys.argv[0], *remaining])

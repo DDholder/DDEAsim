@@ -104,6 +104,7 @@ pub enum JobCommand {
 
 #[derive(Debug, Clone)]
 pub enum JobEvent {
+    DeviceTerminal(Value),
     Running {
         run_id: String,
         out_dir: PathBuf,
@@ -262,7 +263,7 @@ pub fn resolve_cblock_runner_executable() -> Result<PathBuf> {
     resolve_sibling_executable("ddea_cblock_runner.exe")
 }
 
-fn resolve_sibling_executable(name: &str) -> Result<PathBuf> {
+pub(super) fn resolve_sibling_executable(name: &str) -> Result<PathBuf> {
     let exe = std::env::current_exe().context("无法定位 DDEAsim 的安装路径")?;
     resolve_tool_at(&exe, name)
 }
@@ -286,13 +287,17 @@ fn resolve_tool_at(exe: &Path, name: &str) -> Result<PathBuf> {
     bail!("未找到 DDEAsim 运行组件 {name}，请检查程序包是否完整")
 }
 
-fn commit_tick_and_time(is_buck: bool, period_s: f64, s: u64) -> (u64, f64) {
+fn commit_tick_and_time(
+    timing: Option<ddea_project::BuckTiming>,
+    period_s: f64,
+    s: u64,
+) -> (u64, f64) {
     if s == 0 {
         return (0, 0.0);
     }
-    if is_buck {
-        let tick = (s - 1) * 100;
-        (tick, tick as f64 * 1e-7)
+    if let Some(timing) = timing {
+        let tick = timing.tick(s);
+        (tick, tick as f64 * ddea_project::BuckTiming::TICK_SECONDS)
     } else {
         let tick = s - 1;
         (tick, tick as f64 * period_s)
@@ -331,6 +336,10 @@ pub struct RunStartOutcome {
 }
 
 impl JobRunner {
+    pub(super) fn notifier(&self, hwnd: Option<HWND>) -> JobNotify {
+        JobNotify::new(self.event_tx.clone(), hwnd, self.shutting_down.clone())
+    }
+
     pub fn try_recv_event(&self) -> Option<JobEvent> {
         self.event_rx.try_recv().ok()
     }
@@ -583,7 +592,7 @@ impl JobRunner {
         let (cmd_tx, cmd_rx) = mpsc::channel();
         let interrupt = Arc::new(Mutex::new(None));
         let finished = Arc::new(AtomicBool::new(false));
-        let notify = JobNotify::new(self.event_tx.clone(), hwnd, self.shutting_down.clone());
+        let notify = self.notifier(hwnd);
 
         let run_id_thread = temp_run_id.clone();
         let out_dir_thread = out_dir.clone();
@@ -916,7 +925,7 @@ impl JobRunner {
         let cblock_worker = Arc::new(Mutex::new(None));
         let force_cancelled = Arc::new(AtomicBool::new(false));
         let finished = Arc::new(AtomicBool::new(false));
-        let notify = JobNotify::new(self.event_tx.clone(), hwnd, self.shutting_down.clone());
+        let notify = self.notifier(hwnd);
 
         let run_id_thread = run_id.clone();
         let out_dir_thread = out_dir.clone();
@@ -993,7 +1002,9 @@ fn drive_session(
     interrupt_slot: Arc<Mutex<Option<InterruptHandle>>>,
     notify: &JobNotify,
 ) {
-    let is_buck = snapshot["model"]["experiment"]["workload"]["kind"] == "buck-g1";
+    let timing = (snapshot["model"]["experiment"]["workload"]["kind"] == "buck-g1")
+        .then(|| ddea_project::BuckTiming::from_model(&snapshot["model"]).ok())
+        .flatten();
     let period_s = snapshot["model"]["clocks"][0]["period"]
         .as_f64()
         .filter(|&p| p > 0.0)
@@ -1070,7 +1081,7 @@ fn drive_session(
                             paused = true;
                             let s = session.result().last_seen;
                             let d = session.result().durable;
-                            let (_, time_s) = commit_tick_and_time(is_buck, period_s, s);
+                            let (_, time_s) = commit_tick_and_time(timing, period_s, s);
                             notify.push(JobEvent::Paused {
                                 run_id: run_id.into(),
                                 out_dir: out_dir.to_path_buf(),
@@ -1094,7 +1105,7 @@ fn drive_session(
                             paused = false;
                             let s = session.result().last_seen;
                             let d = session.result().durable;
-                            let (_, time_s) = commit_tick_and_time(is_buck, period_s, s);
+                            let (_, time_s) = commit_tick_and_time(timing, period_s, s);
                             notify.push(JobEvent::Running {
                                 run_id: run_id.into(),
                                 out_dir: out_dir.to_path_buf(),
@@ -1131,7 +1142,7 @@ fn drive_session(
                         paused = false;
                         let s = session.result().last_seen;
                         let d = session.result().durable;
-                        let (_, time_s) = commit_tick_and_time(is_buck, period_s, s);
+                        let (_, time_s) = commit_tick_and_time(timing, period_s, s);
                         notify.push(JobEvent::Running {
                             run_id: run_id.into(),
                             out_dir: out_dir.to_path_buf(),
@@ -1168,7 +1179,7 @@ fn drive_session(
             }
 
             let s = session.result().last_seen;
-            let (tick, time_s) = commit_tick_and_time(is_buck, period_s, s);
+            let (tick, time_s) = commit_tick_and_time(timing, period_s, s);
 
             if hit_breakpoint(breakpoints, &mut fired_breakpoints, s, tick, time_s) {
                 if let Err(e) = session.pause() {
@@ -1235,7 +1246,7 @@ fn drive_session(
         terminal.error = format!("无法发布运行记录：{error:#}。{}", terminal.error);
     }
 
-    let (_, time_s) = commit_tick_and_time(is_buck, period_s, terminal.last_seen);
+    let (_, time_s) = commit_tick_and_time(timing, period_s, terminal.last_seen);
     notify.push(JobEvent::Terminal {
         run_id: run_id.into(),
         out_dir: out_dir.to_path_buf(),

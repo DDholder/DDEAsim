@@ -70,7 +70,7 @@ export function compileControlSubgraphToTuningRequest(
   options: TuningCompileOptions = {},
 ): TuningCompileResult {
   const diagnostics: CanvasDiagnostic[] = [];
-  const allComponents = doc.components ?? [];
+  const allComponents = (doc.components ?? []).filter(comp => comp.type !== 'Scope');
   const selectedSet =
     selectedIds && selectedIds.length > 0
       ? new Set(selectedIds)
@@ -243,7 +243,7 @@ export function compileControlSubgraphToTuningRequest(
 
   const algebraicNodes: TuningAlgebraicNodeSpec[] = subComponents.map((comp) => {
     const breaksLoop = isUnitDelayLike(comp);
-    const resolvedPorts = resolveComponentPorts(comp, defaultClockId);
+    const resolvedPorts = resolveComponentPorts(comp, defaultClockId, doc.connections);
     const directPortSet = new Set<string>();
     if (!breaksLoop) {
       for (const rp of resolvedPorts) {

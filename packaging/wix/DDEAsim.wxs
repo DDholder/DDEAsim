@@ -18,7 +18,11 @@
       <ComponentGroupRef Id="WorkbenchFiles" />
     </Feature>
     <ComponentGroup Id="WorkbenchFiles" Directory="INSTALLFOLDER">
-      <Files Include="$(var.BundleDir)\**" />
+      <Files Include="$(var.BundleDir)\**">
+        <Exclude Files="$(var.BundleDir)\**\ngspice.dll" />
+        <Exclude Files="$(var.BundleDir)\**\libomp140.x86_64.dll" />
+        <Exclude Files="$(var.BundleDir)\**\CSD18543Q3A.LIB" />
+      </Files>
       <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="91A4C030-6D7B-4102-A844-300000000010">
         <Shortcut Id="Workbench" Name="DDEAsim" Target="[INSTALLFOLDER]DDEAsim.exe" WorkingDirectory="INSTALLFOLDER" />
         <RegistryValue Root="HKCU" Key="Software\DDEAsim" Name="installed" Type="integer" Value="1" KeyPath="yes" />

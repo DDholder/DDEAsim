@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import type { SchematicDocument } from '@ddea/canvas';
 import type {
   BodePoint,
@@ -12,12 +12,13 @@ export interface TuningBodePanelProps {
   document: SchematicDocument;
   selectedIds: readonly string[];
   result: TuningAnalyzeResult | null;
+  circuitRequest?: HostTuningAnalyzeRequest;
   onAnalyze: (request: HostTuningAnalyzeRequest) => void;
   onApplyL1?: (pi: L1PiParameters) => void;
   onHighlightLoopNodes?: (nodeIds: string[]) => void;
 }
 
-type PresetSource = 'subgraph' | 'v07_first_order' | 'buck_l0' | 'buck_c3';
+type PresetSource = 'circuit' | 'subgraph' | 'v07_first_order' | 'buck_l0' | 'buck_c3';
 
 function formatNum(v: number | null | undefined, digits = 3): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return '—';
@@ -53,11 +54,13 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
   document,
   selectedIds,
   result,
+  circuitRequest,
   onAnalyze,
   onApplyL1,
   onHighlightLoopNodes,
 }) => {
-  const [preset, setPreset] = useState<PresetSource>('subgraph');
+  const circuitPlant = circuitRequest?.plant?.kind === 'buckAverage' ? circuitRequest.plant : undefined;
+  const [preset, setPreset] = useState<PresetSource>(circuitPlant ? 'circuit' : 'subgraph');
   const [method, setMethod] = useState<'zoh' | 'tustin'>('zoh');
   const [tsText, setTsText] = useState<string>('0.0001');
   const [prewarpText, setPrewarpText] = useState<string>('');
@@ -65,6 +68,14 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
   const [kpText, setKpText] = useState('0.02');
   const [kiText, setKiText] = useState('10');
   const [compileErrors, setCompileErrors] = useState<string[]>([]);
+  useEffect(() => {
+    if (circuitRequest?.plant?.kind === 'buckAverage') {
+      setPreset('circuit');
+      setCompileErrors([]);
+    } else {
+      setPreset(source => source === 'circuit' ? 'subgraph' : source);
+    }
+  }, [circuitRequest]);
   const isBuck = preset === 'buck_l0' || preset === 'buck_c3';
   const prewarp = prewarpText.trim() && method === 'tustin' ? Number(prewarpText) : undefined;
   const piDesign = buckDesign({
@@ -75,6 +86,10 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
   const l1Pi = preset === 'buck_l0' ? matchingL1Pi(piDesign, result) : null;
 
   const handleRunAnalyze = () => {
+    if (preset === 'circuit') {
+      if (circuitRequest) onAnalyze(circuitRequest);
+      return;
+    }
     const ts = Number(tsText);
     const windowS = Number(windowText);
     if (preset === 'buck_c3') {
@@ -212,6 +227,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
             value={preset}
             onChange={(e) => { setPreset(e.target.value as PresetSource); setCompileErrors([]); }}
           >
+            {circuitPlant && <option value="circuit">电路快照 · Buck L0 功率级</option>}
             <option value="subgraph">
               当前选中控制子图（{selectedIds.length > 0 ? selectedIds.join(', ') : '全部'}）
             </option>
@@ -231,7 +247,13 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
             <input className="a3-input a3-input-sm" data-testid="tuning-ki" value={kiText} onChange={(e) => setKiText(e.target.value)} />
           </label>
         </>}
-        {preset === 'buck_c3' ? <span>PID · Tustin · ωp = 1000 rad/s · Ts = 10 µs</span> : <>
+        {preset === 'circuit' && circuitPlant ? (
+          <div className="tuning-ctl" data-testid="tuning-circuit-summary">
+            <span>理想 Buck · 占空比 → 输出电压（不含 PI） · 阶跃前负载</span>
+            <span>输入 {circuitPlant.vin} V · 电感 {circuitPlant.l} H · 电容 {circuitPlant.c} F · 负载 {circuitPlant.rLoad} Ω</span>
+            <span>占空比（电容初始电压 / 输入电压）{circuitPlant.duty} · 开关频率 {circuitPlant.switchingHz} Hz · {circuitRequest?.method?.kind === 'tustin' ? 'Tustin' : 'ZOH'} 采样周期 {circuitRequest?.ts} s</span>
+          </div>
+        ) : preset === 'buck_c3' ? <span>PID · Tustin · ωp = 1000 rad/s · Ts = 10 µs</span> : <>
         <label className="tuning-ctl">
           <span>离散化方法</span>
           <select
@@ -285,7 +307,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
           onClick={handleRunAnalyze}
           data-testid="tuning-analyze-btn"
         >
-          分析波特图与环路
+          {preset === 'circuit' ? '重新分析该快照' : '分析波特图与环路'}
         </button>
         {preset === 'buck_l0' && (
           <button type="button" className="btn" data-testid="tuning-apply-l1"
@@ -312,7 +334,9 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
 
       {!result ? (
         <div className="empty-hint tuning-placeholder">
-          点击<strong>分析波特图与环路</strong>以计算连续域与离散域波特响应、奈奎斯特频率限制、离散 Z 平面极点、稳定裕度与代数环诊断。
+          {preset === 'circuit' ? '正在等待桌面宿主返回 Buck 功率级的 L0 分析结果。' : (
+            <>点击<strong>分析波特图与环路</strong>以计算连续域与离散域波特响应、奈奎斯特频率限制、离散 Z 平面极点、稳定裕度与代数环诊断。</>
+          )}
         </div>
       ) : (
         <div className="tuning-grid">
@@ -549,7 +573,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
             </div>
 
             {result.buckOperatingPoint && (
-              <div className="a3-card">
+              <div className="a3-card" data-testid="tuning-buck-point">
                 <div className="panel-title">Buck L0 工作点</div>
                 <div className="inspector-kv">
                   <span>工作模式</span>

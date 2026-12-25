@@ -30,6 +30,7 @@ export type SignalDisplayMode = 'stacked' | 'overlay';
 
 export interface OscilloscopeCanvasProps {
   fixtureId: string;
+  useSignalNames?: boolean;
   signals: readonly SignalSeries[];
   envelopeSignals?: readonly EnvelopeSignalTrace[];
   overlaySeries?: readonly SignalSeries[];
@@ -153,7 +154,8 @@ function computeSeriesYRange(trace: TraceBuildResult): { minY: number; maxY: num
 }
 
 function drawTrack(ctx: CanvasRenderingContext2D, left: number, width: number, top: number,
-  height: number, color: string, { id, unit }: SignalSeries['descriptor'], min: number, max: number) {
+  height: number, color: string, descriptor: SignalSeries['descriptor'], min: number, max: number, useName = false) {
+  const { id, unit } = descriptor;
   ctx.save();
   ctx.strokeStyle = '#243247';
   ctx.lineWidth = 1;
@@ -184,11 +186,12 @@ function drawTrack(ctx: CanvasRenderingContext2D, left: number, width: number, t
   }
   ctx.fillStyle = color;
   ctx.font = 'bold 13px Consolas, monospace';
-  let name = id;
+  const label = (useName && descriptor.name) || id;
+  let name = label;
   if (ctx.measureText(name).width > limit) {
-    let n = Math.min(id.length, 18);
+    let n = Math.min(label.length, 18);
     do {
-      name = id.slice(0, Math.floor(n / 2)) + '…' + id.slice(-Math.ceil(n / 2));
+      name = label.slice(0, Math.floor(n / 2)) + '…' + label.slice(-Math.ceil(n / 2));
     } while (--n > 1 && ctx.measureText(name).width > limit);
   }
   ctx.fillText(name, left - 10, top + height / 2, limit);
@@ -251,6 +254,7 @@ function drawJumpGlyph(
 
 export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   fixtureId,
+  useSignalNames = false,
   signals,
   envelopeSignals,
   overlaySeries,
@@ -286,7 +290,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   const usingEnvelope = !!envelopeSignals?.length;
   const tracks = usingEnvelope && visibleEnvSignals ? visibleEnvSignals : visibleSignals;
   const layout = scopeLayout(size.width, size.height, displayMode === 'stacked' ? tracks.length : 1);
-  const frame = { size, layout, usingEnvelope, tracks, visibleSignals, visibleEnvSignals, signalMetaById };
+  const frame = { size, layout, usingEnvelope, tracks, visibleSignals, visibleEnvSignals, signalMetaById, useSignalNames };
 
   const latestPropsRef = useRef({
     ...frame,
@@ -360,7 +364,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     const { usingEnvelope, tracks, visibleSignals, visibleEnvSignals, signalMetaById } = props;
     if (width <= 0 || height <= 0) return;
 
-    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    const dpr = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
     const targetW = Math.max(1, Math.floor(width * dpr));
     const targetH = Math.max(1, Math.floor(height * dpr));
     if (canvas.width !== targetW || canvas.height !== targetH) {
@@ -402,7 +406,11 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       const tTick = props.viewStart + frac * (props.viewEnd - props.viewStart);
       ctx.fillStyle = '#b4c4d8';
       ctx.textAlign = 'center';
-      const tick = formatSIValue(tTick, 's');
+      const interval = (props.viewEnd - props.viewStart) / timeDivisions;
+      // 器件短窗沿用 L1 的绝对时标；保留能区分相邻刻度的微秒小数。
+      const tick = interval > 0 && interval < 1e-5 && Math.abs(tTick) >= 1e-4
+        ? `${(tTick * 1e6).toFixed(Math.min(8, Math.max(1, 1 - Math.floor(Math.log10(interval * 1e6)))))} µs`
+        : formatSIValue(tTick, 's');
       const half = Math.min(ctx.measureText(tick).width / 2, 43);
       ctx.fillText(tick, Math.min(x, width - half - 4), plotTop + plotHeight + 7, 86);
     }
@@ -475,7 +483,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
             laneTop + laneH - ((val - minY) / ySpan) * (laneH - 12) - 6;
 
           if (props.displayMode === 'stacked') {
-            drawTrack(ctx, plotLeft, plotWidth, laneTop, laneH, color, envSig.descriptor, minY, maxY);
+            drawTrack(ctx, plotLeft, plotWidth, laneTop, laneH, color, envSig.descriptor, minY, maxY, props.useSignalNames);
           } else if (idx === 0) {
             ctx.fillStyle = '#94a3b8';
             ctx.textAlign = 'left';
@@ -630,7 +638,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
             laneTop + laneH - ((val - minY) / ySpan) * (laneH - 12) - 6;
 
           if (props.displayMode === 'stacked') {
-            drawTrack(ctx, plotLeft, plotWidth, laneTop, laneH, color, sig.descriptor, minY, maxY);
+            drawTrack(ctx, plotLeft, plotWidth, laneTop, laneH, color, sig.descriptor, minY, maxY, props.useSignalNames);
           } else if (idx === 0) {
             ctx.fillStyle = '#94a3b8';
             ctx.textAlign = 'left';
@@ -865,7 +873,8 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
 
   const scheduleDraw = (): void => {
     if (rafIdRef.current !== null) return;
-    rafIdRef.current = requestAnimationFrame(drawFrame);
+    const host = containerRef.current?.ownerDocument.defaultView;
+    if (host) rafIdRef.current = host.requestAnimationFrame(drawFrame);
   };
 
   useEffect(() => {
@@ -876,14 +885,24 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
       if (width && height) setSize(prev => prev.width === width && prev.height === height ? prev : { width, height });
     };
     updateSize();
-    const ro = new ResizeObserver(updateSize);
+    // 独立示波器由另一个窗口布局。等该窗口下一帧再更新画布，避免预览增减通道时反复触发布局。
+    const host = el.ownerDocument.defaultView ?? window;
+    let resizeFrame: number | undefined;
+    const ro = new host.ResizeObserver(() => {
+      if (resizeFrame !== undefined) return;
+      resizeFrame = host.requestAnimationFrame(() => {
+        resizeFrame = undefined;
+        updateSize();
+      });
+    });
     ro.observe(el);
     el.addEventListener('wheel', handleWheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', handleWheel);
       ro.disconnect();
+      if (resizeFrame !== undefined) host.cancelAnimationFrame(resizeFrame);
       if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
+        el.ownerDocument.defaultView?.cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
       }
     };

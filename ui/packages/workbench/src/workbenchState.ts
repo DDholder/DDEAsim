@@ -130,13 +130,13 @@ export interface WorkbenchState {
 
 export const DEFAULT_DOCK_LAYOUT: DockLayoutState = {
   leftOpen: true,
-  rightOpen: true,
+  rightOpen: false,
   bottomOpen: false,
-  leftWidthPx: 226,
+  leftWidthPx: 238,
   rightWidthPx: 274,
   bottomHeightPx: 190,
   centerTab: 'schematic',
-  leftTab: 'project',
+  leftTab: 'library',
   rightTab: 'inspector',
 };
 
@@ -236,7 +236,7 @@ export function createDemoCircuitDocument(): SchematicDocument {
     ],
     experiment: {
       endTime: 0.02,
-      switchFrequency: 100000,
+      switchFrequency: buckPwmFrequency.default,
       workload: { kind: 'buck-g1', mode: 'pi' },
     },
   });
@@ -534,7 +534,7 @@ export function collectFidelityL2Diagnostics(doc: SchematicDocument): Diagnostic
         severity: 'error',
         code: 'fidelity.unavailable',
         pointer: `/instances/${idx}/fidelity`,
-        message: `实例 "${inst.instanceId}" 请求的保真度 L2 暂不可用（不执行隐式回退）。`,
+        message: `实例 "${inst.instanceId}" 不支持 L2 闭环（不执行隐式回退）。请恢复 L1，在「仿真设置」中选择 L2 器件瞬态。`,
       });
     }
   });
@@ -544,7 +544,7 @@ export function collectFidelityL2Diagnostics(doc: SchematicDocument): Diagnostic
         severity: 'error',
         code: 'fidelity.unavailable',
         pointer: `/pathOverrides/${idx}/fidelity`,
-        message: `路径覆盖 "${po.path}" 请求的保真度 L2 暂不可用（不执行隐式回退）。`,
+        message: `路径覆盖 "${po.path}" 不支持 L2 闭环（不执行隐式回退）。请恢复 L1，在「仿真设置」中选择 L2 器件瞬态。`,
       });
     }
   });
@@ -792,6 +792,53 @@ export function renameProbeInWorkbench(
   return applyCanvasCommand(state, createRenameProbeCommand(probeId, trimmed));
 }
 
+export interface BuckExperimentTiming {
+  endTime: number;
+  switchFrequency: number;
+}
+
+export const buckPwmFrequency = { min: 10000, max: 500000, default: 100000 } as const;
+
+export function checkBuckFrequency(hz: number): { error: string; nearest?: number } | undefined {
+  const { min, max } = buckPwmFrequency;
+  if (!(hz >= min && hz <= max)) return { error: `开关频率须在 ${min} 至 ${max} Hz 之间。` };
+  const ticks = 1e7 / hz;
+  if (Math.abs(ticks - Math.round(ticks)) > 1e-8) {
+    const lower = 1e7 / Math.ceil(ticks), upper = 1e7 / Math.floor(ticks);
+    return { error: '开关周期须为 100 ns 的整数倍。', nearest: hz - lower <= upper - hz ? lower : upper };
+  }
+}
+
+export function timingError({ endTime, switchFrequency }: Partial<BuckExperimentTiming>): string | undefined {
+  if (endTime !== undefined) {
+    const ticks = endTime * 1e7;
+    if (!(endTime >= 1e-7 && endTime <= 0.1) || Math.abs(ticks - Math.round(ticks)) > 1e-8) {
+      return '停止时间须为 100 ns 的整数倍，范围为 0.0000001 至 0.1 s。';
+    }
+  }
+  if (switchFrequency !== undefined) return checkBuckFrequency(switchFrequency)?.error;
+}
+
+// 停止时间与内置 PWM 分别提交，仅在原生 Buck 实验快照中共用时序字段。
+export function applyBuckTiming(state: WorkbenchState, timing: Partial<BuckExperimentTiming>): WorkbenchState {
+  const experiment = state.history.present.experiment;
+  if ((experiment?.workload as { kind?: string } | undefined)?.kind !== 'buck-g1' || !experiment ||
+      isJobActive(state.job.status) || timingError(timing)) return state;
+  const patch: Partial<BuckExperimentTiming> = {};
+  if (timing.endTime !== undefined && timing.endTime !== experiment.endTime) patch.endTime = timing.endTime;
+  if (timing.switchFrequency !== undefined && timing.switchFrequency !== experiment.switchFrequency) {
+    patch.switchFrequency = timing.switchFrequency;
+  }
+  if (!Object.keys(patch).length) return state;
+  return applyCanvasCommand(state, {
+    label: patch.endTime === undefined ? '调整 PWM 开关频率' :
+      patch.switchFrequency === undefined ? '调整仿真停止时间' : '调整仿真停止时间和 PWM 开关频率',
+    category: 'model',
+    apply: doc => ({ ...doc, experiment: { ...doc.experiment, ...patch } }),
+    revert: doc => ({ ...doc, experiment }),
+  });
+}
+
 export function canApplyBuckTuning(state: WorkbenchState): boolean {
   const doc = state.history.present;
   const workload = doc.experiment?.workload as { kind?: string; mode?: string } | undefined;
@@ -799,7 +846,7 @@ export function canApplyBuckTuning(state: WorkbenchState): boolean {
   return (
     !isJobActive(state.job.status) && !state.externalDiff?.breaking &&
     state.projectDiagnostics.length === 0 && doc.kind === 'circuit' &&
-    workload?.kind === 'buck-g1' && workload.mode === 'pi' &&
+    workload?.kind === 'buck-g1' && workload.mode === 'pi' && doc.experiment?.fixedDuty === undefined &&
     doc.instances?.length === 1 && controller?.instanceId === 'ctrl_pi' &&
     controller.targetProjectId === 'buck-pi' && controller.fidelity === 'L1' &&
     // A higher-priority path override could silently mask the exported coefficients.

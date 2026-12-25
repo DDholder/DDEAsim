@@ -392,6 +392,8 @@ pub fn handle_l2_preview_short_window(
 
 #[path = "a4_ops/l2_record.rs"]
 mod l2_record;
+#[path = "a4_ops/l2_solver.rs"]
+pub(super) mod l2_solver;
 
 pub fn handle_l2_run_short_window(
     dataset: Option<&WaveformDataset>,

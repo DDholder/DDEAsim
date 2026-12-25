@@ -5,6 +5,7 @@ use crate::config::{Launch, Report, origin};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::{Value, json};
 use std::{
+    cell::RefCell,
     path::PathBuf,
     sync::mpsc::{Receiver, Sender, channel},
     time::{Duration, Instant},
@@ -25,7 +26,6 @@ use windows::{
     core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, w},
 };
 
-const RESIZE: u32 = WM_APP + 1;
 const ACTIVATE_CHECK: u32 = WM_APP + 2;
 const WATCHDOG: usize = 1001;
 const POLL: usize = 1002;
@@ -50,11 +50,34 @@ impl Notify {
     }
 }
 
+// 每个宿主 STA 只有一个主窗口。窗口过程只需控制器，不借用消息泵中可变的 Host。
+thread_local! {
+    static RESIZE_TARGET: RefCell<Option<(HWND, ICoreWebView2Controller)>> = const { RefCell::new(None) };
+}
+
+fn resize(hwnd: HWND, controller: &ICoreWebView2Controller) -> windows::core::Result<()> {
+    let mut rect = RECT::default();
+    unsafe {
+        GetClientRect(hwnd, &mut rect)?;
+        if rect.right > 0 && rect.bottom > 0 {
+            controller.SetBounds(rect)?;
+        }
+    }
+    Ok(())
+}
+
 unsafe extern "system" fn proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match msg {
-            WM_SIZE => {
-                let _ = PostMessageW(Some(hwnd), RESIZE, WPARAM(0), LPARAM(0));
+            // 拖动边框时系统运行嵌套消息循环，不能依赖外层消息泵收到自定义消息。
+            WM_SIZE if wp.0 != SIZE_MINIMIZED as usize => {
+                let target = RESIZE_TARGET.with_borrow(Clone::clone);
+                if let Some((owner, controller)) = target
+                    && owner == hwnd
+                    && let Err(e) = resize(hwnd, &controller)
+                {
+                    eprintln!("[DDEAsim] 同步 WebView2 客户区失败：{e}");
+                }
             }
             WM_ACTIVATE => {
                 if (wp.0 & 0xFFFF) != 0 {
@@ -164,6 +187,7 @@ pub fn run(config: &Launch, report: &mut Report) -> Result<()> {
         seq: 0,
     };
     let result = host.pump(config, report, notify, events);
+    RESIZE_TARGET.take();
     // Capture the handle before Close to avoid racing browser exit/PID reuse.
     unsafe {
         let process = host
@@ -245,7 +269,6 @@ impl Host {
             }
             if msg.hwnd == self.hwnd {
                 match msg.message {
-                    RESIZE => self.resize()?,
                     ACTIVATE_CHECK => bridge.on_window_activate(self)?,
                     WM_TIMER if msg.wParam.0 == WATCHDOG => {
                         bridge.shutdown();
@@ -308,20 +331,11 @@ impl Host {
             bridge.poll_jobs(self, report)?;
         }
     }
-    fn resize(&self) -> Result<()> {
-        if let Some(controller) = &self.controller {
-            let mut rect = RECT::default();
-            unsafe {
-                GetClientRect(self.hwnd, &mut rect)?;
-                controller.SetBounds(rect)?;
-            }
-        }
-        Ok(())
-    }
     fn navigate(&mut self, config: &Launch, notify: Notify) -> Result<()> {
-        self.resize()?;
         let controller = self.controller.as_ref().context("缺少 WebView2 控制器")?;
         let env = self.env.as_ref().context("缺少 WebView2 运行环境")?;
+        RESIZE_TARGET.set(Some((self.hwnd, controller.clone())));
+        resize(self.hwnd, controller)?;
         unsafe {
             controller.SetIsVisible(true)?;
             let web = controller.CoreWebView2()?;
@@ -590,6 +604,83 @@ impl Host {
 
 fn same_origin(uri: &str, allowed: &str) -> bool {
     origin(uri).is_some_and(|found| Some(found) == origin(allowed))
+}
+
+#[test]
+fn webview_tracks_client_during_resize() -> Result<()> {
+    thread_local! {
+        static OUTCOME: RefCell<Option<Result<()>>> = const { RefCell::new(None) };
+    }
+
+    fn check(hwnd: HWND, controller: &ICoreWebView2Controller) -> Result<()> {
+        let verify = || -> Result<RECT> {
+            let mut client = RECT::default();
+            let mut bounds = RECT::default();
+            unsafe {
+                GetClientRect(hwnd, &mut client)?;
+                controller.Bounds(&mut bounds)?;
+            }
+            ensure!(
+                client == bounds,
+                "客户区 {client:?} 与 WebView2 {bounds:?} 不一致"
+            );
+            Ok(client)
+        };
+
+        unsafe {
+            let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_NOACTIVATE.0 as isize);
+            let mut last = verify()?;
+            for (width, height) in [(800, 540), (1230, 780), (960, 630)] {
+                SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    width,
+                    height,
+                    SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE,
+                )?;
+                let current = verify()?;
+                ensure!(current != last, "调整窗口后客户区未改变");
+                last = current;
+            }
+            let _ = ShowWindow(hwnd, SW_MAXIMIZE);
+            ensure!(IsZoomed(hwnd).as_bool(), "最大化失败");
+            verify()?;
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            ensure!(!IsZoomed(hwnd).as_bool(), "还原失败");
+            ensure!(verify()? == last, "窗口还原后客户区尺寸不符");
+            Ok(())
+        }
+    }
+
+    // 在同一次窗口回调内改变尺寸并立即读取真实控制器，期间不返回外层消息泵。
+    unsafe extern "system" fn on_timer(_: HWND, _: u32, id: usize, _: u32) {
+        if let Some((hwnd, controller)) = RESIZE_TARGET.with_borrow(Clone::clone) {
+            unsafe {
+                let _ = KillTimer(None, id);
+            }
+            OUTCOME.set(Some(check(hwnd, &controller)));
+            unsafe { PostQuitMessage(0) };
+        }
+    }
+
+    let ui = tempfile::tempdir()?;
+    std::fs::write(
+        ui.path().join("index.html"),
+        "<!doctype html><title>窗口缩放测试</title>",
+    )?;
+    let mut config = Launch::parse(["--smoke".to_owned()].into_iter())?;
+    config.ui = Some(ui.path().to_owned());
+    config.resolve()?;
+    let mut report = Report::new();
+    let id = unsafe { SetTimer(None, 0, 50, Some(on_timer)) };
+    ensure!(id != 0, "无法启动缩放测试定时器");
+    run(&config, &mut report)?;
+    OUTCOME
+        .take()
+        .with_context(|| format!("未执行缩放测试：{}", report.message))?
 }
 
 #[test]

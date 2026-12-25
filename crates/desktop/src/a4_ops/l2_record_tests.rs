@@ -133,6 +133,75 @@ fn replay_import_keeps_l1_time_and_missing_energies_without_local_l1() {
 }
 
 #[test]
+fn sw_import_preserves_direct_samples_and_rejects_mismatched_probes() {
+    let dir = tempdir().unwrap();
+    let req = json!({"recordPath":dir.path()});
+    for replay in [false, true] {
+        let load = |m: &Value, wave: &Value| {
+            write(dir.path(), m, wave);
+            if replay { short(&req) } else { dpt(&req) }
+        };
+        let (mut m, mut wave) = fixture(replay);
+        m["diff"]["probes"]["Vsw"] = json!("SW-0");
+        rejected(&load(&m, &wave));
+        m["units"]["vswV"] = json!("V");
+        wave["units"]["vswV"] = json!("V");
+        rejected(&load(&m, &wave));
+        wave["vswV"] = json!([-1, 22, 0, 24]);
+        let result = load(&m, &wave);
+        assert_eq!(result["status"], "completed", "{}", result["diagnostics"]);
+        let signals = result["dataset"]["signals"].as_array().unwrap();
+        assert_eq!(signals.len(), if replay { 6 } else { 4 });
+        let sw = signals.last().unwrap();
+        assert_eq!(sw["descriptor"]["id"], "vswV");
+        assert_eq!(sw["descriptor"]["name"], "Vsw");
+        assert_eq!(sw["descriptor"]["unit"], "V");
+        for (i, sample) in sw["samples"].as_array().unwrap().iter().enumerate() {
+            assert_eq!(sample["time"], wave["timeS"][i]);
+            assert_eq!(sample["value"], wave["vswV"][i]);
+        }
+        for invalid in [json!([1]), json!([0, 1, null, 3])] {
+            let mut bad = wave.clone();
+            bad["vswV"] = invalid;
+            rejected(&load(&m, &bad));
+        }
+        let mut bad = m.clone();
+        bad["diff"]["probes"]["Vsw"] = json!("D-S");
+        rejected(&load(&bad, &wave));
+        bad["diff"]["probes"].as_object_mut().unwrap().remove("Vsw");
+        rejected(&load(&bad, &wave));
+        m["units"]["vswV"] = json!("A");
+        wave["units"]["vswV"] = json!("A");
+        rejected(&load(&m, &wave));
+    }
+}
+
+#[test]
+fn ti_short_drain_retains_trace_resistor_and_requires_sw() {
+    for replay in [false, true] {
+        let (mut m, _) = fixture(replay);
+        m["model"]["subcircuit"] = json!("CSD18543Q3A");
+        m["model"]["origin"] = json!("TI SLPM286");
+        m["model"]["adapter"] = json!("bsim3-vds/1");
+        m["model"]["version"] = json!("1.00");
+        m["diff"]["busV"] = json!(24);
+        m["diff"]["temperatureC"] = json!(25);
+        m["diff"]["parasitics"]["padCapacitancePerDeviceF"] = json!(8e-12);
+        m["model"]["sha256"] = json!(ddea_runtime::device::SLPM286_SHA256);
+        m["diff"]["parasitics"]["loopResistanceOhm"] = json!(0.005);
+        assert!(check_device(&m, replay).is_err());
+        m["diff"]["probes"]["Vsw"] = json!("SW-0");
+        assert!(check_device(&m, replay).unwrap());
+        m["diff"]["parasitics"]["drainL"]["policy"] = json!("short");
+        assert!(check_device(&m, replay).is_err());
+        m["diff"]["foldedDrain"]["sensePositive"] = json!("trace");
+        assert!(check_device(&m, replay).unwrap());
+        m["diff"]["parasitics"]["loopResistanceOhm"] = json!(0.0);
+        assert!(check_device(&m, replay).is_err());
+    }
+}
+
+#[test]
 fn broken_or_cancelled_record_never_falls_back_to_sample_or_residual_waves() {
     let dir = tempdir().unwrap();
     let (m, wave) = fixture(false);

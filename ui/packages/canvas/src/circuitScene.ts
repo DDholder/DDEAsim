@@ -1,4 +1,4 @@
-import { buckStage, isPiExperiment } from './buckView.js';
+import { buckStage, isBuckPwm, isBuckSample, isPiExperiment } from './buckView.js';
 import {
   distancePointToSegment, findWorldPortForEndpoint, getDocumentObstacleRects,
   getNodeBoundingRect, type WorldPortInfo,
@@ -6,10 +6,11 @@ import {
 import { getProjectPortSize } from './library.js';
 import { getConnectionId, resolveNodePlacement } from './model.js';
 import { routeOrthogonalWire } from './routing.js';
-import type { CircuitValidationResult, ElectricalNet, Point, Rect, SchematicDocument, ViewportState } from './types.js';
+import type { CircuitValidationResult, ConnectionEndpoint, ElectricalNet, Point, Rect, SchematicDocument, ViewportState } from './types.js';
 
 export interface NetDrawing {
   netId: string;
+  measurement?: ConnectionEndpoint;
   branches: Point[][];
   junctions: Point[];
   ground?: Point;
@@ -17,6 +18,8 @@ export interface NetDrawing {
 
 export interface SignalDrawing {
   role: 'drive' | 'sample';
+  source: ConnectionEndpoint;
+  pwm?: boolean;
   path: Point[];
   label: string;
 }
@@ -113,6 +116,27 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
   const connected = new Set<WorldPortInfo>();
   const signals: SignalDrawing[] = [];
   const stage = buckStage(doc);
+  const projected = doc.components?.some(isBuckPwm);
+  const projectedPaths = new Map<string, Point[]>();
+  let sampleId: string | undefined, gateId: string | undefined;
+  if (projected && stage) {
+    for (const [id, conn] of explicit) {
+      const source = conn.from.componentId ?? conn.from.instanceId;
+      const target = conn.to.componentId ?? conn.to.instanceId;
+      if (isBuckSample(conn, stage.load.id)) sampleId = id;
+      const input = target === 'BuckPWM' && conn.to.portId === 'in';
+      const gate = source === 'BuckPWM' && conn.from.portId === 'out' && target === stage.gate.id && conn.to.portId === 'drive';
+      if (!input && !gate) continue;
+      if (gate) gateId = id;
+      // 级内线从工程端口上方引出，横向接点留给 PI。默认两元件之间仅有 24 个单位。
+      const start = source === 'self' && conn.from.portId === 'duty'
+        ? ports.find(p => p.resolved.ownerId === 'self' && p.resolved.port.portId === 'duty' && p.side === 'top')
+        : findWorldPortForEndpoint(ports, conn.from);
+      const end = findWorldPortForEndpoint(ports, conn.to);
+      if (start && end) projectedPaths.set(id, routeOrthogonalWire({ start: start.position, startSide: start.side,
+        end: end.position, endSide: end.side, obstacles, obstaclePadding: 6, stubLength: 10 }));
+    }
+  }
   let sampleTap: Point | undefined;
   const netDrawing = (net: ElectricalNet) => {
     const pins = net.terminals.map(t => physical.get(t.nodeId)).filter((p): p is WorldPortInfo => !!p);
@@ -139,12 +163,13 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
       ground = rail ? { x: ref.position.x, y: rail[0][0].y } : ref.position;
       paths.push([ground, { x: ground.x, y: ground.y + 16 }]);
     }
-    if (stage && isPiExperiment(doc) && stage.coil.n === 'out' && net.nodeNames.includes('out') &&
-        net.nodeNames.length === 1 && !net.isGround && pins.some(p => p.resolved.ownerId === stage.load.id)) {
-      const pin = pins.find(p => p.resolved.ownerId === stage.load.id && p.resolved.port.portId === 'p');
-      if (pin) sampleTap = rail ? { x: pin.position.x, y: rail[0][0].y } : pin.position;
+    const output = stage && !net.isGround && net.nodeNames.length === 1 && net.nodeNames[0] === stage.coil.n
+      ? pins.find(pin => pin.resolved.ownerId === stage.load.id && pin.resolved.port.portId === 'p') : undefined;
+    if (output && (sampleId || (isPiExperiment(doc) && stage?.coil.n === 'out'))) {
+      sampleTap = rail ? { x: output.position.x, y: rail[0][0].y } : output.position;
     }
-    networks.push({ netId: net.netId, branches, junctions: junctions(paths), ground });
+    const measurement = output && { instanceId: output.resolved.ownerId, portId: output.resolved.port.portId };
+    networks.push({ netId: net.netId, branches, junctions: junctions(paths), ground, measurement });
   };
   circuit.nets.forEach(netDrawing);
 
@@ -159,27 +184,30 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     const top = { x: pos.x, y: box.y };
     if (p.direction === 'input' && p.unit === '1') {
       for (const part of doc.components ?? []) {
+        if (projected && part.id === stage?.gate.id) continue;
         if (part.drive !== p.portId || driven(part.id, 'drive')) continue;
         const pin = findWorldPortForEndpoint(ports, { instanceId: part.id, portId: 'drive' });
         if (!pin || pin.resolved.port.kind !== 'signal' || pin.resolved.port.direction !== 'input') continue;
         const path = routeOrthogonalWire({ start: top, startSide: 'top', end: pin.position,
           endSide: pin.side, obstacles, obstaclePadding: 8 });
         const hz = doc.experiment?.switchFrequency;
-        const label = isPiExperiment(doc) && typeof hz === 'number' ? `PWM · ${hz / 1000} kHz` : '驱动';
-        signals.push({ role: 'drive', path, label });
+        const pwm = isPiExperiment(doc) && part.id === stage?.gate.id;
+        const label = !pwm ? '驱动' : typeof hz === 'number' ? `PWM · ${hz / 1000} kHz` : 'PWM';
+        signals.push({ role: 'drive', path, label, pwm, source: { instanceId: part.id, portId: 'drive' } });
       }
     }
     if (sampleTap && p.direction === 'output' && p.unit === 'V' && p.portId === 'vout' &&
-        !driven('self', p.portId) && doc.probes?.some(probe => probe.probeId === 'p_vout' && probe.unit === 'V' && !probe.target)) {
+        (projected ? sampleId : !driven('self', p.portId) && doc.probes?.some(probe => probe.probeId === 'p_vout' && probe.unit === 'V' && !probe.target))) {
       const elbow = { x: top.x, y: sampleTap.y };
       const path = sampleTap.x < top.x && sampleTap.y < top.y && !obstructed(sampleTap, elbow, obstacles) &&
         !obstructed(elbow, top, obstacles) ? [sampleTap, elbow, top] :
         routeOrthogonalWire({ start: sampleTap, startSide: 'right', end: top, endSide: 'top',
           obstacles, obstaclePadding: 8 });
-      signals.push({ role: 'sample', path, label: '电压采样' });
+      if (sampleId) projectedPaths.set(sampleId, path);
+      else signals.push({ role: 'sample', path, label: '电压采样', source: { instanceId: 'self', portId: p.portId } });
     }
   }
-  return { networks, connected, signals };
+  return { networks, connected, signals, projectedPaths, sampleId, gateId };
 }
 
 export function fitDiagram(rects: Rect[], width: number, height: number): ViewportState {

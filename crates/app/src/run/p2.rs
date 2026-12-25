@@ -20,8 +20,7 @@ fn require(condition: bool, msg: &str) -> Result<()> {
     if condition { Ok(()) } else { Err(bad(msg)) }
 }
 
-/// The first Buck commit contains one sample; later commits contribute exactly
-/// one switching cycle. Frame-rate channels must not be upsampled to this grid.
+/// 初始帧只有一个采样，随后每帧一个开关周期，末帧允许截断。按帧记录的信号不插值。
 pub(crate) fn decode(
     frames: &[Value],
     info: &RunManifestInfo,
@@ -30,8 +29,19 @@ pub(crate) fn decode(
     let buck = info.workload == "buck-g1";
     let pi = info.workload == "pi-samples";
     let instances = info.workload == "instance-samples";
+    let timing = if buck {
+        let timing =
+            ddea_project::BuckTiming::from_model(&snapshot["model"]).map_err(project_error)?;
+        require(
+            frames.len() as u64 <= timing.commits(),
+            "Buck 帧数超过实验停止时间",
+        )?;
+        Some(timing)
+    } else {
+        None
+    };
     let dt = if buck {
-        1e-7
+        ddea_project::BuckTiming::TICK_SECONDS
     } else {
         number(&snapshot["model"]["clocks"][0]["period"])?
     };
@@ -111,10 +121,11 @@ pub(crate) fn decode(
         } else {
             format!("{id} ({}, not simulated)", info.workload)
         };
-        let n = if buck && let Some(k) = ["vout", "iL", "gate"].iter().position(|&name| id == name)
+        let n = if let Some(timing) = timing
+            && let Some(k) = ["vout", "iL", "gate"].iter().position(|&name| id == name)
         {
             trace[k] = idx;
-            1 + 100 * (frames.len() - 1)
+            1 + timing.tick(frames.len() as u64) as usize
         } else {
             periodic.push(idx);
             frames.len()
@@ -133,7 +144,9 @@ pub(crate) fn decode(
     for (i, frame) in frames.iter().enumerate() {
         let values = &frame["values"];
         let time = number(&frame["time"])?;
-        let tick = i as u64 * if buck { 100 } else { 1 };
+        let seq_no = i as u64 + 1;
+        let tick = timing.map_or(i as u64, |b| b.tick(seq_no));
+        let row_count = timing.map_or(1, |b| b.rows(seq_no));
         let expected = tick as f64 * dt;
         require(
             (time - expected).abs() <= 1e-12 * expected,
@@ -157,10 +170,7 @@ pub(crate) fn decode(
             let rows = frame["trace"]
                 .as_array()
                 .ok_or_else(|| bad("Expected trace"))?;
-            require(
-                rows.len() == if i == 0 { 1 } else { 100 },
-                "Missing Buck trace samples",
-            )?;
+            require(rows.len() == row_count, "Missing Buck trace samples")?;
             for row in rows {
                 require(
                     row.as_array().is_some_and(|r| r.len() == 4),
@@ -200,7 +210,7 @@ pub(crate) fn decode(
             .ok_or_else(|| bad("Expected P2 event list"))?
         {
             let t = e.get("tick").map(seq).transpose()?.unwrap_or(tick);
-            let lower = if buck && i > 0 { tick - 99 } else { tick };
+            let lower = tick + 1 - row_count as u64;
             let prev = ds.events.last();
             require(
                 (lower..=tick).contains(&t) && prev.is_none_or(|p| p.key.tick <= t),
@@ -245,6 +255,10 @@ pub(crate) fn decode(
         // previews. Never replace the original high-rate solver channels.
         let compiled = ddea_project::compile_coupled_buck(snapshot).map_err(project_error)?;
         for (instance, channel) in compiled.plan.instances.iter().zip(["vout", "duty"]) {
+            // 开环时仅保留原生 duty 指令，未运行的 PI 没有输出探针。
+            if channel == "duty" && compiled.fixed_duty.is_some() {
+                continue;
+            }
             let probe = &instance.probes[0];
             let mut descriptor = ds
                 .find_signal(channel)

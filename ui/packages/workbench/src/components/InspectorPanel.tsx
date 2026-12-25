@@ -13,6 +13,9 @@ import {
   type PathOverrideDecl,
   type SchematicDocument,
 } from '@ddea/canvas';
+import { componentLabel } from './ComponentLibrary.js';
+import { ComponentParameters } from './ComponentParameters.js';
+import './parameters.css';
 
 export interface InspectorPanelProps {
   document: SchematicDocument;
@@ -23,27 +26,6 @@ export interface InspectorPanelProps {
   onOpenPeerEditor: (instance: InstanceDecl) => void;
   onPreviewModelDiff?: () => void;
 }
-
-const NUMERIC_COMPONENT_KEYS = [
-  'value',
-  'kp',
-  'ki',
-  'kd',
-  'filterRadS',
-  'gain',
-  'tau',
-  'bias',
-  'initialIntegral',
-  'min',
-  'max',
-  'target',
-  'vin',
-  'l',
-  'c',
-  'rLoad',
-  'duty',
-  'switchingHz',
-];
 
 function createUpdatePathOverridesCommand(
   nextPathOverrides: PathOverrideDecl[],
@@ -92,15 +74,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const declaredParams = document.parameters ?? [];
 
   if (selectedComp) {
-    const editableNumbers = NUMERIC_COMPONENT_KEYS.filter(
-      (k) => typeof selectedComp[k] === 'number',
-    );
+    const label = componentLabel(selectedComp.type);
     return (
-      <div className="inspector-panel" data-testid="inspector-component">
-        <div className="panel-title">{document.kind === 'control' ? '控制模块' : '器件'}：{selectedComp.id}</div>
-        <div className="inspector-kv">
-          <span>类型</span>
-          <code>{selectedComp.type}</code>
+      <div className="inspector-panel component-inspector" data-testid="inspector-component">
+        <div className="parameter-heading">
+          <strong>{selectedComp.id}</strong>
+          <span>{label}</span>
+          {label !== selectedComp.type && <code>{selectedComp.type}</code>}
         </div>
         {(['p', 'n', 'gnd', 'drive'] as const).map(key => selectedComp[key] && (
           <div className="inspector-kv" key={key}>
@@ -115,67 +95,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         )}
 
-        {editableNumbers.map((key) => (
-          <label key={key} className="inspector-field">
-            <span>{key}</span>
-            <input
-              type="number"
-              step="any"
-              className="a3-input"
-              disabled={readOnly}
-              value={Number(selectedComp[key])}
-              data-parameter={key}
-              onChange={(e) => {
-                const parsed = Number(e.target.value);
-                if (Number.isFinite(parsed)) {
-                  onExecuteCommand(createUpdateComponentPropsCommand(selectedComp.id, { [key]: parsed }));
-                }
-              }}
-            />
-          </label>
-        ))}
-
-        {Array.isArray(selectedComp.num) && (
-          <label className="inspector-field">
-            <span>分子系数 num（逗号分隔）</span>
-            <input
-              type="text"
-              className="a3-input"
-              disabled={readOnly}
-              value={(selectedComp.num as number[]).join(', ')}
-              onChange={(e) => {
-                const arr = e.target.value
-                  .split(',')
-                  .map((s) => Number(s.trim()))
-                  .filter((n) => Number.isFinite(n));
-                if (arr.length > 0) {
-                  onExecuteCommand(createUpdateComponentPropsCommand(selectedComp.id, { num: arr }));
-                }
-              }}
-            />
-          </label>
-        )}
-
-        {Array.isArray(selectedComp.den) && (
-          <label className="inspector-field">
-            <span>分母系数 den（逗号分隔）</span>
-            <input
-              type="text"
-              className="a3-input"
-              disabled={readOnly}
-              value={(selectedComp.den as number[]).join(', ')}
-              onChange={(e) => {
-                const arr = e.target.value
-                  .split(',')
-                  .map((s) => Number(s.trim()))
-                  .filter((n) => Number.isFinite(n));
-                if (arr.length > 0) {
-                  onExecuteCommand(createUpdateComponentPropsCommand(selectedComp.id, { den: arr }));
-                }
-              }}
-            />
-          </label>
-        )}
+        <ComponentParameters
+          component={selectedComp}
+          fixedDrive={document.experiment?.fixedDuty !== undefined && document.view?.buckDrive?.source === selectedComp.id}
+          readOnly={readOnly}
+          onExecuteCommand={onExecuteCommand}
+        />
 
         {selectedComp.type === 'CBlock' && (
           <div className="inspector-section">
@@ -211,6 +136,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           return (
             <div className="inspector-section" data-testid="inspector-l2-binding">
               <div className="panel-title">L1 / L2 器件模型绑定</div>
+              <div className="empty-hint">以下参数用于差异检查。运行器件仿真请在「仿真设置」中选择 L2，并指定 P4 器件卡。</div>
               <div className="inspector-kv">
                 <span>L1 模型</span>
                 <code>{selectedComp.model ?? '—'}</code>
@@ -432,7 +358,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
 
         <label className="inspector-field">
-          <span>保真度</span>
+          <span>实例保真度（非仿真档位）</span>
           <select
             className="a3-input"
             value={fidelity}
@@ -442,13 +368,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           >
             <option value="L0">L0（理想 / 平均模型）</option>
             <option value="L1">L1（开关 / 逐拍精确）</option>
-            <option value="L2">L2（不可用 - 已阻断）</option>
+            <option value="L2">L2（不支持整机闭环）</option>
           </select>
         </label>
 
         {isL2 && (
           <div className="error-banner" data-testid="l2-blocked-warning">
-            <code>fidelity.unavailable</code>：L2 暂不可用（不执行隐式回退）。请切换至 L0 或 L1 后再运行。
+            <code>fidelity.unavailable</code>：此实例不支持 L2 闭环。请恢复 L1，再在「仿真设置」中选择 L2 器件瞬态。
           </div>
         )}
 

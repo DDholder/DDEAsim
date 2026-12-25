@@ -52,23 +52,39 @@ impl Controller {
         inject_rejected: bool,
         dead_ticks: Tick,
     ) -> Result<Self> {
+        Self::with_period(hardware, native_firmware, inject_rejected, dead_ticks, 100)
+    }
+
+    pub fn with_period(
+        hardware: bool,
+        native_firmware: bool,
+        inject_rejected: bool,
+        dead_ticks: Tick,
+        period: Tick,
+    ) -> Result<Self> {
         Self::channel(
             hardware,
             inject_rejected,
             dead_ticks,
+            period,
             make_pi(native_firmware)?,
         )
     }
 
     /// Ideal G1 channel with a per-run PI. A project cannot select firmware.
     pub fn with_pi(config: PiConfig, inject_rejected: bool) -> Result<Self> {
-        Self::channel(false, inject_rejected, 0, pi_callback(config)?)
+        Self::with_pi_period(config, inject_rejected, 100)
+    }
+
+    pub fn with_pi_period(config: PiConfig, inject_rejected: bool, period: Tick) -> Result<Self> {
+        Self::channel(false, inject_rejected, 0, period, pi_callback(config)?)
     }
 
     fn channel(
         hardware: bool,
         inject_rejected: bool,
         dead_ticks: Tick,
+        period: Tick,
         callback: Callback<'static>,
     ) -> Result<Self> {
         let config = ChannelConfig {
@@ -83,8 +99,8 @@ impl Controller {
                 bits: 12,
                 ..Default::default()
             },
-            period: 100,
-            initial_compare: 50,
+            period,
+            initial_compare: period.div_ceil(2),
             dead_time: dead_ticks,
             write_delay: 8,
             ..Default::default()

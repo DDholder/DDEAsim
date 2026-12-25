@@ -34,6 +34,9 @@ fn worker_rechecks_snapshot_resources_authorization_and_wiring() -> Result<()> {
     let mut stale = snapshot.clone();
     stale["model"]["experiment"]["workload"]["mode"] = json!("open");
     assert!(BuckRun::start(&stale, root).is_err());
+    let mut standalone = model.clone();
+    standalone["experiment"]["fixedDuty"] = json!(0.25);
+    assert!(BuckRun::start(&freeze(root, &standalone)?, root).is_err());
 
     // These are valid, freshly locked project inputs, not digest failures.
     for (pointer, value) in [
@@ -94,6 +97,41 @@ fn initial_boundary_and_first_period_respect_controller_timing() -> Result<()> {
             schedule
         );
         assert_eq!(run.boundary("pause")?, json!({"s": 2}));
+    }
+    Ok(())
+}
+
+#[test]
+#[cfg(feature = "variants")]
+fn fixed_duty_limits_drive_the_plant_and_pause_without_pi_probes() -> Result<()> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec");
+    for level in [0, 1] {
+        let mut project = ddea_project::read_project(&path)?;
+        project.document["experiment"]["fixedDuty"] = json!(level);
+        let (base, snapshot) = ddea_project::prepare_input(&project)?;
+        let (mut run, _) = BuckRun::start(&snapshot, &base)?;
+        let out = tempfile::tempdir()?;
+        let mut recorder = ddea_record::Recorder::new(out.path(), 64, 4)?;
+        recorder.push(run.step()?)?;
+        recorder.push(run.step()?)?;
+        assert_eq!(run.boundary("pause")?, json!({"s": 2}));
+        recorder.flush()?;
+        let preview =
+            ddea_app::load_live_run_prefix(out.path(), &snapshot, "fixed", "paused", Some(2), 2);
+        assert!(preview.ok);
+        let data = preview.dataset;
+        assert!(data.find_signal("ctrl_pi/p_duty").is_none());
+        assert_eq!(data.find_signal("p_vout").unwrap().samples.len(), 2);
+        for id in ["gate", "duty"] {
+            let samples = &data.find_signal(id).unwrap().samples;
+            assert_eq!(samples.len(), if id == "gate" { 101 } else { 2 });
+            assert!(samples.iter().all(|s| s.value == f64::from(level)));
+        }
+        let current = data.find_signal("iL").unwrap().samples[1].value;
+        assert_eq!(current > 1., level == 1);
+        assert_eq!(run.boundary("resume")?, json!({"s": 2}));
+        assert_eq!(run.step()?["values"]["gate"], level);
     }
     Ok(())
 }

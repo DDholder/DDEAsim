@@ -297,8 +297,10 @@ fn execute(
         "digest":snapshot["digest"],"output":portable(out)});
     if buck {
         result["mode"] = info["mode"].clone();
-        if let Some(pi) = info.get("pi") {
-            result["pi"] = pi.clone();
+        for key in ["pi", "fixedDuty"] {
+            if let Some(value) = info.get(key) {
+                result[key] = value.clone();
+            }
         }
     }
     if let Some(frames) = expected {

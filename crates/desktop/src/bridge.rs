@@ -10,7 +10,7 @@ use crate::{
     native::Host,
     payload,
 };
-use a4_ops::{A4State, BatchEvent};
+use a4_ops::{A4State, BatchEvent, l2_solver::DeviceRunner};
 use anyhow::{Context, Result};
 use ddea_app::cblock_build::CBlockBuildConfig;
 use ddea_app::project_tree::load_live_run_prefix;
@@ -34,13 +34,13 @@ pub struct Bridge {
     generation: u64,
     project_ops: ProjectOps,
     job_runner: JobRunner,
+    devices: DeviceRunner,
     a4_state: A4State,
 }
 
 impl Drop for Bridge {
     fn drop(&mut self) {
-        self.job_runner.shutdown();
-        self.a4_state.shutdown();
+        self.shutdown();
     }
 }
 
@@ -100,7 +100,9 @@ impl Input {
 
 impl Bridge {
     pub fn shutdown(&mut self) {
+        self.devices.revoke();
         self.job_runner.shutdown();
+        self.devices.finish();
         self.a4_state.shutdown();
     }
 
@@ -110,6 +112,7 @@ impl Bridge {
             host.send("project.externalDiff", diff)?;
         }
         if let Some(t) = trust_upd {
+            self.devices.revoke();
             host.send("trust.status", t)?;
         }
         Ok(())
@@ -118,6 +121,10 @@ impl Bridge {
     pub fn poll_jobs(&mut self, host: &mut Host, report: &mut Report) -> Result<()> {
         while let Some(ev) = self.job_runner.try_recv_event() {
             match ev {
+                JobEvent::DeviceTerminal(result) => {
+                    self.devices.finish();
+                    host.send("l2.result", result)?;
+                }
                 JobEvent::Running {
                     run_id,
                     out_dir,
@@ -215,6 +222,9 @@ impl Bridge {
                 } => {
                     if out_dir.join("manifest.json").is_file() {
                         let result = load_run_directory(&out_dir);
+                        if is_complete && status == "completed" {
+                            self.devices.completed(&run_id, &result);
+                        }
                         if result.ok {
                             self.apply_run_result(host, report, &out_dir, result)?;
                         }
@@ -496,20 +506,26 @@ impl Bridge {
         path: &Path,
     ) -> Result<bool> {
         report.stage = "loading_project";
-        let (loaded, trust_status, doc_null) =
-            if self.job_runner.is_active() || self.a4_state.batch_coordinator.is_active() {
-                self.project_ops.failed_open(
-                    path,
-                    json!([payload::diag_item(
-                        "error",
-                        "project.busy",
-                        "请先完成或停止仿真与批量任务，再切换工程。",
-                        "",
-                    )]),
-                )
-            } else {
-                self.project_ops.open_path(path)
-            };
+        let (loaded, trust_status, doc_null) = if self.job_runner.is_active()
+            || self.a4_state.batch_coordinator.is_active()
+            || self.devices.is_active()
+        {
+            self.project_ops.failed_open(
+                path,
+                json!([payload::diag_item(
+                    "error",
+                    "project.busy",
+                    "请先完成或停止仿真、器件求解与批量任务，再切换工程。",
+                    "",
+                )]),
+            )
+        } else {
+            let opened = self.project_ops.open_path(path);
+            if !opened.2 {
+                self.devices.reset_source();
+            }
+            opened
+        };
         host.send("project.loaded", loaded.clone())?;
         host.send("trust.status", trust_status)?;
         if doc_null && config.smoke && self.project_ops.current_document.is_none() {
@@ -605,6 +621,34 @@ impl Bridge {
         }
         let p = &msg["payload"];
         let kind = msg["type"].as_str().unwrap_or_default();
+        if self.devices.is_active()
+            && matches!(
+                kind,
+                "job.run" | "batch.run" | "cblock.compile" | "cblock.debugRun"
+            )
+        {
+            let diags = [payload::diag_item(
+                "error",
+                "job.already_running",
+                "请先完成或取消器件求解",
+                "",
+            )];
+            match kind {
+                "job.run" => host.send("job.status", payload::job_status(
+                    &uuid::Uuid::new_v4().simple().to_string(), "failed", 0, 0, 0., None,
+                    &p["frozenRevision"], false, None, &diags,
+                ))?,
+                "batch.run" => host.send("batch.updated", json!({
+                    "totalCases":0,"completedCount":0,"failedCount":0,"cancelledCount":0,
+                    "notExecutedCount":0,"allPassed":false,"medianElapsedMs":0,"p95ElapsedMs":0,
+                    "maxPeakMemoryBytes":0,"totalOutputBytes":0,"running":false,"cases":[],"diagnostics":diags,
+                }))?,
+                _ => host.send("cblock.buildResult", payload::cblock_build_result(
+                    false, "debug", "auto", None, None, None, false, None, &diags,
+                ))?,
+            }
+            return Ok(false);
+        }
         let input = match kind {
             "ui.ready" => {
                 report.stage = "ui_ready";
@@ -650,6 +694,7 @@ impl Bridge {
                     Ok((saved, trust_upd)) => {
                         host.send("project.saved", saved)?;
                         if let Some(t) = trust_upd {
+                            self.devices.revoke();
                             host.send("trust.status", t)?;
                         }
                     }
@@ -674,6 +719,7 @@ impl Bridge {
                 let (validated, trust_upd) = self.project_ops.validate_tree(path, doc);
                 host.send("project.treeValidated", validated)?;
                 if let Some(t) = trust_upd {
+                    self.devices.revoke();
                     host.send("trust.status", t)?;
                 }
                 return Ok(false);
@@ -684,6 +730,7 @@ impl Bridge {
                 let (diff, _, trust_upd) = self.project_ops.check_external_diff(path, doc);
                 host.send("project.externalDiff", diff)?;
                 if let Some(t) = trust_upd {
+                    self.devices.revoke();
                     host.send("trust.status", t)?;
                 }
                 return Ok(false);
@@ -747,10 +794,14 @@ impl Bridge {
             "trust.grant" => {
                 let scope = p["scope"].as_str().unwrap_or("native");
                 let status = self.project_ops.grant_trust(scope);
+                if !self.project_ops.trust.granted {
+                    self.devices.revoke();
+                }
                 host.send("trust.status", status)?;
                 return Ok(false);
             }
             "trust.revoke" => {
+                self.devices.revoke();
                 let status = self.project_ops.revoke_trust();
                 host.send("trust.status", status)?;
                 return Ok(false);
@@ -759,6 +810,8 @@ impl Bridge {
                 let outcome =
                     self.job_runner
                         .start_job(&mut self.project_ops, Some(host.hwnd()), p);
+                self.devices
+                    .track(&self.project_ops, p, &outcome.initial_job_status);
                 if let Some(diff) = outcome.external_diff {
                     host.send("project.externalDiff", diff)?;
                 }
@@ -795,6 +848,26 @@ impl Bridge {
                     "model.diffResult",
                     a4_ops::handle_model_preview_diff(&self.project_ops, p),
                 )?;
+                return Ok(false);
+            }
+            "l2.solve" => {
+                self.on_window_activate(host)?;
+                let busy =
+                    self.job_runner.is_active() || self.a4_state.batch_coordinator.is_active();
+                if let Some(result) = self.devices.start(
+                    &self.project_ops,
+                    p,
+                    busy,
+                    self.job_runner.notifier(Some(host.hwnd())),
+                ) {
+                    host.send("l2.result", result)?;
+                }
+                return Ok(false);
+            }
+            "l2.cancel" => {
+                if let Some(id) = p["requestId"].as_str() {
+                    self.devices.cancel(id);
+                }
                 return Ok(false);
             }
             "l2.previewShortWindow" => {

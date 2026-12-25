@@ -183,7 +183,7 @@ fn buck_fields(doc: &Value, circuit: bool) -> Result<()> {
     tree_fields(doc)?;
     super::components(doc, circuit)?;
     if circuit {
-        super::experiment(&doc["experiment"], true)?;
+        super::experiment(doc)?;
     } else if doc.get("experiment").is_some() || each(doc, "resources").next().is_some() {
         return Err(deny(
             "",

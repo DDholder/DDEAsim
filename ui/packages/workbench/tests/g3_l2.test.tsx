@@ -2,7 +2,9 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { OPEN_LOOP_REPLAY_LABEL } from '@ddea/scope';
 import { WorkbenchBridge, type L2ShortWindowResult } from '../src/bridge.js';
-import { ModelL2Panel } from '../src/components/ModelL2Panel.js';
+import { DeviceControls } from '../src/components/DeviceControls.js';
+import { DeviceResult, ModelL2Panel } from '../src/components/ModelL2Panel.js';
+import { defaultDevice } from '../src/simulation.js';
 import { createDemoCircuitDocument } from '../src/workbenchState.js';
 
 function receive(overrides: Record<string, unknown> = {}): L2ShortWindowResult {
@@ -41,6 +43,57 @@ function render(result: L2ShortWindowResult, activeRunId?: string) {
 }
 
 describe('P4 器件记录接入', () => {
+  it('默认卡提示另配原厂文件，自选卡不预判型号', () => {
+    const controls = (cardPath: string) => renderToStaticMarkup(<DeviceControls
+      settings={{ ...defaultDevice, cardPath }} onChange={vi.fn()} busy={false} selection={null}
+    />);
+    const html = controls('');
+    for (const text of ['TI CSD18543Q3A', 'SLPM286', 'configure_ti.ps1', '未经实物校准', 'DemoNMOS 演示模型']) {
+      expect(html).toContain(text);
+    }
+    expect(controls('D:/演示卡.json')).not.toContain('SLPM286');
+  });
+
+  it.each(['shortWindow', 'dpt'])('%s 取开关节点对地采样的峰谷值，保留第 6 或第 4 轨', kind => {
+    const base = receive();
+    const ids = kind === 'dpt' ? ['vdsV', 'idsA', 'vgsV'] : ['vdsV', 'idsA', 'vgsV', 'iLA', 'voutV'];
+    const signals = [...ids, 'vswV'].map(id => ({
+      descriptor: { id, name: id === 'vswV' ? 'Vsw' : id, unit: id.endsWith('V') ? 'V' : 'A' },
+      samples: (id === 'vswV' ? [0, -1.234, 26.345, 24] : [0, 32.34, 2, 0])
+        .map((value, i) => ({ time: 0.01 + i * 1e-6, value })),
+    }));
+    const result = receive({ kind, openLoopReplay: kind !== 'dpt', dataset: { signals }, evidence: {
+      ...base.evidence, samples: 4, replay: kind === 'dpt' ? undefined : base.evidence?.replay,
+      model: { subcircuit: 'CSD18543Q3A', origin: 'TI SLPM286', sha256: '摘要' },
+    } });
+    expect(result.dataset.signals[ids.length].descriptor).toMatchObject({ id: 'vswV', name: 'Vsw', unit: 'V' });
+    const direct = renderToStaticMarkup(<DeviceResult result={result} full={false} expand={vi.fn()} />);
+    expect(direct).toContain(`data-track-count="${ids.length + 1}"`);
+    if (kind === 'shortWindow') expect(direct).toContain('min-height:480px');
+    for (const html of [direct, render(result)]) {
+      for (const text of ['CSD18543Q3A', 'TI SLPM286', 'ngspice 兼容转换', '未经实物校准', '开关节点对地电压',
+        'Vsw 峰值', '26.345 V', 'Vsw 谷值', '-1.234 V', 'Vds 峰值', '32.34 V']) {
+        expect(html).toContain(text);
+      }
+      expect(html).not.toContain('演示模型');
+    }
+  });
+
+  it('旧演示卡缺少 Vsw 不用 Vds 替代，型号或来源单独匹配都不宣称原厂转换', () => {
+    const { evidence } = receive();
+    const source = (subcircuit: string, origin?: string) => render(receive({
+      evidence: { ...evidence, model: { subcircuit, origin, sha256: '摘要' } },
+    }));
+    const demo = source('DemoNMOS');
+    expect(demo).toContain('DemoNMOS · 演示模型');
+    expect(demo).toContain('未经实物校准');
+    expect(demo).toContain('Vds 峰值');
+    expect(demo).not.toContain('Vsw');
+    for (const html of [demo, source('CSD18543Q3A'), source('其他型号', 'TI SLPM286')]) {
+      expect(html).not.toContain('原厂模型');
+    }
+  });
+
   it('两个已有入口透传记录路径及工况标识，空路径不隐式改成样例请求', () => {
     const postMessage = vi.fn();
     vi.stubGlobal('window', { chrome: { webview: { postMessage, addEventListener: vi.fn() } } });

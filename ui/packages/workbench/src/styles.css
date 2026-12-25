@@ -1268,6 +1268,19 @@ body,
   gap: 8px;
 }
 
+.device-controls, .device-result { min-width: 0; flex: none; gap: 9px; margin: 0; }
+.device-controls { border-color: #285375; }
+.device-controls > label { display: flex; align-items: center; gap: 10px; }
+.device-controls > label input { flex: 1; min-width: 0; }
+.device-controls input[type="number"] { width: 96px; }
+.device-controls select { width: auto; }
+.device-result { overflow-wrap: anywhere; }
+.device-result > .panel-title-row strong { color: #67e8c4; }
+.device-full .device-result .record-plot { height: max(420px, 60vh) !important; }
+.device-windows { margin: 6px 0; }
+.level-picker { display: inline-flex; align-items: center; gap: 6px; }
+.level-picker select.a3-input { color: #bae6fd; width: auto; border-color: #285375; }
+
 .a4-metrics-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));

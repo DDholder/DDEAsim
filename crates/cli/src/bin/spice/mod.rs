@@ -10,14 +10,20 @@ use std::{
 pub struct Deck {
     lines: Vec<Vec<u8>>,
     stop: f64,
+    probes: Probes,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Probes {
     window: bool,
+    sw: bool,
 }
 
 impl Deck {
     pub fn parse(text: &str) -> Result<Self> {
         let mut lines = Vec::new();
         let mut stop = None;
-        let mut window = None;
+        let mut probes = None;
         let mut ended = false;
         for line in text.lines().map(str::trim).filter(|s| !s.is_empty()) {
             ensure!(
@@ -40,11 +46,17 @@ impl Deck {
                     );
                 }
                 ".save" => {
-                    ensure!(window.is_none(), "Multiple probe sets");
-                    window = Some(match fields.collect::<Vec<_>>().as_slice() {
+                    ensure!(probes.is_none(), "Multiple probe sets");
+                    let fields = fields.collect::<Vec<_>>();
+                    let base = fields.strip_suffix(&["v(sw)"]);
+                    let window = match base.unwrap_or(&fields) {
                         ["v(vds)", "i(vsense)", "v(vgs)"] => false,
                         ["v(vds)", "i(vsense)", "v(vgs)", "i(lload)", "v(out)"] => true,
                         _ => bail!("Unexpected probe set"),
+                    };
+                    probes = Some(Probes {
+                        window,
+                        sw: base.is_some(),
                     });
                 }
                 ".end" => ended = true,
@@ -60,13 +72,13 @@ impl Deck {
         Ok(Self {
             lines,
             stop: stop.context("Missing transient analysis")?,
-            window: window.context("Missing probe set")?,
+            probes: probes.context("Missing probe set")?,
         })
     }
 
     pub fn run(&mut self, library: &Library) -> Result<Waveforms> {
         let state = Mutex::new(Capture {
-            window: self.window,
+            probes: self.probes,
             ..Default::default()
         });
         let context = ptr::from_ref(&state).cast_mut().cast();
@@ -166,12 +178,14 @@ pub struct Waveforms {
     i_l_a: Vec<f64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     vout_v: Vec<f64>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    vsw_v: Vec<f64>,
 }
 
 #[derive(Default)]
 struct Capture {
     data: Waveforms,
-    window: bool,
+    probes: Probes,
     started: bool,
     failure: Option<String>,
 }
@@ -192,7 +206,8 @@ impl Capture {
         // SAFETY: ngspice owns the row, its pointers and NUL-terminated names
         // for the duration of SendData. Copy only the accepted scalar values.
         let row = unsafe { row.as_ref() }.context("Null solver row")?;
-        let expected = if self.window { 6 } else { 4 };
+        let Probes { window, sw } = self.probes;
+        let expected = 4 + 2 * c_int::from(window) + c_int::from(sw);
         ensure!(
             self.started && count == expected && row.count == expected && !row.values.is_null(),
             "Incomplete probe set"
@@ -203,7 +218,7 @@ impl Capture {
             "Discontinuous solver row index"
         );
         ensure!(row.index < 1_000_000, "Transient sample limit exceeded");
-        let mut values = [f64::NAN; 6];
+        let mut values = [f64::NAN; 7];
         for &ptr in unsafe { std::slice::from_raw_parts(row.values, expected as usize) } {
             let vector = unsafe { ptr.as_ref() }.context("Null probe")?;
             ensure!(
@@ -216,8 +231,9 @@ impl Capture {
                 b"vds" | b"v(vds)" => 1,
                 b"vsense#branch" | b"i(vsense)" => 2,
                 b"vgs" | b"v(vgs)" => 3,
-                b"lload#branch" | b"i(lload)" if self.window => 4,
-                b"out" | b"v(out)" if self.window => 5,
+                b"lload#branch" | b"i(lload)" if window => 4,
+                b"out" | b"v(out)" if window => 5,
+                b"sw" | b"v(sw)" if sw => 6,
                 _ => bail!("Unexpected probe: {name:?}"),
             };
             ensure!(
@@ -226,7 +242,7 @@ impl Capture {
             );
             values[index] = vector.real;
         }
-        let [time, vds, ids, vgs, il, out] = values;
+        let [time, vds, ids, vgs, il, out, vsw] = values;
         ensure!(
             time >= 0.0 && data.time_s.last().is_none_or(|&last| time > last),
             "Non-monotonic solver time"
@@ -235,9 +251,12 @@ impl Capture {
         data.vds_v.push(vds);
         data.ids_a.push(ids);
         data.vgs_v.push(vgs);
-        if self.window {
+        if window {
             data.i_l_a.push(il);
             data.vout_v.push(out);
+        }
+        if sw {
+            data.vsw_v.push(vsw);
         }
         Ok(())
     }
@@ -261,6 +280,23 @@ unsafe extern "C" fn message(text: *const c_char, _: c_int, ctx: ContextPtr) -> 
     {
         let text = unsafe { CStr::from_ptr(text) }.to_string_lossy();
         let lower = text.to_ascii_lowercase();
+        // ngspice 在消息前加输出流名。只转发警告原文，不改变求解状态。
+        let body = lower
+            .strip_prefix("stderr ")
+            .or_else(|| lower.strip_prefix("stdout "))
+            .unwrap_or(&lower)
+            .trim_start();
+        // 隔离运行本就禁用了 spinit；模型参数被忽略的说明则可能单独回调。
+        if !body.contains("can't find the initialization file spinit")
+            && (body.starts_with("warning:")
+                || body.starts_with("warning ")
+                || body.contains("unrecognized")
+                || body.contains("ignored")
+                || body.contains("model issue"))
+        {
+            use std::io::Write;
+            let _ = writeln!(std::io::stderr(), "{text}");
+        }
         if lower.contains("shared library")
             && capture.data.solver.is_empty()
             && let Some(version) = lower.split_whitespace().find(|s| s.starts_with("ngspice-"))
@@ -323,15 +359,63 @@ unsafe extern "C" fn sample(row: *const Row, count: c_int, _: c_int, ctx: Contex
 mod tests {
     use super::*;
 
-    #[test]
-    fn rejects_truncated_nonfinite_duplicate_or_discontinuous_samples() {
-        let vector = |name: &CStr, real| Vector {
+    fn vector(name: &'static CStr, real: f64) -> Vector {
+        Vector {
             name: name.as_ptr(),
             real,
             imaginary: 0.,
             is_scale: name == c"time",
             is_complex: false,
+        }
+    }
+
+    #[test]
+    fn sw_callback_uses_only_declared_ground_probe_in_both_modes() {
+        let deck = |extra: &str| {
+            Deck::parse(&format!(
+                ".save v(vds) i(vsense) v(vgs){extra}\n.tran 1 2\n.end"
+            ))
         };
+        for invalid in [" v(sw) v(sw)", " v(sw) i(lload) v(out)", " v(sw,0)"] {
+            assert!(deck(invalid).is_err());
+        }
+        for (extra, name) in [(" v(sw)", c"sw"), (" i(lload) v(out) V(SW)", c"v(sw)")] {
+            let mut capture = Capture {
+                probes: deck(extra).unwrap().probes,
+                started: true,
+                ..Default::default()
+            };
+            let mut channels = vec![
+                vector(name, -0.75),
+                vector(c"vds", 24.),
+                vector(c"time", 0.),
+                vector(c"vgs", 8.),
+                vector(c"vsense#branch", 1.),
+            ];
+            if extra.contains("i(lload)") {
+                channels.extend([vector(c"lload#branch", 2.), vector(c"out", 12.)]);
+            }
+            let values: Vec<_> = channels.iter().map(ptr::from_ref).collect();
+            let count = values.len() as c_int;
+            let row = Row {
+                index: 0,
+                count,
+                values: values.as_ptr(),
+            };
+            // 所有向量和指针在回调返回前均有效。
+            unsafe {
+                assert!(capture.collect(&row, count - 1).is_err());
+                capture.collect(&row, count).unwrap();
+            }
+            let wave = serde_json::to_value(capture.data).unwrap();
+            assert_eq!(wave["vswV"][0], -0.75);
+            assert_eq!(wave["vdsV"][0], 24.0);
+            assert_eq!(wave.get("iLA").is_some(), extra.contains("i(lload)"));
+        }
+    }
+
+    #[test]
+    fn rejects_truncated_nonfinite_duplicate_or_discontinuous_samples() {
         let (vds, ids, vgs) = (
             vector(c"vds", 4.),
             vector(c"vsense#branch", 1.),

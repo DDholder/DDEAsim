@@ -23,7 +23,11 @@ fn trim(wave: &mut Value, window: &Value) -> Result<Value> {
     } else {
         0.
     };
-    for key in ["timeS", "vdsV", "idsA", "vgsV", "iLA", "voutV"] {
+    let sw = wave.get("vswV").map(|_| "vswV");
+    for key in ["timeS", "vdsV", "idsA", "vgsV", "iLA", "voutV"]
+        .into_iter()
+        .chain(sw)
+    {
         let col = wave[key]
             .as_array_mut()
             .filter(|c| c.len() == n)
@@ -58,6 +62,11 @@ pub(super) fn analyze(wave: &mut Value, plan: &Value) -> Result<Value> {
         (number(end)? - stop).abs() <= stop * 1e-9,
         "Incomplete transient"
     );
+    let sw = plan["diff"]["probes"].get("Vsw");
+    ensure!(
+        sw.is_none_or(|probe| probe == "SW-0") && sw.is_some() == wave.get("vswV").is_some(),
+        "Vsw 探针声明与 SW 对地采样不符"
+    );
     let mut windows = plan["windows"].clone();
     if let Some(window) = plan.get("replay") {
         wave["initialization"] = trim(wave, window)?;
@@ -85,12 +94,42 @@ pub(super) fn analyze(wave: &mut Value, plan: &Value) -> Result<Value> {
         wave["units"]["iLA"] = json!("A");
         wave["units"]["voutV"] = json!("V");
     }
+    if sw.is_some() {
+        let n = wave["timeS"].as_array().unwrap().len();
+        ensure!(
+            wave["vswV"]
+                .as_array()
+                .is_some_and(|values| values.len() == n && values.iter().all(Value::is_number)),
+            "Vsw 采样点数或数值无效"
+        );
+        wave["units"]["vswV"] = json!("V");
+    }
     switching::measure(wave, &windows)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sw_requires_declared_ground_probe_and_aligned_samples() {
+        let mut wave = json!({"timeS":[0,1],"vdsV":[4,2],"idsA":[0,3],"vgsV":[0,8],"vswV":[-1,6]});
+        let mut plan = json!({"stopS":1,"windows":[]});
+        assert!(analyze(&mut wave.clone(), &plan).is_err());
+        plan["diff"]["probes"]["Vsw"] = json!("D-S");
+        assert!(analyze(&mut wave.clone(), &plan).is_err());
+        plan["diff"]["probes"]["Vsw"] = json!("SW-0");
+        let metrics = analyze(&mut wave, &plan).unwrap();
+        assert_eq!(metrics["vdsPeakV"], 4.0);
+        assert_eq!(wave["units"]["vswV"], "V");
+        assert_eq!(wave["vswV"], json!([-1, 6]));
+        wave.as_object_mut().unwrap().remove("vswV");
+        assert!(analyze(&mut wave.clone(), &plan).is_err());
+        for invalid in [json!([1]), json!([1, null])] {
+            wave["vswV"] = invalid;
+            assert!(analyze(&mut wave.clone(), &plan).is_err());
+        }
+    }
 
     #[test]
     fn check_storage_at_interpolated_boundary_before_publishing() {
@@ -103,6 +142,15 @@ mod tests {
         assert_eq!(wave["timeS"], json!([4.0, 4.5, 5.0]));
         assert_eq!(metrics["vdsPeakV"], 4.0);
         assert_eq!(wave["initialization"]["preRunVerified"], true);
+        assert!(wave["units"].get("vswV").is_none());
+        let mut with_sw = raw.clone();
+        with_sw["vswV"] = json!([11, -2, 8, 6]);
+        let mut sw_plan = plan.clone();
+        sw_plan["diff"]["probes"]["Vsw"] = json!("SW-0");
+        assert_eq!(analyze(&mut with_sw, &sw_plan).unwrap(), metrics);
+        assert_eq!(with_sw["timeS"], wave["timeS"]);
+        assert_eq!(with_sw["vswV"], json!([3.0, 8, 6]));
+        assert_eq!(with_sw["units"]["vswV"], "V");
         plan["replay"]["startState"]["iL"] = json!(2.5);
         assert!(analyze(&mut raw.clone(), &plan).is_err());
         plan["replay"]["preRunSeconds"] = json!(0.01);

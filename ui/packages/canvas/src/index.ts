@@ -48,6 +48,7 @@ export {
   type HistoryStepResult,
 } from './history.js';
 export {
+  COMPONENT_DRAG_TYPE,
   getComponentSize,
   getComponentTypeDescriptor,
   getDefaultL2Pins,
@@ -56,6 +57,7 @@ export {
   isControlledSourceComponent,
   isGroundComponent,
   isIdealVoltageSourceType,
+  isLocalSignalBlock,
   isMeasurementProbeComponent,
   isSwitchingDeviceType,
   isUnitDelayLike,
@@ -93,6 +95,7 @@ export {
   type WireSegmentHandle,
 } from './routing.js';
 export { validateCircuitDomain } from './circuitValidation.js';
+export { buckStage } from './buckView.js';
 export {
   deriveClockBadges,
   formatClockFrequency,

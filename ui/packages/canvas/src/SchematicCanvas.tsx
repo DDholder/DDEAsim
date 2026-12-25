@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { isBuckPwm } from './buckView.js';
 import { buildCircuitScene, fitDiagram } from './circuitScene.js';
 import { drawNetLayer, drawPartLabel, hasCircuitGlyph } from './electricalSymbols.js';
 import {
@@ -24,9 +25,12 @@ import {
   type CanvasCommand,
 } from './history.js';
 import {
+  COMPONENT_DRAG_TYPE,
   getComponentSize,
+  getComponentTypeDescriptor,
   getInstanceSize,
   getProjectPortSize,
+  isLocalSignalBlock,
 } from './library.js';
 import {
   DEFAULT_GRID_SIZE,
@@ -40,6 +44,7 @@ import {
   routeOrthogonalWire,
 } from './routing.js';
 import { validateSchematic } from './tuningCompiler.js';
+import { buildScopeWiring, endpoint } from './scopeWiring.js';
 import type {
   CanvasDiagnostic,
   ClockBadgeInfo,
@@ -61,11 +66,15 @@ export interface SchematicCanvasProps {
   validation?: SchematicValidationResult;
   selectedIds?: readonly string[];
   readOnly?: boolean;
+  shortcutsDisabled?: boolean;
   activePlacementType?: string | null;
   highlightedNetId?: string | null;
   onExecuteCommand: (command: CanvasCommand) => void;
   onSelectionChange?: (selectedIds: string[]) => void;
   onPlaceComponent?: (type: string, worldPoint: Point) => void;
+  /** 统一编辑入口；未提供时才使用下方按类型区分的双击回调。 */
+  onEditNode?: (id: string) => void;
+  onEditPwm?: () => void;
   onOpenPeerInstance?: (instance: InstanceDecl) => void;
   onOpenCBlock?: (component: ComponentDecl) => void;
   onDoubleClickComponent?: (component: ComponentDecl) => void;
@@ -73,24 +82,18 @@ export interface SchematicCanvasProps {
 }
 
 const COLORS = {
-  bg: '#0b1018',
-  gridDot: '#1e293b',
-  gridMajor: '#253245',
-  panel: '#111827',
-  panelBorder: '#334155',
-  instanceBg: '#0f172a',
-  instanceBorder: '#38bdf8',
-  cblockBg: '#171530',
-  cblockBorder: '#a78bfa',
-  selected: '#facc15',
-  error: '#f87171',
-  loop: '#fb7185',
-  netHighlight: '#38bdf8',
-  wireSignal: '#38bdf8',
-  wireTrigger: '#a78bfa',
-  wirePhysical: '#fb923c',
-  text: '#e2e8f0',
-  muted: '#94a3b8',
+  bg: '#ffffff',
+  gridDot: '#d7e0ec',
+  gridMajor: '#b9c8db',
+  selected: '#1262e1',
+  selectedFill: '#edf5ff',
+  error: '#cc3232',
+  loop: '#b92655',
+  wireSignal: '#395f86',
+  wireTrigger: '#7050a4',
+  wirePhysical: '#2a4057',
+  text: '#20354d',
+  muted: '#4f647d',
 };
 
 function portKindColor(kind: PortKind): string {
@@ -130,7 +133,7 @@ function drawCircuitGlyph(
   ctx.translate(placement.x, placement.y);
   ctx.rotate((placement.rotation ?? 0) * Math.PI / 180);
   ctx.strokeStyle = COLORS.text;
-  ctx.lineWidth = 2.2;
+  ctx.lineWidth = 1.85;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const size = getComponentSize(comp);
@@ -231,32 +234,228 @@ function drawCircuitGlyph(
   drawPartLabel(ctx, comp, placement, COLORS);
 }
 
+// 波形和运算符均按局部坐标绘制，不改变模型尺寸、端子和布线路径。
+function trace(ctx: CanvasRenderingContext2D, ...points: [number, number][]) {
+  ctx.beginPath();
+  ctx.moveTo(...points[0]);
+  for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+  ctx.stroke();
+}
+
+function drawFunction(ctx: CanvasRenderingContext2D, type: string) {
+  const line = (...points: [number, number][]) => trace(ctx, ...points);
+  const label = (text: string, size = 19, x = 0, y = 0) => {
+    ctx.font = `600 ${size}px "Segoe UI", sans-serif`;
+    ctx.fillText(text, x, y, 56);
+  };
+  ctx.lineWidth = 2;
+  switch (type) {
+    case 'Constant': line([-23, -4], [23, -4]); break;
+    case 'Step': line([-23, 11], [-6, 11], [-6, -11], [23, -11]); break;
+    case 'Ramp': line([-23, 12], [-13, 12], [23, -12]); break;
+    case 'SineWave':
+      ctx.beginPath();
+      for (let i = 0; i <= 48; i++) ctx.lineTo(i - 24, -12 * Math.sin(i * Math.PI / 24));
+      ctx.stroke();
+      break;
+    case 'PulseGenerator': case 'ClockSource':
+      line([-24, 11], [-19, 11], [-19, -11], [-7, -11], [-7, 11], [5, 11], [5, -11], [17, -11], [17, 11], [24, 11]);
+      break;
+    case 'TriangleWave': line([-24, 11], [-12, -11], [0, 11], [12, -11], [24, 11]); break;
+    case 'Sawtooth': line([-24, 11], [0, -11], [0, 11], [24, -11], [24, 11]); break;
+    case 'Clock':
+      ctx.beginPath();
+      ctx.arc(0, 0, 15, 0, Math.PI * 2);
+      ctx.stroke();
+      line([0, -10], [0, 0], [7, 4]);
+      break;
+    case 'PI': case 'PID':
+      label(type, 17, 0, -9);
+      line([-22, 14], [-14, 14], [-14, 7], [22, 1]);
+      break;
+    case 'TransferFn':
+      label('N(s)', 14, 0, -11);
+      line([-22, 0], [22, 0]);
+      label('D(s)', 14, 0, 11);
+      break;
+    case 'StateSpace':
+      line([-16, -17], [-21, -17], [-21, 17], [-16, 17]);
+      line([16, -17], [21, -17], [21, 17], [16, 17]);
+      label('A  B', 14, 0, -8);
+      label('C  D', 14, 0, 8);
+      break;
+    case 'BuckAveragePlant':
+      line([-29, -9], [-21, -9], [-10, -16]);
+      line([-8, -9], [-4, -9]);
+      ctx.beginPath();
+      for (const x of [0, 8, 16]) ctx.arc(x, -9, 4, Math.PI, 0);
+      ctx.stroke();
+      line([20, -9], [30, -9]);
+      line([24, -9], [24, 2]);
+      line([18, 2], [30, 2]);
+      line([18, 7], [30, 7]);
+      line([24, 7], [24, 16], [-29, 16]);
+      break;
+    case 'UnitDelay': label('z⁻¹', 22); break;
+    case 'Hold': case 'ZOH': case 'ADC':
+      line([-22, 12], [-11, 12], [-11, 4], [0, 4], [0, -4], [11, -4], [11, -12], [22, -12]);
+      if (type === 'ADC') label('ADC', 11, 15, 11);
+      break;
+    case 'CBlock': label('{ C }', 20); break;
+    case 'PWM':
+      line([-24, 11], [-22, 11], [-22, -11], [-18, -11], [-18, 11], [-8, 11], [-8, -11], [0, -11], [0, 11], [7, 11], [7, -11], [21, -11], [21, 11], [24, 11]);
+      break;
+    case 'Saturation': line([-23, 11], [-11, 11], [11, -11], [23, -11]); break;
+    case 'MeasurementProbe':
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.stroke();
+      label('V', 17);
+      break;
+    case 'Sum': label('Σ'); break;
+    case 'Comparator': label('>'); break;
+    case 'Gain': label('K'); break;
+    case 'ISR': label('ISR'); break;
+    default: label('ƒ(x)');
+  }
+}
+
+function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, pos: NodePlacement,
+  size: { width: number; height: number }) {
+  const x = size.width / 2, y = size.height / 2;
+  const angle = (pos.rotation ?? 0) * Math.PI / 180;
+  ctx.translate(pos.x, pos.y);
+  ctx.rotate(angle);
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const triangle = !comp.ports?.length && (comp.type === 'Gain' || comp.type === 'Comparator');
+  const sum = !comp.ports?.length && comp.type === 'Sum';
+  if (triangle) {
+    ctx.beginPath();
+    ctx.moveTo(-x, -y);
+    ctx.lineTo(x, 0);
+    ctx.lineTo(-x, y);
+    ctx.closePath();
+  } else if (sum) {
+    // 两个输入端在圆外，需从实际引脚补至圆周。
+    const offset = y * 0.36;
+    const edge = -Math.sqrt(x * x - offset * offset);
+    for (const v of [-offset, offset]) trace(ctx, [-x, v], [edge, v]);
+    ctx.beginPath();
+    ctx.arc(0, 0, x, 0, Math.PI * 2);
+  } else {
+    drawRoundedRect(ctx, -x, -y, size.width, size.height, 2);
+  }
+  ctx.fill();
+  ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = ctx.strokeStyle;
+  if (comp.type === 'Scope') {
+    for (let i = 0; i < 4; i++) {
+      ctx.save();
+      ctx.translate(-x + 13, (i - 1.5) * size.height / 4);
+      ctx.rotate(-angle);
+      ctx.font = '600 12px "Segoe UI", sans-serif';
+      ctx.fillText(String(i + 1), 0, 0);
+      ctx.restore();
+    }
+    ctx.translate(8, 0);
+    ctx.rotate(-angle);
+    drawRoundedRect(ctx, -37, -31, 74, 52, 5);
+    ctx.fillStyle = '#152f4b';
+    ctx.fill();
+    ctx.strokeStyle = '#33516b';
+    ctx.lineWidth = 1;
+    for (const u of [-20, 0, 20]) trace(ctx, [u, -30], [u, 20]);
+    for (const v of [-17, -5, 7]) trace(ctx, [-36, v], [36, v]);
+    ctx.strokeStyle = '#66efd1';
+    ctx.lineWidth = 2;
+    trace(ctx, [-31, -4], [-21, -4], [-14, -21], [-4, 11], [5, -12], [10, -4], [31, -4]);
+    ctx.strokeStyle = COLORS.text;
+    trace(ctx, [0, 21], [0, 28]);
+    trace(ctx, [-15, 28], [15, 28]);
+    return;
+  }
+  const probe = !comp.ports?.length && comp.type === 'MeasurementProbe';
+  if (sum || probe || (triangle && comp.type === 'Comparator')) {
+    const weights = comp.weights as Record<string, number> | undefined;
+    const signs = Array.isArray(comp.signs) ? comp.signs : [];
+    ctx.font = 'bold 15px "Segoe UI", sans-serif';
+    for (const i of [0, 1]) {
+      const negative = sum ? (weights?.[`in${i + 1}`] ?? signs[i]) < 0 : i === 1;
+      ctx.save();
+      ctx.translate(-x + 15, (i ? 1 : -1) * y * (probe ? 0.34 : 0.36));
+      ctx.rotate(-angle);
+      ctx.fillText(negative ? '−' : '+', 0, 0);
+      ctx.restore();
+    }
+  }
+  if (triangle) ctx.translate(-x / 3, 0);
+  ctx.rotate(-angle);
+  if (triangle || sum) {
+    const gain = typeof comp.gain === 'number' ? String(+comp.gain.toPrecision(4)) : 'K';
+    ctx.font = '600 18px "Segoe UI", sans-serif';
+    ctx.fillText(sum ? 'Σ' : comp.type === 'Comparator' ? '>' : gain, 0, 0, triangle ? 32 : 18);
+  } else {
+    drawFunction(ctx, comp.type);
+  }
+}
+
 export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   document,
   validation: externalValidation,
   selectedIds = [],
   readOnly = false,
+  shortcutsDisabled = false,
   activePlacementType = null,
   highlightedNetId = null,
   onExecuteCommand,
   onSelectionChange,
   onPlaceComponent,
+  onEditNode,
+  onEditPwm,
   onOpenPeerInstance,
   onOpenCBlock,
   onDoubleClickComponent,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const pwmRef = useRef<HTMLButtonElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const sizeRef = useRef<{ width: number; height: number }>({ width: 900, height: 600 });
+  const [zoomPercent, setZoomPercent] = useState(100);
   // 首次构图后保留边界，避免拖动元件时画布追随鼠标漂移。
   const frameRef = useRef<{ key: string; rects: Rect[] } | null>(null);
   const viewportFor = (doc: SchematicDocument): ViewportState => {
     const viewport = doc.view?.viewport ?? DEFAULT_VIEWPORT;
     if (viewport.zoom !== 1 || viewport.panX || viewport.panY) return viewport;
     const key = `${doc.kind}:${doc.projectId}`;
-    if (frameRef.current?.key !== key) frameRef.current = { key, rects: getDocumentObstacleRects(doc) };
-    return fitDiagram(frameRef.current.rects, sizeRef.current.width, sizeRef.current.height);
+    if (frameRef.current?.key !== key) {
+      const rects = getDocumentObstacleRects(doc);
+      // 包括拖动过的折线、派生母线与接地，避免适应视图时只看见元件。
+      const { wirePaths, scene } = latestRef.current;
+      let left = Infinity, right = -Infinity, top = Infinity, bottom = -Infinity;
+      const includePath = (path: Point[]) => {
+        for (const { x, y } of path) {
+          left = Math.min(left, x);
+          right = Math.max(right, x);
+          top = Math.min(top, y);
+          bottom = Math.max(bottom, y);
+        }
+      };
+      wirePaths.forEach(includePath);
+      scene?.signals.forEach(s => includePath(s.path));
+      scene?.networks.forEach(net => {
+        net.branches.forEach(includePath);
+        if (net.ground) rects.push({ ...net.ground, width: 0, height: 34 });
+      });
+      if (left <= right) rects.push({ x: left, y: top, width: right - left, height: bottom - top });
+      frameRef.current = { key, rects };
+    }
+    // 为右下角的视图工具保留空间，防止遮住最下方的端子与标号。
+    const { width, height } = sizeRef.current;
+    return fitDiagram(frameRef.current.rects, width, height - 44);
   };
 
   const validation = useMemo(
@@ -265,7 +464,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   );
 
   const [pendingWireStart, setPendingWireStart] = useState<WorldPortInfo | null>(null);
+  const [wireError, setWireError] = useState('');
   const [hoverPointWorld, setHoverPointWorld] = useState<Point | null>(null);
+  const [hoverPort, setHoverPort] = useState<WorldPortInfo | null>(null);
 
   const dragRef = useRef<
     | { mode: 'none' }
@@ -290,7 +491,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const worldPorts = useMemo(() => resolveAllWorldPorts(document), [document]);
   // Compute routed paths for all connections
-  const wirePaths = useMemo(() => {
+  const basePaths = useMemo(() => {
     const map = new Map<string, Point[]>();
     const conns = document.connections ?? [];
     const gridSize = document.view?.gridSize ?? DEFAULT_GRID_SIZE;
@@ -330,8 +531,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   }, [document, worldPorts]);
 
   const scene = useMemo(() => validation.circuit
-    ? buildCircuitScene(document, validation.circuit, worldPorts, wirePaths)
-    : undefined, [document, validation.circuit, worldPorts, wirePaths]);
+    ? buildCircuitScene(document, validation.circuit, worldPorts, basePaths)
+    : undefined, [document, validation.circuit, worldPorts, basePaths]);
+  const wiring = useMemo(() => buildScopeWiring(document, worldPorts, basePaths, scene),
+    [document, worldPorts, basePaths, scene]);
+  const { wirePaths } = wiring;
+  const buck = document.kind === 'circuit' ? document.components?.find(isBuckPwm) : undefined;
+  const legacyPwm = scene?.signals.find(s => s.pwm);
+  const pwm = buck ? {
+    position: resolveNodePlacement(document, 'component', buck.id),
+    label: typeof buck.switchFrequency === 'number' ? `PWM · ${buck.switchFrequency / 1000} kHz` : 'PWM',
+  } : legacyPwm && {
+    position: { x: legacyPwm.path[0].x, y: legacyPwm.path[0].y - 40, rotation: 0 }, label: legacyPwm.label,
+  };
 
   // Determine net highlight set
   const activeNetIds = useMemo(() => {
@@ -355,23 +567,29 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const latestRef = useRef({
     document,
+    wiring,
+    pwm,
     scene,
     worldPorts,
     validation,
     selectedIds,
     wirePaths,
     activeNetIds,
+    hoverPort,
     pendingWireStart,
     hoverPointWorld,
   });
   latestRef.current = {
     document,
+    wiring,
+    pwm,
     scene,
     worldPorts,
     validation,
     selectedIds,
     wirePaths,
     activeNetIds,
+    hoverPort,
     pendingWireStart,
     hoverPointWorld,
   };
@@ -396,17 +614,29 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
     const {
       document: doc,
+      wiring: currentWiring,
+      pwm: currentPwm,
       scene: currentScene,
       worldPorts: pins,
       validation: val,
       selectedIds: selIds,
       wirePaths: wPaths,
       activeNetIds: netSet,
+      hoverPort: hovered,
       pendingWireStart: wireStart,
       hoverPointWorld: hoverWorld,
     } = latestRef.current;
 
     const viewport = viewportFor(doc);
+    canvas.dataset.zoom = String(viewport.zoom);
+    canvas.dataset.panX = String(viewport.panX);
+    canvas.dataset.panY = String(viewport.panY);
+    canvas.dataset.ports = JSON.stringify(pins.map(p => ({ ...endpoint(p), ...worldToScreen(p.position, viewport) })));
+    if (currentPwm && pwmRef.current) {
+      const pos = worldToScreen(currentPwm.position, viewport);
+      pwmRef.current.style.transform = `translate(${pos.x}px, ${pos.y}px) translate(-50%, -50%) scale(${viewport.zoom}) rotate(${currentPwm.position.rotation ?? 0}deg)`;
+    }
+    setZoomPercent(Math.round(viewport.zoom * 100));
     const gridSize = doc.view?.gridSize ?? DEFAULT_GRID_SIZE;
     const selectedSet = new Set(selIds);
     const errorNodeSet = new Set([
@@ -432,22 +662,18 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     ctx.scale(viewport.zoom, viewport.zoom);
 
     // 2. World grid
-    if (gridSize * viewport.zoom >= 6) {
+    const step = gridSize * viewport.zoom >= 10 ? gridSize : gridSize * 5;
+    if (step * viewport.zoom >= 6) {
       const topLeft = screenToWorld({ x: 0, y: 0 }, viewport);
       const botRight = screenToWorld({ x: width, y: height }, viewport);
-      const startX = Math.floor(topLeft.x / gridSize) * gridSize;
-      const startY = Math.floor(topLeft.y / gridSize) * gridSize;
-      ctx.fillStyle = COLORS.gridDot;
-      for (let gx = startX; gx <= botRight.x; gx += gridSize) {
-        for (let gy = startY; gy <= botRight.y; gy += gridSize) {
-          const isMajor = gx % (gridSize * 5) === 0 && gy % (gridSize * 5) === 0;
-          if (isMajor) {
-            ctx.fillStyle = COLORS.gridMajor;
-            ctx.fillRect(gx - 1.5 / viewport.zoom, gy - 1.5 / viewport.zoom, 3 / viewport.zoom, 3 / viewport.zoom);
-            ctx.fillStyle = COLORS.gridDot;
-          } else {
-            ctx.fillRect(gx - 0.8 / viewport.zoom, gy - 0.8 / viewport.zoom, 1.6 / viewport.zoom, 1.6 / viewport.zoom);
-          }
+      const startX = Math.floor(topLeft.x / step) * step;
+      const startY = Math.floor(topLeft.y / step) * step;
+      for (let gx = startX; gx <= botRight.x; gx += step) {
+        for (let gy = startY; gy <= botRight.y; gy += step) {
+          const major = gx % (step * 5) === 0 && gy % (step * 5) === 0;
+          const dot = (major ? 2 : 1.4) / viewport.zoom;
+          ctx.fillStyle = major ? COLORS.gridMajor : COLORS.gridDot;
+          ctx.fillRect(gx - dot / 2, gy - dot / 2, dot, dot);
         }
       }
     }
@@ -461,7 +687,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       if (!pts || pts.length < 2) return;
 
       const fromWp = findWorldPortForEndpoint(pins, conn.from);
-      const kind: PortKind = fromWp?.resolved.port.kind ?? 'signal';
+      const measurement = currentWiring.measurements.has(connId);
+      const sample = currentScene?.sampleId === connId;
+      const kind: PortKind = measurement || sample ? 'signal' : fromWp?.resolved.port.kind ?? 'signal';
       const isSelected = selectedSet.has(connId);
       const isError = errorConnSet.has(connId);
       const isLoop = loopEdgeSet.has(connId);
@@ -475,6 +703,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.save();
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
+      if (measurement) ctx.setLineDash([6, 3]);
+      if (currentScene?.gateId === connId) ctx.setLineDash([7, 4]);
       if (isLoop) {
         ctx.strokeStyle = COLORS.loop;
         ctx.lineWidth = 3;
@@ -483,11 +713,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         ctx.strokeStyle = COLORS.error;
         ctx.lineWidth = 2.6;
       } else if (isSelected || isNetHighlighted) {
-        ctx.strokeStyle = isSelected ? COLORS.selected : COLORS.netHighlight;
-        ctx.lineWidth = 2.8;
+        ctx.strokeStyle = COLORS.selected;
+        ctx.lineWidth = 2.5;
       } else {
-        ctx.strokeStyle = portKindColor(kind);
-        ctx.lineWidth = 1.9;
+        ctx.strokeStyle = measurement ? '#087e76' : portKindColor(kind);
+        ctx.lineWidth = kind === 'physical' ? 1.85 : 1.55;
       }
 
       ctx.beginPath();
@@ -496,6 +726,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         ctx.lineTo(pts[i].x, pts[i].y);
       }
       ctx.stroke();
+      if (sample) {
+        ctx.fillStyle = COLORS.wirePhysical;
+        ctx.beginPath();
+        ctx.arc(pts[0].x, pts[0].y, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        const end = pts[pts.length - 1];
+        if (end.y - pts[pts.length - 2].y >= 55) {
+          ctx.fillStyle = ctx.strokeStyle;
+          ctx.font = '13px Segoe UI, sans-serif';
+          ctx.textAlign = 'right';
+          ctx.fillText('电压采样', end.x - 10, end.y - 34);
+        }
+      }
       ctx.restore();
 
       // Arrowhead for directed signal/trigger connections
@@ -506,9 +749,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         const length = Math.hypot(pEnd.x - pPrev.x, pEnd.y - pPrev.y);
         // 长直段的方向标放在线段中间，不让连接端子的圆点遮挡箭头。
         const inset = length >= 72 ? length / 2 - 6 : length > 20 ? 6 : 0;
-        const arrow = length >= 24 ? 13 : 8;
+        const arrow = length >= 24 ? 10 : 7;
         ctx.save();
-        ctx.fillStyle = isLoop ? COLORS.loop : isError ? COLORS.error : portKindColor(kind);
+        ctx.fillStyle = isLoop ? COLORS.loop : isError ? COLORS.error : isSelected ? COLORS.selected : measurement ? '#087e76' : portKindColor(kind);
         ctx.translate(pEnd.x, pEnd.y);
         ctx.rotate(angle);
         ctx.beginPath();
@@ -521,10 +764,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
 
       // Segment midpoint handles when selected
-      if (isSelected) {
+      if (isSelected && !doc.view?.wires[connId]?.tap) {
         const handles = extractWireSegmentHandles(pts);
         for (const h of handles) {
-          ctx.fillStyle = '#0f172a';
+          ctx.fillStyle = COLORS.bg;
           ctx.strokeStyle = COLORS.selected;
           ctx.lineWidth = 1.5;
           ctx.beginPath();
@@ -536,6 +779,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     });
 
     if (currentScene) drawNetLayer(ctx, currentScene, netSet, COLORS);
+    for (const [id, tap] of currentWiring.junctions) {
+      ctx.fillStyle = selectedSet.has(id) ? COLORS.selected : '#087e76';
+      ctx.beginPath();
+      ctx.arc(tap.x, tap.y, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
 
     // 4. Live pending wire preview
     if (wireStart && hoverWorld) {
@@ -548,7 +797,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       });
       if (previewPts.length >= 2) {
         ctx.save();
-        ctx.strokeStyle = '#7dd3fc';
+        ctx.strokeStyle = COLORS.selected;
         ctx.lineWidth = 1.8;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
@@ -561,6 +810,25 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
     }
 
+    const bottomPins = new Set(pins.filter(p => p.side === 'bottom').map(p => p.resolved.ownerId));
+    const caption = (id: string, rect: Rect) => {
+      const selected = selectedSet.has(id);
+      if (!selected && viewport.zoom < 0.5) return;
+      ctx.save();
+      ctx.textBaseline = 'top';
+      ctx.font = '500 12px "Segoe UI", sans-serif';
+      ctx.fillStyle = selected ? COLORS.selected : COLORS.muted;
+      const below = bottomPins.has(id);
+      const center = rect.x + rect.width / 2;
+      ctx.textAlign = below ? 'left' : 'center';
+      ctx.fillText(id, center + (below ? 12 : 0), rect.y + rect.height + 7, rect.width + 10);
+      const badge = val.control?.nodeClockBadges[id]?.[0];
+      if (badge && (selected || (doc.clocks?.length ?? 0) > 1)) {
+        drawClockBadge(ctx, rect.x + rect.width - 4, rect.y - 8, badge);
+      }
+      ctx.restore();
+    };
+
     // 5. Components
     for (const comp of doc.components ?? []) {
       const placement = resolveNodePlacement(doc, 'component', comp.id);
@@ -569,7 +837,20 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const isSelected = selectedSet.has(comp.id);
       const isError = errorNodeSet.has(comp.id);
       const isLoop = loopNodeSet.has(comp.id);
-      const isCBlock = comp.type === 'CBlock';
+
+      if (doc.kind === 'circuit' && isBuckPwm(comp) && currentPwm) {
+        ctx.save();
+        ctx.translate(placement.x, placement.y);
+        ctx.rotate((placement.rotation ?? 0) * Math.PI / 180);
+        drawRoundedRect(ctx, -size.width / 2, -size.height / 2, size.width, size.height, 5);
+        ctx.fillStyle = isSelected ? '#d3e6ff' : '#edf5ff';
+        ctx.fill();
+        ctx.strokeStyle = isSelected ? COLORS.selected : '#2968c8';
+        ctx.lineWidth = isSelected ? 2.5 : 1.5;
+        ctx.stroke();
+        ctx.restore();
+        continue;
+      }
 
       if (doc.kind === 'circuit' && hasCircuitGlyph(comp)) {
         if (isSelected || isError) {
@@ -586,58 +867,13 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
 
       ctx.save();
-      drawRoundedRect(ctx, rect.x, rect.y, rect.width, rect.height, 7);
-      ctx.fillStyle = isCBlock ? COLORS.cblockBg : COLORS.panel;
-      ctx.fill();
-
-      ctx.lineWidth = isSelected || isError || isLoop ? 2.2 : 1.3;
-      ctx.strokeStyle = isError
-        ? COLORS.error
-        : isLoop
-          ? COLORS.loop
-          : isSelected
-            ? COLORS.selected
-            : isCBlock
-              ? COLORS.cblockBorder
-              : COLORS.panelBorder;
+      ctx.fillStyle = isSelected ? COLORS.selectedFill : COLORS.bg;
+      ctx.lineWidth = isSelected || isError || isLoop ? 2.25 : 1.55;
+      ctx.strokeStyle = isError ? COLORS.error : isLoop ? COLORS.loop : isSelected ? COLORS.selected : COLORS.text;
       if (isLoop) ctx.setLineDash([6, 3]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      // Component ID & type label
-      ctx.fillStyle = COLORS.text;
-      ctx.font = 'bold 11px ui-monospace, Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillText(comp.id, placement.x, rect.y + 6);
-
-      if (comp.type === 'PI' && !comp.ports?.length && rect.width >= 110 &&
-          typeof comp.kp === 'number' && Number.isFinite(comp.kp) &&
-          typeof comp.ki === 'number' && Number.isFinite(comp.ki)) {
-        ctx.font = '11px Consolas, monospace';
-        ctx.fillStyle = '#7dd3fc';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(`Kp = ${+comp.kp.toPrecision(5)}`, placement.x, placement.y - 6, rect.width - 54);
-        ctx.fillText(`Ki = ${+comp.ki.toPrecision(5)}`, placement.x, placement.y + 7, rect.width - 54);
-      }
-
-      ctx.fillStyle = isCBlock ? '#c4b5fd' : COLORS.muted;
-      ctx.font = '10px Segoe UI, sans-serif';
-      ctx.textBaseline = 'bottom';
-      const subtitle = isCBlock
-        ? `C-Block: ${comp.cblock?.blockName ?? comp.id}`
-        : comp.value !== undefined
-          ? `${comp.type} (${comp.value})`
-          : comp.type;
-      ctx.fillText(subtitle, placement.x, rect.y + rect.height - 5);
-
-      // Multi-rate clock badge in control domain
-      const badges = val.control?.nodeClockBadges[comp.id];
-      if (badges && badges.length > 0) {
-        drawClockBadge(ctx, rect.x + rect.width - 4, rect.y - 8, badges[0]);
-      }
-
+      drawControlGlyph(ctx, comp, placement, size);
       ctx.restore();
+      caption(comp.id, rect);
     }
 
     // 6. Sub-project Instances
@@ -649,50 +885,33 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const isLoop = loopNodeSet.has(inst.instanceId);
 
       ctx.save();
-      drawRoundedRect(ctx, rect.x, rect.y, rect.width, rect.height, 8);
-      ctx.fillStyle = COLORS.instanceBg;
+      drawRoundedRect(ctx, rect.x, rect.y, rect.width, rect.height, 2);
+      ctx.fillStyle = isSelected ? COLORS.selectedFill : COLORS.bg;
       ctx.fill();
-      ctx.lineWidth = isSelected || isError ? 2.4 : 1.8;
-      ctx.strokeStyle = isError
-        ? COLORS.error
-        : isLoop
-          ? COLORS.loop
-          : isSelected
-            ? COLORS.selected
-            : COLORS.instanceBorder;
+      ctx.lineWidth = isSelected || isError ? 2.25 : 1.55;
+      ctx.strokeStyle = isError ? COLORS.error : isLoop ? COLORS.loop : isSelected ? COLORS.selected : COLORS.text;
+      if (isLoop) ctx.setLineDash([6, 3]);
       ctx.stroke();
-
-      // Inner sub-module frame
-      drawRoundedRect(ctx, rect.x + 4, rect.y + 4, rect.width - 8, rect.height - 8, 5);
-      ctx.strokeStyle = '#1e3a5f';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      ctx.fillStyle = '#7dd3fc';
-      ctx.font = 'bold 13px ui-monospace, Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.fillText(inst.instanceId, placement.x, rect.y + 10);
-
-      ctx.fillStyle = COLORS.text;
-      ctx.font = '12px Segoe UI, sans-serif';
-      ctx.fillText(inst.targetProjectId, placement.x, rect.y + 32, 80);
-
-      ctx.fillStyle = COLORS.muted;
-      ctx.font = '10px ui-monospace, Consolas, monospace';
-      const ovCount = Object.keys(inst.overrides ?? {}).length;
-      ctx.fillText(
-        `${inst.fidelity ?? 'L1'} · ${ovCount} 项覆盖`,
-        placement.x,
-        rect.y + rect.height - 20,
-      );
-
-      const badges = val.control?.nodeClockBadges[inst.instanceId];
-      if (badges && badges.length > 0) {
-        drawClockBadge(ctx, rect.x + rect.width - 4, rect.y - 8, badges[0]);
+      ctx.setLineDash([]);
+      // 双竖线标识子系统，端口随实例旋转，内部图例与文字保持正向。
+      for (const x of [rect.x + 6, rect.x + rect.width - 6]) {
+        trace(ctx, [x, rect.y], [x, rect.y + rect.height]);
       }
-
+      ctx.translate(placement.x, placement.y);
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      if (inst.targetProjectId === 'buck-pi') {
+        drawFunction(ctx, 'PI');
+      } else {
+        ctx.strokeRect(-22, -12, 14, 12);
+        trace(ctx, [-8, -6], [8, -6]);
+        ctx.strokeRect(8, -12, 14, 12);
+        ctx.font = '500 13px "Segoe UI", sans-serif';
+        ctx.fillText(inst.targetProjectId, 0, 12, rect.width - 24);
+      }
       ctx.restore();
+      caption(inst.instanceId, rect);
     }
 
     // 7. Project Boundary Ports
@@ -703,14 +922,14 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
       ctx.save();
       drawRoundedRect(ctx, rect.x, rect.y, rect.width, rect.height, 14);
-      ctx.fillStyle = '#162032';
+      ctx.fillStyle = isSelected ? COLORS.selectedFill : COLORS.bg;
       ctx.fill();
       ctx.strokeStyle = isSelected ? COLORS.selected : portKindColor(p.kind);
       ctx.lineWidth = isSelected ? 2 : 1.3;
       ctx.stroke();
 
       ctx.fillStyle = COLORS.text;
-      ctx.font = 'bold 13px ui-monospace, Consolas, monospace';
+      ctx.font = '500 13px "Segoe UI", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(p.portId, placement.x, placement.y, rect.width - 18);
@@ -723,35 +942,40 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         wireStart &&
         wireStart.resolved.ownerId === wp.resolved.ownerId &&
         wireStart.resolved.port.portId === wp.resolved.port.portId;
-      const glyph = wp.resolved.ownerKind === 'component' && doc.kind === 'circuit' &&
-        doc.components?.some(c => c.id === wp.resolved.ownerId && hasCircuitGlyph(c));
-      if (!isStart && currentScene?.connected.has(wp) && !selectedSet.has(wp.resolved.ownerId)) continue;
+      const active = isStart || wp === hovered;
+      const selected = selectedSet.has(wp.resolved.ownerId);
+      if (!active && currentScene?.connected.has(wp) && !selected) continue;
       ctx.save();
-      ctx.fillStyle = isStart ? COLORS.selected : portKindColor(wp.resolved.port.kind);
-      ctx.strokeStyle = '#0b1018';
-      ctx.lineWidth = 1.4;
+      ctx.fillStyle = active ? COLORS.selected : COLORS.bg;
+      ctx.strokeStyle = active || selected ? COLORS.selected : portKindColor(wp.resolved.port.kind);
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(wp.position.x, wp.position.y, isStart ? 5.5 : 4.2, 0, Math.PI * 2);
+      ctx.arc(wp.position.x, wp.position.y, active ? 5 : 3.3, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-
-      // Port label inside/adjacent
-      ctx.fillStyle = COLORS.muted;
-      ctx.font = '9px ui-monospace, Consolas, monospace';
-      ctx.textBaseline = 'middle';
-      if (!glyph && wp.resolved.ownerKind !== 'projectPort') {
-        if (wp.side === 'left') {
-          ctx.textAlign = 'left';
-          ctx.fillText(wp.resolved.port.portId, wp.position.x + 7, wp.position.y);
-        } else if (wp.side === 'right') {
-          ctx.textAlign = 'right';
-          ctx.fillText(wp.resolved.port.portId, wp.position.x - 7, wp.position.y);
-        }
-      }
       ctx.restore();
     }
 
     ctx.restore(); // end world transform
+
+    if (hovered && pins.includes(hovered)) {
+      const { port } = hovered.resolved;
+      const kind = port.kind === 'physical' ? '物理端子' : port.direction === 'input' ? '输入' : '输出';
+      const label = currentWiring.isScope(hovered) ? `示波器 · ${port.name}，点击后选择端口或导线`
+        : `${kind} · ${port.portId}${port.unit && port.unit !== '1' ? ` (${port.unit})` : ''}`;
+      const p = worldToScreen(hovered.position, viewport);
+      ctx.font = '12px "Segoe UI", sans-serif';
+      const w = Math.min(width - 8, ctx.measureText(label).width + 16);
+      const x = Math.max(4, Math.min(width - w - 4, p.x - w / 2));
+      const y = p.y < 42 ? p.y + 14 : p.y - 39;
+      drawRoundedRect(ctx, x, y, w, 24, 4);
+      ctx.fillStyle = COLORS.text;
+      ctx.fill();
+      ctx.fillStyle = COLORS.bg;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, x + 8, y + 12, w - 16);
+    }
 
     // 9. Algebraic loop overlay banner (screen space)
     if (val.control && val.control.algebraicLoops.length > 0) {
@@ -803,7 +1027,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   useEffect(() => {
     scheduleDraw();
-  }, [document, validation, selectedIds, pendingWireStart, hoverPointWorld, highlightedNetId]);
+  }, [document, validation, selectedIds, pendingWireStart, hoverPointWorld, hoverPort, highlightedNetId]);
 
   const toWorldFromPointer = (e: React.MouseEvent | React.PointerEvent): Point => {
     const canvas = canvasRef.current;
@@ -813,53 +1037,95 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     return screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }, viewport);
   };
 
-  const handleWheel: React.WheelEventHandler<HTMLCanvasElement> = (e) => {
-    e.preventDefault();
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const rect = canvas.getBoundingClientRect();
-    const sx = e.clientX - rect.left;
-    const sy = e.clientY - rect.top;
+  const zoomAt = (factor: number | null, anchor?: Point) => {
     const viewport = viewportFor(document);
-    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    const nextZoom = Math.max(0.05, Math.min(4, viewport.zoom * factor));
-    const worldX = (sx - viewport.panX) / viewport.zoom;
-    const worldY = (sy - viewport.panY) / viewport.zoom;
+    const { width, height } = sizeRef.current;
+    const center = anchor ?? { x: width / 2, y: height / 2 };
+    const world = screenToWorld(center, viewport);
+    const nextZoom = factor === null ? 1 : Math.max(0.05, Math.min(4, viewport.zoom * factor));
+    if (nextZoom === viewport.zoom) return;
     const nextViewport: ViewportState = {
-      panX: sx - worldX * nextZoom,
-      panY: sy - worldY * nextZoom,
+      panX: center.x - world.x * nextZoom,
+      panY: center.y - world.y * nextZoom,
       zoom: nextZoom,
     };
     onExecuteCommand(createSetViewportCommand(document.view?.viewport ?? DEFAULT_VIEWPORT, nextViewport));
   };
 
-  const handlePointerDown: React.PointerEventHandler<HTMLCanvasElement> = (e) => {
+  const fitView = () => {
+    // 默认视口表示跟随容器尺寸的自动适配。即使已在此模式，仍须重算移动后的边界。
+    frameRef.current = null;
+    const prev = document.view?.viewport ?? DEFAULT_VIEWPORT;
+    if (prev.zoom !== 1 || prev.panX || prev.panY) {
+      onExecuteCommand(createSetViewportCommand(prev, DEFAULT_VIEWPORT));
+    } else {
+      scheduleDraw();
+    }
+  };
+
+  const handleWheel: React.WheelEventHandler<HTMLElement> = (e) => {
+    e.preventDefault();
+    const rect = canvasRef.current!.getBoundingClientRect();
+    zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, { x: e.clientX - rect.left, y: e.clientY - rect.top });
+  };
+
+  const cancelWire = () => {
+    setPendingWireStart(null);
+    setHoverPointWorld(null);
+    setWireError('');
+  };
+
+  useEffect(cancelWire, [document.kind, document.projectId, activePlacementType, readOnly]);
+
+  const finishWire = (result: ReturnType<typeof wiring.connect>) => {
+    cancelWire();
+    if ('error' in result) setWireError(result.error);
+    else onExecuteCommand(createAddConnectionCommand(result.connection, undefined, result.tap));
+  };
+
+  const place = (type: string, point: Point) => {
+    cancelWire();
+    const grid = document.view?.gridSize ?? DEFAULT_GRID_SIZE;
+    onPlaceComponent?.(type, document.view?.snapToGrid === false ? point : snapPointToGrid(point, grid));
+  };
+
+  const handleDrop: React.DragEventHandler<HTMLCanvasElement> = e => {
+    if (readOnly || !e.dataTransfer.types.includes(COMPONENT_DRAG_TYPE)) return;
+    e.preventDefault();
+    const type = e.dataTransfer.getData(COMPONENT_DRAG_TYPE);
+    const descriptor = getComponentTypeDescriptor(type);
+    if (!descriptor || descriptor.type !== type || (!isLocalSignalBlock(type) &&
+        (descriptor.domain === 'control') !== (document.kind === 'control'))) return;
+    place(type, toWorldFromPointer(e));
+  };
+
+  const handlePointerDown: React.PointerEventHandler<HTMLElement> = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
+    containerRef.current?.focus({ preventScroll: true });
     const rect = canvas.getBoundingClientRect();
     const screenPt: Point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     const viewport = viewportFor(document);
     const worldPt = screenToWorld(screenPt, viewport);
-    const gridSize = document.view?.gridSize ?? DEFAULT_GRID_SIZE;
-    const snap = document.view?.snapToGrid !== false;
+    setWireError('');
 
     // Middle mouse or Alt+click -> Pan
     if (e.button === 1 || e.altKey) {
       dragRef.current = { mode: 'pan', startScreen: screenPt, startViewport: viewport,
         original: document.view?.viewport ?? DEFAULT_VIEWPORT };
-      canvas.setPointerCapture(e.pointerId);
+      e.currentTarget.setPointerCapture(e.pointerId);
       return;
     }
 
     // Placement mode
     if (activePlacementType && !readOnly) {
-      const snapped = snap ? snapPointToGrid(worldPt, gridSize) : worldPt;
-      onPlaceComponent?.(activePlacementType, snapped);
+      place(activePlacementType, worldPt);
       return;
     }
 
     // Check selected wire handles first
     for (const selId of selectedIds) {
+      if (pendingWireStart || readOnly || document.view?.wires[selId]?.tap) continue;
       const pts = wirePaths.get(selId);
       if (!pts) continue;
       const handles = extractWireSegmentHandles(pts);
@@ -869,11 +1135,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             mode: 'dragWireHandle',
             connectionId: selId,
             segmentIndex: h.segmentIndex,
-            origWaypoints: [...(document.view?.wires[selId]?.waypoints ?? pts)],
+            origWaypoints: [...pts],
             basePath: [...pts],
             mergeKey: `wire:${selId}:${h.segmentIndex}`,
           };
-          canvas.setPointerCapture(e.pointerId);
+          e.currentTarget.setPointerCapture(e.pointerId);
           return;
         }
       }
@@ -890,33 +1156,20 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         pendingWireStart.resolved.ownerId !== hit.port.resolved.ownerId ||
         pendingWireStart.resolved.port.portId !== hit.port.resolved.port.portId
       ) {
-        const fromEp =
-          pendingWireStart.resolved.ownerKind === 'projectPort'
-            ? { instanceId: 'self', portId: pendingWireStart.resolved.port.portId }
-            : {
-                instanceId: pendingWireStart.resolved.ownerId,
-                portId: pendingWireStart.resolved.port.portId,
-              };
-        const toEp =
-          hit.port.resolved.ownerKind === 'projectPort'
-            ? { instanceId: 'self', portId: hit.port.resolved.port.portId }
-            : {
-                instanceId: hit.port.resolved.ownerId,
-                portId: hit.port.resolved.port.portId,
-              };
-        onExecuteCommand(createAddConnectionCommand({ from: fromEp, to: toEp }));
-        setPendingWireStart(null);
-        setHoverPointWorld(null);
+        finishWire(wiring.connect(pendingWireStart, hit.port));
       } else {
-        setPendingWireStart(null);
-        setHoverPointWorld(null);
+        cancelWire();
       }
       return;
     }
 
     if (pendingWireStart) {
-      setPendingWireStart(null);
-      setHoverPointWorld(null);
+      if (!readOnly && (wiring.isScope(pendingWireStart) || wiring.isSamplePort(pendingWireStart)) &&
+          (hit.kind === 'wire' || hit.kind === 'none')) {
+        finishWire(wiring.branch(pendingWireStart, worldPt, 7 / viewport.zoom));
+        return;
+      }
+      cancelWire();
     }
 
     if (hit.kind === 'component' || hit.kind === 'instance' || hit.kind === 'projectPort') {
@@ -927,6 +1180,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           : [...selectedIds, selKey]
         : [selKey];
       onSelectionChange?.(nextSel);
+      if (readOnly) return;
 
       const ownerKind = hit.kind === 'projectPort' ? 'port' : hit.kind;
       const nodeId = hit.kind === 'projectPort' ? hit.portId : hit.id;
@@ -939,7 +1193,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         origPlacement,
         mergeKey: `move:${ownerKind}:${nodeId}:${Date.now()}`,
       };
-      canvas.setPointerCapture(e.pointerId);
+      e.currentTarget.setPointerCapture(e.pointerId);
       return;
     }
 
@@ -951,10 +1205,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     onSelectionChange?.([]);
     dragRef.current = { mode: 'pan', startScreen: screenPt, startViewport: viewport,
       original: document.view?.viewport ?? DEFAULT_VIEWPORT };
-    canvas.setPointerCapture(e.pointerId);
+    e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const handlePointerMove: React.PointerEventHandler<HTMLCanvasElement> = (e) => {
+  const handlePointerMove: React.PointerEventHandler<HTMLElement> = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -965,7 +1219,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
 
     const drag = dragRef.current;
-    if (drag.mode === 'none') return;
+    if (drag.mode === 'none') {
+      const point = screenToWorld(screenPt, viewportFor(document));
+      const port = worldPorts.find(p => Math.hypot(point.x - p.position.x, point.y - p.position.y) <= (p.hitRadius ?? 10));
+      setHoverPort(port ?? null);
+      return;
+    }
 
     if (drag.mode === 'pan') {
       const dx = screenPt.x - drag.startScreen.x;
@@ -1020,11 +1279,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
   };
 
-  const handlePointerUp: React.PointerEventHandler<HTMLCanvasElement> = (e) => {
+  const handlePointerUp: React.PointerEventHandler<HTMLElement> = (e) => {
     if (dragRef.current.mode !== 'none') {
       dragRef.current = { mode: 'none' };
       try {
-        canvasRef.current?.releasePointerCapture(e.pointerId);
+        e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
         // ignore
       }
@@ -1034,6 +1293,14 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const handleDoubleClick: React.MouseEventHandler<HTMLCanvasElement> = (e) => {
     const worldPt = toWorldFromPointer(e);
     const hit = hitTestDocument(document, worldPt, wirePaths);
+    if (hit.kind === 'component' && hit.id === buck?.id) {
+      onEditPwm?.();
+      return;
+    }
+    if (onEditNode && (hit.kind === 'component' || hit.kind === 'instance')) {
+      onEditNode(hit.id);
+      return;
+    }
     if (hit.kind === 'instance') {
       const inst = (document.instances ?? []).find((i) => i.instanceId === hit.id);
       if (inst) onOpenPeerInstance?.(inst);
@@ -1050,13 +1317,23 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
   };
 
+  const removeSelection = () => {
+    cancelWire();
+    for (const id of selectedIds) {
+      if (id === buck?.id) continue;
+      if (wirePaths.has(id)) onExecuteCommand(createRemoveConnectionCommand(id));
+      else if (document.components?.some(c => c.id === id)) onExecuteCommand(createRemoveComponentCommand(id));
+    }
+    onSelectionChange?.([]);
+  };
+
   const handleKeyDown: React.KeyboardEventHandler<HTMLDivElement> = (e) => {
-    if (e.key === 'Escape' && pendingWireStart) {
-      setPendingWireStart(null);
-      setHoverPointWorld(null);
+    if (shortcutsDisabled || e.defaultPrevented || e.currentTarget.ownerDocument.querySelector('dialog[open], [aria-modal="true"]')) return;
+    if (e.key === 'Escape' && (pendingWireStart || wireError)) {
+      cancelWire();
       return;
     }
-    if ((e.key === 'r' || e.key === 'R') && selectedIds.length === 1) {
+    if ((e.key === 'r' || e.key === 'R') && selectedIds.length === 1 && !readOnly) {
       const id = selectedIds[0];
       if (id.startsWith('port:')) {
         onExecuteCommand(createRotateNodeCommand('port', id.slice(5)));
@@ -1068,14 +1345,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !readOnly && selectedIds.length > 0) {
-      for (const id of selectedIds) {
-        if ((document.components ?? []).some((c) => c.id === id)) {
-          onExecuteCommand(createRemoveComponentCommand(id));
-        } else if (wirePaths.has(id)) {
-          onExecuteCommand(createRemoveConnectionCommand(id));
-        }
-      }
-      onSelectionChange?.([]);
+      e.preventDefault();
+      removeSelection();
     }
   };
 
@@ -1096,27 +1367,68 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       <canvas
         ref={canvasRef}
         data-testid="schematic-canvas"
+        aria-label={document.kind === 'circuit' ? '电路原理图' : '控制框图'}
         data-net-count={scene?.networks.length}
         data-junction-count={scene?.networks.reduce((n, net) => n + net.junctions.length, 0)}
-        data-drive-count={scene?.signals.filter(s => s.role === 'drive').length}
-        data-sample-count={scene?.signals.filter(s => s.role === 'sample').length}
+        data-drive-count={scene && scene.signals.filter(s => s.role === 'drive').length + Number(!!scene.gateId)}
+        data-sample-count={scene && scene.signals.filter(s => s.role === 'sample').length + Number(!!scene.sampleId)}
         data-wire-errors={validation.circuit?.errorConnectionIds.length}
+        data-measurement-count={wiring.measurements.size}
+        data-tap-count={wiring.junctions.size}
+        onDragOver={e => {
+          if (!readOnly && e.dataTransfer.types.includes(COMPONENT_DRAG_TYPE)) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+          }
+        }}
+        onDrop={handleDrop}
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={() => setHoverPort(null)}
         onDoubleClick={handleDoubleClick}
         style={{
           display: 'block',
           width: '100%',
           height: '100%',
-          cursor: activePlacementType
-            ? 'crosshair'
-            : pendingWireStart
-              ? 'crosshair'
-              : 'default',
+          touchAction: 'none',
+          cursor: activePlacementType || pendingWireStart || hoverPort ? 'crosshair' : 'default',
         }}
       />
+      <div className="schematic-view-tools" role="group" aria-label="画布视图">
+        <button type="button" data-testid="canvas-zoom-out" title="缩小" aria-label="缩小" disabled={zoomPercent <= 5} onClick={() => zoomAt(1 / 1.2)}>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10h12" /></svg>
+        </button>
+        <button type="button" data-testid="canvas-zoom-reset" title="恢复至 100%" aria-label={`当前缩放 ${zoomPercent}%，恢复至 100%`} onClick={() => zoomAt(null)}>
+          {zoomPercent}%
+        </button>
+        <button type="button" data-testid="canvas-zoom-in" title="放大" aria-label="放大" disabled={zoomPercent >= 400} onClick={() => zoomAt(1.2)}>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10h12M10 4v12" /></svg>
+        </button>
+        <button type="button" data-testid="canvas-fit" title="适应视图" aria-label="适应视图" onClick={fitView}>
+          <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4" /><rect x="6.5" y="7.5" width="7" height="5" /></svg>
+        </button>
+      </div>
+      {pwm && <button type="button" ref={pwmRef} className="schematic-pwm" data-testid="buck-pwm" data-projected={!!buck}
+        title="双击设置 PWM 开关频率" aria-label={`${pwm.label}，双击设置开关频率`}
+        style={{ pointerEvents: pendingWireStart || activePlacementType ? 'none' : undefined }}
+        onPointerDown={buck ? handlePointerDown : undefined} onPointerMove={buck ? handlePointerMove : undefined}
+        onPointerUp={buck ? handlePointerUp : undefined} onPointerCancel={buck ? handlePointerUp : undefined}
+        onWheel={handleWheel}
+        onDoubleClick={onEditPwm} onClick={e => { if (e.detail === 0) onEditPwm?.(); }}>
+        <svg aria-hidden="true" viewBox="0 0 32 20"><path d="M1 17h3V3h5v14h6V3h11v14h5" /></svg>
+        {pwm.label}
+      </button>}
+      {!readOnly && !pendingWireStart && !wireError && selectedIds.length === 1 && wirePaths.has(selectedIds[0]) &&
+        <button type="button" className="schematic-delete-wire" data-testid="canvas-delete-wire"
+          onClick={removeSelection} title="删除选中连线（Delete 或 Backspace）">删除连线</button>}
+      {(wireError || pendingWireStart) && <div className="schematic-wire-hint" data-testid="canvas-wire-hint" role="status">
+        {wireError || (pendingWireStart && wiring.isScope(pendingWireStart)
+          ? `${pendingWireStart.resolved.port.name}：点击信号端口或可测导线接出分支，按 Esc 取消。`
+          : '点击另一个端口完成连线，按 Esc 取消。')}
+      </div>}
     </div>
   );
 };
@@ -1136,13 +1448,13 @@ function drawClockBadge(
   const y = topY;
 
   drawRoundedRect(ctx, x, y, pillW, pillH, 4);
-  ctx.fillStyle = '#09101a';
+  ctx.fillStyle = COLORS.bg;
   ctx.fill();
   ctx.strokeStyle = badge.color;
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  ctx.fillStyle = badge.color;
+  ctx.fillStyle = COLORS.muted;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(badge.label, x + pillW / 2, y + pillH / 2);

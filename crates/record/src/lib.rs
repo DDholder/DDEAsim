@@ -4,7 +4,7 @@ mod recorder;
 mod trust;
 
 use anyhow::{Result, ensure};
-use ddea_project::{Diagnostics, canonical_json, read_json};
+use ddea_project::{BuckTiming, Diagnostics, canonical_json, read_json};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -13,7 +13,6 @@ pub use trust::authorize_builtin;
 pub use trust::profile::{InstanceSamples, Operation, authorize_coupled_buck};
 
 const FORMAT: &str = "ddea.p2/1";
-const BUCK_FRAMES: usize = 2001; // initial state plus 2000 periods
 
 /// Terminal session evidence. Unknown S (e.g. worker loss) is distinct from
 /// the observed commits, and from the last block successfully published.
@@ -39,7 +38,10 @@ fn engine(buck: bool) -> &'static str {
 fn matches_worker(snapshot: &Value, info: &Value, count: u64) -> bool {
     let model = &snapshot["model"];
     let work = &model["experiment"]["workload"];
-    if info["workload"] != work["kind"] || info["steps"].as_u64() != Some(count) {
+    if info["workload"] != work["kind"]
+        || info["steps"].as_u64() != Some(count)
+        || info.get("fixedDuty").is_some() != model["experiment"].get("fixedDuty").is_some()
+    {
         return false;
     }
     if is_buck(snapshot) && model.get("templates").is_some() {
@@ -47,7 +49,11 @@ fn matches_worker(snapshot: &Value, info: &Value, count: u64) -> bool {
             return false;
         };
         let pi = &info["pi"];
-        if pi["kp"].as_f64() != Some(compiled.kp)
+        if let Some(duty) = compiled.fixed_duty {
+            if info["fixedDuty"].as_f64() != Some(duty) || info.get("pi").is_some() {
+                return false;
+            }
+        } else if pi["kp"].as_f64() != Some(compiled.kp)
             || pi["ki"].as_f64() != Some(compiled.ki)
             || pi["bias"].as_f64() != Some(compiled.bias)
         {
@@ -58,7 +64,8 @@ fn matches_worker(snapshot: &Value, info: &Value, count: u64) -> bool {
     }
     match (model["kind"].as_str(), work["kind"].as_str()) {
         (Some("circuit"), Some("buck-g1")) => {
-            count == BUCK_FRAMES as u64 && info["mode"] == work["mode"]
+            BuckTiming::from_model(model).is_ok_and(|timing| count == timing.commits())
+                && info["mode"] == work["mode"]
         }
         (Some("circuit"), Some("stimulus"))
         | (Some("control"), Some("pi-samples"))
@@ -69,14 +76,22 @@ fn matches_worker(snapshot: &Value, info: &Value, count: u64) -> bool {
     }
 }
 
-fn complete_buck(frames: &[Value]) -> bool {
-    frames.len() == BUCK_FRAMES
+fn complete_buck(frames: &[Value], snapshot: &Value) -> bool {
+    let Ok(timing) = BuckTiming::from_model(&snapshot["model"]) else {
+        return false;
+    };
+    frames.len() as u64 == timing.commits()
         && frames.iter().enumerate().all(|(i, frame)| {
+            let seq = i as u64 + 1;
+            let expected = timing.tick(seq) as f64 * BuckTiming::TICK_SECONDS;
             frame["trace"]
                 .as_array()
-                .is_some_and(|a| a.len() == if i == 0 { 1 } else { 100 })
+                .is_some_and(|a| a.len() == timing.rows(seq))
+                && frame["time"]
+                    .as_f64()
+                    .is_some_and(|time| (time - expected).abs() <= 1e-12 * expected)
         })
-        && frames[BUCK_FRAMES - 1]["onlineVoutRms"]
+        && frames[frames.len() - 1]["onlineVoutRms"]
             .as_f64()
             .is_some_and(|rms| rms.is_finite() && rms >= 0.0)
 }
@@ -88,7 +103,7 @@ fn metrics(frames: &[Value], simulated: bool) -> Value {
         .sum();
     let mut value = json!({"samples": frames.len(), "events": events, "lastTime": frames.last().map(|f| &f["time"])});
     if simulated {
-        value["onlineVoutRms"] = frames[BUCK_FRAMES - 1]["onlineVoutRms"].clone();
+        value["onlineVoutRms"] = frames[frames.len() - 1]["onlineVoutRms"].clone();
     }
     value
 }
@@ -118,7 +133,7 @@ pub fn publish_record(
                     && result.last_seen != 0
                     && result.last_seen == result.durable
                     && matches_worker(snapshot, started, result.last_seen)
-                    && (!buck || complete_buck(&frames)))),
+                    && (!buck || complete_buck(&frames, snapshot)))),
         "Cannot publish inconsistent terminal state"
     );
     let mut manifest = json!({
@@ -179,7 +194,7 @@ pub fn verify_record(dir: &Path, manifest: &Value, snapshot: &Value) -> Result<V
         )
         .into());
     }
-    if buck && !complete_buck(&frames) {
+    if buck && !complete_buck(&frames, snapshot) {
         return Err(Diagnostics::one(
             "record.invalid",
             "",

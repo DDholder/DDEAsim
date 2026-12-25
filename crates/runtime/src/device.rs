@@ -3,6 +3,8 @@
 mod model;
 #[cfg(test)]
 mod tests;
+mod ti;
+pub use ti::DIGEST as SLPM286_SHA256;
 
 use anyhow::{Context, Result, ensure};
 use model::{Die, Model};
@@ -185,12 +187,19 @@ impl Card {
             matches!(c.policy.as_str(), "keep" | "open"),
             "invalid shuntC.policy"
         );
+        if die.vendor {
+            ensure!(
+                self.temperature_c == 25. && d.low_v >= -20. && d.high_v <= 20.,
+                "当前 TI 适配仅支持 25 ℃ 和 ±20 V 以内的驱动"
+            );
+        }
         ensure!(
-            self.probes.len() == 3
+            self.probes.len() == if die.vendor { 4 } else { 3 }
+                && (!die.vendor || self.probes.iter().any(|s| s == "Vsw"))
                 && ["Vds", "Ids", "Vgs"]
                     .iter()
                     .all(|p| self.probes.iter().any(|s| s == p)),
-            "probes must map Vds (D-S), Ids (into D), Vgs (G-S) exactly once"
+            "probes must map Vds (D-S), Ids (into D), Vgs (G-S) exactly once; TI 卡还需 Vsw"
         );
         Ok(())
     }
@@ -290,7 +299,13 @@ fn compile(config: &Value, base: &Path, window: Option<&Value>) -> Result<Value>
     let pulse = &card.double_pulse;
     let mut net = String::from("DDEA L2 inductive switching\n");
     net.push_str(&die.netlist);
-    net.push_str(".model fly D (is=1e-12 rs=0.01 n=1 cjo=5e-11 tt=2e-9)\n");
+    if die.vendor {
+        // 对管栅源短接，只以体二极管续流；无互补驱动。两个模型各自包含封装寄生。
+        let (anode, cathode) = if replay { ("0", "sw") } else { ("sw", "bus") };
+        writeln!(net, "Xfree {cathode} {anode} {anode} {}", ti::PART)?;
+    } else {
+        net.push_str(".model fly D (is=1e-12 rs=0.01 n=1 cjo=5e-11 tt=2e-9)\n");
+    }
     let (bus, port, source, gate, i_d, v_s, start, stop, edges) = if let Some(w) = window {
         let w: Buck = serde_json::from_value(w.clone()).context("invalid Buck window")?;
         let x = w.initial;
@@ -306,15 +321,23 @@ fn compile(config: &Value, base: &Path, window: Option<&Value>) -> Result<Value>
             x.bus_v > 0. && x.load_ohm > 0. && x.inductance_h > 0. && x.capacitance_f > 0.,
             "invalid Buck bus, load or storage"
         );
+        if !die.vendor {
+            net.push_str("Dfree 0 sw fly\n");
+        }
         writeln!(
             net,
-            "Dfree 0 sw fly\nLload sw out {:e} ic={:e}\nCout out 0 {:e} ic={:e}\nRload out 0 {:e}",
+            "Lload sw out {:e} ic={:e}\nCout out 0 {:e} ic={:e}\nRload out 0 {:e}",
             x.inductance_h, x.i_l, x.capacitance_f, x.vout, x.load_ohm
         )?;
         // The die capacitances are not L1 states. Estimate their bias at the
         // right-side gate level; qualification after pre-run belongs to the host.
         let (i_d, v_s) = if x.gate == 1 {
-            (x.i_l, x.bus_v - x.i_l / (die.kp * (drive.high_v - die.vto)))
+            let ron = if die.vendor {
+                8.1e-3
+            } else {
+                1. / (die.kp * (drive.high_v - die.vto))
+            };
+            (x.i_l, x.bus_v - x.i_l * ron)
         } else {
             (0., if x.i_l > 0. { -0.7 } else { x.vout })
         };
@@ -331,13 +354,16 @@ fn compile(config: &Value, base: &Path, window: Option<&Value>) -> Result<Value>
         )
     } else {
         let (edges, stop) = pulse.edges()?;
-        writeln!(
-            net,
-            "Dfree sw bus fly\nLload bus sw {:e} ic=0",
-            pulse.load_h
-        )?;
+        if !die.vendor {
+            net.push_str("Dfree sw bus fly\n");
+        }
+        writeln!(net, "Lload bus sw {:e} ic=0", pulse.load_h)?;
         (pulse.bus_v, "sw", "0", 0, 0., 0., 0., stop, edges)
     };
+    ensure!(
+        !die.vendor || bus < 60.,
+        "母线电压已达到或超过器件 60 V 额定值"
+    );
     let (pwl, windows) = card.excitation(&edges, gate, start, stop, replay)?;
     let v_g = v_s + if gate == 1 { drive.high_v } else { drive.low_v };
     ensure!(
@@ -350,15 +376,21 @@ fn compile(config: &Value, base: &Path, window: Option<&Value>) -> Result<Value>
         drive.resistance_ohm
     )?;
     let par = &card.parasitics;
+    let from = if die.vendor {
+        writeln!(net, "Rloop {port} trace 5e-3")?;
+        "trace"
+    } else {
+        port
+    };
     let lead = if par.drain_l.policy == "keep" {
         writeln!(
             net,
-            "Ldrain {port} lead {:e} ic={i_d:e}",
+            "Ldrain {from} lead {:e} ic={i_d:e}",
             par.drain_l.value_h
         )?;
         "lead"
     } else {
-        port
+        from
     };
     if par.shunt_c.policy == "keep" {
         writeln!(
@@ -378,23 +410,39 @@ fn compile(config: &Value, base: &Path, window: Option<&Value>) -> Result<Value>
         net,
         ".ic v(d)={bus:e} v(g)={v_g:e} v(sw)={sw:e} v(bus)={bus:e}"
     )?;
+    if die.vendor {
+        // 两个焊盘各 8 pF 的板级估计，不含模型内的芯片电容。绝不削顶或滤波。
+        let (a, b) = if replay { ("sw", "0") } else { ("bus", "sw") };
+        writeln!(net, "Cpad {a} {b} 8p\nCpad2 d {source} 8p")?;
+        if replay {
+            ti::bias(&mut net, "xq", bus, v_g, v_s)?;
+            ti::bias(&mut net, "xfree", v_s, 0., 0.)?;
+        }
+    }
+    let options = if die.vendor {
+        "reltol=1e-4 abstol=1e-10 itl4=100"
+    } else {
+        "reltol=1e-5"
+    };
     writeln!(
         net,
-        ".temp {:e}\n.options method=gear maxord=2 reltol=1e-5",
+        ".temp {:e}\n.options method=gear maxord=2 {options}",
         card.temperature_c
     )?;
     let extra = if replay { " i(lload) v(out)" } else { "" };
+    let switch_probe = if die.vendor { " v(sw)" } else { "" };
+    let init = if die.vendor && !replay { "" } else { " uic" };
     let step = card.step_s;
     writeln!(
         net,
-        ".save v(vds) i(vsense) v(vgs){extra}\n.tran {step:e} {stop:e} 0 {step:e} uic\n.end"
+        ".save v(vds) i(vsense) v(vgs){extra}{switch_probe}\n.tran {step:e} {stop:e} 0 {step:e}{init}\n.end"
     )?;
     let mut model = serde_json::to_value(&card.model)?;
     model["digestFormat"] = json!("SHA-256 UTF-8 LF");
     model["syntax"] = json!("validated");
     model["convergence"] = json!("notRun");
     model["calibration"] = json!("unverified");
-    Ok(json!({
+    let mut plan = json!({
         "netlist": net, "model": model, "windows": windows, "stopS": stop,
         "diff": {
             "componentId": card.component_id,
@@ -408,5 +456,15 @@ fn compile(config: &Value, base: &Path, window: Option<&Value>) -> Result<Value>
                 "drainV":bus, "gateV":v_g, "sourceV":v_s, "drainLeadA":i_d},
             "observationStartS":start, "openLoop":replay
         }
-    }))
+    });
+    if die.vendor {
+        plan["model"]["origin"] = json!("TI SLPM286");
+        plan["model"]["adapter"] = json!("bsim3-vds/1");
+        plan["diff"]["replacement"] = json!("TI CSD18543Q3A，续流对管同型号，栅源短接");
+        plan["diff"]["probes"]["Vsw"] = json!("SW-0");
+        plan["diff"]["parasitics"]["loopResistanceOhm"] = json!(0.005);
+        plan["diff"]["parasitics"]["padCapacitancePerDeviceF"] = json!(8e-12);
+        plan["diff"]["busV"] = json!(bus);
+    }
+    Ok(plan)
 }

@@ -38,6 +38,9 @@ pub fn run(path: &Path, result: &RunDirectoryResult) -> Value {
         "isComplete":result.is_complete,"inferredCrash":result.inferred_crash,"simulated":result.simulated,
         "hasWaveforms":result.has_waveforms,"verifiedPrefixD":result.verified_prefix_d,"hasGap":result.wave_gap_detected,
         "hasPartialTail":result.has_partial_tail,"diagnostics":result.diagnostics,"lastCommitS":result.last_commit_s});
+    if result.ok && !m.engine_version.is_empty() {
+        data["engine"] = json!(m.engine_version);
+    }
     if !m.termination_reason.is_empty() {
         data["terminationReason"] = json!(m.termination_reason);
     }

@@ -185,6 +185,8 @@ export interface NodePlacement {
 
 export interface WireViewLayout {
   waypoints: Point[];
+  /** 测量支线的抽头位置，仅用于在原信号路径上定位，不改变连接端点。 */
+  tap?: Point;
 }
 
 export interface ViewportState {
@@ -202,6 +204,8 @@ export interface CanvasViewState {
   gridSize?: number;
   snapToGrid?: boolean;
   dockLayout?: unknown;
+  instruments?: { components: ComponentDecl[]; connections: ConnectionDecl[] };
+  buckDrive?: { source?: string | null; gate?: boolean; sample?: boolean; feedback?: boolean; command?: boolean };
 }
 
 export interface SchematicDocument {

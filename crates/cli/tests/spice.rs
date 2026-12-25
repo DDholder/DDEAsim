@@ -100,7 +100,11 @@ fn real_callback_waveforms_have_expected_values_and_signs() {
     let window = RESISTOR
         .replace(".save", "Lload in out 1e-3 ic=0.25\nRout out 0 20\n.save")
         .replace("v(vgs)", "v(vgs) i(lload) v(out)");
-    for deck in [RESISTOR, &window] {
+    let add_sw = |deck: &str| {
+        deck.replace(".save", "Vnode sw 0 -1.25\n.save")
+            .replace("\n.tran", " v(sw)\n.tran")
+    };
+    for deck in [RESISTOR, &window, &add_sw(RESISTOR), &add_sw(&window)] {
         let dir = TempDir::new().unwrap();
         let root = dir.path();
         let output = real(root, deck).output().unwrap();
@@ -117,8 +121,11 @@ fn real_callback_waveforms_have_expected_values_and_signs() {
             ("vgsV", 3.),
             ("iLA", 0.25),
             ("voutV", 5.),
+            ("vswV", -1.25),
         ] {
-            if deck == RESISTOR && matches!(name, "iLA" | "voutV") {
+            if (!deck.contains("i(lload)") && matches!(name, "iLA" | "voutV"))
+                || (!deck.contains("v(sw)") && name == "vswV")
+            {
                 assert!(wave.get(name).is_none());
                 continue;
             }
@@ -132,6 +139,27 @@ fn real_callback_waveforms_have_expected_values_and_signs() {
             );
         }
     }
+    model_warning_is_reported_on_stderr_without_failing_the_run();
+}
+
+// 复用上面的实库回调环境，连同数据通道一起检查异步消息通道。
+fn model_warning_is_reported_on_stderr_without_failing_the_run() {
+    let dir = TempDir::new().unwrap();
+    let deck = RESISTOR.replace(
+        ".save",
+        "Dextra 0 in dtest\n.model dtest D(badparam=1)\n.save",
+    );
+    let output = real(dir.path(), &deck).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let log = String::from_utf8_lossy(&output.stderr).to_ascii_lowercase();
+    assert!(
+        log.contains("model issue")
+            && log.contains("badparam")
+            && !log.contains("shared library")
+            && !log.contains("spinit"),
+        "{log}"
+    );
 }
 
 #[test]
@@ -139,6 +167,7 @@ fn real_callback_waveforms_have_expected_values_and_signs() {
 fn real_bad_circuits_do_not_publish_partial_results() {
     for deck in [
         RESISTOR.replace("Vgate vgs", "Vgate other"),
+        RESISTOR.replace("v(vgs)", "v(vgs) v(sw)"),
         RESISTOR.replace("Rload vds 0 10", "Xbad vds 0 missing_subckt"),
     ] {
         let dir = TempDir::new().unwrap();

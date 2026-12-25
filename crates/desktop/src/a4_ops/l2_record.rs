@@ -68,7 +68,7 @@ fn load(request: &Value, replay: bool, manifest: &mut Value) -> Result<Value> {
         m["openLoop"] == replay,
         "P4 记录类型与所选入口不符，请区分双脉冲和开环短窗"
     );
-    check_device(m, replay)?;
+    let sw = check_device(m, replay)?;
     let wave = read_json(dir.join("waves.json")).context("无法读取 P4 观察波形 waves.json")?;
     ensure!(
         wave["openLoop"] == replay
@@ -79,6 +79,10 @@ fn load(request: &Value, replay: bool, manifest: &mut Value) -> Result<Value> {
         "P4 波形的时基、单位、求解进程或初态与终态清单不符"
     );
     let ts = wave["timeS"].as_array().context("P4 波形缺少时间轴")?;
+    ensure!(
+        sw == wave.get("vswV").is_some() && sw == wave["units"].get("vswV").is_some(),
+        "P4 的 Vsw 探针声明、单位和采样列不一致"
+    );
     ensure!(
         (2..=1_000_000).contains(&ts.len())
             && m["samples"] == ts.len()
@@ -143,8 +147,9 @@ fn load(request: &Value, replay: bool, manifest: &mut Value) -> Result<Value> {
         ("vgsV", "Vgs", "V"),
         ("iLA", "iL", "A"),
         ("voutV", "Vout", "V"),
+        ("vswV", "Vsw", "V"),
     ] {
-        if !replay && matches!(key, "iLA" | "voutV") {
+        if (!replay && matches!(key, "iLA" | "voutV")) || (!sw && key == "vswV") {
             continue;
         }
         let values = wave[key].as_array().context("缺少 P4 观察波形")?;
@@ -176,7 +181,7 @@ fn text(v: &Value) -> Option<&str> {
     v.as_str().map(str::trim).filter(|s| !s.is_empty())
 }
 
-fn check_device(m: &Value, replay: bool) -> Result<()> {
+fn check_device(m: &Value, replay: bool) -> Result<bool> {
     let model = &m["model"];
     let process = &m["process"];
     ensure!(
@@ -204,13 +209,18 @@ fn check_device(m: &Value, replay: bool) -> Result<()> {
     } else {
         ("doublePulseLowSide", "0", "sw")
     };
+    let sw = d["probes"].get("Vsw").is_some();
+    let mut probes = json!({"Vds":"D-S","Ids":"into D via Vsense","Vgs":"G-S"});
+    if sw {
+        probes["Vsw"] = json!("SW-0");
+    }
     ensure!(
         text(&d["componentId"]).is_some()
             && d["openLoop"] == replay
             && d["topology"] == topology
             && model["pins"] == json!(["D", "G", "S"])
             && d["pins"] == json!({"D":"d","G":"g","S":source})
-            && d["probes"] == json!({"Vds":"D-S","Ids":"into D via Vsense","Vgs":"G-S"}),
+            && d["probes"] == probes,
         "P4 拓扑、引脚或探针方向不符"
     );
     let drive = &d["drive"];
@@ -225,7 +235,29 @@ fn check_device(m: &Value, replay: bool) -> Result<()> {
     );
     let l = &d["parasitics"]["drainL"];
     let c = &d["parasitics"]["shuntC"];
-    let lead = if l["policy"] == "keep" { "lead" } else { port };
+    let loop_r = d["parasitics"].get("loopResistanceOhm");
+    if model["subcircuit"] == "CSD18543Q3A" || model["origin"] == "TI SLPM286" || loop_r.is_some() {
+        ensure!(
+            sw && loop_r.and_then(Value::as_f64) == Some(0.005)
+                && d["parasitics"]["padCapacitancePerDeviceF"].as_f64() == Some(8e-12)
+                && number(&d["busV"])? > 0.
+                && number(&d["busV"])? < 60.
+                && number(&d["temperatureC"])? == 25.
+                && model["origin"] == "TI SLPM286"
+                && model["subcircuit"] == "CSD18543Q3A"
+                && model["version"] == "1.00"
+                && model["adapter"] == "bsim3-vds/1"
+                && model["sha256"] == ddea_runtime::device::SLPM286_SHA256,
+            "TI 器件记录缺少 Vsw 探针、原件标识不符或换流条件无效"
+        );
+    }
+    let lead = if l["policy"] == "keep" {
+        "lead"
+    } else if loop_r.is_some() {
+        "trace"
+    } else {
+        port
+    };
     ensure!(
         (l["policy"] == "keep" || l["policy"] == "short")
             && (c["policy"] == "keep" || c["policy"] == "open")
@@ -235,7 +267,7 @@ fn check_device(m: &Value, replay: bool) -> Result<()> {
                 == json!({"external":port,"sensePositive":lead,"senseNegative":"d"}),
         "P4 寄生或折叠网络错误"
     );
-    Ok(())
+    Ok(sw)
 }
 
 fn check_replay(m: &Value, wave: &Value, start: f64, end: f64) -> Result<()> {

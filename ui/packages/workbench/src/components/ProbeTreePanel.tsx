@@ -173,16 +173,17 @@ export const ProbeTreePanel: React.FC<ProbeTreePanelProps> = ({
   return (
     <div className="probe-tree-panel" data-testid="probe-tree-panel">
       <div className="panel-title-row">
-        <span className="panel-title">层级探针树</span>
+        <span className="panel-title">连线测量</span>
         {onAddProbe && (
-          <button type="button" className="btn btn-xs" onClick={onAddProbe}>
-            + 添加探针
+          <button type="button" className="btn btn-xs btn-primary" data-testid="place-scope" onClick={onAddProbe}>
+            + 放置示波器
           </button>
         )}
       </div>
       <div className="probe-tree-note">
-        重命名探针仅更新显示名称，并保持其持久通道键 <code>instancePath/probeId</code> 不变。
+        从元件库拖入示波器，点击其左侧输入端，再点击要测量的信号线或输出端。运行后双击示波器查看对应通道。
       </div>
+      <div className="panel-title">工程记录探针</div>
       {!probeTree ? (
         <div className="empty-hint">请打开或校验工程以查看探针树。</div>
       ) : (

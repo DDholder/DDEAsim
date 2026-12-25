@@ -85,6 +85,130 @@ fn dual_entry_plans_events_traces_and_replays_are_identical() -> Result<()> {
 }
 
 #[test]
+fn custom_pwm_and_partial_last_period_survive_replay() -> Result<()> {
+    let tmp = fixture()?;
+    let dir = tmp.path();
+    let mut root = read_json(dir.join(ROOT))?;
+    root["experiment"]["switchFrequency"] = json!(50000);
+    root["experiment"]["endTime"] = json!(0.000045);
+    fs::write(dir.join(ROOT), root.to_string())?;
+    let run = cli(dir, &["run", CIRCUIT, "--out", "timed"], 0);
+    assert_eq!(run["S"], 4);
+    let frames = Recorder::read_verified(&dir.join("timed"));
+    assert_eq!(frames[1]["trace"][98][3], 1);
+    assert_eq!(frames[1]["trace"][99][3], 0);
+    assert_eq!(frames[1]["trace"].as_array().unwrap().len(), 200);
+    assert_eq!(frames[3]["trace"].as_array().unwrap().len(), 50);
+    assert_eq!(frames[3]["values"]["calls"], 3);
+    assert!((frames[3]["time"].as_f64().unwrap() - 45e-6).abs() < 1e-15);
+    assert_eq!(
+        cli(dir, &["replay", "timed", "--out", "copy"], 0)["match"],
+        true
+    );
+    assert!(frames == Recorder::read_verified(&dir.join("copy")));
+    for (end, hz) in [
+        (0., 50000.),
+        (0.2, 50000.),
+        (1.5e-7, 50000.),
+        (0.02, 123456.),
+    ] {
+        root["experiment"]["endTime"] = json!(end);
+        root["experiment"]["switchFrequency"] = json!(hz);
+        fs::write(dir.join(ROOT), root.to_string())?;
+        assert_eq!(
+            cli(dir, &["validate", CIRCUIT], 2)["diagnostics"][0]["code"],
+            "trust.denied"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn fixed_duty_drives_first_period_and_replays_from_frozen_input() -> Result<()> {
+    let tmp = fixture()?;
+    let dir = tmp.path();
+    let mut root = read_json(dir.join(ROOT))?;
+    root["experiment"]["switchFrequency"] = json!(50000);
+    root["experiment"]["endTime"] = json!(0.000045);
+    root["experiment"]["fixedDuty"] = json!(0.253);
+    fs::write(dir.join(ROOT), root.to_string())?;
+    let plan = cli(dir, &["validate", CIRCUIT], 0);
+    assert_eq!(plan["plan"]["connections"].as_array().unwrap().len(), 2);
+    let run = cli(dir, &["run", CONTROL, "--out", "fixed"], 0);
+    assert_eq!(run["digest"], plan["digest"]);
+    assert_eq!(run["mode"], "pi");
+    assert_eq!(run["fixedDuty"], 0.253);
+    assert!(run.get("pi").is_none());
+    let frames = Recorder::read_verified(&dir.join("fixed"));
+    assert_eq!(frames.len(), 4);
+    for frame in &frames {
+        assert_eq!(frame["values"]["duty"], 0.253);
+        assert_eq!(frame["values"]["active"], 51);
+        assert_eq!(frame["values"]["shadow"], 51);
+        assert_eq!(frame["values"]["calls"], 0);
+        for event in frame["events"].as_array().unwrap() {
+            assert!(matches!(
+                event["source"].as_str(),
+                Some("pwm.load" | "gate")
+            ));
+        }
+    }
+    assert_eq!(frames[0]["trace"][0][3], 1);
+    for frame in &frames[1..=2] {
+        assert_eq!(frame["trace"][49][3], 1);
+        assert_eq!(frame["trace"][50][3], 0);
+        assert_eq!(frame["trace"][199][3], 1);
+    }
+    root["experiment"]["fixedDuty"] = json!(0.75);
+    fs::write(dir.join(ROOT), root.to_string())?;
+    assert_ne!(cli(dir, &["validate", ROOT], 0)["digest"], run["digest"]);
+    let replay = cli(dir, &["replay", "fixed", "--out", "copy"], 0);
+    assert_eq!(replay["match"], true);
+    assert_eq!(replay["fixedDuty"], 0.253);
+    let path = dir.join("fixed/manifest.json");
+    let mut manifest = read_json(&path)?;
+    manifest["worker"]["fixedDuty"] = json!(0.75);
+    fs::write(path, manifest.to_string())?;
+    let denied = cli(dir, &["replay", "fixed", "--out", "forged"], 3);
+    assert_eq!(denied["diagnostics"][0]["code"], "record.invalid");
+    Ok(())
+}
+
+#[test]
+fn fixed_duty_rejects_invalid_commands_and_still_checks_pi() -> Result<()> {
+    let tmp = fixture()?;
+    let dir = tmp.path();
+    let mut root = read_json(dir.join(ROOT))?;
+    for duty in [
+        json!(-0.01),
+        json!(1.01),
+        json!("0.5"),
+        json!(null),
+        json!(false),
+    ] {
+        root["experiment"]["fixedDuty"] = duty;
+        fs::write(dir.join(ROOT), root.to_string())?;
+        let invalid = cli(dir, &["validate", ROOT], 2);
+        assert_eq!(
+            invalid["diagnostics"][0]["pointer"],
+            "/experiment/fixedDuty"
+        );
+        assert!(
+            ddea_g1::BuckRun::start(&ddea_project::prepare_project(dir.join(ROOT))?, dir).is_err()
+        );
+    }
+    root["experiment"]["fixedDuty"] = json!(0.25);
+    fs::write(dir.join(ROOT), root.to_string())?;
+    let mut child = read_json(dir.join(PI))?;
+    child["components"][0]["dll"] = json!("foreign.dll");
+    fs::write(dir.join(PI), child.to_string())?;
+    let denied = cli(dir, &["run", ROOT, "--out", "denied"], 5);
+    assert_eq!(denied["diagnostics"][0]["code"], "trust.denied");
+    assert!(!dir.join("denied").exists());
+    Ok(())
+}
+
+#[test]
 fn fresh_locks_do_not_authorize_other_graphs_code_or_resources() -> Result<()> {
     let tmp = fixture()?;
     let dir = tmp.path();

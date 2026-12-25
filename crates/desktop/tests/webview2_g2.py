@@ -53,11 +53,11 @@ def execution_plan(editor):
     return {'connections': editor['connections'], 'instances': instances}
 
 
-def exercise(entry, *, demo=False):
+def exercise(entry, *, demo=False, drive=False):
     # Restrict the loopback origin to the bundle and test driver only.
     assets = {'/assets/' + p.name: p for p in (UI / 'assets').iterdir() if p.is_file()}
     html = (UI / 'index.html').read_text(encoding='utf8').replace(
-        '<head>', '<head><script src="/driver.js"></script>')
+        '<head>', f'<head><script src="/driver.js" data-drive="{int(drive)}"></script>')
     assets['/driver.js'] = Path(__file__).with_suffix('.js')
     evidence = {}
 
@@ -118,6 +118,32 @@ def exercise(entry, *, demo=False):
 
 
 class WebView2G2(unittest.TestCase):
+    def test_fixed_duty(self):
+        with tempfile.TemporaryDirectory() as work:
+            base = Path(work)
+            folder = base / 'example'
+            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            root = folder / 'buck_coupled.ddec'
+            result, _ = exercise(root, drive=True)
+            saved = read(root)
+            self.assertEqual(saved['experiment']['fixedDuty'], 0.35)
+            self.assertEqual(saved['view']['components']['BuckPWM']['x'], 300)
+            self.assertEqual(saved['connections'], read(CASE / root.name)['connections'])
+            run = Path(result['outDir'])
+            worker = read(run / 'manifest.json')['worker']
+            self.assertEqual(worker['fixedDuty'], 0.35)
+            self.assertNotIn('pi', worker)
+            frames = [frame for block in (run / 'waves').glob('*.json') if block.stem.isdigit()
+                      for frame in read(block)['frames']]
+            frames.sort(key=lambda frame: frame['s'])
+            self.assertTrue(all(f['values']['duty'] == 0.35 and f['values']['calls'] == 0 for f in frames))
+            trace = [row for frame in frames for row in frame['trace']]
+            self.assertEqual([row[3] for row in trace[:100]], [1] * 35 + [0] * 65)
+            self.assertGreater(abs(trace[-1][1] - trace[0][1]), 0.1)
+            self.assertTrue(cli('replay', run, '--out', base / 'replay')['match'])
+            reopened, _ = exercise(root, drive=True)
+            self.assertEqual(reopened['saved'], '0.35')
+
     def test_component_drafts(self):
         with tempfile.TemporaryDirectory() as work:
             result, _ = exercise(Path(work) / 'demo', demo=True)
@@ -147,6 +173,13 @@ class WebView2G2(unittest.TestCase):
                 self.assertEqual(execution_plan(ev['plan']), cli('validate', CASE / entry.name)['plan'])
                 if mode == 'circuit':
                     plan = ev['plan']
+                    saved_model = read(root)
+                    instruments = saved_model['view']['instruments']
+                    self.assertEqual([c['type'] for c in instruments['components']], ['Scope', 'Constant'])
+                    self.assertEqual([w['to']['portId'] for w in instruments['connections']], ['in1', 'in2'])
+                    self.assertEqual(saved_model['experiment']['switchFrequency'], 50000)
+                    self.assertEqual(saved_model['connections'], read(CASE / root.name)['connections'])
+                    self.assertEqual(saved_model['components'], read(CASE / root.name)['components'])
                     for key in ('circuit', 'control'):
                         self.assertGreater(ev[key]['width'], 350)
                         self.assertGreater(ev[key]['height'], 240)

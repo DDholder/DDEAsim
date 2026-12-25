@@ -75,7 +75,10 @@ DRIVER_JS = r"""
     });
   };
 
-  const find = (sel) => document.querySelector(sel);
+  const openScope = window.open.bind(window);
+  let scopeWindow;
+  window.open = (...args) => (scopeWindow = openScope(...args));
+  const find = (sel) => document.querySelector(sel) ?? (!scopeWindow?.closed && scopeWindow?.document.querySelector(sel));
   const findAll = (sel) => [...document.querySelectorAll(sel)];
   const testEl = (id) => find(`[data-testid="${id}"]`);
 
@@ -287,6 +290,7 @@ DRIVER_JS = r"""
     await click('batch-drill-btn-case_03_fault');
     await until(() => find('.diagnostics-dock-panel'), 'failed diagnostics dock');
     ev.failedDrillDiagText = find('.diagnostics-dock-panel').innerText;
+    await click('dialog-close');
 
     await click('batch-drill-btn-case_04_follow_on');
     await until(
@@ -294,6 +298,7 @@ DRIVER_JS = r"""
       'not_executed diagnostics dock',
     );
     ev.notExecDrillDiagText = find('.diagnostics-dock-panel').innerText;
+    await click('dialog-close');
 
     // 4. Drill-down into formal run with THD & Energy Breakdown
     cur = replies.length;
@@ -421,10 +426,11 @@ DRIVER_JS = r"""
     await reply('project.loaded');
     await until(() => rendered?.payload, 'React A3 render');
 
-    // Select CB1 in Project dock and open C-Block Wizard modal
+    // 在工程管理窗口中选择 CB1，打开 C-Block 向导。
+    await click('dock-tab-project');
     const chip = await until(
-      () => findAll('.comp-chip-list button').find((b) => b.textContent.includes('CB1')),
-      'CB1 component chip',
+      () => find('[data-component-id="CB1"]'),
+      'CB1 元件入口',
     );
     chip.click();
     await click('open-cblock-wizard-btn');

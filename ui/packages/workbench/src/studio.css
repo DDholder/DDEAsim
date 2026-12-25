@@ -1,0 +1,115 @@
+/* 建模区采用纸面配色；波形、波特图等测量视图保留深色绘图区。 */
+.workbench-shell { font-family: 'Segoe UI', 'Microsoft YaHei UI', sans-serif; }
+.toolbar, .studio-dialog, .dock-center-tabs, .a3-dock-left, .status-bar {
+  color-scheme: light;
+  --panel: #fff; --panel-alt: #f5f8fb; --border: #d5dfe8;
+  --text: #21364c; --muted: #536b84; --accent: #145fb8;
+  color: var(--text); font-family: inherit;
+}
+.toolbar { padding: 0; gap: 0; flex-shrink: 0; border: none; background: white; }
+.product-header {
+  height: 39px; padding: 0 14px; flex-wrap: nowrap; gap: 6px; overflow-x: auto; scrollbar-width: thin;
+  background: #173e63; border: 0; color: white; white-space: nowrap;
+}
+.brand-title { display: inline-flex; align-items: center; gap: 8px; margin-right: 22px; font-size: 15px; }
+.brand-title svg { width: 26px; height: 26px; color: #85d7ff; }
+.mode-switcher { background: none; padding: 0; border: none; }
+.product-header .btn, .mode-switcher .btn {
+  border: 0; color: #e5eef7; background: none; border-radius: 4px; padding: 5px 16px; font-size: 13px;
+}
+.product-header .btn:hover:not(:disabled) { background: #345e83; }
+.product-header .btn[aria-pressed=true], .product-header .btn[aria-pressed=true]:hover { background: white; color: #174d81; }
+.current-project { color: #eff6ff; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; }
+.product-header .badge-browser { background: #294f74; border-color: #577c9e; color: #dfedfb; }
+.studio-ribbon, .scope-ribbon {
+  width: 100%; display: flex; align-items: stretch; padding: 5px 10px; gap: 10px;
+  border-bottom: 1px solid #c4d1dc; overflow-x: auto; scrollbar-width: thin;
+}
+.studio-ribbon > *, .scope-ribbon > .toolbar-group, .tool-group {
+  display: flex; flex: none; align-items: center; flex-wrap: nowrap; gap: 2px; white-space: nowrap;
+}
+.tool-group { padding-right: 10px; border-right: 1px solid #d9e2eb; }
+.drive-status { display: grid; justify-items: start; gap: 3px; font-size: 12px; }
+.drive-status span { max-width: 280px; white-space: normal; }
+.studio-tool, .library-heading button, .studio-dialog > header button {
+  display: inline-flex; border: 1px solid transparent; background: transparent; border-radius: 4px;
+  align-items: center; justify-content: center; cursor: pointer; color: inherit;
+}
+.studio-tool { flex-direction: column; gap: 3px; min-width: 49px; padding: 5px 8px 4px; font-size: 12px; }
+.studio-tool svg { color: #275d8d; width: 22px; height: 22px; }
+.tool-open svg { color: #ab6815; }
+.studio-tool:disabled { opacity: .43; cursor: not-allowed; }
+.studio-tool[aria-pressed=true], .studio-tool:hover:enabled, .library-heading button:hover, .studio-dialog > header button:hover {
+  background: #e9f3ff; border-color: #c6def9; color: #115aa7;
+}
+.studio-tool.tool-run { font-weight: 600; color: #087142; }
+.tool-run svg { color: #189051; }
+.studio-tool.tool-run:hover:enabled { background: #e7f7ee; border-color: #b7dfc7; }
+.studio-ribbon [data-testid=run-trust-bar] { gap: 6px; }
+[data-testid=trust-gate-banner] { order: 1; gap: 3px; flex-direction: column; margin-inline: 4px; }
+[data-testid=trust-gate-banner] .badge { background: none; border: none; color: #83600f; padding: 0; }
+[data-testid=trust-gate-banner] .badge-complete { color: #087142; }
+.scope-ribbon { align-items: center; gap: 6px; padding-block: 4px; }
+.scope-ribbon > .toolbar-group { gap: 6px; }
+.scope-ribbon > .studio-tool { flex-direction: row; white-space: nowrap; }
+.scope-ribbon > .studio-tool svg { width: 18px; height: 18px; }
+.studio-ribbon .btn:not(.btn-danger,.btn-primary), .scope-ribbon .btn:not(.btn-primary), .studio-dialog .btn:not(.btn-primary,.btn-danger) {
+  color: #284762; background: #fff; border-color: #c4d1dd;
+}
+:is(.studio-ribbon, .scope-ribbon, .studio-dialog) .btn:not(.btn-primary,.btn-danger):hover:enabled { background: #e9f3ff; border-color: #99bede; }
+:is(.studio-ribbon, .scope-ribbon, .studio-dialog) .btn-primary { background: #1264bc; border-color: #12579f; color: white; }
+:is(.studio-ribbon, .scope-ribbon, .studio-dialog) .btn-primary:hover:enabled { background: #104d96; }
+.a3-dock-left { background: #fff; border: none; max-width: 42vw; }
+.library-heading, .dock-center-tabs {
+  min-height: 36px; flex-shrink: 0; background: #f3f6fa; border-bottom: 1px solid #d4dee7;
+}
+.library-heading { display: flex; align-items: center; justify-content: space-between; font-weight: 600; padding: 0 9px 0 14px; }
+.library-heading button { font-size: 17px; width: 26px; height: 26px; }
+.a3-dock-left .component-library { flex: 1; padding: 10px 10px 0; }
+.dock-splitter { background: #dbe3eb; touch-action: none; }
+.dock-splitter-v { width: 3px; }
+.dock-center-tabs { padding: 0 6px; scrollbar-width: thin; }
+.dock-tab { display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; height: 35px; font-size: 12px; border: 0; border-radius: 0; }
+.dock-tab svg { width: 16px; height: 16px; }
+.dock-tab:hover { background: #e6eff9; }
+.dock-tab.active, .dock-tab[aria-pressed=true] { background: #fff; color: #125eae; box-shadow: inset 0 -2px #196fc2; }
+.status-bar { background: #f3f6fa; color: #445f77; min-height: 25px; gap: 16px; font-size: 12px; }
+.status-bar > span:first-child::before { content: ''; display: inline-block; width: 6px; height: 6px; margin: 0 8px 2px 0; background: #2574bc; border-radius: 50%; }
+.studio-dialog {
+  width: min(640px, 95vw); max-height: 90vh; padding: 0; margin: auto; border-radius: 9px; border: 1px solid #c1cfdd;
+  box-shadow: 0 18px 70px #102b4940; background: white; text-align: left;
+}
+.studio-dialog[open] { display: flex; flex-direction: column; }
+.studio-dialog::backdrop { background: #102b4957; }
+.studio-dialog > header { padding: 9px 14px 9px 20px; display: flex; align-items: center; justify-content: space-between; background: #f5f8fc; border-bottom: 1px solid var(--border); font-size: 15px; }
+.studio-dialog > header button { width: 29px; height: 29px; }
+.studio-dialog > header svg { width: 16px; }
+.studio-dialog .dock-body { padding: 18px 20px; line-height: 1.6; flex: 1 1 auto; }
+.studio-dialog .dock-body > .toolbar-group + .toolbar-group { margin-top: 14px; }
+.studio-dialog .btn { padding: 5px 12px; }
+.studio-dialog .a3-input, .studio-dialog .shm-input { border: 1px solid #bbcbd9; padding: 6px 9px; background: #fff; color: var(--text); font-size: 13px; }
+.studio-dialog .sev-error, .studio-dialog .sev-fatal { color: #ac2819; }
+.studio-dialog .sev-warning { color: #97530d; }
+.studio-dialog .sev-info { color: #0f66ad; }
+.studio-dialog :is(.probe-display-name,.probe-node-title,.signal-id,.signal-meta,.signal-sub,.panel-title) { color: #33536e; font-size: 13px; }
+.studio-dialog .probe-key-badge { background: #f4f7fa; color: #2c4f73; border-color: var(--border); }
+.studio-dialog .device-controls { border-color: var(--border); }
+.studio-dialog .device-controls > label { flex-wrap: wrap; }
+.simulation-form { display: flex; flex-direction: column; gap: 15px; }
+.simulation-form label { display: flex; flex-direction: column; gap: 4px; }
+.simulation-form .device-controls label { flex-direction: row; align-items: center; }
+.settings-grid, .model-choices { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(210px,100%),1fr)); gap: 14px; }
+.settings-actions { display: flex; gap: 8px; border-top: 1px solid var(--border); padding-top: 14px; }
+.settings-actions button:first-child { margin-right: auto; }
+.model-choices { grid-template-columns: repeat(auto-fit,minmax(min(160px,100%),1fr)); }
+.model-choices button { background: #f6f9fc; display: flex; flex-direction: column; padding: 18px; text-align: left; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; gap: 8px; line-height: 1.6; cursor: pointer; }
+.model-choices button:hover { background: #edf6ff; border-color: var(--accent); }
+.model-choices svg { width: 32px; height: 32px; color: var(--accent); }
+.model-choices strong { font-size: 14px; color: var(--text); }
+@media (max-width: 1080px) {
+  .studio-tool { min-width: 40px; padding-inline: 5px; }
+  .studio-ribbon { padding-inline: 4px; gap: 4px; }
+  .tool-group { padding-right: 4px; }
+  .dock-tab { padding-inline: 6px; }
+  .brand-title { margin-right: 4px; }
+}

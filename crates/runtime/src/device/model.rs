@@ -1,4 +1,4 @@
-//! Data-only ngspice dialect. Never pass raw model text or an include path to the solver.
+//! 演示卡只接收参数；厂商卡另以软件固有摘要锁定原件并转换。禁止外部包含。
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -21,6 +21,7 @@ pub(super) struct Die {
     pub netlist: String,
     pub vto: f64,
     pub kp: f64,
+    pub vendor: bool,
 }
 
 fn number(token: &str, name: &str, range: std::ops::RangeInclusive<f64>) -> Result<f64> {
@@ -86,6 +87,13 @@ impl Model {
     }
 
     fn parse(&self, text: &str) -> Result<Die> {
+        if self.subcircuit.eq_ignore_ascii_case(super::ti::PART) {
+            ensure!(
+                self.subcircuit == super::ti::PART,
+                "请使用准确的 TI 器件型号"
+            );
+            return super::ti::convert(text, &self.version);
+        }
         let rows: Vec<Vec<_>> = text
             .lines()
             .map(|s| s.split_ascii_whitespace().collect())
@@ -134,7 +142,12 @@ impl Model {
             .model die NMOS (level=1 vto={vto:e} kp={kp:e} lambda={lambda:e})\n\
             Cgs G S {cgs:e}\nCgd G D {cgd:e}\nCds D S {cds:e}\n.ends {name}\n"
         );
-        Ok(Die { netlist, vto, kp })
+        Ok(Die {
+            netlist,
+            vto,
+            kp,
+            vendor: false,
+        })
     }
 }
 

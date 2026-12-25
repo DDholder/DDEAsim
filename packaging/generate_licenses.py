@@ -276,6 +276,30 @@ def collect_runtime_entries(
                 "通过 webview2-com-sys 静态链接到 DDEAsim.exe。目标系统需安装 Microsoft Edge WebView2 Runtime。"
                 + ("另附 WebView2Loader.dll。" if webview2_loader_present else "")
             ),
+        },
+        {
+            "name": "ngspice.dll",
+            "version": "46 Win64 (VS)",
+            "license": "Modified BSD 为主，部分源码另适用 LGPL、MPL 或 GPL 等许可",
+            "repository": "https://sourceforge.net/projects/ngspice/files/ng-spice-rework/old-releases/46/",
+            "bundled": False,
+            "notes": "仅 L2 原生求解需要。实际链接组件、相应源码及重链接义务尚未核清，不随包分发。",
+        },
+        {
+            "name": "libomp140.x86_64.dll",
+            "version": "ngspice 46 Win64 配套版",
+            "license": "以该 OpenMP 二进制版本的授权条款为准，未核实再分发权",
+            "repository": "https://sourceforge.net/projects/ngspice/files/ng-spice-rework/old-releases/46/",
+            "bundled": False,
+            "notes": "仅在本机与上述求解库同目录使用，不随包分发。",
+        },
+        {
+            "name": "CSD18543Q3A.LIB",
+            "version": "TI CSD18543Q3A（SLPM286）",
+            "license": "以 Texas Instruments 原厂模型许可条款为准，未核实再分发权",
+            "repository": "https://www.ti.com/lit/zip/slpm286",
+            "bundled": False,
+            "notes": "仅提供默认模型卡，原厂库不随包分发。用户须确认有权使用后自行配置；未实物校准。",
         }
     ]
 

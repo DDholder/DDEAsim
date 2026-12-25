@@ -1,0 +1,60 @@
+import { OPEN_LOOP_REPLAY_LABEL, type TimeWindowRange } from '@ddea/scope';
+import { defaultDevice, type DeviceSettings } from '../simulation.js';
+
+export function DeviceControls({ settings, onChange, busy, reason, selection }: {
+  settings: DeviceSettings;
+  onChange: (next: DeviceSettings) => void;
+  busy: boolean;
+  reason?: string;
+  selection: TimeWindowRange | null;
+}) {
+  const change = (patch: Partial<DeviceSettings>) => onChange({ ...settings, ...patch });
+  const replay = settings.kind === 'shortWindow';
+  return (
+    <fieldset className="a4-section device-controls" disabled={busy}>
+      <div className="toolbar-group">
+        <strong>L2 · ngspice 器件瞬态</strong>
+        <select className="a3-input" aria-label="器件实验" value={settings.kind} data-testid="l2-kind"
+          onChange={e => change({ kind: e.target.value as DeviceSettings['kind'] })}>
+          <option value="shortWindow">Buck 开环短窗</option>
+          <option value="dpt">独立双脉冲 (DPT)</option>
+        </select>
+        {replay && <span className="badge badge-incomplete">{OPEN_LOOP_REPLAY_LABEL}</span>}
+      </div>
+      {replay ? <>
+        <span className="empty-hint">运行时先按当前工程重新执行 L1，再用该次门极和初态求解 Q1。仅支持标准 24 V、100 kHz Buck。</span>
+        <div className="toolbar-group">
+          {([['startUs', '起点'], ['endUs', '终点'], ['preRunUs', '预运行']] as const).map(([key, label]) => (
+            <label key={key}>{label} (µs) <input type="number" className="a3-input" min="0" step="0.1"
+              value={settings[key]} onChange={e => change({ [key]: e.target.value })} /></label>
+          ))}
+          {selection && <button type="button" className="btn" onClick={() => change({
+            startUs: String(Math.round(selection.startTime * 1e7) / 10),
+            endUs: String(Math.round(selection.endTime * 1e7) / 10),
+          })}>采用框选区间</button>}
+          <button type="button" className="btn" onClick={() => change({ startUs: defaultDevice.startUs,
+            endUs: defaultDevice.endUs, preRunUs: defaultDevice.preRunUs })}>恢复短窗</button>
+        </div>
+      </> : <span className="empty-hint">独立测试器件卡中的双脉冲电路和驱动，不使用当前原理图的闭环参数。</span>}
+      {!settings.cardPath.trim() && <label>换流条件（假设值） <select data-testid="l2-commutation" className="a3-input"
+        value={settings.fastDrive ? 'fast' : 'slow'} onChange={e => change({ fastDrive: e.target.value === 'fast' })}>
+        <option value="slow">慢驱动 · Rg 47 Ω / 外部回路 1 nH</option>
+        <option value="fast">原参数对照 · Rg 5 Ω / 外部回路 5 nH（可能过压）</option>
+      </select></label>}
+      <label>器件卡 <input data-testid="l2-card-path" className="a3-input" value={settings.cardPath}
+        placeholder="留空使用 TI CSD18543Q3A，或输入其他 P4 器件卡的绝对路径"
+        onChange={e => change({ cardPath: e.target.value })} /></label>
+      <div className="empty-hint" data-testid="l2-card-hint">
+        {settings.cardPath.trim() ? '使用指定器件卡，实际模型以求解记录为准。' : <>
+          默认使用 TI CSD18543Q3A（原厂模型 SLPM286，经 ngspice 兼容转换，未经实物校准）。
+          续流采用同型号栅源短接对管。仅在未配置时运行 <code>.\configure_ti.ps1 -ModelPath &lt;原厂 CSD18543Q3A.LIB 路径&gt;</code>。
+        </>}
+        温度和驱动由器件卡指定。若要使用 DemoNMOS 演示模型，请输入包内 <code>fixtures\p4\double.json</code> 的绝对路径。
+      </div>
+      <label>求解器 <input data-testid="l2-spice-path" className="a3-input" value={settings.spicePath}
+        placeholder="自动定位已配置的库，或输入官方 Win46 ngspice.dll 绝对路径"
+        onChange={e => change({ spicePath: e.target.value })} /></label>
+      {reason && !busy && <span className="sev-warning" data-testid="l2-reason">{reason}</span>}
+    </fieldset>
+  );
+}

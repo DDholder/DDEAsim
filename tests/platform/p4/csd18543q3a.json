@@ -1,0 +1,23 @@
+{
+  "componentId": "Q1",
+  "model": {
+    "path": "CSD18543Q3A.LIB",
+    "version": "1.00",
+    "sha256": "fa4ef72177bc7691b956ef047985e6fc0a490ae1e12d41295c787e6e51dba170",
+    "subcircuit": "CSD18543Q3A",
+    "pins": ["D", "G", "S"],
+    "compatibility": "ngspice"
+  },
+  "temperatureC": 25,
+  "drive": { "reference": "S", "lowV": 0, "highV": 10, "resistanceOhm": 47, "riseS": 1e-8, "fallS": 1e-8 },
+  "parasitics": {
+    "drainL": { "policy": "keep", "valueH": 1e-9 },
+    "shuntC": { "policy": "open", "valueF": 5e-11 }
+  },
+  "probes": ["Vds", "Ids", "Vgs", "Vsw"],
+  "stepS": 1e-9,
+  "doublePulse": {
+    "busV": 24, "loadH": 1e-4, "delayS": 1e-6, "firstS": 8e-6,
+    "gapS": 3e-6, "secondS": 3e-6, "tailS": 2e-6, "beforeS": 2e-7, "afterS": 1e-6
+  }
+}

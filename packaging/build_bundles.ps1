@@ -90,6 +90,14 @@ New-Item -ItemType Directory -Path $Pfc | Out-Null
 foreach ($case in 'warm', 'cold', 'fault') {
     Copy-Item -LiteralPath (Join-Path $RepoRoot "tests\g3\pfc\$case.json") -Destination $Pfc
 }
+# 明确列出模型卡和合成示范库，不探测或下载打包机上的原厂模型、求解器。
+$P4 = Join-Path $Bundle 'fixtures\p4'
+New-Item -ItemType Directory -Path $P4 | Out-Null
+foreach ($file in 'csd18543q3a.json', 'csd18543q3a-fast.json', 'double.json', 'demo.lib') {
+    Copy-Item -LiteralPath (Join-Path $RepoRoot "tests\platform\p4\$file") -Destination $P4
+}
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'configure_ti.ps1') -Destination $Bundle
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'configure_ngspice.ps1') -Destination $Bundle
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot '使用说明.txt') -Destination $Bundle
 Write-Manifest (Join-Path $Bundle 'bundle.json') ([ordered]@{
     name = 'DDEAsim'
@@ -125,6 +133,15 @@ if ($HasLoader) { $GenArgs += '--webview2-loader-bundled' }
 if ($Bundled) { $GenArgs += '--llvm-mingw-bundled' }
 Invoke-Checked 'python' $GenArgs
 
+# 递归复制的界面、示例或可选工具链也不得夹带本机求解库或原厂模型。
+foreach ($file in Get-ChildItem -LiteralPath $Bundle -File -Force -Recurse) {
+    if ($file.FullName -match '[\\/]\.ddea_runs[\\/]' -or $file.Name -eq 'input.cir') {
+        throw "禁止随包分发本机运行记录或求解网表：$($file.FullName)"
+    }
+    if ($file.Name -in 'ngspice.dll', 'libomp140.x86_64.dll', 'CSD18543Q3A.LIB') {
+        throw "禁止随包分发本机 L2 依赖：$($file.FullName)"
+    }
+}
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory(
     $Bundle, $Archive, [System.IO.Compression.CompressionLevel]::Optimal, $true, [System.Text.Encoding]::UTF8

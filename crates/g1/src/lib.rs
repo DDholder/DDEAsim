@@ -9,9 +9,10 @@ use ddea_control::{ControlOutput, Controller, PiConfig};
 use ddea_kernel::{
     DeviceKind, Gates, Kind, Network, SwitchOptions, Transient, network_from_snapshot,
 };
+use ddea_project::BuckTiming;
 use serde_json::{Value, json};
 
-pub const TICK_SECONDS: f64 = 1e-7;
+pub const TICK_SECONDS: f64 = BuckTiming::TICK_SECONDS;
 pub const PERIOD: u64 = 100;
 const LOAD_TICK: u64 = 50_000;
 pub const END_TICK: u64 = 200_000;
@@ -61,8 +62,6 @@ fn check_profile(model: &Value, net: &Network) -> Result<()> {
     let clocks = model["clocks"].as_array().context("Missing G1 clock")?;
     ensure!(
         experiment["workload"]["kind"] == "buck-g1"
-            && experiment["endTime"].as_f64() == Some(0.02)
-            && experiment["switchFrequency"].as_f64() == Some(100_000.0)
             && clocks.len() == 1
             && clocks[0]["period"].as_f64() == Some(1e-5)
             && step["component"] == "load"
@@ -112,6 +111,7 @@ fn check_profile(model: &Value, net: &Network) -> Result<()> {
 }
 
 pub struct BuckRun {
+    timing: BuckTiming,
     plant: Transient,
     controller: Option<Controller>,
     output: ControlOutput,
@@ -139,14 +139,21 @@ impl BuckRun {
         let net = network_from_snapshot(&snapshot, root)?;
         let model = &snapshot["model"];
         check_profile(model, &net)?;
+        let timing = BuckTiming::from_model(model)?;
+        let period = timing.period();
         let mode = model["experiment"]["workload"]["mode"]
             .as_str()
             .context("Missing G1 mode")?;
         let plant = Transient::new(net, variant.solver_options())?;
-        let mut info = json!({"steps": COMMITS, "workload": "buck-g1", "mode": mode});
+        let mut info = json!({"steps": timing.commits(), "workload": "buck-g1", "mode": mode});
         let rejected = matches!(variant, Variant::UncachedWithRejections);
+        let fixed_duty = coupled.as_ref().and_then(|buck| buck.fixed_duty);
         let controller = match mode {
             "open" => None,
+            "pi" if let Some(duty) = fixed_duty => {
+                info["fixedDuty"] = json!(duty);
+                None
+            }
             "pi" if let Some(pi) = coupled => {
                 let config = PiConfig {
                     kp: pi.kp,
@@ -156,28 +163,33 @@ impl BuckRun {
                     upper: 0.95,
                 };
                 info["pi"] = json!({"kp": pi.kp, "ki": pi.ki, "bias": pi.bias});
-                Some(Controller::with_pi(config, rejected).map_err(Error::msg)?)
+                Some(Controller::with_pi_period(config, rejected, period).map_err(Error::msg)?)
             }
             "pi" | "hardware" | "native" | "native-hardware" => Some(
-                Controller::new(
+                Controller::with_period(
                     matches!(mode, "hardware" | "native-hardware"),
                     matches!(mode, "native" | "native-hardware"),
                     rejected,
                     0,
+                    period,
                 )
                 .map_err(Error::msg)?,
             ),
             _ => bail!("Unknown G1 mode"),
         };
+        // 固定指令在首个周期前装载；无控制器时沿用原生开环门极时序。
+        let duty = fixed_duty.unwrap_or(0.5);
+        let compare = (duty * period as f64).round() as u64;
         let run = Self {
+            timing,
             plant,
             controller,
             output: ControlOutput {
                 high: false,
                 low: true,
-                duty: 0.5,
-                active: 50,
-                shadow: 50,
+                duty,
+                active: compare,
+                shadow: compare,
                 latched: false,
                 ready: false,
                 written: false,
@@ -214,15 +226,15 @@ impl BuckRun {
 
         // Sample continuous storage before updating the gate for [tick, tick+1).
         // The terminal sample must not initiate another ISR or PWM period.
-        if tick < END_TICK {
+        if tick < self.timing.end() {
             let old = self.output;
             if let Some(control) = &mut self.controller {
                 self.output = control.step(tick, v, false).map_err(Error::msg)?;
             } else {
-                self.output.high = tick % PERIOD < PERIOD / 2;
+                self.output.high = tick % self.timing.period() < self.output.active;
             }
             let out = self.output;
-            if tick.is_multiple_of(PERIOD) {
+            if tick.is_multiple_of(self.timing.period()) {
                 event("pwm.load", old.active as f64, out.active as f64);
             }
             if out.latched {
@@ -246,21 +258,21 @@ impl BuckRun {
         ]))
     }
 
-    /// Commit the initial sample or one complete period, never trial steps.
+    /// 提交初始采样或一个周期，最后一个周期可在指定停止时刻截断。
     pub fn step(&mut self) -> Result<Value> {
-        ensure!(self.sequence < COMMITS, "Buck workload exhausted");
+        ensure!(
+            self.sequence < self.timing.commits(),
+            "Buck workload exhausted"
+        );
         let mut events = Vec::new();
-        let mut trace = Vec::with_capacity(if self.sequence == 0 {
-            1
-        } else {
-            PERIOD as usize
-        });
+        let rows = self.timing.rows(self.sequence + 1);
+        let mut trace = Vec::with_capacity(rows);
         if self.sequence == 0 {
             trace.push(self.sample(&mut events)?);
         } else {
             let high = Gates::from([("duty".into(), true)]);
             let low = Gates::from([("duty".into(), false)]);
-            for _ in 0..PERIOD {
+            for _ in 0..rows {
                 let gates = if self.output.high { &high } else { &low };
                 self.plant
                     .advance((self.tick + 1) as f64 * TICK_SECONDS, gates)?;
@@ -280,15 +292,15 @@ impl BuckRun {
         });
         frame["events"] = Value::Array(events);
         frame["trace"] = Value::Array(trace);
-        if self.tick == END_TICK {
-            frame["onlineVoutRms"] = json!((self.square_sum / END_TICK as f64).sqrt());
+        if self.tick == self.timing.end() {
+            frame["onlineVoutRms"] = json!((self.square_sum / self.tick as f64).sqrt());
         }
         Ok(frame)
     }
 
     pub fn boundary(&mut self, cmd: &str) -> Result<Value> {
         ensure!(
-            cmd != "finish" || self.sequence == COMMITS,
+            cmd != "finish" || self.sequence == self.timing.commits(),
             "Invalid Buck boundary"
         );
         Ok(json!({"s": self.sequence}))

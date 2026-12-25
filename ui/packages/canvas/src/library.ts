@@ -1,3 +1,4 @@
+import { isBuckPwm } from './buckView.js';
 import type {
   ComponentDecl,
   InstanceDecl,
@@ -195,7 +196,38 @@ const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
   },
 };
 
+// Clock 输出仿真时间数值；只有 ClockSource 产生离散触发事件。
+export const COMPONENT_DRAG_TYPE = 'application/x-ddea-component';
+const SIGNAL_SOURCE_TYPES = [
+  'Constant', 'Step', 'Ramp', 'SineWave', 'PulseGenerator', 'TriangleWave', 'Sawtooth', 'Clock',
+];
+
+function signalSource(type: string): ComponentTypeDescriptor {
+  return {
+    type,
+    domain: 'control',
+    width: 96,
+    height: 60,
+    ports: [
+      { portId: 'out', name: '输出', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: false },
+    ],
+  };
+}
+
+const legacyPwmPorts: ComponentPortTemplate[] = [
+  { portId: 'duty', name: '占空比', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+  { portId: 'gate', name: '门极', direction: 'output', kind: 'trigger', dtype: 'uint8_t', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+];
+
 const CONTROL_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
+  ...Object.fromEntries(SIGNAL_SOURCE_TYPES.map(type => [type, signalSource(type)])),
+  Scope: {
+    type: 'Scope', domain: 'control', width: 120, height: 96,
+    ports: [1, 2, 3, 4].map((n): ComponentPortTemplate => ({
+      portId: `in${n}`, name: `通道 ${n}`, direction: 'input', kind: 'signal', dtype: 'double',
+      width: 1, unit: '', side: 'left', offsetRatio: (n - 0.5) / 4,
+    })),
+  },
   PI: {
     type: 'PI',
     domain: 'control',
@@ -329,8 +361,8 @@ const CONTROL_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
     width: 112,
     height: 66,
     ports: [
-      { portId: 'duty', name: 'duty', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
-      { portId: 'gate', name: 'gate', direction: 'output', kind: 'trigger', dtype: 'uint8_t', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+      { portId: 'in', name: '占空比', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
+      { portId: 'out', name: '脉冲', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: true },
     ],
   },
   ADC: {
@@ -381,6 +413,10 @@ const CONTROL_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
 
 export function getComponentTypeDescriptor(type: string): ComponentTypeDescriptor | undefined {
   return CIRCUIT_DESCRIPTORS[type] ?? CONTROL_DESCRIPTORS[type];
+}
+
+export function isLocalSignalBlock(type: string): boolean {
+  return type === 'Scope' || type === 'PWM' || SIGNAL_SOURCE_TYPES.includes(type);
 }
 
 export function isSwitchingDeviceType(type: string): boolean {
@@ -442,7 +478,10 @@ export function isUnitDelayLike(comp: ComponentDecl): boolean {
   return false;
 }
 
+const buckPwmSize = { width: 164, height: 32 };
+
 export function getComponentSize(comp: ComponentDecl): { width: number; height: number } {
+  if (isBuckPwm(comp)) return buckPwmSize;
   const desc = getComponentTypeDescriptor(comp.type);
   const baseW = desc?.width ?? 116;
   const baseH = desc?.height ?? 64;
@@ -469,6 +508,7 @@ export function getProjectPortSize(): { width: number; height: number } {
 export function resolveComponentPorts(
   comp: ComponentDecl,
   defaultClockId = 'sample',
+  connections?: SchematicDocument['connections'],
 ): ResolvedPortInstance[] {
   const compClock = typeof comp.clockId === 'string' && comp.clockId ? comp.clockId : defaultClockId;
 
@@ -506,11 +546,17 @@ export function resolveComponentPorts(
   // 3. Built-in descriptor templates
   const desc = getComponentTypeDescriptor(comp.type);
   if (desc) {
-    const size = { width: desc.width, height: desc.height };
-    const inputIds = desc.ports.filter((p) => p.direction === 'input').map((p) => p.portId);
+    const buck = isBuckPwm(comp);
+    const size = buck ? buckPwmSize : desc;
+    // 旧版 PWM 输出触发事件；编辑频率也不能破坏已保存的 duty/gate 接线。
+    const legacy = !buck && comp.type === 'PWM' && (comp.switchFrequency === undefined || connections?.some(c =>
+      ((c.from.componentId ?? c.from.instanceId) === comp.id && c.from.portId === 'gate') ||
+      ((c.to.componentId ?? c.to.instanceId) === comp.id && c.to.portId === 'duty')));
+    const templates = legacy ? legacyPwmPorts : desc.ports;
+    const inputIds = templates.filter((p) => p.direction === 'input').map((p) => p.portId);
     const hasExplicitDirect = Array.isArray(comp.directInputs);
 
-    return desc.ports.map((tpl) => {
+    return templates.map((tpl) => {
       const portClock = tpl.kind === 'physical' ? 'continuous' : compClock;
       const directInputs =
         tpl.direction === 'output'
@@ -531,12 +577,13 @@ export function resolveComponentPorts(
         clockId: portClock,
         ...(directInputs !== undefined ? { directInputs } : {}),
       };
+      const side = buck ? tpl.direction === 'input' ? 'bottom' : 'top' : tpl.side;
       return {
         ownerKind: 'component',
         ownerId: comp.id,
         port,
-        side: tpl.side,
-        localOffset: computeSideOffset(size.width, size.height, tpl.side, tpl.offsetRatio ?? 0.5),
+        side,
+        localOffset: computeSideOffset(size.width, size.height, side, tpl.offsetRatio ?? 0.5),
       };
     });
   }
@@ -599,7 +646,7 @@ export function resolveAllPortsInDocument(doc: SchematicDocument): ResolvedPortI
     result.push(resolveProjectPort(p));
   }
   for (const c of doc.components ?? []) {
-    result.push(...resolveComponentPorts(c, defaultClockId));
+    result.push(...resolveComponentPorts(c, defaultClockId, doc.connections));
   }
   for (const inst of doc.instances ?? []) {
     result.push(...resolveInstancePorts(inst));

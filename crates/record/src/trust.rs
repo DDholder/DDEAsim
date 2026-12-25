@@ -85,13 +85,21 @@ fn components(model: &Value, circuit: bool) -> Result<&[Value]> {
     Ok(components)
 }
 
-fn experiment(experiment: &Value, circuit: bool) -> Result<()> {
-    fields(
-        experiment,
-        "/experiment",
-        &["seed", "toolchain", "endTime", "switchFrequency"],
-        &["step", "workload"],
-    )?;
+fn experiment(model: &Value) -> Result<()> {
+    let experiment = &model["experiment"];
+    // 含模板的工程仅由已编译并完整校验接线的耦合 Buck 路径调用。
+    let scalars: &[&str] = if model.get("templates").is_some() {
+        &[
+            "seed",
+            "toolchain",
+            "endTime",
+            "switchFrequency",
+            "fixedDuty",
+        ]
+    } else {
+        &["seed", "toolchain", "endTime", "switchFrequency"]
+    };
+    fields(experiment, "/experiment", scalars, &["step", "workload"])?;
     if let Some(step) = experiment.get("step") {
         fields(
             step,
@@ -104,7 +112,7 @@ fn experiment(experiment: &Value, circuit: bool) -> Result<()> {
         return Ok(());
     };
     if work["kind"] == "buck-g1" {
-        if !circuit {
+        if model["kind"] != "circuit" {
             return Err(deny(
                 "/experiment/workload/kind",
                 "Buck requires a circuit project",
@@ -209,8 +217,8 @@ pub fn authorize_builtin(snapshot: &Value) -> Result<()> {
         }
     }
     interfaces(model)?;
-    if let Some(value) = model.get("experiment") {
-        experiment(value, circuit)?;
+    if model.get("experiment").is_some() {
+        experiment(model)?;
     }
     Ok(())
 }

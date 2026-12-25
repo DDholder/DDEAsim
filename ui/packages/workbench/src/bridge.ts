@@ -98,6 +98,7 @@ export interface EnergyBreakdownData {
 
 export interface RunLoadedMetadata {
   runId: string;
+  engine?: string;
   format: string;
   sourcePath: string;
   status: string;
@@ -606,12 +607,39 @@ export interface ShortWindowPreview {
   diagnostics: DiagnosticItem[];
 }
 
+export interface DeviceSolveRequest {
+  requestId: string;
+  kind: 'shortWindow' | 'dpt';
+  runId?: string;
+  startTick: number;
+  endTick: number;
+  preRunTicks: number;
+  cardPath?: string;
+  fastDrive?: boolean;
+  spicePath?: string;
+}
+
+export interface P4Evidence extends Record<string, unknown> {
+  ok?: boolean;
+  status?: string;
+  solver?: string;
+  samples?: number;
+  model?: { subcircuit: string; sha256: string; origin?: string; adapter?: string };
+  diff?: { componentId: string; pins: { D: string; G: string; S: string }; busV?: number;
+    parasitics?: { drainL?: { policy: string; valueH: number } } };
+  replay?: { source: { runId: string; digest: string }; gates: unknown[] };
+  initialization?: { currentErrorA: number; voltageErrorV: number };
+  metrics?: { windows: { kind: string; startS: number; endS: number; energyJ: number }[] };
+}
+
 export interface L2ShortWindowResult {
+  requestId?: string;
+  recordPath?: string;
   runId: string;
   source?: 'p4' | 'sample' | 'approximation';
   kind?: 'dpt' | 'shortWindow';
   status?: string;
-  evidence?: Record<string, unknown>;
+  evidence?: P4Evidence;
   openLoopReplay: boolean;
   openLoopLabel: string;
   windowStart: number;
@@ -1433,6 +1461,14 @@ export class WorkbenchBridge {
     this.send('l2.previewShortWindow', params);
   }
 
+  public solveDevice(request: DeviceSolveRequest): void {
+    this.send('l2.solve', request);
+  }
+
+  public cancelDevice(requestId: string): void {
+    this.send('l2.cancel', { requestId });
+  }
+
   public runShortWindow(params: { recordPath: string; expectedRunId?: string } | {
     startTime: number;
     endTime: number;
@@ -1547,8 +1583,10 @@ export class WorkbenchBridge {
     windowRange: { startTime: number; endTime: number },
     dataset: WaveformDataset | null,
     outputPath?: string,
+    local = false,
   ): void {
-    if (isWebViewHostAvailable()) {
+    // 本地控制图由工作台采样，宿主仍持有上一次原生运行，不可导出为本次结果。
+    if (isWebViewHostAvailable() && !local) {
       this.send('export.raw', {
         format,
         window: windowRange,
@@ -1794,6 +1832,7 @@ export class WorkbenchBridge {
 
           const meta: RunLoadedMetadata = {
             runId: String(payload.runId ?? dataset.fixtureId),
+            engine: typeof payload.engine === 'string' ? payload.engine : undefined,
             format: String(payload.format ?? 'ddea.run/1'),
             sourcePath: String(payload.sourcePath ?? dataset.sourcePath ?? ''),
             status: String(payload.status ?? 'unknown'),

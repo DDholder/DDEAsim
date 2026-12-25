@@ -1,0 +1,227 @@
+import { readFileSync } from 'node:fs';
+import type { ReactElement } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { SchematicCanvas, type SchematicCanvasProps } from '../src/SchematicCanvas.js';
+import { createEmptyDocument, DEFAULT_VIEWPORT, ensureDocumentView } from '../src/model.js';
+import { screenToWorld, worldToScreen } from '../src/geometry.js';
+import type { CanvasCommand } from '../src/history.js';
+import { COMPONENT_DRAG_TYPE } from '../src/library.js';
+
+// 画布包仅依赖 React，无浏览器环境。单次渲染后绑定真实 JSX 事件，用记录器代替像素缓冲区。
+const effects: (() => void)[] = [];
+vi.mock('react', async importOriginal => ({
+  ...await importOriginal<typeof import('react')>(),
+  useMemo: (create: () => unknown) => create(),
+  useRef: (current: unknown) => ({ current }),
+  useState: (initial: unknown) => [initial, vi.fn()],
+  useEffect: (effect: () => void) => effects.push(effect),
+}));
+
+afterEach(() => {
+  effects.length = 0;
+  vi.unstubAllGlobals();
+});
+
+function setup(options: Partial<SchematicCanvasProps> = {}) {
+  const doc = ensureDocumentView({
+    ...createEmptyDocument('control'),
+    components: [{ id: '源', type: 'Step' }, { id: '代码', type: 'CBlock' }],
+    instances: [{ instanceId: '子系统', targetProjectId: 'PI', relativePath: 'pi.ddea', interfaceVersion: '1.0' }],
+  });
+  doc.view!.viewport = { zoom: 1.5, panX: -30, panY: 15 };
+  const onExecuteCommand = vi.fn<(command: CanvasCommand) => void>();
+  const props = { document: doc, onExecuteCommand, selectedIds: ['源'], ...options };
+  const root = SchematicCanvas(props) as ReactElement<React.HTMLProps<HTMLDivElement>>;
+  const [canvas, toolbar, pwm, remove] = root.props.children as ReactElement[];
+  const handlers = canvas.props as React.ComponentPropsWithRef<'canvas'>;
+  const rect = { left: 21, top: 35, width: 800, height: 600 };
+  const dataset: Record<string, string> = {};
+  const labels: string[] = [];
+  const context = new Proxy({
+    fillText: (label: string) => labels.push(label),
+    measureText: (text: string) => ({ width: text.length * 7 }),
+  }, { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) });
+  const surface = { dataset, getBoundingClientRect: () => rect, getContext: () => context,
+    focus: vi.fn(), setPointerCapture: vi.fn(), releasePointerCapture: vi.fn() };
+  Object.assign(handlers.ref!, { current: surface });
+  Object.assign(root.props.ref!, { current: surface });
+  const frames: (() => void)[] = [];
+  vi.stubGlobal('requestAnimationFrame', (frame: () => void) => frames.push(frame));
+  vi.stubGlobal('ResizeObserver', class { observe() {} });
+  effects.splice(0).forEach(run => run());
+  const draw = () => frames.splice(0).forEach(run => run());
+  draw();
+  const viewport = () => ({ zoom: +dataset.zoom, panX: +dataset.panX, panY: +dataset.panY });
+  const doubleClick = (x: number, y: number) => {
+    const screen = worldToScreen({ x, y }, viewport());
+    handlers.onDoubleClick!({ clientX: rect.left + screen.x, clientY: rect.top + screen.y } as React.MouseEvent<HTMLCanvasElement>);
+  };
+  const clickTool = (id: string) => {
+    const tools = (toolbar.props as { children: ReactElement<{ 'data-testid': string; onClick(): void }>[] }).children;
+    tools.find(tool => tool.props['data-testid'] === id)!.props.onClick();
+    draw();
+  };
+  const key = (key: string, modal = false) => root.props.onKeyDown!({
+    key, preventDefault: vi.fn(), currentTarget: { ownerDocument: { querySelector: () => modal ? {} : null } },
+  } as unknown as React.KeyboardEvent<HTMLDivElement>);
+  const drop = (type: string) => {
+    const ev = { clientX: rect.left + 157, clientY: rect.top + 234, preventDefault: vi.fn(),
+      dataTransfer: { types: [COMPONENT_DRAG_TYPE], getData: (name: string) => name === COMPONENT_DRAG_TYPE ? type : '' } };
+    handlers.onDragOver!(ev as unknown as React.DragEvent<HTMLCanvasElement>);
+    handlers.onDrop!(ev as unknown as React.DragEvent<HTMLCanvasElement>);
+    return ev.preventDefault;
+  };
+  const click = () => handlers.onPointerDown!({ clientX: rect.left + 157, clientY: rect.top + 234 } as React.PointerEvent<HTMLCanvasElement>);
+  const pointer = (x: number, y: number) => {
+    const pt = worldToScreen({ x, y }, viewport());
+    return { currentTarget: surface, clientX: rect.left + pt.x, clientY: rect.top + pt.y } as unknown as React.PointerEvent<HTMLCanvasElement>;
+  };
+  return { doubleClick, clickTool, key, onExecuteCommand, doc: props.document, viewport, labels, drop, click, dataset,
+    pwm, remove, pointer, handlers, surface };
+}
+
+describe('原理图画布交互', () => {
+  it('拖放、点放采用相同的画布缩放和吸附逻辑，拒绝跨库、未知和只读拖放', () => {
+    const onPlaceComponent = vi.fn();
+    const { drop, click } = setup({ onPlaceComponent, activePlacementType: 'Scope' });
+    expect(drop('Scope')).toHaveBeenCalledTimes(2);
+    click();
+    drop('R');
+    drop('unknown');
+    const readonly = setup({ readOnly: true, onPlaceComponent });
+    expect(readonly.drop('PWM')).not.toHaveBeenCalled();
+    expect(onPlaceComponent.mock.calls).toEqual([['Scope', { x: 120, y: 140 }], ['Scope', { x: 120, y: 140 }]]);
+  });
+
+  it('双击示波器交给统一编辑器，降压电路 PWM 按钮独立打开频率设置', () => {
+    const onEditNode = vi.fn(), onEditPwm = vi.fn();
+    const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
+    original.components.push({ id: 'scope', type: 'Scope' });
+    const document = ensureDocumentView(original);
+    const { doubleClick, pwm, dataset } = setup({ document, onEditNode, onEditPwm });
+    const marker = pwm.props as { 'data-testid': string; onDoubleClick(): void };
+    expect(marker['data-testid']).toBe('buck-pwm');
+    expect(JSON.parse(dataset.ports).filter((p: { instanceId: string }) => p.instanceId === 'scope')).toHaveLength(4);
+    const pos = document.view!.components.scope;
+    doubleClick(pos.x, pos.y);
+    marker.onDoubleClick();
+    expect(onEditPwm).toHaveBeenCalledOnce();
+    expect(onEditNode.mock.calls).toEqual([['scope']]);
+  });
+
+  it('双击元件和实例只进入统一编辑器，端子和空白不打开弹窗', () => {
+    const onEditNode = vi.fn(), legacy = vi.fn();
+    const { doubleClick } = setup({ onEditNode, onOpenCBlock: legacy, onOpenPeerInstance: legacy, onDoubleClickComponent: legacy });
+    doubleClick(120, 120);
+    doubleClick(320, 120);
+    doubleClick(140, 340);
+    doubleClick(168, 120);
+    doubleClick(460, 300);
+    expect(onEditNode.mock.calls).toEqual([['源'], ['代码'], ['子系统']]);
+    expect(legacy).not.toHaveBeenCalled();
+  });
+
+  it('内置 PWM 可选可拖且保留双击入口，接线获焦后支持键盘及按钮删除', () => {
+    const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
+    original.components.push({ type: 'PWM', id: 'BuckPWM', switchFrequency: 100000 });
+    original.connections.push({ id: 'buck:gate', from: { instanceId: 'BuckPWM', portId: 'out' }, to: { instanceId: 'Q1', portId: 'drive' } });
+    const document = ensureDocumentView(original);
+    document.view!.components.BuckPWM = { x: 200, y: 324 };
+    const onEditNode = vi.fn(), onEditPwm = vi.fn(), onSelectionChange = vi.fn();
+    const canvas = setup({ document, onEditNode, onEditPwm, onSelectionChange, selectedIds: ['BuckPWM'] });
+    const marker = canvas.pwm.props as { 'data-testid': string; onDoubleClick(): void; onPointerDown: React.PointerEventHandler<HTMLCanvasElement>; onPointerMove: React.PointerEventHandler<HTMLCanvasElement> };
+    expect(marker['data-testid']).toBe('buck-pwm');
+    expect(canvas.handlers).toMatchObject({ 'data-drive-count': 1, 'data-wire-errors': 0 });
+    canvas.key('Delete');
+    expect(canvas.onExecuteCommand).not.toHaveBeenCalled();
+    canvas.doubleClick(200, 324);
+    marker.onDoubleClick();
+    expect(onEditPwm).toHaveBeenCalledTimes(2);
+    expect(onEditNode).not.toHaveBeenCalled();
+    marker.onPointerDown(canvas.pointer(200, 324));
+    marker.onPointerMove(canvas.pointer(340, 280));
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['BuckPWM']);
+    const move = canvas.onExecuteCommand.mock.calls[0][0];
+    expect(move.category).toBe('view');
+    expect(move.apply(document).view!.components.BuckPWM).toMatchObject({ x: 340, y: 280 });
+    const select = setup({ document, onSelectionChange, selectedIds: [] });
+    select.handlers.onPointerDown!(select.pointer(200, 220));
+    expect(select.surface.focus).toHaveBeenCalledOnce();
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['buck:gate']);
+    const wire = setup({ document, selectedIds: ['buck:gate'] });
+    wire.key('Backspace');
+    wire.key('Delete');
+    (wire.remove.props as { onClick(): void }).onClick();
+    expect(wire.onExecuteCommand).toHaveBeenCalledTimes(3);
+    for (const [command] of wire.onExecuteCommand.mock.calls) {
+      const disconnected = command.apply(document);
+      expect(disconnected.connections).toHaveLength(2);
+      expect(setup({ document: disconnected }).handlers).toMatchObject({ 'data-drive-count': 0 });
+      expect(command.revert(disconnected)).toEqual(document);
+    }
+  });
+
+  it('未传统一编辑器时保留三个原有双击入口', () => {
+    const onOpenCBlock = vi.fn(), onOpenPeerInstance = vi.fn(), onDoubleClickComponent = vi.fn();
+    const { doubleClick, doc } = setup({ onOpenCBlock, onOpenPeerInstance, onDoubleClickComponent });
+    doubleClick(120, 120);
+    doubleClick(320, 120);
+    doubleClick(140, 340);
+    expect(onDoubleClickComponent).toHaveBeenCalledWith(doc.components![0]);
+    expect(onOpenCBlock).toHaveBeenCalledWith(doc.components![1]);
+    expect(onOpenPeerInstance).toHaveBeenCalledWith(doc.instances![0]);
+  });
+
+  it('缩放保持视图中心，适应视图回到自动布局，所有命令只改视图', () => {
+    const { doc, clickTool, onExecuteCommand } = setup();
+    for (const id of ['canvas-zoom-out', 'canvas-zoom-in', 'canvas-zoom-reset', 'canvas-fit']) clickTool(id);
+    const views = onExecuteCommand.mock.calls.map(([command]) => {
+      expect(command.category).toBe('view');
+      return command.apply(doc).view!.viewport;
+    });
+    expect(views.map(v => +v.zoom.toFixed(2))).toEqual([1.25, 1.8, 1, 1]);
+    const center = { x: 400, y: 300 };
+    for (const view of views.slice(0, 3)) {
+      const world = screenToWorld(center, view);
+      const initial = screenToWorld(center, doc.view!.viewport);
+      expect(world.x).toBeCloseTo(initial.x);
+      expect(world.y).toBeCloseTo(initial.y);
+    }
+    expect(views[3]).toEqual(DEFAULT_VIEWPORT);
+  });
+
+  it('再次适配重算移动后的边界并纳入远端折线，重绘后的命中仍准确', () => {
+    const document = ensureDocumentView({ ...createEmptyDocument('control'),
+      components: [{ id: '源', type: 'Step' }, { id: '放大', type: 'Gain' }],
+      connections: [{ id: '线', from: { instanceId: '源', portId: 'out' }, to: { instanceId: '放大', portId: 'in' } }],
+    });
+    document.view!.wires['线'] = { waypoints: [{ x: 168, y: 120 }, { x: 168, y: 1400 }, { x: 272, y: 1400 }, { x: 272, y: 120 }] };
+    const onEditNode = vi.fn();
+    const { clickTool, viewport, doubleClick } = setup({ document, onEditNode });
+    expect(worldToScreen({ x: 272, y: 1400 }, viewport()).y).toBeLessThan(600);
+    document.view!.components['放大'].x = 3000;
+    clickTool('canvas-fit');
+    expect(worldToScreen({ x: 3000, y: 120 }, viewport()).x).toBeLessThan(800);
+    doubleClick(3000, 120);
+    expect(onEditNode).toHaveBeenCalledWith('放大');
+  });
+
+  it('弹窗开启时不旋转或删除选中元件', () => {
+    const { key, onExecuteCommand } = setup();
+    key('r', true);
+    key('Delete', true);
+    expect(onExecuteCommand).not.toHaveBeenCalled();
+    key('r');
+    expect(onExecuteCommand).toHaveBeenCalledOnce();
+    const disabled = setup({ shortcutsDisabled: true });
+    disabled.key('Delete');
+    expect(disabled.onExecuteCommand).not.toHaveBeenCalled();
+  });
+
+  it('信号源以图形表达，常驻标签不重复端口和类型名', () => {
+    const sources = ['Constant', 'Step', 'Ramp', 'SineWave', 'PulseGenerator', 'TriangleWave', 'Sawtooth', 'Clock'];
+    const components = sources.map((type, i) => ({ type, id: `源${i}` }));
+    const { labels } = setup({ document: ensureDocumentView({ ...createEmptyDocument('control'), components }) });
+    expect(labels).toEqual(components.map(c => c.id));
+  });
+});

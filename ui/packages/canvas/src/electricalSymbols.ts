@@ -38,7 +38,7 @@ export function drawPartLabel(ctx: CanvasRenderingContext2D, comp: ComponentDecl
   ctx.fillText(comp.id, x, y, 96);
   if (value) {
     ctx.font = '14px Segoe UI, sans-serif';
-    ctx.fillStyle = '#b5c8de';
+    ctx.fillStyle = colors.muted;
     ctx.fillText(value, x, y + 18, 96);
   }
   ctx.restore();
@@ -78,14 +78,16 @@ export function drawNetLayer(ctx: CanvasRenderingContext2D, scene: ReturnType<ty
       }
     }
   }
-  for (const { role, path, label } of scene.signals) {
+  for (const { role, path, label, pwm } of scene.signals) {
     // 信号跨越回流线留空隙，不画结点；只有实际采样端有抽头。
     ctx.lineWidth = 8;
     ctx.strokeStyle = colors.bg;
     strokePath(ctx, path);
     ctx.lineWidth = 1.8;
     ctx.strokeStyle = ctx.fillStyle = colors.wireSignal;
+    if (role === 'drive') ctx.setLineDash([7, 4]);
     strokePath(ctx, path);
+    ctx.setLineDash([]);
     if (role === 'sample') {
       ctx.fillStyle = colors.wirePhysical;
       dot(ctx, path[0]);
@@ -104,7 +106,7 @@ export function drawNetLayer(ctx: CanvasRenderingContext2D, scene: ReturnType<ty
     ctx.restore();
     const near = role === 'drive' ? path[0] : end;
     const other = role === 'drive' ? path[1] : prev;
-    if (near.y - other.y >= 55) {
+    if (near.y - other.y >= 55 && !pwm) {
       ctx.font = '13px Segoe UI, sans-serif';
       ctx.textAlign = role === 'drive' ? 'left' : 'right';
       ctx.fillText(label, near.x + (role === 'drive' ? 10 : -10), near.y - 34);

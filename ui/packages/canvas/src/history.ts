@@ -1,5 +1,6 @@
 import {
   ensureDocumentView,
+  getConnectionId,
   resolveNodePlacement,
   updateNodePlacement,
   updateWireWaypoints,
@@ -14,6 +15,7 @@ import type {
   ProbeDecl,
   SchematicDocument,
   ViewportState,
+  WireViewLayout,
 } from './types.js';
 
 export type EditCategory = 'model' | 'view';
@@ -425,6 +427,7 @@ export function createUpdateComponentPropsCommand(
 export function createAddConnectionCommand(
   connection: ConnectionDecl,
   waypoints?: readonly Point[],
+  tap?: Point,
 ): CanvasCommand {
   let assignedId: string | undefined = connection.id;
   return {
@@ -432,15 +435,20 @@ export function createAddConnectionCommand(
     category: 'model',
     apply: (doc) => {
       const conns = doc.connections ?? [];
-      const connId =
-        assignedId ??
-        `wire_${conns.length + 1}_${connection.from.instanceId}_${connection.from.portId}`;
+      let n = conns.length + 1;
+      const nextId = () => `wire_${n++}_${connection.from.instanceId}_${connection.from.portId}`;
+      let connId = assignedId ?? nextId();
+      // 删除一条分支后从相同端点再次接线，不能复用仍在使用的编号。
+      while (!assignedId && (conns.some(c => c.id === connId) || doc.view?.wires[connId])) connId = nextId();
       assignedId = connId;
       const nextConn: ConnectionDecl = { ...connection, id: connId };
       const nextDoc: SchematicDocument = {
         ...doc,
         connections: [...conns, nextConn],
       };
+      if (tap) return withUpdatedView(nextDoc, view => ({
+        ...view, wires: { ...view.wires, [connId]: { waypoints: [], tap } },
+      }));
       return waypoints && waypoints.length > 0
         ? updateWireWaypoints(nextDoc, connId, waypoints)
         : nextDoc;
@@ -462,22 +470,22 @@ export function createAddConnectionCommand(
 
 export function createRemoveConnectionCommand(connectionIdOrIndex: string | number): CanvasCommand {
   let removed: { index: number; conn: ConnectionDecl } | null = null;
-  let removedWaypoints: Point[] | undefined;
+  let previousWires: Record<string, WireViewLayout> | undefined;
 
   return {
     label: `移除连线 ${String(connectionIdOrIndex)}`,
     category: 'model',
     apply: (doc) => {
       const conns = doc.connections ?? [];
-      const idx =
+      let idx =
         typeof connectionIdOrIndex === 'number'
           ? connectionIdOrIndex
-          : conns.findIndex((c, i) => (c.id ?? `conn_${i}`) === connectionIdOrIndex);
+          : conns.findIndex((c, i) => getConnectionId(c, i) === connectionIdOrIndex);
+      if (idx < 0) idx = conns.findIndex((c, i) => !c.id && `conn_${i}` === connectionIdOrIndex);
       if (idx < 0 || idx >= conns.length) return doc;
       const target = conns[idx];
       removed = { index: idx, conn: target };
-      const wireKey = target.id ?? `conn_${idx}`;
-      removedWaypoints = doc.view?.wires[wireKey]?.waypoints;
+      previousWires = doc.view?.wires;
       return withUpdatedView(
         {
           ...doc,
@@ -485,7 +493,15 @@ export function createRemoveConnectionCommand(connectionIdOrIndex: string | numb
         },
         (view) => {
           const wires = { ...view.wires };
-          delete wires[wireKey];
+          delete wires[getConnectionId(target, idx)];
+          // 未命名边的键含下标；删除前一条边时，折点和抽头也要跟着改键。
+          for (let i = idx + 1; i < conns.length; i++) {
+            const oldId = getConnectionId(conns[i], i);
+            const newId = getConnectionId(conns[i], i - 1);
+            if (oldId === newId || !wires[oldId]) continue;
+            wires[newId] = wires[oldId];
+            delete wires[oldId];
+          }
           return { ...view, wires };
         },
       );
@@ -495,10 +511,7 @@ export function createRemoveConnectionCommand(connectionIdOrIndex: string | numb
       const conns = [...(doc.connections ?? [])];
       conns.splice(Math.min(removed.index, conns.length), 0, removed.conn);
       const nextDoc: SchematicDocument = { ...doc, connections: conns };
-      const wireKey = removed.conn.id ?? `conn_${removed.index}`;
-      return removedWaypoints
-        ? updateWireWaypoints(nextDoc, wireKey, removedWaypoints)
-        : nextDoc;
+      return withUpdatedView(nextDoc, view => ({ ...view, wires: { ...previousWires } }));
     },
   };
 }

@@ -1,4 +1,4 @@
-import { displayInstance } from './buckView.js';
+import { displayInstance, isBuckPwm } from './buckView.js';
 import {
   getComponentSize,
   getInstanceSize,
@@ -92,6 +92,7 @@ export interface WorldPortInfo {
   resolved: ResolvedPortInstance;
   position: Point;
   side: PortSide;
+  hitRadius?: number;
 }
 
 export function getDocumentObstacleRects(
@@ -121,6 +122,7 @@ export function resolveAllWorldPorts(doc: SchematicDocument): WorldPortInfo[] {
   const defaultClockId =
     doc.clocks && doc.clocks.length > 0 ? doc.clocks[0].clockId : 'sample';
   const list: WorldPortInfo[] = [];
+  const projected = doc.kind === 'circuit' && doc.components?.some(isBuckPwm);
 
   for (const port of doc.ports ?? []) {
     const placement = resolveNodePlacement(doc, 'port', port.portId);
@@ -132,17 +134,24 @@ export function resolveAllWorldPorts(doc: SchematicDocument): WorldPortInfo[] {
       position: { x: placement.x + off.x, y: placement.y + off.y },
       side: rotatePortSide(resolved.side, rot),
     });
+    // 同一工程端口既与外部 PI 相连，也可从上方接到级内 PWM 或电压取样点。
+    if (projected && (port.portId === 'duty' || port.portId === 'vout')) {
+      const box = getNodeBoundingRect(placement, getProjectPortSize());
+      list.push({ resolved, position: { x: placement.x, y: box.y }, side: 'top', hitRadius: 6 });
+    }
   }
 
   for (const comp of doc.components ?? []) {
     const placement = resolveNodePlacement(doc, 'component', comp.id);
     const rot = placement.rotation ?? 0;
-    for (const resolved of resolveComponentPorts(comp, defaultClockId)) {
+    for (const resolved of resolveComponentPorts(comp, defaultClockId, doc.connections)) {
       const off = rotateLocalPoint(resolved.localOffset, rot);
       list.push({
         resolved,
         position: { x: placement.x + off.x, y: placement.y + off.y },
         side: rotatePortSide(resolved.side, rot),
+        // 给短输入线中段留出选中区域，避免两端引脚占满整个间隙。
+        ...(projected && isBuckPwm(comp) ? { hitRadius: 6 } : {}),
       });
     }
   }
@@ -215,7 +224,7 @@ export function hitTestDocument(
 ): CanvasHitTarget {
   const worldPorts = resolveAllWorldPorts(doc);
   for (const wp of worldPorts) {
-    if (Math.hypot(worldPoint.x - wp.position.x, worldPoint.y - wp.position.y) <= portHitRadius) {
+    if (Math.hypot(worldPoint.x - wp.position.x, worldPoint.y - wp.position.y) <= Math.min(portHitRadius, wp.hitRadius ?? portHitRadius)) {
       return { kind: 'port', port: wp };
     }
   }

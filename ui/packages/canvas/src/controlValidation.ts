@@ -203,8 +203,9 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
 
   for (const comp of doc.components ?? []) {
     componentMap.set(comp.id, comp);
+    if (comp.type === 'Scope') continue;
     const pMap = new Map<string, PortDecl>();
-    const resolved = resolveComponentPorts(comp, defaultClockId);
+    const resolved = resolveComponentPorts(comp, defaultClockId, doc.connections);
 
     // Optional per-side clock override for explicit rate-transition blocks (Hold / ZOH / ADC / PWM)
     const inputClockOverride = typeof comp.inputClockId === 'string' ? comp.inputClockId : undefined;
@@ -267,6 +268,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
   const validWires: ValidWireInfo[] = [];
 
   (doc.connections ?? []).forEach((conn, index) => {
+    if (componentMap.get(getEndpointOwner(conn.to))?.type === 'Scope') return;
     const connId = getConnectionId(conn, index);
     const pointer = `/connections/${index}`;
     const fromOwner = getEndpointOwner(conn.from);

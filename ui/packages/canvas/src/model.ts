@@ -37,6 +37,8 @@ export function createDefaultView(partial?: Partial<CanvasViewState>): CanvasVie
     gridSize: partial?.gridSize ?? DEFAULT_GRID_SIZE,
     snapToGrid: partial?.snapToGrid ?? true,
     ...(partial?.dockLayout !== undefined ? { dockLayout: partial.dockLayout } : {}),
+    ...(partial?.instruments !== undefined ? { instruments: partial.instruments } : {}),
+    ...(partial?.buckDrive !== undefined ? { buckDrive: { ...partial.buckDrive } } : {}),
   };
 }
 

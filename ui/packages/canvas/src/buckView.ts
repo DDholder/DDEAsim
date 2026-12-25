@@ -1,4 +1,14 @@
-import type { CanvasViewState, ComponentDecl, InstanceDecl, SchematicDocument } from './types.js';
+import type { CanvasViewState, ComponentDecl, ConnectionDecl, InstanceDecl, SchematicDocument } from './types.js';
+
+export function isBuckPwm(comp: ComponentDecl | undefined): boolean {
+  return comp?.id === 'BuckPWM' && comp.type === 'PWM';
+}
+
+// 编辑投影中的电压取样边只读，不是把物理引脚与信号端口短接。
+export function isBuckSample(conn: ConnectionDecl, loadId: string): boolean {
+  return (conn.from.componentId ?? conn.from.instanceId) === loadId && conn.from.portId === 'p' &&
+    (conn.to.componentId ?? conn.to.instanceId) === 'self' && conn.to.portId === 'vout';
+}
 
 // 按端子关系识别降压级，不依赖元件顺序、名称或参数。只提供初始布局，不补电气连接。
 export function buckStage(doc: SchematicDocument) {
