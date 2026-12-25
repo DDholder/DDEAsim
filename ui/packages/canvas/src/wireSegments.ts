@@ -22,6 +22,58 @@ export interface WireGraph {
 export const pointKey = (p: Point) => `${p.x},${p.y}`;
 const ends = (s: WireSegment) => [s.path[0], s.path[s.path.length - 1]];
 
+/** 验证旧线段表的引用完整性，缺失断口不能被自动解释为原线已接通。 */
+export function validWireGraph(graph: WireGraph): boolean {
+  if (typeof graph?.netId !== 'string' || !graph.netId || !Array.isArray(graph.segments) ||
+      !Array.isArray(graph.removed) || !Array.isArray(graph.pins) || !graph.pins.length) return false;
+  const point = (p: Point) => Number.isFinite(p?.x) && Number.isFinite(p?.y);
+  const keys = new Set(graph.segments.map(s => s?.key));
+  return keys.size === graph.segments.length && graph.segments.every(s =>
+    typeof s?.key === 'string' && s.key && Array.isArray(s.path) && s.path.length >= 2 && s.path.every(point)) &&
+    graph.removed.every(k => keys.has(k)) && new Set(graph.removed).size === graph.removed.length &&
+    graph.pins.every(p => typeof p?.key === 'string' && p.key && point(p.point)) &&
+    new Set(graph.pins.map(p => p.key)).size === graph.pins.length && (!graph.ground || point(graph.ground));
+}
+
+// 同一条派生线不能因枚举顺序或平移而变成另一条。端点按端子、地、相邻端子及显式线标识命名。
+// 旧草稿直接沿用其冻结键，不对已保存的 removed 重新编号。
+function identifySegments(graph: WireGraph) {
+  const anchors = new Map<string, string[]>();
+  const near = new Map<string, string[]>();
+  const count = new Map<string, number>();
+  const append = (map: Map<string, string[]>, key: string, label: string) => {
+    if (!map.has(key)) map.set(key, []);
+    map.get(key)!.push(label);
+  };
+  for (const pin of graph.pins) append(anchors, pointKey(pin.point), pin.key);
+  if (graph.ground) append(anchors, pointKey(graph.ground), 'ground');
+  for (const s of graph.segments) {
+    if (s.wireId) count.set(s.wireId, (count.get(s.wireId) ?? 0) + 1);
+    const [a, b] = ends(s).map(pointKey);
+    for (const [p, q] of [[a, b], [b, a]]) {
+      if (anchors.has(p)) continue;
+      for (const name of anchors.get(q) ?? []) append(near, p, name);
+      if (s.wireId) append(near, p, 'wire:' + s.wireId);
+    }
+  }
+  const label = (p: Point) => {
+    const key = pointKey(p);
+    return JSON.stringify([anchors.has(key) ? 'pin' : 'junction', (anchors.get(key) ?? near.get(key) ?? []).sort()]);
+  };
+  const used = new Set(count.keys());
+  for (const s of graph.segments) {
+    if (s.wireId && count.get(s.wireId) === 1) {
+      s.key = s.wireId;
+      continue;
+    }
+    const base = `segment:${graph.netId}:${JSON.stringify([s.wireId, ...ends(s).map(label).sort()])}`;
+    let candidate = base, n = 1;
+    while (used.has(candidate)) candidate = `${base}#${n++}`;
+    used.add(candidate);
+    s.key = candidate;
+  }
+}
+
 /** 拐角不分段。只使用本网络的端子和实际接点，不把其它网的交叉线当成连接。 */
 export function wireGraph(netId: string, pins: WireGraph['pins'], paths: { id?: string; path: Point[] }[],
   junctions: Point[], ground?: Point): WireGraph {
@@ -63,11 +115,9 @@ export function wireGraph(netId: string, pins: WireGraph['pins'], paths: { id?: 
       break;
     }
   }
-  segments.forEach((s, i) => {
-    s.key = s.wireId && !segments.some(other => other !== s && other.wireId === s.wireId)
-      ? s.wireId : `segment:${netId}:${i}`;
-  });
-  return { netId, pins, ground, segments, removed: [] };
+  const graph = { netId, pins, ground, segments, removed: [] };
+  identifySegments(graph);
+  return graph;
 }
 
 /** 断线后移动器件时，只调整对应端子的引线，接点及断开的拓扑不跟随坐标变化。 */
@@ -152,13 +202,20 @@ export function editSegment(graph: WireGraph, key: string, reconnect = false): C
 
 const pinKey = (ep: ConnectionEndpoint) => `term:${ep.componentId ?? ep.instanceId}.${ep.portId}`;
 
-export function reconnectSegment(graphs: WireGraph[], from: ConnectionEndpoint, to: ConnectionEndpoint) {
+export function findSegmentGap(graphs: readonly WireGraph[], from: ConnectionEndpoint, to: ConnectionEndpoint) {
   for (const graph of graphs) {
     const { terminals, gaps } = splitGraph(graph);
     const a = terminals.get(pinKey(from)), b = terminals.get(pinKey(to));
-    const gap = gaps.find(g => (g.left === a && g.right === b) || (g.right === a && g.left === b));
-    if (gap) return editSegment(graph, gap.key, true);
+    if (!a || !b || a === b) continue;
+    const matches = gaps.filter(g => (g.left === a && g.right === b) || (g.right === a && g.left === b));
+    if (matches.length > 1) return { error: '两侧有多个断口，请直接选择需要接回的线段。' };
+    if (matches.length) return { graph, key: matches[0].key };
   }
+}
+
+export function reconnectSegment(graphs: readonly WireGraph[], from: ConnectionEndpoint, to: ConnectionEndpoint) {
+  const gap = findSegmentGap(graphs, from, to);
+  if (gap?.graph) return editSegment(gap.graph, gap.key, true);
 }
 
 /** 断口接到新器件时，将两侧落实为不同节点。不能让旧节点名或跨断口的旧连接把新器件旁路掉。 */

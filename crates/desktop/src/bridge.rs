@@ -1,5 +1,7 @@
 #[path = "a4_ops.rs"]
 pub mod a4_ops;
+#[path = "editor_draft.rs"]
+mod editor_draft;
 #[path = "job_runner.rs"]
 pub mod job_runner;
 #[path = "project_ops.rs"]
@@ -691,6 +693,42 @@ impl Bridge {
                         .send(host, config, report);
                 };
                 return self.open_project_path(host, config, report, Path::new(path));
+            }
+            "editorDraft.save.v1" | "editorDraft.open.v1" => {
+                let mut reply = serde_json::Map::new();
+                reply.insert(
+                    "requestId".into(),
+                    json!(p["requestId"].as_str().unwrap_or_default()),
+                );
+                let busy = self.job_runner.is_active()
+                    || self.devices.is_active()
+                    || self.a4_state.batch_coordinator.is_active();
+                let save = kind == "editorDraft.save.v1";
+                let result = editor_draft::request(
+                    &mut self.project_ops,
+                    p,
+                    save,
+                    config.smoke,
+                    busy,
+                    || host.pick_editor_draft(save),
+                );
+                match result {
+                    Ok(Some(data)) => {
+                        if !save {
+                            self.devices.revoke();
+                            host.send("trust.status", self.project_ops.trust.to_status_payload())?;
+                        }
+                        reply.extend(data);
+                    }
+                    Ok(None) => {
+                        reply.insert("cancelled".into(), json!(true));
+                    }
+                    Err(e) => {
+                        reply.insert("error".into(), json!(e.to_string()));
+                    }
+                }
+                host.send("editorDraft.result.v1", Value::Object(reply))?;
+                return Ok(false);
             }
             "project.save" => {
                 let path = field(p, "path").map(Path::new);

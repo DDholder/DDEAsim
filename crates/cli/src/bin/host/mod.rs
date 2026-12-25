@@ -269,9 +269,15 @@ fn execute(
     save_snapshot(out, snapshot).map_err(io)?;
     let id = Uuid::new_v4().simple().to_string();
     let root = portable(root);
-    let envelope;
+    let mut envelope;
     let payload = if buck {
         envelope = json!({"format":BUCK_START,"snapshot":snapshot,"projectRoot":root});
+        if let Some(request) =
+            expected.and_then(|frames| frames.first()?.get("voltageObservations"))
+        {
+            // 已验证记录的首帧与工作进程元数据必须一致，重放不读取原工程的当前视图。
+            envelope["voltageObservations"] = request.clone();
+        }
         &envelope
     } else if model.get("templates").is_some() {
         envelope = json!({"format":INSTANCE_START,"snapshot":snapshot});

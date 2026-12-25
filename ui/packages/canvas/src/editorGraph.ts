@@ -1,12 +1,12 @@
 import { buckStage, displayInstance, isBuckPwm, isBuckSample } from './buckView.js';
-import { createAddConnectionCommand, createRemoveConnectionCommand } from './history.js';
-import { isGroundComponent, resolveAllPortsInDocument } from './library.js';
+import { createAddConnectionCommand, createRemoveConnectionCommand, type CanvasCommand } from './history.js';
+import { isGroundComponent, isMeasurementProbeComponent, resolveAllPortsInDocument } from './library.js';
 import { canonicalJson, createDefaultView, getConnectionId } from './model.js';
 import { isPowerSwitch, isPwmTerminal, portMismatch } from './portRules.js';
 import type {
-  CanvasDiagnostic, ConnectionEndpoint, Point, ResolvedPortInstance, SchematicDocument,
+  CanvasDiagnostic, ConnectionDecl, ConnectionEndpoint, Point, ResolvedPortInstance, SchematicDocument,
 } from './types.js';
-import { editSegment, splitGraph, type WireGraph } from './wireSegments.js';
+import { editSegment, findSegmentGap, splitGraph, validWireGraph, type WireGraph } from './wireSegments.js';
 
 /** 键只在编辑会话内使用，不把归属信息和临时边编号写入旧工程。 */
 export interface EditorTerminal {
@@ -57,25 +57,18 @@ function endpointLookup(ports: readonly EditorTerminal[]) {
     ? [ep.instanceId, ep.portId] : ['component', ep.componentId, ep.portId]));
 }
 
-/** 验证旧线段表的引用完整性，缺失断口不能被自动解释为原线已接通。 */
-function validWireGraph(graph: WireGraph): boolean {
-  if (!graph?.netId || !Array.isArray(graph.segments) || !Array.isArray(graph.removed) ||
-      !Array.isArray(graph.pins) || !graph.pins.length) return false;
-  const point = (p: Point) => Number.isFinite(p?.x) && Number.isFinite(p?.y);
-  const keys = new Set(graph.segments.map(s => s?.key));
-  return keys.size === graph.segments.length && graph.segments.every(s =>
-    s?.key && Array.isArray(s.path) && s.path.length >= 2 && s.path.every(point)) &&
-    graph.removed.every(k => keys.has(k)) && new Set(graph.removed).size === graph.removed.length &&
-    graph.pins.every(p => p?.key && point(p.point)) && new Set(graph.pins.map(p => p.key)).size === graph.pins.length &&
-    (!graph.ground || point(graph.ground));
-}
-
 /**
  * 按端子、显式边、命名节点重建连通分量。仅断口使用冻结的旧线段表。
  * 正常走线的几何、标签及 view.terminalLinks 均不产生额外电气连接。
  */
 export function decodeEditorGraph(input: SchematicDocument, instancePath: readonly string[] = []): EditorGraph {
-  const document = structuredClone(input);
+  return analyze(structuredClone(input), instancePath);
+}
+
+// 同步检查不保存输入引用，避免在一次接线期间反复复制工程、视图和外部资源。
+function analyze(document: SchematicDocument, instancePath: readonly string[] = []): EditorGraph & {
+  ports: readonly ResolvedPortInstance[];
+} {
   const path = [...instancePath];
   const diagnostics: CanvasDiagnostic[] = [];
   const report = (pointer: string, message: string) =>
@@ -180,7 +173,7 @@ export function decodeEditorGraph(input: SchematicDocument, instancePath: readon
     const part = p.ownerKind === 'component' ? parts.get(p.ownerId) : undefined;
     // 未用的 PWM 两极及旧开关的占空比引用，不应生成孤立功率网。
     const implicitDrive = part && p.portId === 'drive' && isPowerSwitch(part.type) &&
-      document.ports.some(port => port.portId === part.drive && port.kind === 'signal');
+      document.ports?.some(port => port.portId === part.drive && port.kind === 'signal');
     if (part && isPwmTerminal(part.type, p.portId) && !activePwm.has(part.id) && !part.out && !part.ref) continue;
     const split = cuts.get(legacyPin(p));
     if (implicitDrive && !adjacent.has(p.key) && !split) continue;
@@ -205,7 +198,13 @@ export function decodeEditorGraph(input: SchematicDocument, instancePath: readon
     const isGround = nodeNames.includes('0') || members.some(t => grounds.has(t.key));
     nets.push({ nodeNames: nodeNames.sort(), terminals: members.sort(byKey), isGround });
   }
-  return { document, instancePath: path, terminals, nets, edges, signals, openNets, diagnostics };
+  return { document, instancePath: path, ports, terminals, nets, edges, signals, openNets, diagnostics };
+}
+
+/** 只供校验与场景投影读取，保留原端口顺序，避免重复分析或将布局写回文档。 */
+export function analyzeCircuitTopology(doc: SchematicDocument) {
+  const { ports, terminals, nets, edges, diagnostics } = analyze(doc);
+  return { ports, terminals, nets, edges, diagnostics };
 }
 
 /** 只导出旧格式副本，适用于往返检查和候选编辑。正式保存仍须经过宿主。 */
@@ -240,26 +239,110 @@ export type ElectricalEdit =
 
 export type ElectricalEditResult = { ok: true; graph: EditorGraph } | { ok: false; error: string };
 
-/** 端对端和端对线共用的约束。需要另行编译的驱动、信号和断口交给原有适配器。 */
+/** 已拆开的两侧只有在移除跨接器件后，才允许合回原网。 */
+export function canRejoinNodes(aliases: Record<string, string>, left: string, right: string,
+  parts: Iterable<{ p?: string; n?: string }>): boolean {
+  if (left === right || (aliases[left] ?? left) !== (aliases[right] ?? right)) return false;
+  for (const c of parts) {
+    if ((c.p === left && c.n === right) || (c.p === right && c.n === left)) return false;
+  }
+  return true;
+}
+
+/** 端对端与端对线共享同一套保护，观察接线不能当作新的导电路径。 */
 function checkTerminals(graph: EditorGraph, from: EditorTerminal, to: EditorTerminal) {
   if (from.key === to.key) return { error: '不能将端子连接到自身。' };
   if (graph.edges.some(e => (e.from === from && e.to === to) || (e.from === to && e.to === from))) {
     return { duplicate: true };
   }
+  for (const p of [from, to]) {
+    const part = p.ownerKind === 'component' && graph.document.components?.find(c => c.id === p.ownerId);
+    if (part && isMeasurementProbeComponent(part) && (part[p.portId] ||
+        graph.edges.some(e => e.from === p || e.to === p))) {
+      return { error: `探针 ${p.ownerId}.${p.portId} 已接线，请先断开原线。` };
+    }
+  }
   const net = (p: EditorTerminal) => graph.nets.find(n => n.terminals.includes(p));
   const a = net(from), b = net(to);
+  if (a && a === b && a.nodeNames.length) return { duplicate: true };
   if (a && b && a !== b && a.nodeNames.length && b.nodeNames.length) {
+    const aliases = graph.document.view?.splitNodes;
+    if (aliases && a.nodeNames.length === 1 && b.nodeNames.length === 1 &&
+        canRejoinNodes(aliases, a.nodeNames[0], b.nodeNames[0], graph.document.components ?? [])) return;
     return { error: `不能直接合并已有节点 ${a.nodeNames.join('、')} 与 ${b.nodeNames.join('、')}。` };
   }
 }
 
-export function checkCanvasConnection(doc: SchematicDocument, start: ConnectionEndpoint, end: ConnectionEndpoint) {
-  if (doc.kind !== 'circuit' || doc.view?.openNets?.length || doc.view?.splitNodes) return;
-  const graph = decodeEditorGraph(doc);
+type ConnectionPlan = { error: string } | { duplicate: true } | { command: CanvasCommand };
+
+function connectionPlan(graph: EditorGraph, wire: ConnectionDecl, tap?: Point): ConnectionPlan {
   const lookup = endpointLookup(graph.terminals);
-  const from = lookup(start), to = lookup(end);
-  if (from?.role !== 'terminal' || to?.role !== 'terminal') return;
-  return checkTerminals(graph, from, to);
+  const from = lookup(wire.from), to = lookup(wire.to);
+  if (!from || !to) return { error: '连接端口不存在或归属不明确，请重新选择。' };
+  if ((from.role === 'terminal') !== (to.role === 'terminal') && to.role !== 'measurement') {
+    const stage = isBuckPwm(graph.document.components?.find(c => c.id === 'BuckPWM')) && buckStage(graph.document, true);
+    if (!stage || !isBuckSample(wire, stage.load.id, stage.loadPort)) {
+      return { error: '电气端子不能直连数值端口，请使用受控源或测量探针。' };
+    }
+  }
+  if (from.role === 'terminal' && to.role === 'terminal') {
+    const invalid = graph.diagnostics.find(d => d.pointer.startsWith('/view/openNets'));
+    if (invalid) return { error: invalid.message };
+    const repair = findSegmentGap(graph.openNets, wire.from, wire.to);
+    if (repair?.error) return { error: repair.error };
+    if (repair?.graph) return { command: editCanvasSegment(repair.graph, repair.key, true) };
+    const check = checkTerminals(graph, from, to);
+    if (check?.duplicate) return { duplicate: true };
+    if (check?.error) return { error: check.error };
+  }
+  return { command: createAddConnectionCommand(wire, undefined, tap) };
+}
+
+/** 命中和类型校验由画布负责。统一由这里判断重复、短接以及是否正好接回断口。 */
+export function planCanvasConnection(doc: SchematicDocument, wire: ConnectionDecl, tap?: Point): ConnectionPlan {
+  if (doc.kind !== 'circuit') return { command: createAddConnectionCommand(wire, undefined, tap) };
+  return connectionPlan(analyze(doc), wire, tap);
+}
+
+/** 兼容旧画布调用方，只报告阻断原因，不执行计划。 */
+export function checkCanvasConnection(doc: SchematicDocument, from: ConnectionEndpoint, to: ConnectionEndpoint) {
+  const plan = planCanvasConnection(doc, { from, to });
+  if ('error' in plan) return { error: plan.error };
+  if ('duplicate' in plan) return { duplicate: true };
+}
+
+function segmentError(graph: EditorGraph, source: WireGraph, key: string, restore: boolean): string | undefined {
+  if (!validWireGraph(source) || !source.segments.some(s => s.key === key)) return '目标线段已变化，请重新选择。';
+  const current = graph.openNets.find(g => g.netId === source.netId);
+  if (current) {
+    // 一次框选可剪去多段。先前同批命令只允许改变 removed，不允许改变线段或接点。
+    if (current.removed.includes(key) !== restore ||
+        canonicalJson({ ...current, removed: [] }) !== canonicalJson({ ...source, removed: [] })) {
+      return '断口记录已变化，请重新选择。';
+    }
+    return;
+  }
+  if (restore || source.removed.length) return '断口已变化，请重新选择。';
+  const keys = new Set(source.pins.map(p => p.key));
+  const match = graph.nets.filter(net => net.terminals.length === keys.size &&
+    net.terminals.every(t => keys.has(legacyPin(t))));
+  if (match.length !== 1 || new Set(splitGraph(source).terminals.values()).size !== 1 ||
+      (match[0].nodeNames.length && !match[0].nodeNames.includes(source.netId))) {
+    return '无法唯一定位线段所属的电气网络，请重新选择分支。';
+  }
+}
+
+/** 删除与接回均按提交时的当前端子集合复核，不能照搬上次绘制时的网络。 */
+export function editCanvasSegment(source: WireGraph, key: string, restore = false): CanvasCommand {
+  const command = editSegment(source, key, restore);
+  return {
+    ...command,
+    apply(doc) {
+      const error = segmentError(analyze(doc), source, key, restore);
+      if (error) throw new Error(error);
+      return command.apply(doc);
+    },
+  };
 }
 
 /** 仅产生候选版本，调用方决定是否把结果交给工作台事务。失败和重复连接不修改输入。 */
@@ -276,18 +359,9 @@ export function planElectricalEdit(graph: EditorGraph, edit: ElectricalEdit): El
   if (edit.kind === 'cut' || edit.kind === 'reconnect') {
     const restore = edit.kind === 'reconnect';
     const source = restore ? graph.openNets.find(g => g.netId === edit.netId) : edit.graph;
-    if (!source || !validWireGraph(source) || !source.segments.some(s => s.key === edit.key) ||
-        source.removed.includes(edit.key) !== restore) return reject('目标线段已变化，请重新选择。');
-    const current = graph.openNets.find(g => g.netId === source.netId);
-    if (current && canonicalJson(current) !== canonicalJson(source)) return reject('断口记录已变化，请重新选择。');
-    if (!current) {
-      const pins = source.pins.map(p => p.key).sort();
-      const match = graph.nets.filter(net => canonicalJson(net.terminals.map(legacyPin).sort()) === canonicalJson(pins));
-      if (source.removed.length || match.length !== 1 || new Set(splitGraph(source).terminals.values()).size !== 1 ||
-          (match[0].nodeNames.length && !match[0].nodeNames.includes(source.netId))) {
-        return reject('无法唯一定位线段所属的电气网络，请重新选择分支。');
-      }
-    }
+    if (!source) return reject('目标断口不存在，请重新选择。');
+    const error = segmentError(graph, source, edit.key, restore);
+    if (error) return reject(error);
     return result(editSegment(source, edit.key, restore).apply(withView()));
   }
 
@@ -303,16 +377,15 @@ export function planElectricalEdit(graph: EditorGraph, edit: ElectricalEdit): El
   if (from.role !== 'terminal' || to.role !== 'terminal') {
     return reject(`${from.ownerId}.${from.portId} 与 ${to.ownerId}.${to.portId} 必须都是电气端子。`);
   }
-  const problem = checkTerminals(graph, from, to);
-  if (problem?.error) return reject(problem.error);
-  if (problem?.duplicate) return { ok: true, graph };
   const endpoint = (p: EditorTerminal): ConnectionEndpoint => {
     const ep = { instanceId: p.ownerId, portId: p.portId };
     return p.ownerKind === 'component' && !lookup(ep)
       ? { instanceId: 'self', componentId: p.ownerId, portId: p.portId } : ep;
   };
   const [first, second] = edit.kind === 'connect' && byKey(from, to) > 0 ? [to, from] : [from, to];
-  const command = createAddConnectionCommand({ from: endpoint(first), to: endpoint(second) },
-    undefined, edit.kind === 'branch' ? edit.tap : undefined);
-  return result(command.apply(withView()));
+  const plan = connectionPlan(graph, { from: endpoint(first), to: endpoint(second) },
+    edit.kind === 'branch' ? edit.tap : undefined);
+  if ('error' in plan) return reject(plan.error);
+  if ('duplicate' in plan) return { ok: true, graph };
+  return result(plan.command.apply(withView()));
 }

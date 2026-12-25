@@ -1164,7 +1164,17 @@ export function normalizeDatasetPayload(raw: unknown, fallbackSource?: string): 
   };
 }
 
+export interface OpenedEditorDraft {
+  path: string;
+  text: string;
+  conflict: boolean;
+}
+
 export class WorkbenchBridge {
+  private draftRequest?: {
+    id: string;
+    finish: (reply: Record<string, unknown>) => void;
+  };
   private callbacks: BridgeCallbacks;
   private listener: ((event: MessageEvent) => void) | null = null;
   private sharedBufferListener: ((event: SharedBufferReceivedEvent) => void) | null = null;
@@ -1197,6 +1207,7 @@ export class WorkbenchBridge {
   }
 
   public disconnect(): void {
+    this.draftRequest?.finish({ error: '宿主连接已断开，草稿操作未确认。' });
     const webview = typeof window !== 'undefined' ? window.chrome?.webview : undefined;
     if (webview && this.listener) {
       webview.removeEventListener('message', this.listener);
@@ -1343,6 +1354,49 @@ export class WorkbenchBridge {
     this.send('project.openDialog', {});
   }
 
+  /** 宿主独占文件选择，不从页面接收路径。同一工作台只允许一个待处理的文件对话框。 */
+  private requestDraft<T>(type: 'editorDraft.save.v1' | 'editorDraft.open.v1', text: string | undefined,
+    decode: (reply: Record<string, unknown>) => T): Promise<T | undefined> {
+    return new Promise((resolve, reject) => {
+      if (!isWebViewHostAvailable()) throw new Error('桌面宿主不可用。');
+      if (this.draftRequest) throw new Error('请先完成当前的草稿操作。');
+      const id = createMessageId();
+      const finish = (reply: Record<string, unknown>) => {
+        clearTimeout(timeout);
+        this.draftRequest = undefined;
+        try {
+          if (typeof reply.error === 'string') throw new Error(reply.error);
+          resolve(reply.cancelled === true ? undefined : decode(reply));
+        } catch (error) {
+          reject(error);
+        }
+      };
+      const timeout = setTimeout(() => finish({ error: '草稿操作等待超时，请检查文件后重新尝试。' }), 300_000);
+      this.draftRequest = { id, finish };
+      try {
+        this.send(type, { requestId: id, ...(text !== undefined && { text }) });
+      } catch {
+        finish({ error: '无法向桌面宿主发送草稿请求。' });
+      }
+    });
+  }
+
+  public saveEditorDraft(text: string): Promise<string | undefined> {
+    return this.requestDraft('editorDraft.save.v1', text, reply => {
+      if (typeof reply.path !== 'string' || !reply.path) throw new Error('宿主未确认草稿保存位置。');
+      return reply.path;
+    });
+  }
+
+  public openEditorDraft(): Promise<OpenedEditorDraft | undefined> {
+    return this.requestDraft('editorDraft.open.v1', undefined, ({ path, text, conflict }) => {
+      if (typeof path !== 'string' || !path || typeof text !== 'string' || typeof conflict !== 'boolean') {
+        throw new Error('宿主返回的草稿信息不完整。');
+      }
+      return { path, text, conflict };
+    });
+  }
+
   public openProjectPath(path: string): void {
     this.send('project.openPath', { path });
   }
@@ -1407,10 +1461,12 @@ export class WorkbenchBridge {
     frozenRevision: number;
     sourcePath?: string | null;
     breakpoints?: number[];
+    voltageObservations?: { version: 1; pairs: Array<{ p: string; n: string }> };
   }): void {
     this.send('job.run', {
       frozenDocument: params.frozenDocument,
       frozenRevision: params.frozenRevision,
+      ...(params.voltageObservations && { voltageObservations: params.voltageObservations }),
       ...(params.sourcePath ? { sourcePath: params.sourcePath } : {}),
       ...(params.breakpoints && params.breakpoints.length > 0
         ? { breakpoints: params.breakpoints }
@@ -1780,6 +1836,11 @@ export class WorkbenchBridge {
     }
 
     switch (envelope.type) {
+      case 'editorDraft.result.v1': {
+        const reply = envelope.payload as Record<string, unknown> | undefined;
+        if (this.draftRequest && reply?.requestId === this.draftRequest.id) this.draftRequest.finish(reply);
+        return;
+      }
       case 'fixture.loaded':
       case 'fixture.load': {
         this.releaseActiveSharedBuffer();

@@ -32,11 +32,15 @@ def cli(*args):
     return json.loads(proc.stdout)
 
 
-def probes(record):
+def recorded_frames(record):
     blocks = (record / 'waves').glob('*.json')
     for block in sorted((p for p in blocks if p.stem.isdigit()), key=lambda p: int(p.stem)):
-        for frame in read(block)['frames']:
-            yield frame['s'], frame['time'], frame['values']['vout'], frame['values']['duty']
+        yield from read(block)['frames']
+
+
+def probes(record):
+    for frame in recorded_frames(record):
+        yield frame['s'], frame['time'], frame['values']['vout'], frame['values']['duty']
 
 
 def execution_plan(editor):
@@ -53,14 +57,15 @@ def execution_plan(editor):
     return {'connections': editor['connections'], 'instances': instances}
 
 
-def exercise(entry, *, demo=False, drive=False, load=False, pwm_step='', igbt_voltage=0, branch=False, series='', meter=False):
+def exercise(entry, *, demo=False, drive=False, load=False, pwm_step='', igbt_voltage=0, branch=False, series='',
+             meter=False, editor='', ui_dir=UI, driver=None):
     # Restrict the loopback origin to the bundle and test driver only.
-    assets = {'/assets/' + p.name: p for p in (UI / 'assets').iterdir() if p.is_file()}
-    html = (UI / 'index.html').read_text(encoding='utf8').replace(
+    assets = {'/assets/' + p.name: p for p in (ui_dir / 'assets').iterdir() if p.is_file()}
+    html = (ui_dir / 'index.html').read_text(encoding='utf8').replace(
         '<head>', f'<head><script src="/driver.js" data-drive="{int(drive)}" data-load="{int(load)}" '
                   f'data-pwm-step="{pwm_step}" data-igbt-voltage="{igbt_voltage}" data-branch="{int(branch)}" '
-                  f'data-series="{series}" data-meter="{int(meter)}"></script>')
-    assets['/driver.js'] = Path(__file__).with_suffix('.js')
+                  f'data-series="{series}" data-editor="{editor}" data-meter="{int(meter)}"></script>')
+    assets['/driver.js'] = driver or Path(__file__).with_suffix('.js')
     evidence = {}
 
     class Handler(BaseHTTPRequestHandler):
@@ -120,12 +125,46 @@ def exercise(entry, *, demo=False, drive=False, load=False, pwm_step='', igbt_vo
 
 
 class WebView2G2(unittest.TestCase):
+    def test_scope_redock(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / 'example'
+            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            result, _ = exercise(folder / 'buck_circuit_entry.ddec', editor='redock')
+            self.assertEqual(result['cycles'], 6)
+
+    def test_editor_draft(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / 'example'
+            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            root = folder / 'buck_coupled.ddec'
+            before = root.read_bytes()
+            result, _ = exercise(root, editor='draft')
+            self.assertTrue(result['restored'])
+            self.assertEqual(before, root.read_bytes())
+
+    def test_differential_voltage_replay(self):
+        with tempfile.TemporaryDirectory() as work:
+            base = Path(work)
+            folder = base / 'example'
+            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            root = folder / 'buck_coupled.ddec'
+            exercise(root, meter=True, editor='differential')
+            measured, _ = exercise(root, meter=True, editor='differential')
+            self.assertTrue(measured['reopened'])
+            self.assertNotEqual(measured['readings'], measured['reference'])
+            run = Path(measured['outDir'])
+            plan = read(run / 'manifest.json')['worker']['voltageObservations']
+            self.assertEqual(plan, {'version': 1, 'pairs': [{'p': 'sw', 'n': 'out'}]})
+            self.assertTrue(cli('replay', run, '--out', base / 'replayed')['match'])
+
     def test_voltage_probe(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work) / 'example'
             shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
             root = folder / 'buck_coupled.ddec'
             original = read(root)
+            reference = Path(work) / 'reference'
+            cli('run', folder / 'buck_circuit_entry.ddec', '--out', reference)
             attached, _ = exercise(root, meter=True)
             saved = read(root)
             self.assertEqual({k: v for k, v in saved.items() if k != 'view'},
@@ -137,6 +176,11 @@ class WebView2G2(unittest.TestCase):
             self.assertEqual(measured['meter'], attached['meter'])
             self.assertEqual(measured['readings'], measured['reference'])
             self.assertTrue(all('V' in cell for cell in measured['readings']))
+            frames = 0
+            for before, after in zip(recorded_frames(reference), recorded_frames(Path(measured['outDir'])), strict=True):
+                self.assertEqual(before, after, f'只读探针影响了第 {frames + 1} 帧')
+                frames += 1
+            self.assertGreater(frames, 0)
 
     def test_series_rewire(self):
         with tempfile.TemporaryDirectory() as work:

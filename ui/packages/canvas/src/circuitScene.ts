@@ -7,7 +7,7 @@ import { getProjectPortSize } from './library.js';
 import { getConnectionId, resolveNodePlacement } from './model.js';
 import { isPwmTerminal } from './portRules.js';
 import { routeOrthogonalWire } from './routing.js';
-import { graphLayout, splitGraph, wireGraph, type WireGraph } from './wireSegments.js';
+import { graphLayout, splitGraph, validWireGraph, wireGraph, type WireGraph } from './wireSegments.js';
 import type { CircuitValidationResult, ConnectionDecl, ConnectionEndpoint, ElectricalNet, Point, Rect, SchematicDocument, ViewportState } from './types.js';
 
 export interface NetDrawing {
@@ -209,7 +209,9 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
   }
   let sampleTap: Point | undefined;
   // 断线期间按保留下来的图边绘制，不对断开的两侧各自重新生成母线。
-  for (const graph of doc.view?.openNets ?? []) {
+  const openNets = doc.view?.openNets;
+  for (const graph of Array.isArray(openNets) ? openNets : []) {
+    if (!validWireGraph(graph)) continue;
     const split = splitGraph(graph);
     const fallback = graph.pins.map(p => physical.get(p.key)).find(p => !!p);
     if (!fallback) continue;

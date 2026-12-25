@@ -10,6 +10,7 @@ mod references;
 mod snapshot;
 pub mod tree;
 mod validation;
+mod voltage_observations;
 
 use anyhow::Result;
 use serde::Serialize;
@@ -39,6 +40,7 @@ pub use tree::{
     prepare_tree_input, resolve_project_tree, validate_circuit_netlist, verify_tree_snapshot,
 };
 pub use validation::{validate_model, validate_project};
+pub use voltage_observations::{VoltageObservations, VoltagePair};
 
 /// Check the project root from a record before touching the filesystem.
 /// Neither replay nor offline inspection should follow UNC or device paths.

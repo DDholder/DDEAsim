@@ -87,6 +87,7 @@ struct DynamicBranch {
 pub struct BuckRun {
     timing: BuckTiming,
     plant: Transient,
+    observations: Option<ddea_project::VoltageObservations>,
     output_node: String,
     inductors: Vec<String>,
     load_steps: BTreeMap<u64, Vec<BuckLoad>>,
@@ -184,6 +185,7 @@ impl BuckRun {
         let run = Self {
             timing,
             plant,
+            observations: None,
             output_node: stage.output,
             inductors: stage.inductors,
             load_steps,
@@ -210,6 +212,28 @@ impl BuckRun {
         Ok((run, info))
     }
 
+    /// 只在首拍前安装一次观测计划，不改变已经编译的功率模型或驱动器。
+    pub fn set_voltage_observations(
+        &mut self,
+        plan: ddea_project::VoltageObservations,
+    ) -> Result<()> {
+        ensure!(
+            self.sequence == 0 && self.observations.is_none(),
+            "电压测点已经冻结。"
+        );
+        let point = self.plant.sample();
+        for pair in &plan.pairs {
+            for node in [&pair.p, &pair.n] {
+                ensure!(
+                    node == "0" || point.voltages.contains_key(node),
+                    "求解器未提供节点「{node}」的电位。"
+                );
+            }
+        }
+        self.observations = Some(plan);
+        Ok(())
+    }
+
     // PWM 指令先产生相对发射极的电压，再经阈值比较送入功率级。
     // 指令本身仍由控制器持有，即使驱动电压不足也不改写占空比或比较寄存器。
     fn vge(&self) -> Option<f64> {
@@ -224,7 +248,7 @@ impl BuckRun {
                 .is_none_or(|drive| drive.enabled(drive.high_v))
     }
 
-    fn sample(&mut self, events: &mut Vec<Value>) -> Result<Value> {
+    fn sample(&mut self, events: &mut Vec<Value>, voltage_trace: &mut Vec<Value>) -> Result<Value> {
         let tick = self.tick;
         let mut event = |source: &str, left: f64, right: f64| {
             events.push(json!({"tick": tick, "source": source, "left": left, "right": right}));
@@ -256,6 +280,22 @@ impl BuckRun {
             }
         }
         let point = self.plant.sample();
+        // 与 vout 共用同一次求解和采样侧，在包络降采样前逐点做差。
+        if let Some(plan) = &self.observations {
+            let read = |node: &str| -> Result<f64> {
+                if node == "0" {
+                    return Ok(0.);
+                }
+                point.voltages.get(node).copied().context("节点电位缺失。")
+            };
+            let mut values = Vec::with_capacity(plan.pairs.len());
+            for pair in &plan.pairs {
+                let value = read(&pair.p)? - read(&pair.n)?;
+                ensure!(value.is_finite(), "差分电压无效。");
+                values.push(Value::from(value));
+            }
+            voltage_trace.push(Value::Array(values));
+        }
         let previous = self.voltage;
         let v = *point
             .voltages
@@ -329,8 +369,9 @@ impl BuckRun {
         let mut events = Vec::new();
         let rows = self.timing.rows(self.sequence + 1);
         let mut trace = Vec::with_capacity(rows);
+        let mut voltage_trace = Vec::new();
         if self.sequence == 0 {
-            trace.push(self.sample(&mut events)?);
+            trace.push(self.sample(&mut events, &mut voltage_trace)?);
         } else {
             let high = Gates::from([("duty".into(), true)]);
             let low = Gates::from([("duty".into(), false)]);
@@ -339,7 +380,7 @@ impl BuckRun {
                 self.plant
                     .advance((self.tick + 1) as f64 * TICK_SECONDS, gates)?;
                 self.tick += 1;
-                trace.push(self.sample(&mut events)?);
+                trace.push(self.sample(&mut events, &mut voltage_trace)?);
             }
         }
         self.sequence += 1;
@@ -358,6 +399,12 @@ impl BuckRun {
         }
         frame["events"] = Value::Array(events);
         frame["trace"] = Value::Array(trace);
+        if let Some(plan) = &self.observations {
+            if self.sequence == 1 {
+                frame["voltageObservations"] = json!(plan);
+            }
+            frame["voltageTrace"] = Value::Array(voltage_trace);
+        }
         if self.tick == self.timing.end() {
             frame["onlineVoutRms"] = json!((self.square_sum / self.tick as f64).sqrt());
         }

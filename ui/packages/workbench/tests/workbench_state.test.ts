@@ -9,18 +9,21 @@ import {
   applyCanvasCommand,
   applyCBlockSpecConfirmation,
   applyDockLayoutChange,
+  applyDraftRestore,
   applyExternalDiff,
   applyJobStatus,
   applyPeerOpened,
   applyPeerUnavailable,
   applyProjectLoaded,
   applyProjectSaved,
+  applyProjectTreeValidated,
   applyTrustStatus,
   canApplyBuckTuning,
   createDemoCircuitDocument,
   createDemoControlDocument,
   createDemoWorkspace,
   navigateProject,
+  openDraftCopy,
   createInitialWorkbenchState,
   getJobRunReadiness,
   isWorkbenchDirty,
@@ -117,6 +120,72 @@ function makeLoadedCompositePayload(): ProjectLoadedPayload {
     diagnostics: [],
   };
 }
+
+describe('草稿副本与原工程隔离', () => {
+  const grant = { trustGranted: true, pinnedDigest: 'native', readOnlyReason: null };
+  function trusted() {
+    return applyTrustStatus(applyProjectLoaded(createInitialWorkbenchState(), makeLoadedCompositePayload()), grant);
+  }
+
+  it('单独打开冲突副本，返回时保持原件历史和路径，授权始终失效', () => {
+    const original = applyDockLayoutChange(trusted(), { centerTab: 'tuning' });
+    const copy = openDraftCopy(original, createDemoControlDocument());
+    expect(copy).toMatchObject({
+      projectLoaded: false, surfaceMode: 'control', sourcePath: null, job: { status: 'idle' },
+      treeSummary: null, knownDigests: {}, trust: { trustGranted: false, pinnedDigest: null },
+    });
+    expect(isWorkbenchDirty(copy)).toBe(true);
+    expect(getJobRunReadiness(copy).allowed).toBe(false);
+    expect(() => prepareJobRun(copy)).toThrow('独立草稿副本');
+    const back = copy.draftOrigin!;
+    expect(back.history).toBe(original.history);
+    expect(back.sourcePath).toBe(original.sourcePath);
+    expect(back.trust).toMatchObject({ trustGranted: false, pinnedDigest: null });
+    expect(original.trust.trustGranted).toBe(true);
+    expect(applyDraftRestore(original, original.history.present).trust.trustGranted).toBe(false);
+  });
+
+  it('原件的迟到保存、授权、树校验和作业回执不能修改副本', () => {
+    const copy = openDraftCopy(trusted(), createDemoCircuitDocument());
+    const payload = makeLoadedCompositePayload();
+    expect(applyProjectSaved(copy, {
+      sourcePath: 'D:/projects/buck/buck_coupled.ddec', digest: 'late', viewOnly: false, savedRevision: 42,
+    })).toBe(copy);
+    expect(applyTrustStatus(copy, grant)).toBe(copy);
+    expect(applyProjectTreeValidated(copy, {
+      valid: true, tree: payload.tree, probeTree: payload.probeTree, normalizedPlan: null, diagnostics: [],
+    })).toBe(copy);
+    expect(applyJobStatus(copy, {
+      runId: 'old', status: 'completed', S: 10, D: 10, timeS: 1, pausedAtCommit: null,
+      frozenRevision: 1, isComplete: true, outDir: 'old', diagnostics: [],
+    })).toBe(copy);
+    const reloaded = applyDraftRestore(copy, structuredClone(copy.history.present));
+    expect(reloaded.draftOrigin).toBe(copy.draftOrigin);
+    expect(undoWorkbench(reloaded).sourcePath).toBeNull();
+    expect(applyTrustStatus(reloaded, grant).trust.trustGranted).toBe(false);
+  });
+
+  it('原件外部变更留到返回时处理，切到另一工程不能再返回旧副本', () => {
+    const original = trusted();
+    const copy = openDraftCopy(original, createDemoControlDocument());
+    const diff = { hasChanges: true, breaking: true, affectedConnections: [], items: [] };
+    const changed = applyExternalDiff(copy, diff);
+    expect(changed.externalDiff).toBeNull();
+    expect(changed.draftOrigin?.externalDiff).toEqual(diff);
+    expect(changed.draftOrigin?.externalDiffOpen).toBe(true);
+    expect(changed.draftOrigin?.history).toBe(original.history);
+    const other = { ...makeLoadedCompositePayload(), sourcePath: 'D:/other.ddec' };
+    const failed = applyProjectLoaded(changed, { ...other, document: null });
+    expect(failed.draftOrigin).toBe(changed.draftOrigin);
+    expect(failed.sourcePath).toBeNull();
+    for (const next of [applyProjectLoaded(failed, other), navigateProject(failed, other, 'open')]) {
+      expect(next.draftOrigin).toBeUndefined();
+      expect(next.sourcePath).toBe(other.sourcePath);
+      expect(next.trust.trustGranted).toBe(false);
+      expect(isWorkbenchDirty(next)).toBe(false);
+    }
+  });
+});
 
 describe('workbenchState A3 invariants', () => {
   it('仅显示有依据的隐式 PI 端口绑定，保存与冻结不加入伪连线', () => {

@@ -1,29 +1,50 @@
-import type { ComponentDecl, ConnectionDecl, ConnectionEndpoint, SchematicDocument } from '@ddea/canvas';
+import {
+  canRejoinNodes, getComponentTypeDescriptor, isMeasurementProbeComponent,
+  type ComponentDecl, type ConnectionDecl, type ConnectionEndpoint, type SchematicDocument,
+} from '@ddea/canvas';
 import { endpointId } from './signals.js';
 
-const passive = new Set(['R', 'VariableResistor', 'L', 'C']);
-const pin = (p: ConnectionEndpoint) => p.portId === 'p' || p.portId === 'n';
+// 旧网表只用 p/n 表示功率支路。根据实际端口判断可写性，不把观察器、数值端或未知类型降格成电阻。
+const pin = (p: ConnectionEndpoint) => p.portId === 'p' || p.portId === 'n' || p.portId === 'gnd';
+function writablePin(c: ComponentDecl, p: ConnectionEndpoint): boolean {
+  const descriptor = getComponentTypeDescriptor(c.type);
+  if (!descriptor?.ports || isMeasurementProbeComponent(c)) return false;
+  const physical = (port: { portId: string; kind: string }) => port.portId === p.portId && port.kind === 'physical';
+  return (p.portId !== 'gnd' || !!descriptor.isGround) && descriptor.ports.some(physical) &&
+    (!c.ports?.length || c.ports.some(physical));
+}
+const nodeOf = (c: ComponentDecl, p: ConnectionEndpoint) => c[p.portId] ?? (p.portId === 'gnd' ? '0' : undefined);
+const linkKey = (w: ConnectionDecl) => JSON.stringify([
+  w.id, endpointId(w.from), w.from.portId, endpointId(w.to), w.to.portId,
+]);
 
 // 模型的 p/n 保存真实节点。布局仅记住用户在同一网上点了哪个端子，不能改变电气连接。
 function validLinks(doc: SchematicDocument) {
   const parts = new Map(doc.components?.map(c => [c.id, c]));
-  return (doc.view?.terminalLinks ?? []).filter(w => {
+  const ids = new Set(doc.connections?.map(c => c.id));
+  const links = doc.view?.terminalLinks;
+  if (!Array.isArray(links)) return [];
+  return links.filter(w => {
     if (!w?.id || !w.from || !w.to || !pin(w.from) || !pin(w.to)) return false;
     const a = parts.get(endpointId(w.from)), b = parts.get(endpointId(w.to));
-    return a && b && passive.has(b.type) && a[w.from.portId] && a[w.from.portId] === b[w.to.portId];
+    if (!a || !b || ids.has(w.id) || !writablePin(a, w.from) || !writablePin(b, w.to) ||
+        w.to.portId === 'gnd' || !nodeOf(a, w.from) || nodeOf(a, w.from) !== b[w.to.portId]) return false;
+    ids.add(w.id);
+    return true;
   });
 }
 
 export function projectTerminals(doc: SchematicDocument): SchematicDocument {
   if (!Array.isArray(doc.view?.terminalLinks)) return doc;
-  const links = validLinks(doc).filter(link => !doc.connections?.some(w => w.id === link.id));
+  const links = validLinks(doc);
   return links.length ? { ...doc, connections: [...(doc.connections ?? []), ...links] } : doc;
 }
 
 export function bindTerminals(raw: SchematicDocument, edited: SchematicDocument): SchematicDocument {
   if (!raw.instances?.length || !edited.view) return edited;
-  const original = new Set(raw.connections ?? []);
+  const original = new Set(raw.connections?.map(linkKey));
   const remaining = new Set(edited.connections);
+  const byKey = new Map([...remaining].map(w => [linkKey(w), w]));
   const links: ConnectionDecl[] = [];
   const parts = new Map(edited.components?.map(c => [c.id, c]));
   const aliases = { ...edited.view.splitNodes };
@@ -34,25 +55,28 @@ export function bindTerminals(raw: SchematicDocument, edited: SchematicDocument)
     parts.set(c.id, next);
   };
   for (const w of validLinks(raw)) {
-    if (remaining.delete(w)) links.push(w);
+    const kept = byKey.get(linkKey(w));
+    if (kept && remaining.delete(kept)) links.push(kept);
     else {
       const target = parts.get(endpointId(w.to));
       if (target) replace(target, w.to.portId);
     }
   }
   for (const w of remaining) {
-    if (original.has(w) || !pin(w.from) || !pin(w.to)) continue;
+    if (original.has(linkKey(w)) || !pin(w.from) || !pin(w.to)) continue;
     const a = parts.get(endpointId(w.from)), b = parts.get(endpointId(w.to));
     if (!a || !b) continue;
-    const [from, to, source, target] = a[w.from.portId] ? [w.from, w.to, a, b] : [w.to, w.from, b, a];
-    const bound = source[from.portId];
+    if (!writablePin(a, w.from) || !writablePin(b, w.to)) {
+      throw new Error(`请检查 ${a.id}.${w.from.portId} 与 ${b.id}.${w.to.portId} 的电气端口定义。`);
+    }
+    const [from, to, source, target] = nodeOf(a, w.from) ? [w.from, w.to, a, b] : [w.to, w.from, b, a];
+    const bound = nodeOf(source, from);
     let node = typeof bound === 'string' ? bound : undefined;
-    const other = target[to.portId];
+    const other = nodeOf(target, to);
     if (typeof node === 'string' && typeof other === 'string' && other) {
       // 插入的器件移除后，允许两侧重新并为原节点；不允许把仍接在两侧的元件短掉。
       const origin = aliases[node] ?? node;
-      if (node === other || origin !== (aliases[other] ?? other) || [...parts.values()].some(c =>
-          (c.p === node && c.n === other) || (c.p === other && c.n === node))) {
+      if (!canRejoinNodes(aliases, node, other, parts.values())) {
         throw new Error('两端均已有节点，请先断开新支路，不能直接短接两个已绑定的端子。');
       }
       const [keep, drop] = other === origin ? [other, node] : [node, other];
@@ -64,22 +88,21 @@ export function bindTerminals(raw: SchematicDocument, edited: SchematicDocument)
       remaining.delete(w);
       continue;
     }
-    if (!passive.has(target.type)) throw new Error('目前支持将电阻、电感、电容的新支路接到已有节点。');
     if (typeof node !== 'string' || !node) {
-      if (!passive.has(source.type)) throw new Error('请选择有效的电气端子。');
       let n = 1;
       const used = new Set([...parts.values()].flatMap(c => [c.p, c.n]));
       while (used.has(`node_${n}`)) n++;
       node = `node_${n}`;
       replace(source, from.portId, node);
     }
-    replace(target, to.portId, node);
+    replace(parts.get(target.id)!, to.portId, node);
     links.push({ ...w, from, to });
     remaining.delete(w);
   }
-  if (links.length) edited.view.terminalLinks = links;
-  else delete edited.view.terminalLinks;
-  if (Object.keys(aliases).length) edited.view.splitNodes = aliases;
-  else delete edited.view.splitNodes;
-  return { ...edited, components: edited.components?.map(c => parts.get(c.id)!), connections: [...remaining] };
+  const view = { ...edited.view };
+  if (links.length) view.terminalLinks = links;
+  else delete view.terminalLinks;
+  if (Object.keys(aliases).length) view.splitNodes = aliases;
+  else delete view.splitNodes;
+  return { ...edited, view, components: edited.components?.map(c => parts.get(c.id)!), connections: [...remaining] };
 }

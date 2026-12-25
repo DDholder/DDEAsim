@@ -5,6 +5,15 @@ import { instrumentDiagram } from './measurements.js';
 // 独立草稿只承载可编辑内容。基准摘要用于冲突检查，不表示已经取得原生信任。
 const format = 'DDEAsim.editorDraft';
 const version = 1;
+// 与桌面宿主的大小上限一致，按写入文件的 UTF-8 字节数计算。
+export const editorDraftMaxBytes = 16 * 1024 * 1024;
+
+function checkSize(text: string): string {
+  if (text.length > editorDraftMaxBytes || new TextEncoder().encode(text).length > editorDraftMaxBytes) {
+    throw new Error('草稿超过 16 MiB，无法安全读写。');
+  }
+  return text;
+}
 const forbidden = new Set(['__proto__', 'prototype', 'constructor']);
 type RecordValue = Record<string, unknown>;
 
@@ -191,12 +200,14 @@ export function serializeEditorDraft(doc: SchematicDocument, savedDigest: string
   requireShape(id(savedDigest), '基准摘要');
   checkData(doc);
   checkDocument(doc);
-  return JSON.stringify({
+  return checkSize(JSON.stringify({
     format, version, base: { projectId: doc.projectId, kind: doc.kind, digest: savedDigest }, document: doc,
-  });
+  }));
 }
 
-export function restoreEditorDraft(text: string, current: SchematicDocument, savedDigest: string): SchematicDocument {
+/** 只有格式、版本和内部身份均有效的草稿才可作为冲突副本打开。 */
+export function inspectEditorDraft(text: string, current: SchematicDocument, savedDigest: string) {
+  checkSize(text);
   let draft: unknown;
   try {
     draft = JSON.parse(text);
@@ -208,14 +219,21 @@ export function restoreEditorDraft(text: string, current: SchematicDocument, sav
     throw new Error('该文件不是支持的 DDEAsim 编辑草稿版本。');
   }
   const { base, document } = draft;
-  if (!record(base) || !id(savedDigest) || base.projectId !== current.projectId ||
-      base.kind !== current.kind || base.digest !== savedDigest) {
-    throw new Error('草稿的基准工程或已保存版本与当前工程不一致，已保留当前内容。');
-  }
+  requireShape(record(base) && id(base.projectId) && id(base.digest) &&
+    (base.kind === 'circuit' || base.kind === 'control'), '基准工程');
   checkDocument(document);
-  if (document.projectId !== current.projectId || document.kind !== current.kind ||
+  if (document.projectId !== base.projectId || document.kind !== base.kind ||
       document.schemaVersion !== current.schemaVersion || document.interfaceVersion !== current.interfaceVersion) {
-    throw new Error('草稿内的工程标识、类型或接口版本与当前工程不一致。');
+    throw new Error('草稿内的工程标识、类型或接口版本不一致。');
+  }
+  return { document, conflict: base.projectId !== current.projectId ||
+    base.kind !== current.kind || base.digest !== savedDigest };
+}
+
+export function restoreEditorDraft(text: string, current: SchematicDocument, savedDigest: string): SchematicDocument {
+  const { document, conflict } = inspectEditorDraft(text, current, savedDigest);
+  if (conflict) {
+    throw new Error('草稿的基准工程或已保存版本与当前工程不一致，已保留当前内容。');
   }
   return document;
 }

@@ -86,11 +86,13 @@ export interface ActiveJobState {
 export interface WorkbenchState {
   // 仅用于工作台导航，不写入工程，也不沿用父工程的信任状态。
   parentProject?: WorkbenchState;
+  draftOrigin?: WorkbenchState;
   surfaceMode: SurfaceMode;
   projectLoaded: boolean;
   sourcePath: string | null;
   entryProjectId: string | null;
   history: HistoryState;
+  editConflict?: boolean;
   savedRevision: number;
   savedDigest: string;
   knownDigests: Record<string, string>;
@@ -557,8 +559,11 @@ export interface RunReadiness {
   reasons: string[];
 }
 
+const draftJobReason = '独立草稿副本不能直接提交作业，请先另存正式工程并重新打开。';
+
 export function getJobRunReadiness(state: WorkbenchState): RunReadiness {
   const reasons: string[] = [];
+  if (state.draftOrigin) reasons.push(draftJobReason);
   if (isJobActive(state.job.status)) {
     const statusLabel =
       state.job.status === 'accepted'
@@ -657,6 +662,7 @@ export function applyProjectLoaded(
   return {
     ...state,
     parentProject: undefined,
+    draftOrigin: undefined,
     surfaceMode: nextMode,
     projectLoaded: true,
     sourcePath: rootPath || payload.sourcePath || null,
@@ -700,6 +706,8 @@ export function applyProjectTreeValidated(
   state: WorkbenchState,
   payload: ProjectTreeValidatedPayload,
 ): WorkbenchState {
+  // 副本没有宿主工程。原件发出的校验不能把旧路径、探针或运行计划带入副本。
+  if (state.draftOrigin) return state;
   return {
     ...state,
     treeSummary: payload.tree ?? state.treeSummary,
@@ -744,11 +752,22 @@ export function applyDraftRestore(state: WorkbenchState, document: SchematicDocu
   });
   const clean = createInitialWorkbenchState(state.surfaceMode, document);
   return {
-    ...clean, history: edited.history, trust: edited.trust,
-    parentProject: state.parentProject, projectLoaded: state.projectLoaded, sourcePath: state.sourcePath,
+    ...clean, history: edited.history,
+    trust: { ...clean.trust, readOnlyReason: '恢复草稿后需重新校验工程并授予原生信任。' },
+    parentProject: state.parentProject, draftOrigin: state.draftOrigin, projectLoaded: state.projectLoaded, sourcePath: state.sourcePath,
     entryProjectId: state.entryProjectId, savedRevision: state.savedRevision, savedDigest: state.savedDigest,
     knownDigests: state.knownDigests, treeSummary: state.treeSummary,
     projectDiagnostics: state.projectDiagnostics, externalDiff: state.externalDiff, externalDiffOpen: state.externalDiffOpen,
+  };
+}
+
+/** 冲突副本不能继承原件的保存目标、运行记录或授权。返回原件也不恢复旧授权。 */
+export function openDraftCopy(original: WorkbenchState, candidate: SchematicDocument): WorkbenchState {
+  const copy = createInitialWorkbenchState(candidate.kind, candidate);
+  return {
+    ...copy, projectLoaded: false, savedRevision: -1,
+    trust: { ...copy.trust, readOnlyReason: '独立草稿副本不继承原生信任。' },
+    draftOrigin: { ...original, trust: { ...copy.trust, readOnlyReason: '打开草稿后需重新授予原生信任。' } },
   };
 }
 
@@ -898,6 +917,8 @@ export function applyProjectSaved(
   state: WorkbenchState,
   payload: ProjectSavedPayload,
 ): WorkbenchState {
+  // 迟到的原件回执和浏览器下载文件名都不能成为副本的原生保存路径。
+  if (state.draftOrigin) return state;
   const nextKnown = { ...state.knownDigests };
   if (payload.sourcePath) {
     nextKnown[payload.sourcePath] = payload.digest;
@@ -918,6 +939,7 @@ export function prepareJobRun(state: WorkbenchState): {
   frozenDocument: SchematicDocument;
   frozenRevision: number;
 } {
+  if (state.draftOrigin) throw new Error(draftJobReason);
   const frozenDocument = structuredClone(state.history.present);
   const frozenRevision = state.history.modelRevision;
   const nextState: WorkbenchState = {
@@ -943,6 +965,7 @@ export function applyJobStatus(
   state: WorkbenchState,
   payload: JobStatusPayload,
 ): WorkbenchState {
+  if (state.draftOrigin) return state;
   const diags = payload.diagnostics ?? [];
   const trustDenied = diags.some((d) => d.code === 'trust.denied');
   return {
@@ -978,11 +1001,12 @@ export function applyTrustStatus(
   state: WorkbenchState,
   payload: TrustStatusPayload,
 ): WorkbenchState {
+  if (state.draftOrigin) return state;
   return {
     ...state,
     trust: {
       trustGranted: Boolean(payload.trustGranted),
-      pinnedDigest: payload.pinnedDigest ?? null,
+      pinnedDigest: payload.trustGranted ? payload.pinnedDigest ?? null : null,
       readOnlyReason: payload.readOnlyReason ?? null,
     },
   };
@@ -992,6 +1016,8 @@ export function applyExternalDiff(
   state: WorkbenchState,
   payload: ExternalDiffPayload,
 ): WorkbenchState {
+  // 宿主监视的仍是原工程。返回时展示它的外部变化，避免副本拿原工程路径发起迁移。
+  if (state.draftOrigin) return { ...state, draftOrigin: applyExternalDiff(state.draftOrigin, payload) };
   // Never discard or overwrite state.history (unsaved parent edits & pathOverrides remain in memory).
   return {
     ...state,

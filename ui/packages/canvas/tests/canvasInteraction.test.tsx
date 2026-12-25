@@ -5,7 +5,7 @@ import { SchematicCanvas, type SchematicCanvasProps } from '../src/SchematicCanv
 import { createEmptyDocument, DEFAULT_VIEWPORT, ensureDocumentView } from '../src/model.js';
 import { resolveAllWorldPorts, screenToWorld, worldToScreen } from '../src/geometry.js';
 import { validateCircuitDomain } from '../src/circuitValidation.js';
-import type { CanvasCommand } from '../src/history.js';
+import { CommandHistory, type CanvasCommand } from '../src/history.js';
 import { COMPONENT_DRAG_TYPE } from '../src/library.js';
 
 // 画布包仅依赖 React，无浏览器环境。单次渲染后绑定真实 JSX 事件，用记录器代替像素缓冲区。
@@ -90,6 +90,95 @@ function setup(options: Partial<SchematicCanvasProps> = {}) {
 }
 
 describe('原理图画布交互', () => {
+  it('缩放和平移后从空白处反向框选，整组旋转或删除各只需撤销一次', () => {
+    const doc = setup().doc;
+    doc.view!.instances['子系统'] = { x: 480, y: 120 };
+    doc.view!.components['代码'].rotation = 90;
+    doc.connections = [{ id: '内部线', from: { instanceId: '源', portId: 'out' }, to: { instanceId: '代码', portId: 'in' } }];
+    const onSelectionChange = vi.fn();
+    const view = setup({ document: doc, selectedIds: [], onSelectionChange });
+    expect(view.handlers.title).toContain('Ctrl + Shift');
+    view.handlers.onPointerDown!(view.pointer(396, 210, { button: 0, shiftKey: true }));
+    view.handlers.onPointerMove!(view.pointer(48, 35));
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    view.handlers.onPointerUp!(view.pointer(48, 35));
+    expect(onSelectionChange).toHaveBeenCalledExactlyOnceWith(['源', '代码']);
+    expect(view.onExecuteCommand).not.toHaveBeenCalled();
+    const selectedIds = onSelectionChange.mock.calls[0][0];
+    for (const action of ['r', 'Delete']) {
+      const history = new CommandHistory(doc);
+      const before = history.getDocument();
+      const group = setup({ document: before, selectedIds });
+      group.key(action);
+      expect(group.onExecuteCommand).toHaveBeenCalledOnce();
+      history.pushCommand(group.onExecuteCommand.mock.calls[0][0]);
+      const after = history.getDocument();
+      expect(history.getState().undoStack).toHaveLength(1);
+      expect(after.instances).toEqual(doc.instances);
+      if (action === 'r') {
+        expect(after.view!.components).toMatchObject({
+          源: { x: 120, y: 120, rotation: 90 }, 代码: { x: 320, y: 120, rotation: 180 },
+        });
+        expect(after.connections).toEqual(doc.connections);
+        expect(history.getState().modelRevision).toBe(0);
+      } else {
+        expect(after.components).toEqual([]);
+        expect(after.connections).toEqual([]);
+      }
+      history.undo();
+      expect(history.getDocument()).toEqual(before);
+      history.redo();
+      expect(history.getDocument()).toEqual(after);
+    }
+  });
+
+  it('Ctrl + Shift 追加框选且去重，Shift 点选依然切换，取消与失焦不替换选区', () => {
+    const select = vi.fn();
+    const view = setup({ selectedIds: ['子系统', '源'], onSelectionChange: select });
+    const begin = () => view.handlers.onPointerDown!(view.pointer(48, 35, { button: 0, ctrlKey: true, shiftKey: true }));
+    const end = view.pointer(396, 210);
+    begin();
+    view.handlers.onPointerMove!(end);
+    view.key('Escape');
+    view.handlers.onPointerUp!(end);
+    begin();
+    view.handlers.onPointerCancel!(view.pointer(396, 210, { type: 'pointercancel' }));
+    begin();
+    view.handlers.onLostPointerCapture!(end);
+    view.handlers.onPointerUp!(end);
+    begin();
+    view.handlers.onPointerUp!(view.pointer(49, 36));
+    expect(select).not.toHaveBeenCalled();
+    begin();
+    view.handlers.onPointerUp!(end);
+    expect(select).toHaveBeenLastCalledWith(['子系统', '源', '代码']);
+    view.handlers.onPointerDown!(view.pointer(120, 120, { shiftKey: true, button: 0 }));
+    expect(select).toHaveBeenLastCalledWith(['子系统']);
+    expect(view.onExecuteCommand).not.toHaveBeenCalled();
+  });
+
+  it('只读允许框选检查，阻止旋转及删除。普通左键、中键和 Alt 拖动仍然平移', () => {
+    const select = vi.fn();
+    const view = setup({ readOnly: true, selectedIds: ['源', '代码'], onSelectionChange: select });
+    view.handlers.onPointerDown!(view.pointer(48, 35, { button: 0, shiftKey: true }));
+    view.handlers.onPointerMove!(view.pointer(210, 210));
+    view.handlers.onPointerUp!(view.pointer(210, 210));
+    expect(select).toHaveBeenCalledExactlyOnceWith(['源']);
+    view.key('r');
+    view.key('Delete');
+    expect(view.onExecuteCommand).not.toHaveBeenCalled();
+    for (const options of [{ button: 0 }, { button: 1, shiftKey: true }, { button: 0, altKey: true }]) {
+      const pan = setup();
+      pan.handlers.onPointerDown!(pan.pointer(48, 35, options));
+      pan.handlers.onPointerMove!(pan.pointer(68, 65));
+      pan.handlers.onPointerUp!(pan.pointer(68, 65));
+      expect(pan.onExecuteCommand).toHaveBeenCalledOnce();
+      const command = pan.onExecuteCommand.mock.calls[0][0];
+      expect(command.category).toBe('view');
+      expect(command.apply(pan.doc).view!.viewport).toMatchObject({ panX: 0, panY: 60, zoom: 1.5 });
+    }
+  });
+
   it('画布按编辑图拒绝直接短接两个命名网，重复反向接线不写历史', () => {
     const doc = ensureDocumentView({
       ...createEmptyDocument('circuit'),

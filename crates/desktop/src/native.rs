@@ -231,6 +231,12 @@ pub fn run(config: &Launch, report: &mut Report) -> Result<()> {
     result
 }
 
+enum FileAction {
+    Open,
+    Save,
+    CreateNew,
+}
+
 pub struct Host {
     hwnd: HWND,
     env: Option<ICoreWebView2Environment>,
@@ -503,9 +509,33 @@ impl Host {
             w!("DDEAsim 工程\0*.ddec;*.ddea\0电路工程\0*.ddec\0控制算法工程\0*.ddea\0所有文件\0*.*\0"),
             PCWSTR::null(),
             "",
-            false,
+            FileAction::Open,
         )
     }
+    pub fn pick_editor_draft(&self, save: bool) -> Result<Option<PathBuf>> {
+        let title = if save {
+            w!("另存独立草稿（请选择新文件）")
+        } else {
+            w!("恢复独立草稿")
+        };
+        let path = self.run_file_dialog(
+            title,
+            w!("DDEAsim 独立草稿\0*.ddraft\0"),
+            w!("ddraft"),
+            if save { "草稿.ddraft" } else { "" },
+            if save {
+                FileAction::CreateNew
+            } else {
+                FileAction::Open
+            },
+        );
+        if path.is_none() {
+            let code = unsafe { CommDlgExtendedError() }.0;
+            ensure!(code == 0, "无法打开草稿文件对话框（错误码 {code}）。");
+        }
+        Ok(path)
+    }
+
     pub fn pick_file(&self, save_format: Option<&str>) -> Option<PathBuf> {
         let (filter, ext, name) = match save_format {
             Some("csv") => (
@@ -544,7 +574,17 @@ impl Host {
             Some(_) => w!("导出 DDEAsim 原始波形"),
             None => w!("打开 DDEAsim 文件"),
         };
-        self.run_file_dialog(title, filter, ext, name, save_format.is_some())
+        self.run_file_dialog(
+            title,
+            filter,
+            ext,
+            name,
+            if save_format.is_some() {
+                FileAction::Save
+            } else {
+                FileAction::Open
+            },
+        )
     }
     pub fn pick_header_file(&self) -> Option<PathBuf> {
         self.run_file_dialog(
@@ -552,7 +592,7 @@ impl Host {
             w!("C 头文件\0*.h\0所有文件\0*.*\0"),
             PCWSTR::null(),
             "",
-            false,
+            FileAction::Open,
         )
     }
     pub fn pick_sweep_file(&self) -> Option<PathBuf> {
@@ -561,7 +601,7 @@ impl Host {
             w!("扫频数据文件\0*.json;*.csv\0所有文件\0*.*\0"),
             PCWSTR::null(),
             "",
-            false,
+            FileAction::Open,
         )
     }
     pub fn pick_batch_file(&self) -> Option<PathBuf> {
@@ -570,7 +610,7 @@ impl Host {
             w!("批量清单文件\0*.json\0所有文件\0*.*\0"),
             PCWSTR::null(),
             "",
-            false,
+            FileAction::Open,
         )
     }
     fn run_file_dialog(
@@ -579,7 +619,7 @@ impl Host {
         filter: PCWSTR,
         ext: PCWSTR,
         name: &str,
-        save: bool,
+        action: FileAction,
     ) -> Option<PathBuf> {
         let mut path = vec![0u16; 32768];
         for (unit, c) in path.iter_mut().zip(name.encode_utf16()) {
@@ -595,18 +635,19 @@ impl Host {
             nMaxFile: path.len() as u32,
             Flags: OFN_PATHMUSTEXIST
                 | OFN_NOCHANGEDIR
-                | if save {
-                    OFN_OVERWRITEPROMPT
-                } else {
-                    OFN_FILEMUSTEXIST
+                | match action {
+                    FileAction::Open => OFN_FILEMUSTEXIST,
+                    FileAction::Save => OFN_OVERWRITEPROMPT,
+                    // 草稿只写新文件，不能向用户错误承诺可覆盖。
+                    FileAction::CreateNew => OFN_NOTESTFILECREATE,
                 },
             ..Default::default()
         };
         let ok = unsafe {
-            if save {
-                GetSaveFileNameW(&mut dialog)
-            } else {
+            if matches!(action, FileAction::Open) {
                 GetOpenFileNameW(&mut dialog)
+            } else {
+                GetSaveFileNameW(&mut dialog)
             }
         };
         if !ok.as_bool() {

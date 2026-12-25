@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { scheduleScopeFrame } from './scopeFrame.js';
 import { eventRuler, scopeLayout, RULER as TOP_RULER_PX } from './scopeLayout.js';
 import {
   DDEAENV1_BUCKET_FLOATS,
@@ -280,7 +281,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const rafIdRef = useRef<number | null>(null);
+  const cancelDrawRef = useRef<(() => void) | null>(null);
   const lastReportedRenderKeyRef = useRef<string>('');
   const [size, setSize] = useState({ width: 800, height: 480 });
   const signalMetaById = new Map(signals.map(s => [s.descriptor.id, s]));
@@ -353,7 +354,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   >({ mode: 'none' });
 
   const drawFrame = (): void => {
-    rafIdRef.current = null;
+    cancelDrawRef.current = null;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -361,6 +362,13 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
 
     const props = latestPropsRef.current;
     const { width, height } = props.size;
+    // 初次挂载时子窗口可能尚无最终尺寸，隐藏状态下也可能没有 ResizeObserver 通知。
+    const container = containerRef.current;
+    if (container && container.clientWidth && container.clientHeight &&
+        (container.clientWidth !== width || container.clientHeight !== height)) {
+      setSize({ width: container.clientWidth, height: container.clientHeight });
+      return;
+    }
     const { usingEnvelope, tracks, visibleSignals, visibleEnvSignals, signalMetaById } = props;
     if (width <= 0 || height <= 0) return;
 
@@ -853,6 +861,8 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     drawCursor(props.cursor2, 'C2', '#fb923c');
 
     ctx.restore();
+    canvas.dataset.drawnTracks = String(tracks.length);
+    canvas.dataset.drawnWindow = JSON.stringify([props.viewStart, props.viewEnd]);
 
     if (props.onRendered) {
       const renderKey = `${props.fixtureId}|${visibleSignalCount}|${totalRenderedVertices}|${totalRawSamples}|${usingEnvelope ? 1 : 0}|${totalEnvelopeBuckets}`;
@@ -872,9 +882,9 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   };
 
   const scheduleDraw = (): void => {
-    if (rafIdRef.current !== null) return;
+    if (cancelDrawRef.current) return;
     const host = containerRef.current?.ownerDocument.defaultView;
-    if (host) rafIdRef.current = host.requestAnimationFrame(drawFrame);
+    if (host) cancelDrawRef.current = scheduleScopeFrame(host, drawFrame);
   };
 
   useEffect(() => {
@@ -887,24 +897,28 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     updateSize();
     // 独立示波器由另一个窗口布局。等该窗口下一帧再更新画布，避免预览增减通道时反复触发布局。
     const host = el.ownerDocument.defaultView ?? window;
-    let resizeFrame: number | undefined;
-    const ro = new host.ResizeObserver(() => {
-      if (resizeFrame !== undefined) return;
-      resizeFrame = host.requestAnimationFrame(() => {
-        resizeFrame = undefined;
+    let cancelResize: (() => void) | undefined;
+    const resize = () => {
+      if (cancelResize) return;
+      cancelResize = scheduleScopeFrame(host, () => {
+        cancelResize = undefined;
         updateSize();
+        scheduleDraw();
       });
-    });
+    };
+    const ro = new host.ResizeObserver(resize);
     ro.observe(el);
+    host.addEventListener('resize', resize);
+    el.ownerDocument.addEventListener('visibilitychange', resize);
     el.addEventListener('wheel', handleWheel, { passive: false });
     return () => {
       el.removeEventListener('wheel', handleWheel);
       ro.disconnect();
-      if (resizeFrame !== undefined) host.cancelAnimationFrame(resizeFrame);
-      if (rafIdRef.current !== null) {
-        el.ownerDocument.defaultView?.cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
+      host.removeEventListener('resize', resize);
+      el.ownerDocument.removeEventListener('visibilitychange', resize);
+      cancelResize?.();
+      cancelDrawRef.current?.();
+      cancelDrawRef.current = null;
     };
   }, []);
 

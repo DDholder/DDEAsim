@@ -392,8 +392,13 @@ pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
             let buck = workload_kind == "buck-g1";
             if buck {
                 // 与命令行及求解器共享端子校验，不能再按元件标识或固定数量筛选。
-                ddea_project::BuckPlant::from_model(root_doc)
-                    .map_err(|e| unsupported_topology(e.to_string()))?;
+                ddea_project::BuckPlant::from_model(root_doc).map_err(|e| {
+                    let mut diagnostic = project_error(e);
+                    if diagnostic.pointer != "/resources" {
+                        diagnostic.code = "execution.unsupported_topology".into();
+                    }
+                    diagnostic
+                })?;
             }
             let (base, snapshot, expected_base) = if !any_l2 {
                 let (base, snapshot) = prepare_input(project).map_err(project_error)?;
@@ -743,6 +748,26 @@ mod tests {
         );
         assert_ne!(edited.snapshot["digest"], cli.1["digest"]);
         assert_eq!(ddea_project::prepare_entry(&root.source).unwrap(), cli);
+
+        let mut untrusted = root.clone();
+        untrusted.document["components"][1]["model"] = json!("undeclared.json");
+        let err = lower_composite_run(&untrusted).unwrap_err();
+        assert_eq!(err.code, "component.resource");
+        assert_eq!(err.pointer, "/components/1/model");
+
+        untrusted.document["components"][1]
+            .as_object_mut()
+            .unwrap()
+            .remove("model");
+        let err = lower_composite_run(&untrusted).unwrap_err();
+        assert_eq!(err.code, "trust.denied");
+        assert_eq!(err.pointer, "/resources");
+
+        let mut miswired = root.clone();
+        miswired.document["components"][1]["n"] = json!("0");
+        let err = lower_composite_run(&miswired).unwrap_err();
+        assert_eq!(err.code, "execution.unsupported_topology");
+        assert_eq!(err.pointer, "/components");
 
         let mut cblock_ctrl = read_json(dir.join("buck_pi.ddea")).unwrap();
         cblock_ctrl["components"] = json!([{"id": "CB1", "type": "CBlock"}]);

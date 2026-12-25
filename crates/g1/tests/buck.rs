@@ -22,6 +22,50 @@ fn freeze(root: &Path, model: &Value) -> Result<Value> {
 }
 
 #[test]
+fn differential_observations_use_solver_samples_and_preserve_power_trace() -> Result<()> {
+    let (dir, model) = fixture("open")?;
+    let root = dir.path();
+    let snapshot = freeze(root, &model)?;
+    let request = json!({"version":1,"pairs":[{"p":"sw","n":"out"},{"p":"sw","n":"0"},
+        {"p":"out","n":"sw"},{"p":"in","n":"out"}]});
+    let plan = ddea_project::VoltageObservations::parse(&request, &model)?;
+    let (mut run, _) = BuckRun::start(&snapshot, root)?;
+    let (mut reference, _) = BuckRun::start(&snapshot, root)?;
+    run.set_voltage_observations(plan.clone())?;
+    let mut range = (f64::INFINITY, f64::NEG_INFINITY);
+    for sequence in 1..=3 {
+        let mut frame = run.step()?;
+        let base = reference.step()?;
+        let row = frame.as_object_mut().unwrap();
+        assert_eq!(
+            row.remove("voltageObservations"),
+            (sequence == 1).then(|| request.clone())
+        );
+        let readings = row.remove("voltageTrace").unwrap();
+        assert_eq!(frame, base);
+        for (idx, v) in readings.as_array().unwrap().iter().enumerate() {
+            let out = base["trace"][idx][1].as_f64().unwrap();
+            let sw = v[1].as_f64().unwrap();
+            assert_eq!(v[0], sw - out);
+            assert_eq!(v[2], out - sw);
+            assert!((v[3].as_f64().unwrap() - (24. - out)).abs() < 1e-8);
+            range = (range.0.min(sw), range.1.max(sw));
+        }
+    }
+    assert!(range.1 - range.0 > 20.);
+    assert!(run.set_voltage_observations(plan).is_err());
+    for invalid in [
+        json!({"version":2,"pairs":[{"p":"sw","n":"out"}]}),
+        json!({"version":1,"pairs":[{"p":"unknown","n":"out"}]}),
+        json!({"version":1,"pairs":[{"p":"sw","n":"out","drive":"duty"}]}),
+        json!({"version":1,"pairs":[{"p":"sw","n":"out"},{"p":"sw","n":"out"}]}),
+    ] {
+        assert!(ddea_project::VoltageObservations::parse(&invalid, &model).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn worker_rechecks_snapshot_resources_authorization_and_wiring() -> Result<()> {
     let (dir, model) = fixture("pi")?;
     let root = dir.path();

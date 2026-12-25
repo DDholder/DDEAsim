@@ -86,15 +86,19 @@ struct Summary {
     timing: Option<BuckTiming>,
     gate_drive: Option<BuckGateDrive>,
     valid_trace: bool,
+    observations: Option<ddea_project::VoltageObservations>,
 }
 
 impl Summary {
-    fn new(snapshot: &Value) -> Self {
+    fn new(snapshot: &Value, worker: &Value) -> Self {
         let timing = if is_buck(snapshot) {
             BuckTiming::from_model(&snapshot["model"]).ok()
         } else {
             None
         };
+        let request = worker.get("voltageObservations");
+        let observations = request
+            .and_then(|r| ddea_project::VoltageObservations::parse(r, &snapshot["model"]).ok());
         Self {
             count: 0,
             events: 0,
@@ -103,7 +107,8 @@ impl Summary {
             timing,
             gate_drive: timing
                 .and_then(|_| BuckPlant::from_model(&snapshot["model"]).ok()?.gate_drive),
-            valid_trace: true,
+            valid_trace: request.is_none() || observations.is_some(),
+            observations,
         }
     }
 
@@ -136,6 +141,16 @@ impl Summary {
         self.events += frame["events"].as_array().unwrap().len();
         self.last_time = frame["time"].clone();
         if let Some(timing) = self.timing {
+            let expected_plan = self
+                .observations
+                .as_ref()
+                .filter(|_| self.count == 1)
+                .map(|p| json!(p));
+            self.valid_trace &= frame.get("voltageObservations") == expected_plan.as_ref()
+                && match &self.observations {
+                    Some(plan) => plan.valid_rows(frame, timing.rows(self.count)),
+                    None => frame.get("voltageTrace").is_none(),
+                };
             let expected = timing.tick(self.count) as f64 * BuckTiming::TICK_SECONDS;
             self.valid_trace &= frame["trace"]
                 .as_array()
@@ -178,7 +193,7 @@ pub fn publish_record(
     started: &Value,
     transitions: &[String],
 ) -> Result<Value> {
-    let mut summary = Summary::new(snapshot);
+    let mut summary = Summary::new(snapshot, started);
     for frame in Recorder::verified_frames(dir) {
         summary.observe(&frame);
     }
@@ -258,7 +273,7 @@ pub fn verify_record_with<T>(
             Diagnostics::one("record.invalid", "", "Expected a complete P2 worker record").into(),
         );
     }
-    let mut summary = Summary::new(snapshot);
+    let mut summary = Summary::new(snapshot, &manifest["worker"]);
     let decoded = {
         let mut frames = Recorder::verified_frames(dir).inspect(|frame| summary.observe(frame));
         let decoded = decode(&mut frames);

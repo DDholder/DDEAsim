@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { computeModelDigest, decodeEditorGraph, ensureDocumentView, type SchematicDocument } from '@ddea/canvas';
 import circuit from '../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec?raw';
 import control from '../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_pi.ddea?raw';
-import { serializeEditorDraft, restoreEditorDraft } from '../src/editorDraft.js';
+import { editorDraftMaxBytes, inspectEditorDraft, serializeEditorDraft, restoreEditorDraft } from '../src/editorDraft.js';
+import { WorkbenchBridge } from '../src/bridge.js';
 import { createDemoCircuitDocument, createDemoControlDocument } from '../src/workbenchState.js';
 import { driveError } from '../src/buckDrive.js';
 
@@ -30,6 +31,21 @@ describe('独立工程草稿', () => {
   const base: SchematicDocument = JSON.parse(circuit);
   const digest = computeModelDigest(base);
   const text = () => serializeEditorDraft(brokenCircuit(), digest);
+
+  it('合法冲突草稿只返回独立副本，伪造标识、非法基准与超限内容仍被拒绝', () => {
+    expect(inspectEditorDraft(text(), base, digest).conflict).toBe(false);
+    const copy = inspectEditorDraft(text(), base, 'changed');
+    expect(copy.conflict).toBe(true);
+    expect(copy.document.view?.openNets?.[0].removed).toEqual(['g1']);
+    expect(copy.document).not.toBe(base);
+    expect(inspectEditorDraft(text(), { ...base, projectId: 'other' }, digest).conflict).toBe(true);
+    const invalid = JSON.parse(text());
+    invalid.base.projectId = 'forged';
+    expect(() => inspectEditorDraft(JSON.stringify(invalid), base, 'changed')).toThrow('工程标识');
+    invalid.base.digest = '';
+    expect(() => inspectEditorDraft(JSON.stringify(invalid), base, 'changed')).toThrow('基准工程');
+    expect(() => inspectEditorDraft('电'.repeat(Math.ceil(editorDraftMaxBytes / 3)), base, digest)).toThrow('16 MiB');
+  });
 
   it.each([base, JSON.parse(control), createDemoCircuitDocument(), createDemoControlDocument()])(
     '旧项目与内置样例 $projectId 可无损恢复', doc => {
@@ -97,5 +113,66 @@ describe('独立工程草稿', () => {
       expect(() => restoreEditorDraft(JSON.stringify(draft), base, digest)).toThrow('草稿');
     }
     expect(base).toStrictEqual(JSON.parse(circuit));
+  });
+});
+
+describe('桌面草稿 IPC', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  function setup() {
+    const postMessage = vi.fn();
+    vi.stubGlobal('window', { chrome: { webview: { postMessage } } });
+    const bridge = new WorkbenchBridge({
+      onFixtureLoaded: vi.fn(), onFixtureError: vi.fn(), onExportCompleted: vi.fn(), onExportError: vi.fn(),
+    });
+    const reply = (payload: object) => bridge.dispatchIncoming({
+      protocolVersion: '1.0', type: 'editorDraft.result.v1',
+      payload: { requestId: postMessage.mock.calls.at(-1)![0].payload.requestId, ...payload },
+    });
+    return { bridge, postMessage, reply };
+  }
+
+  it('宿主决定路径，按请求标识关联回执，忽略过期消息', async () => {
+    const { bridge, postMessage, reply } = setup();
+    const saved = bridge.saveEditorDraft('data');
+    const save = postMessage.mock.calls[0][0];
+    expect(save.type).toBe('editorDraft.save.v1');
+    expect(save.payload).toEqual({ requestId: expect.any(String), text: 'data' });
+    await expect(bridge.openEditorDraft()).rejects.toThrow('当前的草稿操作');
+    reply({ path: 'first.ddraft' });
+    await expect(saved).resolves.toBe('first.ddraft');
+    const pending = bridge.openEditorDraft();
+    const open = postMessage.mock.calls[1][0];
+    expect(open.type).toBe('editorDraft.open.v1');
+    expect(open.payload).toEqual({ requestId: expect.any(String) });
+    reply({ requestId: save.payload.requestId, error: '过期消息' });
+    const result = { path: 'second.ddraft', conflict: true, text: 'data' };
+    reply(result);
+    await expect(pending).resolves.toEqual(result);
+  });
+
+  it('取消、失败和断开连接均释放待处理请求，缺少冲突标记不执行恢复', async () => {
+    const { bridge, reply } = setup();
+    const cancelled = bridge.openEditorDraft();
+    reply({ cancelled: true });
+    await expect(cancelled).resolves.toBeUndefined();
+    const failed = bridge.saveEditorDraft('data');
+    reply({ error: '同名草稿已存在' });
+    await expect(failed).rejects.toThrow('同名草稿');
+    const invalid = bridge.openEditorDraft();
+    reply({ path: 'first.ddraft', text: 'data' });
+    await expect(invalid).rejects.toThrow('不完整');
+    const disconnected = bridge.openEditorDraft();
+    bridge.disconnect();
+    await expect(disconnected).rejects.toThrow('连接已断开');
+  });
+
+  it('作业请求仅在显式选择时附带版本化电压测点', () => {
+    const { bridge, postMessage } = setup();
+    const job = { frozenDocument: createDemoCircuitDocument(), frozenRevision: 1 };
+    bridge.runJob(job);
+    expect(postMessage.mock.calls[0][0].payload).toEqual(job);
+    const voltageObservations = { version: 1 as const, pairs: [{ p: 'sw', n: '0' }] };
+    bridge.runJob({ ...job, voltageObservations });
+    expect(postMessage.mock.calls[1][0].payload).toEqual({ ...job, voltageObservations });
   });
 });

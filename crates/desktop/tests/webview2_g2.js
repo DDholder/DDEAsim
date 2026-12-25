@@ -5,6 +5,7 @@
   const loadTest = document.currentScript.dataset.load === '1';
   const branchTest = document.currentScript.dataset.branch === '1';
   const meterTest = document.currentScript.dataset.meter === '1';
+  const editorTest = document.currentScript.dataset.editor;
   const series = document.currentScript.dataset.series;
   const pwmStep = document.currentScript.dataset.pwmStep;
   const igbtVoltage = Number(document.currentScript.dataset.igbtVoltage);
@@ -13,7 +14,9 @@
   const replies = [];
   let rendered;
   let failure;
+  let draftOutput;
   webview.postMessage = message => {
+    if (editorTest === 'draft' && message.type === 'editorDraft.save.v1') draftOutput = message.payload.text;
     if (message.type === 'a3.rendered') rendered = message;
     else if (message.type !== 'scope.rendered') post(message);
   };
@@ -71,13 +74,23 @@
   async function checkScope() {
     const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     async function capture(name, count) {
+      // 切换停靠状态时旧画布可能还在 DOM 中。等目标窗口完成布局和绘制再取引用。
+      let viewport;
       const canvas = await until(() => {
-        const c = test('scope-waveform');
-        return c?.dataset.envelope === 'true' && Number(c.dataset.trackCount) === count &&
-          Number(c.dataset.eventCount) === 12001 && c;
-      }, name);
-      await until(() => Math.abs(canvas.width / devicePixelRatio - canvas.clientWidth) <= 1 &&
-        Math.abs(canvas.height / devicePixelRatio - canvas.clientHeight) <= 1, '画布适应视口');
+        const host = name === 'scope-drawer' ? window : popup;
+        if (!host || host.closed) return;
+        const c = host.document.querySelector('[data-testid="scope-waveform"]');
+        viewport = c && [c.width, c.height, c.clientWidth, c.clientHeight, host.devicePixelRatio,
+          c.parentElement.clientWidth, c.parentElement.clientHeight, c.dataset.trackCount,
+          c.dataset.eventCount, c.dataset.envelope, host.document.visibilityState];
+        if (!c?.isConnected || !c.clientWidth || !c.clientHeight) return;
+        return c.dataset.envelope === 'true' && Number(c.dataset.trackCount) === count &&
+          Number(c.dataset.drawnTracks) === count && Number(c.dataset.eventCount) === 12001 &&
+          Math.abs(c.width / host.devicePixelRatio - c.clientWidth) <= 1 &&
+          Math.abs(c.height / host.devicePixelRatio - c.clientHeight) <= 1 && c;
+      }, name + ' 画布适应视口').catch(error => {
+        throw Error(`示波器视口状态 ${JSON.stringify(viewport)}，${error.message}`);
+      });
       await frame();
       const { width, height } = canvas.getBoundingClientRect();
       const info = { ...canvas.dataset, width, height, channels: [...canvas.ownerDocument.querySelectorAll('[data-testid="scope-solo"]')].map(b => b.dataset.signalId) };
@@ -93,12 +106,22 @@
         }
       }
       info.yellowRatio = yellow / ((canvas.width - start) * (canvas.height - 58 * dpr));
-      if (info.yellowRatio > 0.08) throw Error('事件标记覆盖了波形');
+      if (info.yellowRatio > 0.08) throw Error(`事件标记覆盖了波形：${name}，${JSON.stringify(info)}`);
       await send('/diagram', { name, info, png: canvas.toDataURL('image/png').split(',')[1] });
       return canvas;
     }
     await until(() => test('scope-window'), '默认新窗口');
     if (document.querySelector('[data-testid="scope-waveform"]') || !test('schematic-canvas')) throw Error('波形遮盖主画布');
+    if (editorTest === 'redock') {
+      for (let i = 0; i < 6; i++) {
+        await click('scope-dock');
+        await capture('scope-drawer', 10);
+        await click('scope-expand');
+        await capture('scope', 10);
+      }
+      popup.close();
+      return send('/result', { cycles: 6 });
+    }
     await click('scope-dock');
     await until(() => document.querySelector('[data-testid="scope-waveform"]'), '手动停靠');
     await capture('scope-drawer', 10);
@@ -109,12 +132,14 @@
     await frame();
     if (!drawer.scrollTop) throw Error('无法滚动到末轨');
     await click('scope-expand');
-    await until(() => test('scope-details'), '独立示波器');
+    await until(() => popup && !popup.closed && popup.document.querySelector('[data-testid="scope-details"]'), '独立示波器');
     const chart = await capture('scope', 10);
     const box = chart.getBoundingClientRect();
     for (let i = 0; i < 5; i++) {
+      const previous = chart.dataset.drawnWindow;
       chart.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true,
         deltaY: -100, clientX: box.left + Number(chart.dataset.plotLeft) + (box.width - Number(chart.dataset.plotLeft) - 16) / 6 }));
+      await until(() => chart.dataset.drawnWindow !== previous, '完成示波器缩放重绘');
       await frame();
     }
     await capture('scope-zoom', 10);
@@ -357,6 +382,56 @@
     return send('/result', { id, outDir: result.outDir });
   }
 
+  async function testEditorDraft() {
+    const { canvas, frame, press, point, pin } = await driveCanvas();
+    const key = async (key, ctrlKey = false) => {
+      canvas.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key, ctrlKey }));
+      await frame();
+    };
+    // 在真实窗口中复制负载，副本不能偷偷接到原网络。
+    const a = pin('load','p'), b = pin('load','n');
+    await press({ x: (a.x+b.x)/2, y: (a.y+b.y)/2 });
+    canvas.dispatchEvent(new PointerEvent('pointerup', { bubbles:true, pointerId:1 }));
+    await key('c', true);
+    await key('v', true);
+    const clone = () => JSON.parse(canvas.dataset.ports).find(p => p.instanceId.startsWith('load_'));
+    await until(() => clone() && test('job-run-btn').disabled, '粘贴独立负载');
+    await click('canvas-undo');
+    await until(() => !clone() && !test('job-run-btn').disabled, '撤销粘贴');
+    await press(point(410,260));
+    await click('canvas-delete-wire');
+    await until(() => canvas.dataset.wireGaps === '1', '创建未闭合的草稿');
+    await click('dock-tab-project');
+    await click('export-draft-btn');
+    const answer = await reply('editorDraft.result.v1');
+    if (!answer.error || !draftOutput) throw Error('冒烟模式应抑制原生文件弹窗并返回可定位错误');
+    await click('dialog-close');
+    await click('canvas-undo');
+    await until(() => canvas.dataset.wireGaps === '0', '撤销断线');
+    const importFile = async text => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([text], '独立草稿.ddraft', { type:'application/json' }));
+      const input = test('draft-file-input');
+      input.files = transfer.files;
+      input.dispatchEvent(new Event('change', { bubbles:true }));
+      await frame();
+    };
+    await importFile(draftOutput);
+    await until(() => canvas.dataset.wireGaps === '1' && test('job-run-btn').disabled, '恢复断口后保持运行阻断');
+    await click('canvas-undo');
+    await until(() => canvas.dataset.wireGaps === '0', '一次撤销恢复原件');
+    const conflicting = JSON.parse(draftOutput);
+    conflicting.base.digest = 'a'.repeat(64);
+    await importFile(JSON.stringify(conflicting));
+    await click('draft-copy');
+    await until(() => test('draft-return-btn') && !test('trust-gate-banner') &&
+      test('schematic-canvas').dataset.wireGaps === '1', '隔离无授权的冲突副本');
+    await click('draft-return-btn');
+    await click('discard-btn');
+    await until(() => !test('draft-return-btn') && test('schematic-canvas').dataset.wireGaps === '0', '返回原件');
+    return send('/result', { restored:true });
+  }
+
   async function testVoltageProbe() {
     const { canvas, frame, pin, point, options, press } = await driveCanvas();
     const part = type => JSON.parse(canvas.dataset.ports).find(p => p.instanceId.startsWith(type + '_'))?.instanceId;
@@ -372,14 +447,16 @@
       await click('canvas-fit');
       await frame();
       await press(pin(meter, 'p'));
-      await press(point(600, 100));
-      await press(pin('load', 'n'));
+      await press(editorTest === 'differential' ? pin('L1', 'p') : point(600, 100));
+      await until(() => test('job-run-btn').disabled, '表笔未接完时阻止运行');
+      await press(editorTest === 'differential' ? pin('L1', 'n') : pin('load', 'n'));
       await press(pin(meter, 'n'));
       await press(pin(meter, 'out'));
       await press(pin(scope, 'in1'));
       await press(pin(scope, 'in2'));
       await press(pin('C1', 'p'));
       if (+canvas.dataset.measurementCount !== 2) throw Error('电压表或参考通道未接通');
+      await until(() => !test('job-run-btn').disabled, '表笔与示波器接线完成后可运行');
       await click('save-project-btn');
       await reply('project.saved');
       return send('/result', { meter, reopened: false });
@@ -387,7 +464,7 @@
     const meter = part('MeasurementProbe');
     if (+canvas.dataset.measurementCount !== 2 || +canvas.dataset.wireErrors) throw Error('重开后电压表接线异常');
     await click('job-run-btn');
-    await reply('job.status', 0, p => p.status === 'completed');
+    const job = await reply('job.status', 0, p => p.status === 'completed');
     const details = await until(() => test('scope-details'), '查看示波器读数');
     if (details.getAttribute('aria-expanded') !== 'true') details.click();
     const readings = id => {
@@ -398,7 +475,7 @@
     const reference = await until(() => readings('vout'), '原生输出电压读数');
     const values = await until(() => readings(meter + '.out'), '电压表双光标读数');
     popup?.close();
-    return send('/result', { meter, reopened: true, reference, readings: values });
+    return send('/result', { meter, reopened: true, reference, readings: values, outDir: job.outDir });
   }
 
   async function testWireBranches() {
@@ -519,6 +596,16 @@
   }
 
   async function run() {
+    if (editorTest === 'redock') {
+      await reply('project.loaded');
+      await click('job-run-btn');
+      await reply('run.loaded', 0, p => p.D === 2001);
+      return checkScope();
+    }
+    if (editorTest === 'draft') {
+      await reply('project.loaded');
+      return testEditorDraft();
+    }
     if (meterTest) {
       await reply('project.loaded');
       return testVoltageProbe();

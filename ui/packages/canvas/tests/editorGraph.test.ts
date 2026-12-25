@@ -1,7 +1,7 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
-  decodeEditorGraph, diffEditorGraphs, encodeEditorGraph, planElectricalEdit,
+  decodeEditorGraph, diffEditorGraphs, editCanvasSegment, encodeEditorGraph, planCanvasConnection, planElectricalEdit,
   type EditorGraph, type ElectricalEdit,
 } from '../src/editorGraph.js';
 import { validateCircuitDomain } from '../src/circuitValidation.js';
@@ -33,6 +33,23 @@ const blank = (): SchematicDocument => ({
 });
 
 describe('编辑图读取与旧工程保真', () => {
+  it('逐项核对桌面、平台、数值与 G1 样例的字段、可选 ID、摘要和端子分组', () => {
+    const root = new URL('../../../../tests/', import.meta.url);
+    const files = ['app/fixtures/a3', 'app/fixtures/a4', 'g1/acceptance', 'kernel/fixtures', 'platform/fixtures', 'platform/p3']
+      .flatMap(dir => readdirSync(new URL(dir, root), { recursive: true })
+        .filter(f => /\.dde[ac]$/.test(f)).map(f => dir + '/' + f.replaceAll('\\', '/')));
+    expect(files.length).toBeGreaterThanOrEqual(25);
+    for (const file of files) {
+      const doc: SchematicDocument = JSON.parse(readFileSync(new URL(file, root), 'utf8'));
+      const graph = decodeEditorGraph(doc);
+      const after = decodeEditorGraph(encodeEditorGraph(graph));
+      expect(encodeEditorGraph(after), file).toStrictEqual(doc);
+      expect(diffEditorGraphs(graph, after), file).toEqual([]);
+      expect(computeModelDigest(after.document), file).toBe(computeModelDigest(doc));
+      if (doc.kind === 'circuit') compareLegacy(graph);
+    }
+  });
+
   it.each(['buck_control_entry.ddea', 'buck_circuit_entry.ddec', 'buck_coupled.ddec', 'buck_pi.ddea'])(
     '两次读取并导出 %s，不补原件中不存在的字段，不共享可写引用', file => {
       const doc = fixture(file);
@@ -131,6 +148,7 @@ describe('电气编辑候选事务', () => {
     expect(groups(m)).toContain('C1.p,L1.n,M.p,load.p');
     expect(groups(m)).toContain('C1.n,D1.p,M.n,Vin.n,load.n');
     expect(m.nets).toHaveLength(4);
+    expect(planElectricalEdit(m, connect('M', 'C1')).ok).toBe(false);
     compareLegacy(m);
   });
 
@@ -139,6 +157,55 @@ describe('电气编辑候选事务', () => {
     [{ path: [a, b] }], []);
   const key = segment.segments[0].key;
   const cut: ElectricalEdit = { kind: 'cut', graph: segment, key };
+
+  it('画布和无界面编辑共用断口规则，目标已变化时整次取消，不能越过断口短接异网', () => {
+    const source = fixture();
+    const opened = editCanvasSegment(segment, key).apply(source);
+    const invalid = planCanvasConnection(opened, { from: pin('Vin'), to: pin('load') });
+    expect(invalid).toHaveProperty('error');
+    const restore = planCanvasConnection(opened, { from: pin('Q1'), to: pin('Vin') });
+    if (!('command' in restore)) throw new Error('未生成接回命令');
+    const restored = restore.command.apply(opened);
+    expect(restored.view?.openNets).toBeUndefined();
+    expect(computeModelDigest(restored)).toBe(computeModelDigest(source));
+    expect(() => restore.command.apply(restored)).toThrow('断口');
+    const stale = structuredClone(source);
+    stale.components!.find(c => c.id === 'Vin')!.p = 'other';
+    expect(() => editCanvasSegment(segment, key).apply(stale)).toThrow('电气网络');
+  });
+
+  it('先剪一段再同批剪另一段，移动并倒序重绘后接点和母线身份仍可定位', () => {
+    const branch = (dx: number, reverse: boolean) => {
+      const x = { x: 0 + dx, y: 20 }, y = { x: 80 + dx, y: 20 };
+      const z = { x: 40 + dx, y: 60 }, tap = { x: 40 + dx, y: 20 };
+      const pins = [{ key: 'term:A.p', point: x }, { key: 'term:B.p', point: y }, { key: 'term:C.p', point: z }];
+      const paths = [{ path: [x, y] }, { path: [z, tap] }];
+      return wireGraph('bus', reverse ? pins.reverse() : pins, reverse ? paths.reverse() : paths, [tap]);
+    };
+    const original = branch(0, false), moved = branch(100, true);
+    const keys = (g: typeof original) => g.segments.map(s => s.key).sort();
+    expect(keys(original)).toEqual(keys(moved));
+    expect(new Set(keys(original)).size).toBe(3);
+    const doc = blank();
+    for (const c of doc.components!.slice(0, 3)) c.p = 'bus';
+    const [left, right] = original.segments;
+    const first = editCanvasSegment(original, left.key).apply(doc);
+    const second = editCanvasSegment(original, right.key).apply(first);
+    expect(second.view?.openNets?.[0].removed).toEqual([left.key, right.key]);
+    expect(first.view?.openNets?.[0].removed).toEqual([left.key]);
+    expect(groups(decodeEditorGraph(second))).toEqual(expect.arrayContaining(['A.p', 'B.p', 'C.p']));
+  });
+
+  it('两个已断开的并联路径不能凭端子顺序猜测接回位置', () => {
+    const parallel = wireGraph('in', segment.pins, [{ id: 'top', path: [a, b] },
+      { id: 'bottom', path: [a, { x: 0, y: 20 }, { x: 80, y: 20 }, b] }], []);
+    const one = editCanvasSegment(parallel, 'top').apply(fixture());
+    expect(groups(decodeEditorGraph(one))).toContain('Q1.p,Vin.p');
+    const both = editCanvasSegment(parallel, 'bottom').apply(one);
+    expect(planCanvasConnection(both, { from: pin('Vin'), to: pin('Q1') })).toHaveProperty('error');
+    const fixed = editCanvasSegment(both.view!.openNets![0], 'bottom', true).apply(both);
+    expect(groups(decodeEditorGraph(fixed))).toContain('Q1.p,Vin.p');
+  });
 
   it('先断后接正确还原，剪断后插入电阻不能通过旧节点旁路', () => {
     const doc = fixture();

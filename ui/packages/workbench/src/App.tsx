@@ -59,6 +59,7 @@ import {
   applyBuckTuning,
   applyCanvasCommand,
   applyDraftRestore,
+  openDraftCopy,
   applyCBlockSpecConfirmation,
   applyDockLayoutChange,
   applyExternalDiff,
@@ -101,10 +102,10 @@ import { Icon, StudioDialog, Tool, type PanelId } from './components/StudioTools
 import { defaultRun, frequencyGrid, SimulationSettings } from './components/SimulationSettings.js';
 import { defaultGateVoltage, defaultThresholdVoltage, isSignalSource, signalDefaults, simulateSignals } from './signals.js';
 import { BuckPwmParameters } from './components/ComponentParameters.js';
-import { instrumentDiagram, instrumentCommand, isLocalSignalDiagram, scopeSignalIds, localInstrumentSignals, voltageProbeEnvelope } from './measurements.js';
+import { incompleteWiring, instrumentDiagram, instrumentCommand, isLocalSignalDiagram, scopeSignalIds, localInstrumentSignals, voltageProbeEnvelope, voltageObservations } from './measurements.js';
 import { canPlaceComponent, createCatalogComponent } from './componentCatalog.js';
 import { runPreflight } from './runPreflight.js';
-import { restoreEditorDraft, serializeEditorDraft } from './editorDraft.js';
+import { editorDraftMaxBytes, inspectEditorDraft, serializeEditorDraft } from './editorDraft.js';
 import { localEnvelope, useScopeWindow } from './scopeWindow.js';
 import { activePwm, buckPwmId, driveError, dutySource, projectDrive, restorePi } from './buckDrive.js';
 import { changeResistance, loadError } from './resistance.js';
@@ -320,6 +321,8 @@ export const App: React.FC = () => {
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const draftInputRef = useRef<HTMLInputElement | null>(null);
+  const [draftConflict, setDraftConflict] = useState<SchematicDocument | null>(null);
+  const [draftPending, setDraftPending] = useState(false);
   const bridgeRef = useRef<WorkbenchBridge | null>(null);
   const plotWidthRef = useRef<number>(960);
   const lastEnvelopeReqRef = useRef<string>('');
@@ -327,6 +330,11 @@ export const App: React.FC = () => {
   const lastL2RequestKindRef = useRef<'shortWindow' | 'dpt'>('shortWindow');
 
   const doc = wb.history.present;
+  useEffect(() => {
+    if (!wb.editConflict) return;
+    setErrorBanner({ source: '画布', message: '编辑时工程版本已变化，本次操作未提交。请重新选择目标。', diagnostics: [] });
+    setWb(prev => ({ ...prev, editConflict: false }));
+  }, [wb.editConflict]);
   const local = isLocalSignalDiagram(doc);
   const level = local || doc.kind === 'control' ? 'L1' : settings.level;
   const showingLocal = localDataset.current;
@@ -345,8 +353,9 @@ export const App: React.FC = () => {
   const jobActive = isJobActive(wb.job.status);
   const deviceBusy = devicePhase !== 'idle';
   const busy = jobActive || deviceBusy || !!wb.batchSummary?.running;
-  const draftContext = useRef({ doc, busy, navigating, digest: wb.savedDigest });
-  draftContext.current = { doc, busy, navigating, digest: wb.savedDigest };
+  const draftState = { doc, busy, navigating, digest: wb.savedDigest, isolated: !!wb.draftOrigin };
+  const draftContext = useRef(draftState);
+  draftContext.current = draftState;
   const runReadiness = useMemo(() => getJobRunReadiness(wb), [wb]);
   const buck = (doc.experiment?.workload as { kind?: string } | undefined)?.kind === 'buck-g1';
   const switchPart = useMemo(() => buckStage(doc, true)?.gate, [doc]);
@@ -355,7 +364,7 @@ export const App: React.FC = () => {
   const analysis = useMemo(() => level === 'L0' ? circuitAnalysis(doc) : undefined, [level, doc]);
   const deviceSpec = deviceRequest(device, 'preview', doc);
   const replayOrigin = (deviceResult?.evidence?.replay as { source?: { runId?: string } } | undefined)?.source?.runId;
-  const runReason = runPreflight({
+  const runReason = wb.draftOrigin ? runReadiness.reasons[0] : runPreflight({
     doc, local, level, deviceKind: device.kind, deviceSpec, hostAvailable,
     projectLoaded: wb.projectLoaded, trustGranted: wb.trust.trustGranted, dirty,
     driveProblem, loadProblem, analysisError: analysis?.error, reasons: runReadiness.reasons,
@@ -440,7 +449,8 @@ export const App: React.FC = () => {
         const source = measurement.current;
         if (source && source.runId === meta.runId && !pendingDevice.current) {
           try {
-            const extra = localInstrumentSignals(source.model, meta.timeBounds?.maxTime ?? 0, loaded.signals);
+            const extra = localInstrumentSignals(source.model, meta.timeBounds?.maxTime ?? 0, loaded.signals,
+              { runId: meta.runId, expectedRunId: source.runId });
             if (extra.length) loaded = { ...loaded, signals: [...loaded.signals, ...extra] };
           } catch (err) {
             setErrorBanner({ source: '示波器', message: String(err), diagnostics: [] });
@@ -503,6 +513,7 @@ export const App: React.FC = () => {
       },
       onEnvelopeReceived: (env, meta, byteLen) => {
         if (localDataset.current) return;
+        if (measurement.current?.runId && meta.runId && measurement.current.runId !== meta.runId) return;
         setEnvelopeDataset(env);
         setEnvelopeMeta(meta);
         setRunMeta((prev) => {
@@ -575,6 +586,7 @@ export const App: React.FC = () => {
         );
       },
       onProjectSaved: (payload) => {
+        if (draftContext.current.isolated) return;
         setWb((prev) => applyProjectSaved(prev, payload));
         setStatusMessage(
           `已保存 ${payload.sourcePath}（摘要 ${payload.digest.slice(0, 8)}…）`,
@@ -624,6 +636,7 @@ export const App: React.FC = () => {
         );
       },
       onTrustStatus: (payload) => {
+        if (draftContext.current.isolated) return;
         setWb((prev) => applyTrustStatus(prev, payload));
         setStatusMessage(
           payload.trustGranted
@@ -632,6 +645,7 @@ export const App: React.FC = () => {
         );
       },
       onJobStatus: (payload) => {
+        if (draftContext.current.isolated) return;
         setWb((prev) => applyJobStatus(prev, payload));
         setStatusMessage(
           `作业 ${payload.runId} [${formatJobStatus(payload.status)}] · S=${payload.S} · D=${payload.D} · t=${formatSIValue(payload.timeS, 's')}`,
@@ -966,6 +980,12 @@ export const App: React.FC = () => {
       setScopeIds(measurement.current?.ids ?? []);
       setScopeName('');
       revealScope();
+    } else if (wb.draftOrigin) {
+      if (nextMode !== doc.kind) {
+        setStatusMessage('请先另存草稿并返回原工程，再切换工程类型。');
+        return;
+      }
+      setWb(prev => ({ ...applyDockLayoutChange(prev, { centerTab: 'schematic' }), surfaceMode: nextMode }));
     } else if (!wb.projectLoaded) {
       if (doc.kind !== nextMode) resetProjectScope();
       if (wb.surfaceMode !== 'scope' || doc.components?.length || wb.history.modelRevision > 0 || demoTabs.current[doc.kind]) demoTabs.current[doc.kind] = wb;
@@ -1032,40 +1052,59 @@ export const App: React.FC = () => {
     });
   };
 
-  const exportDraft = () => {
+  const exportDraft = async () => {
+    setDraftPending(true);
     try {
       const data = serializeEditorDraft(doc, wb.savedDigest);
+      if (hostAvailable) {
+        const path = await bridgeRef.current!.saveEditorDraft(data);
+        if (path) setStatusMessage(`已另存草稿到 ${path}，正式工程未更改。`);
+        return;
+      }
       triggerBrowserDownload(`${doc.projectId}.ddraft`, data, 'application/json');
       setStatusMessage('已请求下载独立草稿，请确认文件已保存。正式工程未更改。');
     } catch (err) {
       setErrorBanner({ source: '另存草稿', message: err instanceof Error ? err.message : String(err), diagnostics: [] });
+    } finally {
+      setDraftPending(false);
     }
   };
 
-  const importDraft: React.ChangeEventHandler<HTMLInputElement> = async e => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const importDraft = async (file?: File) => {
+    setDraftPending(true);
     try {
-      const text = await file.text();
+      if (file && file.size > editorDraftMaxBytes) throw new Error('草稿不能超过 16 MiB。');
+      const opened = file ? { text: await file.text(), conflict: false } : await bridgeRef.current!.openEditorDraft();
+      if (!opened) return;
       const current = draftContext.current;
       if (current.doc !== doc || current.busy || current.navigating || current.digest !== wb.savedDigest) {
         throw new Error('工程已发生变化或作业正在进行，请稍后重新选择草稿。');
       }
-      const next = restoreEditorDraft(text, doc, wb.savedDigest);
-      // 恢复是一笔未保存的编辑，不接受草稿中的目标路径、作业状态或授权。
-      if (hostAvailable) bridgeRef.current?.revokeTrust();
+      const inspected = inspectEditorDraft(opened.text, doc, wb.savedDigest);
+      if (hostAvailable && file) bridgeRef.current?.revokeTrust();
+      if (opened.conflict || inspected.conflict) {
+        closePanel();
+        setDraftConflict(inspected.document);
+        return;
+      }
       resetProjectScope();
-      setWb(prev => applyDraftRestore(prev, next));
+      setWb(prev => applyDraftRestore(prev, inspected.document));
       closePanel();
       setErrorBanner(null);
       setStatusMessage('已恢复草稿，可撤销。正式工程未更改，请重新校验接线及引用。');
     } catch (err) {
       setErrorBanner({ source: '恢复草稿', message: err instanceof Error ? err.message : String(err), diagnostics: [] });
+    } finally {
+      setDraftPending(false);
     }
   };
 
   const handleSaveProject = (viewOnly = false): void => {
+    const incomplete = incompleteWiring(doc);
+    if (incomplete) {
+      setErrorBanner({ source: '保存工程', message: incomplete, diagnostics: [] });
+      return;
+    }
     if (driveProblem || loadProblem || (viewOnly && dirty && buck)) {
       setErrorBanner({ source: '保存工程', message: driveProblem || loadProblem || '驱动接线及参数可能已修改，请使用工具栏的「保存」一并保存模型与视图。', diagnostics: [] });
       return;
@@ -1167,7 +1206,8 @@ export const App: React.FC = () => {
     if (level === 'L1') revealScope(settings.expand);
     const bp = level === 'L1' && breakpointInput.trim() ? Number(breakpointInput) : NaN;
     const breakpoints = Number.isFinite(bp) && bp > 0 ? [Math.floor(bp)] : undefined;
-    bridge.runJob({ frozenDocument, frozenRevision, sourcePath: wb.sourcePath, breakpoints });
+    bridge.runJob({ frozenDocument, frozenRevision, sourcePath: wb.sourcePath, breakpoints,
+      voltageObservations: level === 'L1' ? voltageObservations(frozenDocument) : undefined });
   };
 
   const handleOpenRunDirClick = (): void => {
@@ -1280,7 +1320,13 @@ export const App: React.FC = () => {
   const executeDiagram = (cmd: CanvasCommand) => {
     try {
       const command = instrumentCommand(doc, cmd);
-      setWb(prev => applyCanvasCommand(prev, command));
+      // 命令有可能因断口失效而拒绝，先在当前版本试算，避免在 React 更新队列中抛错。
+      const candidate = applyCanvasCommand(wb, command);
+      if (candidate === wb) return false;
+      setWb(prev => {
+        if (prev.history !== wb.history) return { ...prev, editConflict: true };
+        return prev === wb ? candidate : applyCanvasCommand(prev, command);
+      });
       setErrorBanner(null);
       return true;
     } catch (err) {
@@ -1291,7 +1337,7 @@ export const App: React.FC = () => {
 
   const newModel = (kind: AppMode, example = false) => {
     closePanel();
-    const otherTab = kind !== doc.kind && !wb.projectLoaded;
+    const otherTab = kind !== doc.kind && !wb.projectLoaded && !wb.draftOrigin;
     guardNavigation(() => {
       const model = createEmptyDocument(kind, example ? 'signal-demo' : undefined);
       if (kind === 'control') model.clocks = [{ clockId: 'sample', period: Number(defaultRun.step) }];
@@ -1363,7 +1409,7 @@ export const App: React.FC = () => {
       selectedIds: [id],
     }));
     if (type === 'Scope') setStatusMessage('点击示波器左侧输入端，再点击要测量的信号线或输出端。运行后双击示波器查看。');
-    else if (type === 'MeasurementProbe' && buck) setStatusMessage('将正端接到输出节点，负端接地，右侧输出接示波器。交换表笔可查看反向电压。');
+    else if (type === 'MeasurementProbe' && buck) setStatusMessage('将表笔跨接到两个已有的功率节点，右侧输出接示波器。交换表笔可查看反向电压。');
     else if (type === 'VariableResistor') setStatusMessage('将两端接入电路，再用正值数值信号控制阻值（Ω）。');
     else if (isSignalSource(type) && buck) setStatusMessage('将数值输出接到 PWM 输入端控制占空比（0 至 1）。双击信号源设置参数。');
     else if (type === 'PWM') setStatusMessage('PWM 输入接占空比，正端（+）接 IGBT 栅极 G，负端（−）接发射极 E。双击设置高电平电压。');
@@ -1959,8 +2005,14 @@ export const App: React.FC = () => {
           </button>
           {wb.parentProject && <button type="button" className="btn" disabled={busy || navigating}
             data-testid="project-back-btn" onClick={returnToParent}>← 返回 {wb.parentProject.history.present.projectId}</button>}
+          {wb.draftOrigin && <button type="button" className="btn" disabled={busy || navigating}
+            data-testid="draft-return-btn" onClick={() => guardNavigation(() => {
+              resetProjectScope();
+              setWb(wb.draftOrigin!);
+              setStatusMessage('已返回原工程，未覆盖原件。');
+            })}>← 返回原工程</button>}
           {wb.surfaceMode !== 'scope' && <span className="current-project" data-testid="active-project" title={wb.sourcePath ?? undefined}>
-            {!wb.projectLoaded && '本地 · '}{doc.projectId}{dirty && ' *'}
+            {wb.draftOrigin ? '草稿副本 · ' : !wb.projectLoaded && '本地 · '}{doc.projectId}{dirty && ' *'}
           </span>}
           {!hostAvailable && <span className="badge badge-browser">浏览器回退模式</span>}
           {runMeta && showScopeControls && (
@@ -2118,7 +2170,11 @@ export const App: React.FC = () => {
         <input ref={fileInputRef} type="file" accept=".json,.raw.json,.ddec,.ddea"
           onChange={handleFileInputChange} style={{ display: 'none' }} />
         <input ref={draftInputRef} type="file" accept=".ddraft" data-testid="draft-file-input"
-          onChange={importDraft} style={{ display: 'none' }} />
+          onChange={e => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            if (file) void importDraft(file);
+          }} style={{ display: 'none' }} />
         {showScopeControls && scopeToolbar(<div className="scope-ribbon">
         <Tool icon="open" data-testid="scope-data-btn" onClick={() => setPanel('data')}>波形数据</Tool>
         {panel === 'data' && <StudioDialog title="波形数据与连接" onClose={closePanel}>
@@ -2262,6 +2318,17 @@ export const App: React.FC = () => {
         </button>)}
         <button className="btn" onClick={() => setChoices([])}>取消</button>
       </div>}
+      {draftConflict && <StudioDialog title="草稿基准发生变化" onClose={() => setDraftConflict(null)}>
+        <p>草稿「{draftConflict.projectId}」与当前工程或磁盘版本不一致。原件将保留，副本没有原件的保存路径和原生授权。</p>
+        <button className="btn" data-testid="draft-cancel" onClick={() => setDraftConflict(null)}>保留当前工程</button>
+        <button className="btn btn-primary" data-testid="draft-copy" onClick={() => {
+          resetProjectScope();
+          setWb(prev => openDraftCopy(prev, draftConflict));
+          setDraftConflict(null);
+          setErrorBanner(null);
+          setStatusMessage('已打开独立草稿副本。可继续编辑或返回原工程。');
+        }}>另开副本</button>
+      </StudioDialog>}
       {pendingLeave && <div className="navigation-guard">
         <div className="trust-banner" role="alertdialog" aria-modal="true" data-testid="navigation-guard">
           <span>工程 {pendingLeave.project} 有未保存的修改。要保留修改，请先取消切换并保存工程。</span>
@@ -2356,10 +2423,16 @@ export const App: React.FC = () => {
             <div className="project-dock-panel">
               <div className="toolbar-group">
                 <button type="button" className="btn" data-testid="export-draft-btn"
-                  disabled={busy || navigating} onClick={exportDraft}
-                  title="下载独立草稿，保留断线和未完成的编辑，不覆盖正式工程">另存草稿</button>
+                  disabled={busy || navigating || draftPending} onClick={exportDraft}
+                  title="另存独立草稿，保留断线和未完成的编辑，不覆盖正式工程">另存草稿</button>
                 <button type="button" className="btn" data-testid="restore-draft-btn"
-                  disabled={busy || navigating} onClick={() => guardNavigation(() => draftInputRef.current?.click())}
+                  disabled={busy || navigating || draftPending} onClick={() => {
+                    closePanel();
+                    guardNavigation(() => {
+                      if (hostAvailable) void importDraft();
+                      else draftInputRef.current?.click();
+                    });
+                  }}
                   title="从当前基准工程的 .ddraft 文件恢复，可撤销">恢复草稿</button>
               </div>
               <div className="toolbar-group">
@@ -2760,8 +2833,12 @@ export const App: React.FC = () => {
           );
           setStatusMessage(`已更新 C-Block "${cblockWizardComponent.id}" 的端口定义`);
         }}
-        onGrantTrust={() => bridgeRef.current?.grantTrust('native')}
+        onGrantTrust={() => {
+          if (wb.draftOrigin) return setStatusMessage('草稿副本不能授予原生信任，请先另存并重新打开正式工程。');
+          bridgeRef.current?.grantTrust('native');
+        }}
         onCompileCBlock={(config) => {
+          if (wb.draftOrigin) return setStatusMessage('草稿副本不能编译原生代码。');
           if (!cblockWizardComponent) return;
           bridgeRef.current?.compileCBlock({
             sourcePath: wb.sourcePath,
@@ -2771,6 +2848,7 @@ export const App: React.FC = () => {
           });
         }}
         onDebugRunCBlock={({ config, breakpoints, pauseForDebugger }) => {
+          if (wb.draftOrigin) return setStatusMessage('草稿副本不能调试原生代码。');
           if (!cblockWizardComponent) return;
           bridgeRef.current?.debugRunCBlock({
             sourcePath: wb.sourcePath,

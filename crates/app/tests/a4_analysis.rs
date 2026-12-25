@@ -207,6 +207,7 @@ fn l1_lowering_projects_l2_metadata_without_touching_plain_l1_trust() {
     let plain_proj = read_project(tmp.path().join("buck_coupled.ddec")).unwrap();
     let err = lower_composite_run(&plain_proj).unwrap_err();
     assert_eq!(err.code, "trust.denied");
+    assert_eq!(err.pointer, "/resources");
 }
 
 #[test]

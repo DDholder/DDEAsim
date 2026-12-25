@@ -547,7 +547,7 @@ impl JobRunner {
         }
 
         // 3. Validate & lower composite/standalone project BEFORE creating output dir.
-        let lowered = match lower_composite_run(&Project {
+        let mut lowered = match lower_composite_run(&Project {
             source: effective_source.clone(),
             document: frozen_doc,
         }) {
@@ -556,6 +556,26 @@ impl JobRunner {
                 return fail(&temp_run_id, vec![json!(diag)], None, diff_payload_opt);
             }
         };
+
+        // 测点只能来自本次作业的显式请求。冻结文档的视图字段不参与执行计划。
+        if let Some(request) = payload_val.get("voltageObservations") {
+            match ddea_project::VoltageObservations::parse(request, &lowered.snapshot["model"]) {
+                Ok(plan) => lowered.worker_payload["voltageObservations"] = json!(plan),
+                Err(error) => {
+                    return fail(
+                        &temp_run_id,
+                        vec![payload::diag_item(
+                            "error",
+                            "circuit.measurement_probe",
+                            &error.to_string(),
+                            "/voltageObservations",
+                        )],
+                        None,
+                        diff_payload_opt,
+                    );
+                }
+            }
+        }
 
         // 4. Resolve ddea_worker.exe BEFORE creating output dir.
         let worker_exe = match resolve_worker_executable() {

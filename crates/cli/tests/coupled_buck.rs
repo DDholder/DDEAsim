@@ -43,6 +43,55 @@ fn with_signal(mut root: Value) -> Value {
 }
 
 #[test]
+fn voltage_observations_replay_verified_samples_without_edit_view() -> Result<()> {
+    let tmp = fixture()?;
+    let dir = tmp.path();
+    let root = with_signal(read_json(dir.join(ROOT))?);
+    fs::write(dir.join(ROOT), root.to_string())?;
+    let (base, snapshot) = ddea_project::prepare_entry(dir.join(CIRCUIT))?;
+    let request = json!({"version":1,"pairs":[{"p":"sw","n":"out"}]});
+    let plan = ddea_project::VoltageObservations::parse(&request, &snapshot["model"])?;
+    let (mut run, mut info) = ddea_g1::BuckRun::start(&snapshot, &base)?;
+    run.set_voltage_observations(plan)?;
+    info["voltageObservations"] = request;
+    let out = dir.join("measured");
+    fs::create_dir_all(out.join("snapshot"))?;
+    fs::write(out.join("snapshot/input.json"), snapshot.to_string())?;
+    let mut recorder = Recorder::new(&out, 64, 4)?;
+    for _ in 0..3 {
+        recorder.push(run.step()?)?;
+    }
+    recorder.flush()?;
+    let mut manifest = ddea_record::publish_record(
+        &out,
+        "measured",
+        base.to_str().unwrap(),
+        &snapshot,
+        &ddea_record::RunResult {
+            status: "completed".into(),
+            last_seen: 3,
+            durable: 3,
+            final_commit_known: true,
+            complete: true,
+            ..Default::default()
+        },
+        &info,
+        &["accepted".into(), "completed".into()],
+    )?;
+    let copy = cli(dir, &["replay", "measured", "--out", "copy"], 0);
+    assert_eq!(copy["match"], true);
+    assert_eq!(
+        Recorder::read_verified(&dir.join("copy")),
+        Recorder::read_verified(&out)
+    );
+    manifest["worker"]["voltageObservations"]["pairs"][0]["p"] = json!("in");
+    assert!(ddea_record::verify_record(&out, &manifest, &snapshot).is_err());
+    manifest["worker"]["voltageObservations"]["pairs"][0]["p"] = json!("unknown");
+    assert!(ddea_record::verify_record(&out, &manifest, &snapshot).is_err());
+    Ok(())
+}
+
+#[test]
 fn explicit_load_is_preserved_and_matches_the_legacy_trajectory() -> Result<()> {
     let tmp = fixture()?;
     let dir = tmp.path();

@@ -387,16 +387,25 @@ impl BuckPlant {
         let switch_input = text(&switch["p"], "/components")?;
         let node = text(&switch["n"], "/components")?;
         let output = text(&coil["n"], "/components")?;
+        // 资源越界属于授权失败，不能与功率回路的端子或极性错误共用诊断。
+        if model["resources"].as_array().map(Vec::len) != Some(1) {
+            return Err(invalid("/resources", "Buck 电路只允许一张受验证的模型卡。"));
+        }
         let card = text(&model["resources"][0]["relativePath"], "/resources")?;
+        if diode["model"] != card
+            || ((switch["type"] != "IGBT" || switch.get("model").is_some())
+                && switch["model"] != card)
+        {
+            return Err(invalid(
+                "/resources",
+                "器件引用的模型与已声明的模型卡不符。",
+            ));
+        }
         if BTreeSet::from([input, node, output, "0"]).len() != 4
             || bus["n"] != "0"
             || switch["drive"] != "duty"
             || diode["p"] != "0"
             || diode["n"] != node
-            || model["resources"].as_array().map(Vec::len) != Some(1)
-            || diode["model"] != card
-            || ((switch["type"] != "IGBT" || switch.get("model").is_some())
-                && switch["model"] != card)
         {
             return Err(topology());
         }

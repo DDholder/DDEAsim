@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { isBuckPwm } from './buckView.js';
-import { checkCanvasConnection } from './editorGraph.js';
+import { editCanvasSegment, planCanvasConnection } from './editorGraph.js';
+import { copySelection, planPaste, type CanvasSelection } from './selection.js';
 import { buildCircuitScene, fitDiagram } from './circuitScene.js';
 import { drawNetLayer, drawPartLabel, engineeringValue, hasCircuitGlyph } from './electricalSymbols.js';
 import {
@@ -18,7 +19,6 @@ import {
   type WorldPortInfo,
 } from './geometry.js';
 import {
-  createAddConnectionCommand,
   createBatchCommand,
   createMoveNodeCommand,
   createRemoveConnectionCommand,
@@ -57,7 +57,6 @@ import {
 } from './routing.js';
 import { validateSchematic } from './tuningCompiler.js';
 import { buildScopeWiring, endpoint } from './scopeWiring.js';
-import { editSegment, reconnectSegment } from './wireSegments.js';
 import type {
   CanvasDiagnostic,
   ClockBadgeInfo,
@@ -89,6 +88,25 @@ type HoverWireHandle =
   | { kind: 'segment'; wireKey: string; index: number; orientation: 'horizontal' | 'vertical' };
 
 const WIRE_FINE_GRID = 5;
+
+function selectionRect(a: Point, b: Point): Rect {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
+}
+
+// 只选完整框入的对象。穿过选区的导线不参与批量操作，删件时交给同一事务清理关联边。
+function enclosedNodes(doc: SchematicDocument, box: Rect): string[] {
+  const ids: string[] = [];
+  const add = (kind: 'component' | 'instance' | 'port', id: string, size: { width: number; height: number }) => {
+    const r = getNodeBoundingRect(resolveNodePlacement(doc, kind, id), size);
+    if (r.x >= box.x && r.y >= box.y && r.x + r.width <= box.x + box.width && r.y + r.height <= box.y + box.height) {
+      ids.push(kind === 'port' ? `port:${id}` : id);
+    }
+  };
+  for (const c of doc.components ?? []) add('component', c.id, getComponentSize(c));
+  for (const i of doc.instances ?? []) add('instance', i.instanceId, getInstanceSize(i));
+  for (const p of doc.ports ?? []) add('port', p.portId, getProjectPortSize());
+  return ids;
+}
 
 function sameHoverHandle(a: HoverWireHandle | null, b: HoverWireHandle | null): boolean {
   if (a === b) return true;
@@ -687,6 +705,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const [pendingWireStart, setPendingWireStart] = useState<WorldPortInfo | null>(null);
   const wirePress = useRef<{ start: Point; id: number; pin: WorldPortInfo; tap?: Point } | null>(null);
   const [wireError, setWireError] = useState('');
+  const [selectionBox, setSelectionBox] = useState<Rect | null>(null);
+  const clipboard = useRef<{ selection: CanvasSelection; pasted: number } | null>(null);
   const [hoverPointWorld, setHoverPointWorld] = useState<Point | null>(null);
   const [hoverPort, setHoverPort] = useState<WorldPortInfo | null>(null);
   const [hoverHandle, setHoverHandle] = useState<HoverWireHandle | null>(null);
@@ -696,6 +716,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const dragRef = useRef<
     | { mode: 'none' }
+    | DragTransaction & { mode: 'select'; startScreen: Point; viewport: ViewportState; pointerId: number; append: boolean }
     | DragTransaction & { mode: 'pan'; startScreen: Point; startViewport: ViewportState; original: ViewportState }
     | DragTransaction & {
         mode: 'moveNode';
@@ -1406,6 +1427,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const handleWheel: React.WheelEventHandler<HTMLElement> = (e) => {
     e.preventDefault();
+    if (dragRef.current.mode === 'select') {
+      dragRef.current = { mode: 'none' };
+      setSelectionBox(null);
+    }
     const rect = canvasRef.current!.getBoundingClientRect();
     zoomAt(e.deltaY < 0 ? 1.15 : 1 / 1.15, { x: e.clientX - rect.left, y: e.clientY - rect.top });
   };
@@ -1422,14 +1447,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const finishWire = (result: ReturnType<typeof wiring.connect>) => {
     cancelWire();
     if ('error' in result) return setWireError(result.error);
-    const { from, to } = result.connection;
-    const open = document.view?.openNets ?? [];
-    const repair = reconnectSegment(open, from, to);
-    if (repair) return onExecuteCommand(repair);
-    const check = checkCanvasConnection(document, from, to);
-    if (check?.error) return setWireError(check.error);
-    if (check?.duplicate) return;
-    onExecuteCommand(createAddConnectionCommand(result.connection, undefined, result.tap));
+    const plan = planCanvasConnection(document, result.connection, result.tap);
+    if ('error' in plan) return setWireError(plan.error);
+    if ('duplicate' in plan) return;
+    onExecuteCommand(plan.command);
   };
 
   const place = (type: string, point: Point) => {
@@ -1493,7 +1514,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const handlePointerDown: React.PointerEventHandler<HTMLElement> = (e) => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!canvas || dragRef.current.mode === 'select') return;
     containerRef.current?.focus({ preventScroll: true });
     const rect = canvas.getBoundingClientRect();
     const screenPt: Point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
@@ -1639,6 +1660,14 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
 
+    if (e.shiftKey && e.button === 0) {
+      dragRef.current = {
+        mode: 'select', base: committed, startScreen: screenPt, viewport,
+        pointerId: e.pointerId, append: !!(e.ctrlKey || e.metaKey),
+      };
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
     onSelectionChange?.([]);
     dragRef.current = { mode: 'pan', base: committed, startScreen: screenPt, startViewport: viewport,
       original: document.view?.viewport ?? DEFAULT_VIEWPORT };
@@ -1680,6 +1709,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
 
+    if (drag.mode === 'select') {
+      if (drag.pointerId === e.pointerId && drag.base === committed) {
+        setSelectionBox(selectionRect(drag.startScreen, screenPt));
+      }
+      return;
+    }
     if (drag.base !== committed || (readOnly && drag.mode !== 'pan')) return;
     const previewCommand = (command?: CanvasCommand) => {
       drag.pending = command;
@@ -1793,7 +1828,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const gap = scene?.gaps.find(({ a, b }) => (near(a, start) && near(b, pt)) || (near(b, start) && near(a, pt)));
       if (gap) {
         cancelWire();
-        onExecuteCommand(editSegment(gap.graph, gap.key, true));
+        onExecuteCommand(editCanvasSegment(gap.graph, gap.key, true));
         onSelectionChange?.([]);
         return;
       }
@@ -1808,6 +1843,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
     if (dragRef.current.mode !== 'none') {
       const drag = dragRef.current;
+      if (drag.mode === 'select') {
+        if (e.pointerId !== drag.pointerId) return;
+        setSelectionBox(null);
+        if (e.type !== 'pointercancel' && drag.base === committed && canvasRef.current) {
+          const rect = canvasRef.current.getBoundingClientRect();
+          const end = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+          if (Math.hypot(end.x - drag.startScreen.x, end.y - drag.startScreen.y) >= 5) {
+            const box = selectionRect(screenToWorld(drag.startScreen, drag.viewport), screenToWorld(end, drag.viewport));
+            const enclosed = enclosedNodes(document, box);
+            onSelectionChange?.(drag.append ? [...new Set([...selectedIds, ...enclosed])] : enclosed);
+          }
+        }
+      }
       setPreview(null);
       if ((!readOnly || drag.mode === 'pan') && e.type !== 'pointercancel' && drag.base === committed && drag.pending) {
         onExecuteCommand(drag.pending);
@@ -1856,7 +1904,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     for (const id of new Set(selectedIds)) {
       if (id === buck?.id) return setWireError('内置 PWM 不能删除，请先取消选中该元件。');
       const edge = scene?.conductors.find(c => c.key === id);
-      if (edge && !wirePaths.has(id)) commands.push(editSegment(edge.graph, id));
+      if (edge && !wirePaths.has(id)) commands.push(editCanvasSegment(edge.graph, id));
       else if (wirePaths.has(id)) lines.push(id);
       else if (document.components?.some(c => c.id === id)) parts.push(id);
       else if (selectedIds.length > 1) return setWireError(`选区中的 ${id} 无法删除，请重新选择。`);
@@ -1872,6 +1920,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     if (shortcutsDisabled || e.defaultPrevented || e.currentTarget.ownerDocument.querySelector('dialog[open], [aria-modal="true"]')) return;
     if (dragRef.current.mode !== 'none') {
       if (e.key === 'Escape') {
+        setSelectionBox(null);
         setPreview(null);
         setAlignGuide(null);
         dragRef.current = { mode: 'none' };
@@ -1882,15 +1931,36 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       cancelWire();
       return;
     }
-    if ((e.key === 'r' || e.key === 'R') && selectedIds.length === 1 && !readOnly) {
-      const id = selectedIds[0];
-      if (id.startsWith('port:')) {
-        onExecuteCommand(createRotateNodeCommand('port', id.slice(5)));
-      } else if ((document.instances ?? []).some((i) => i.instanceId === id)) {
-        onExecuteCommand(createRotateNodeCommand('instance', id));
-      } else if ((document.components ?? []).some((c) => c.id === id)) {
-        onExecuteCommand(createRotateNodeCommand('component', id));
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !pendingWireStart) {
+      const key = e.key.toLowerCase();
+      if (!['c', 'v', 'd'].includes(key)) return;
+      e.preventDefault();
+      if (readOnly) return;
+      try {
+        if (key !== 'v') clipboard.current = { selection: copySelection(document, selectedIds), pasted: 0 };
+        if (key === 'c') return setWireError('');
+        if (!clipboard.current) return setWireError('请先在当前画布中复制元件或实例。');
+        const distance = Math.max(40, 4 * (document.view?.gridSize ?? DEFAULT_GRID_SIZE)) * (clipboard.current.pasted + 1);
+        const paste = planPaste(document, clipboard.current.selection, { x: distance, y: distance });
+        if (onExecuteCommand(paste.command) !== false) {
+          clipboard.current.pasted++;
+          onSelectionChange?.(paste.ids);
+          setWireError('');
+        }
+      } catch (err) {
+        setWireError(err instanceof Error ? err.message : '无法复制或粘贴选区。');
       }
+      return;
+    }
+    if ((e.key === 'r' || e.key === 'R') && selectedIds.length && !readOnly && !pendingWireStart) {
+      const commands: CanvasCommand[] = [];
+      for (const id of new Set(selectedIds)) {
+        if (id.startsWith('port:')) commands.push(createRotateNodeCommand('port', id.slice(5)));
+        else if (document.instances?.some(i => i.instanceId === id)) commands.push(createRotateNodeCommand('instance', id));
+        else if (document.components?.some(c => c.id === id)) commands.push(createRotateNodeCommand('component', id));
+        else return setWireError('选区包含无法旋转的对象。');
+      }
+      onExecuteCommand(commands.length === 1 ? commands[0] : createBatchCommand('旋转所选对象', commands));
       return;
     }
     if ((e.key === 'Delete' || e.key === 'Backspace') && !readOnly && selectedIds.length > 0) {
@@ -1969,6 +2039,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         ref={canvasRef}
         data-testid="schematic-canvas"
         aria-label={document.kind === 'circuit' ? '电路原理图' : '控制框图'}
+        title="拖动空白处平移，滚轮缩放。按住 Shift 点击对象切换选中，拖动空白处框选。按住 Ctrl + Shift 拖动追加框选，按 Esc 取消。"
+        data-selection-count={selectedIds.length}
         data-net-count={scene?.networks.length}
         data-selected-net={selectedEdge?.netId}
         data-selected-segment={selectedEdge && JSON.stringify(selectedEdge.path)}
@@ -1993,6 +2065,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
+        onLostPointerCapture={e => {
+          if (dragRef.current.mode === 'select' && dragRef.current.pointerId === e.pointerId) {
+            dragRef.current = { mode: 'none' };
+            setSelectionBox(null);
+          }
+        }}
         onPointerLeave={() => {
           setHoverPort(null);
           if (hoverHandle) setHoverHandle(null);
@@ -2045,7 +2123,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       {!readOnly && lastGap && !pendingWireStart && !wireError &&
         <button type="button" className="schematic-delete-wire" data-testid="canvas-reconnect-wire"
           style={{ left: selectedEdge || wirePaths.has(selectedIds[0]) ? 118 : 12, color: COLORS.selected, borderColor: COLORS.selected }}
-          onClick={() => { onExecuteCommand(editSegment(lastGap.graph, lastGap.key, true)); onSelectionChange?.([]); }}
+          onClick={() => { onExecuteCommand(editCanvasSegment(lastGap.graph, lastGap.key, true)); onSelectionChange?.([]); }}
           title="接回最近断开的电气线段">接回线段</button>}
       {!readOnly && !pendingWireStart && !wireError && selectedEditableWire && selectedHasCustomWaypoints &&
         <button type="button" className="schematic-delete-wire" data-testid="canvas-reset-wire"
@@ -2068,6 +2146,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       {(wireError || pendingWireStart) && <div className="schematic-wire-hint" data-testid="canvas-wire-hint" role="status">
         {wireError || (pendingWireStart && `${portHint(pendingWireStart)}。点击目标完成连线，按 Esc 取消。`)}
       </div>}
+      {selectionBox && <div data-testid="canvas-selection-box" aria-hidden="true" style={{
+        position: 'absolute', pointerEvents: 'none', boxSizing: 'border-box', zIndex: 4,
+        left: selectionBox.x, top: selectionBox.y, width: selectionBox.width, height: selectionBox.height,
+        border: `1px dashed ${COLORS.selected}`, background: 'rgba(33, 129, 224, 0.12)',
+      }} />}
     </div>
   );
 };

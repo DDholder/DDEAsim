@@ -55,9 +55,10 @@ export function splitProbeWires(
 }
 
 type Factor = -1 | 0 | 1;
+export type VoltagePair = { p: string; n: string };
 
-/** 目前的 Buck 记录只提供输出端对参考地的电压，其他不同节点之间不能推算。 */
-export function voltageFactor(diagram: SchematicDocument, id: string, output: string | undefined): Factor {
+/** 只从端子的实际连接读取两端，不把节点名解释为已有的通道名。 */
+export function voltagePair(diagram: SchematicDocument, id: string): VoltagePair {
   const terminal = (pin: string) => {
     const wires = diagram.connections?.filter(w => endpointId(w.to) === id && w.to.portId === pin);
     const at = wires?.length === 1 ? wires[0].from : undefined;
@@ -65,39 +66,81 @@ export function voltageFactor(diagram: SchematicDocument, id: string, output: st
     if (!node) throw new Error(`电压表 ${id} 的${pin === 'p' ? '正' : '负'}端未接入有效电气节点。`);
     return node;
   };
-  const p = terminal('p'), n = terminal('n');
-  if (p === n) return 0;
-  if (p === output && n === '0') return 1;
-  if (p === '0' && n === output) return -1;
-  throw new Error(`电压表 ${id} 缺少节点 ${p} 与 ${n} 的差分电压通道。当前只能测量输出端对地电压。`);
+  return { p: terminal('p'), n: terminal('n') };
+}
+
+export function needsObservation({ p, n }: VoltagePair, output?: string) {
+  return p !== n && !(p === output && n === '0') && !(p === '0' && n === output);
 }
 
 function scale(value: number, factor: Factor) {
   return factor === 0 || value === 0 ? 0 : value * factor;
 }
 
-/** 只对同次作业的真实采样或包络做极性变换，沿用原时间戳和跳变采样侧。 */
-export function probeSeries(id: string, factor: Factor, signals: readonly SignalSeries[]): SignalSeries {
-  const sources = signals.filter(s => s.descriptor.id === 'vout');
-  const source = sources.length === 1 ? sources[0] : undefined;
-  if (!source || source.descriptor.unit !== 'V' || source.descriptor.quantity !== 'voltage' ||
-      (!source.samples.length && !(Number.isSafeInteger(source.rawSampleCount) && Number(source.rawSampleCount) > 0))) {
-    throw new Error(`电压表 ${id} 未找到本次运行的有效输出电压记录。`);
+function endpoints(channel: string, output?: string): VoltagePair | undefined {
+  if (channel === 'vout' && output) return { p: output, n: '0' };
+  if (!channel.startsWith('V[')) return;
+  try {
+    const pair: unknown = JSON.parse(channel.slice(1));
+    if (Array.isArray(pair) && pair.length === 2 && pair.every(node => typeof node === 'string' && node)) {
+      return { p: pair[0], n: pair[1] };
+    }
+  } catch { /* 非测量通道 */ }
+}
+
+type Reading = { source: SignalSeries; factor: Factor };
+
+/** 只使用同次作业的通道。优先取求解器逐拍生成的差分电压，再尝试对齐具有共同参考点的原始采样。 */
+export function probeSeries(id: string, { p, n }: VoltagePair, output: string | undefined,
+    signals: readonly SignalSeries[]): SignalSeries {
+  const positive = new Map<string, Reading>(), negative = new Map<string, Reading>();
+  const seen = new Set<string>();
+  for (const source of signals) {
+    const pair = endpoints(source.descriptor.id, output);
+    if (!pair) continue;
+    if (seen.has(source.descriptor.id)) throw new Error(`电压表 ${id} 的记录存在重复电压通道。`);
+    seen.add(source.descriptor.id);
+    if (source.descriptor.unit !== 'V' || source.descriptor.quantity !== 'voltage' ||
+        (!source.samples.length && !(Number.isSafeInteger(source.rawSampleCount) && Number(source.rawSampleCount) > 0))) continue;
+    for (const [node, refs] of [[p, positive], [n, negative]] as const) {
+      if (pair.p === node && !refs.has(pair.n)) refs.set(pair.n, { source, factor: 1 });
+      if (pair.n === node && !refs.has(pair.p)) refs.set(pair.p, { source, factor: -1 });
+    }
+    if (p === n && source.descriptor.id === 'vout') positive.set(n, { source, factor: 0 });
   }
-  const result = {
-    ...source, voltageFactor: factor,
-    descriptor: { ...source.descriptor, id: `${id}.out`, name: `电压表 ${id}` },
-    samples: source.samples.map(s => ({ ...s, value: scale(s.value, factor) })),
-  };
-  return result;
+  const descriptor = { id: `${id}.out`, name: `电压表 ${id}`, quantity: 'voltage', unit: 'V', kind: 'analog' } as const;
+  const direct = positive.get(n);
+  if (direct) {
+    const { source, factor } = direct;
+    const result = {
+      ...source, descriptor, voltageFactor: factor, voltageSource: source.descriptor.id,
+      samples: source.samples.map(s => ({ ...s, value: scale(s.value, factor) })),
+    };
+    return result;
+  }
+  for (const [reference, a] of positive) {
+    const b = negative.get(reference);
+    if (!b || !a.source.samples.length || !b.source.samples.length) continue;
+    if (a.source.samples.length !== b.source.samples.length) throw new Error(`电压表 ${id} 的采样数量不一致。`);
+    const samples = a.source.samples.map((left, i) => {
+      const right = b.source.samples[i];
+      if (left.time !== right.time || left.side !== right.side) throw new Error(`电压表 ${id} 的时间或采样侧不一致。`);
+      const value = left.value * a.factor - right.value * b.factor;
+      if (!Number.isFinite(value)) throw new Error(`电压表 ${id} 的差分电压无效。`);
+      return { ...left, value };
+    });
+    return { descriptor, samples };
+  }
+  if (!needsObservation({ p, n }, output)) throw new Error(`电压表 ${id} 未找到本次运行的有效输出电压记录。`);
+  throw new Error(`电压表 ${id} 缺少节点 ${p} 与 ${n} 的同步电压通道，请重新运行。`);
 }
 
 /** 缩放后基于当前共享缓冲区的原生包络生成显示数据，不能直接修改共享内存。 */
 export function voltageProbeEnvelope(signal: SignalSeries, envelope: readonly EnvelopeSignalTrace[]): EnvelopeSignalTrace | undefined {
-  if (!('voltageFactor' in signal)) return;
+  if (!('voltageFactor' in signal) || !('voltageSource' in signal)) return;
   const factor = signal.voltageFactor;
   if (factor !== -1 && factor !== 0 && factor !== 1) return;
-  const source = envelope.find(e => e.descriptor.id === 'vout' && e.descriptor.unit === 'V' && e.descriptor.quantity === 'voltage');
+  const source = envelope.find(e => e.descriptor.id === signal.voltageSource && e.descriptor.unit === 'V' && e.descriptor.quantity === 'voltage');
   if (!source) return;
   const descriptor = signal.descriptor;
   if (factor === 1) return { ...source, descriptor };

@@ -23,9 +23,12 @@ impl Workload {
             let (run, info) = InstanceRun::start(&payload["snapshot"])?;
             Ok((Self::Instances(run), info))
         } else if payload.get("format").is_some() {
+            let observations = payload.get("voltageObservations");
             ensure!(
                 payload["format"] == BUCK_START
-                    && payload.as_object().is_some_and(|m| m.len() == 3),
+                    && payload
+                        .as_object()
+                        .is_some_and(|m| m.len() == 3 + usize::from(observations.is_some())),
                 "Invalid Buck start envelope"
             );
             let root = Path::new(
@@ -34,7 +37,15 @@ impl Workload {
                     .context("Missing project root")?,
             );
             ensure!(local_root(root), "Expected a local project root");
-            let (run, info) = BuckRun::start(&payload["snapshot"], root)?;
+            let (mut run, mut info) = BuckRun::start(&payload["snapshot"], root)?;
+            if let Some(request) = observations {
+                let plan = ddea_project::VoltageObservations::parse(
+                    request,
+                    &payload["snapshot"]["model"],
+                )?;
+                info["voltageObservations"] = serde_json::json!(plan);
+                run.set_voltage_observations(plan)?;
+            }
             Ok((Self::Buck(Box::new(run)), info))
         } else {
             let (run, info) = SampleRun::start(payload)?;

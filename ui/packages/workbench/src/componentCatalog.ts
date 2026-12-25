@@ -95,6 +95,20 @@ for (const group of groups) {
   for (const entry of group.items) entries.set(entry.type, entry);
 }
 
+// 仅描述 BuckPlant 可编译的原生支路。库中能绘制的桥接元件和其他内核的类型不能据此混入 G1。
+export function buckComponentRole(type: string) {
+  switch (type) {
+    case 'Voltage': return '电压源';
+    case 'IGBT':
+    case 'Switch': return '开关';
+    case 'Diode': return '续流二极管';
+    case 'L': return '电感';
+    case 'C': return '电容';
+    case 'R': return '电阻';
+    case 'VariableResistor': return '可变电阻';
+  }
+}
+
 export function componentLabel(type: string): string {
   // 历史别名只用于显示，保留工程中原有标识和大小写。
   return entries.get(type === 'ZOH' ? 'Hold' : type === 'Mosfet' ? 'MOSFET' : type)?.label ?? type;

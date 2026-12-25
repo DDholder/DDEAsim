@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { EnvelopeSignalTrace, SignalSeries } from '@ddea/scope';
 import {
   instrumentCommand, instrumentDiagram, isLocalSignalDiagram, localInstrumentSignals, scopeSignalIds,
-  voltageProbeEnvelope,
+  voltageObservations, voltageProbeEnvelope,
 } from '../src/measurements.js';
 import { createDemoCircuitDocument } from '../src/workbenchState.js';
 
@@ -57,6 +57,7 @@ describe('原生 Buck 只读电压表', () => {
     expect(stripView(reopened)).toEqual(stripView(original));
     expect(computeModelDigest(reopened)).toBe(computeModelDigest(original));
     expect(scopeSignalIds(reopened)).toEqual(['VM.out']);
+    expect(voltageObservations(reopened)).toBeUndefined();
     const [signal] = localInstrumentSignals(reopened, 0.02, [native]);
     expect(signal.descriptor).toMatchObject({ id: 'VM.out', name: '电压表 VM', unit: 'V' });
     expect(signal.samples).toEqual(native.samples.map((s, i) => ({ ...s, value: values[i] })));
@@ -82,8 +83,48 @@ describe('原生 Buck 只读电压表', () => {
     expect(() => connect('VM', 'out', 'load', 'resistance')).toThrow(/只能接示波器/);
     expect(() => connect('VM', 'n', 'Q1', 'drive')).toThrow(/已有电气节点/);
     connect('VM', 'n', 'load', 'n');
-    expect(() => scopeSignalIds(raw())).toThrow(/缺少节点 sw 与 0/);
+    expect(voltageObservations(raw())).toEqual({ version: 1, pairs: [{ p: 'sw', n: '0' }] });
+    expect(() => localInstrumentSignals(raw(), 0.02, [native])).toThrow(/缺少节点 sw 与 0/);
     expect(stripView(raw())).toEqual(stripView(doc));
+  });
+
+  it('共用非参考点的直接差分记录，反接不重复申请，缺失与过期均拒绝', () => {
+    const { raw, edit, connect } = attach();
+    edit(createAddComponentCommand({ ...probe, id: 'VM2' }));
+    connect('VM', 'p', 'L1', 'p');
+    connect('VM', 'n', 'L1', 'n');
+    connect('VM2', 'n', 'L1', 'p');
+    connect('VM2', 'p', 'L1', 'n');
+    connect('VM2', 'out', 'S', 'in2');
+    expect(voltageObservations(raw())).toEqual({ version: 1, pairs: [{ p: 'sw', n: 'out' }] });
+    const direct = { ...native, descriptor: { ...native.descriptor, id: 'V["sw","out"]' } };
+    expect(() => localInstrumentSignals(raw(), 0.02, [native])).toThrow(/缺少节点 sw 与 out/);
+    expect(() => localInstrumentSignals(raw(), 0.02, [direct], { runId: 'X', expectedRunId: 'Y' })).toThrow(/作业不匹配/);
+    const traces = localInstrumentSignals(raw(), 0.02, [direct], { runId: 'X', expectedRunId: 'X' });
+    expect(traces.map(s => s.samples.map(pt => pt.value))).toEqual([[12, 13, 11], [-12, -13, -11]]);
+    const trace = voltageProbeEnvelope(traces[1], [{
+      descriptor: direct.descriptor, bucketCount: 1, bucketFloats: new Float64Array([0, 0.01, 11, 13, 12, 11]),
+      jumpCount: 0, jumpFloats: new Float64Array(),
+    }]);
+    expect([...(trace?.bucketFloats ?? [])]).toEqual([0, 0.01, -13, -11, -12, -11]);
+  });
+
+  it('同参考电位按原始时刻和采样侧逐点相减，禁止直接相减两份降采样包络', () => {
+    const { raw, connect } = attach();
+    connect('VM', 'p', 'L1', 'p');
+    connect('VM', 'n', 'L1', 'n');
+    const sw: SignalSeries = { ...native, descriptor: { ...native.descriptor, id: 'V["sw","0"]' },
+      samples: native.samples.map((s, i) => ({ ...s, value: i * 10 })) };
+    const sample = (extra: SignalSeries, base: SignalSeries = native) => localInstrumentSignals(raw(), 0.02, [extra, base]);
+    expect(sample(sw)[0].samples.map(s => s.value)).toEqual([-12, -3, 9]);
+    expect(() => sample({ ...sw, samples: sw.samples.slice(1) })).toThrow(/数量不一致/);
+    expect(() => sample({ ...sw, samples: sw.samples.map(s => ({ ...s, side: 'continuous' })) })).toThrow(/采样侧/);
+    expect(() => sample({ ...sw, samples: sw.samples.map(s => ({ ...s, time: 0 })) })).toThrow(/时间/);
+    expect(() => sample({ ...sw, samples: [], rawSampleCount: 3 })).toThrow(/缺少节点/);
+    const other = { ...sw, descriptor: { ...sw.descriptor, id: 'V["sw","in"]' } };
+    expect(() => sample(other)).toThrow(/缺少节点/);
+    const base = { ...native, descriptor: { ...native.descriptor, id: 'V["out","in"]' } };
+    expect(sample(other, base)[0].samples.map(s => s.value)).toEqual([-12, -3, 9]);
   });
 
   it('不接收外部视图伪造的探针端口、节点、反馈、跨域驱动或同名原生器件', () => {

@@ -1,5 +1,6 @@
 export * from './types.js';
 export * from './editorGraph.js';
+export { copySelection, planPaste, type CanvasSelection } from './selection.js';
 export { classifyPort, isPowerSwitch, isPwmTerminal } from './portRules.js';
 export {
   DEFAULT_GRID_SIZE,

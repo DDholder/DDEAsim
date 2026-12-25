@@ -1,5 +1,5 @@
 import {
-  buckStage, ensureDocumentView, isLocalSignalBlock,
+  buckStage, ensureDocumentView, getComponentTypeDescriptor, isLocalSignalBlock,
   type CanvasCommand, type ComponentDecl, type ConnectionDecl, type SchematicDocument,
 } from '@ddea/canvas';
 import type { SignalSeries } from '@ddea/scope';
@@ -7,7 +7,7 @@ import { endpointId, measuredOutputs, sampleInstrumentGraph } from './signals.js
 import { activePwm, buckPwmId, compileDrive, dutySource, projectDrive, withDriveSource } from './buckDrive.js';
 import { compileLoads, projectLoads, signalSources } from './resistance.js';
 import { bindTerminals, projectTerminals } from './terminalLinks.js';
-import { probeSeries, splitProbeWires, voltageFactor } from './voltageProbe.js';
+import { needsObservation, probeSeries, splitProbeWires, voltagePair, type VoltagePair } from './voltageProbe.js';
 
 export { isLocalSignalDiagram } from './signals.js';
 export { voltageProbeEnvelope } from './voltageProbe.js';
@@ -53,11 +53,12 @@ export function instrumentDiagram(doc: SchematicDocument): SchematicDocument {
   });
 }
 
-/** 仅映射求解器实际产出的通道，不把其它节点当作输出电压，也不把占空比当作门极。 */
-export function scopeSignalIds(doc: SchematicDocument, scopeId?: string): string[] {
+/** 只申请接入示波器且不在默认记录中的测点。同一对节点正反接共用一条原始差分轨迹。 */
+function scopePlan(doc: SchematicDocument, scopeId?: string) {
   const diagram = instrumentDiagram(doc);
   const stage = buckStage(diagram);
-  return measuredOutputs(diagram, scopeId, endpoint => {
+  const pairs: VoltagePair[] = [];
+  const signals = measuredOutputs(diagram, scopeId, endpoint => {
     if (!stage) return;
     const id = endpointId(endpoint), pin = endpoint.portId;
     if (id === activePwm(diagram) && pin === 'out') return 'vge';
@@ -75,11 +76,49 @@ export function scopeSignalIds(doc: SchematicDocument, scopeId?: string): string
     if (id === stage.gate.id && pin === 'drive' && stage.gate.drive) return 'vge';
     const component = diagram.components?.find(c => c.id === id);
     if (component?.type === 'MeasurementProbe' && pin === 'out' && nativeBuck(diagram)) {
-      voltageFactor(diagram, id, stage.coil.n);
+      const pair = voltagePair(diagram, id);
+      if (needsObservation(pair, stage.coil.n) && !pairs.some(({ p, n }) =>
+          (p === pair.p && n === pair.n) || (p === pair.n && n === pair.p))) pairs.push(pair);
       return `${id}.out`;
     }
     if ((pin === 'p' || pin === 'n') && component?.[pin] === stage.coil.n) return 'vout';
   });
+  const rows = 1 + Math.round(Number(doc.experiment?.endTime) * 1e7);
+  if (pairs.length > 16 || pairs.length * rows > 10_000_001) {
+    throw new Error('电压测点过多，请减少测点或缩短仿真时间。');
+  }
+  return { signals, pairs };
+}
+
+export function scopeSignalIds(doc: SchematicDocument, scopeId?: string): string[] {
+  return scopePlan(doc, scopeId).signals;
+}
+
+export function voltageObservations(doc: SchematicDocument) {
+  const instruments = doc.view?.instruments?.components;
+  if (!nativeBuck(doc) || !Array.isArray(instruments) || !instruments.some(c => c?.type === 'MeasurementProbe')) return;
+  const { pairs } = scopePlan(doc);
+  if (pairs.length) return { version: 1 as const, pairs };
+}
+
+/** 未接到示波器的表笔也必须接完两端，不能将半接线状态当成已完成的正式工程。 */
+export function incompleteWiring(doc: SchematicDocument): string | undefined {
+  if (doc.view?.openNets?.length) return '电气线仍有断口，请先完成接线或另存草稿。';
+  if (!nativeBuck(doc)) return;
+  for (const part of doc.components ?? []) {
+    if (part.p && part.n) continue;
+    const missing = getComponentTypeDescriptor(part.type)?.ports?.find(p =>
+      p.kind === 'physical' && (p.portId === 'p' || p.portId === 'n') && !part[p.portId]);
+    if (missing) return `元件 ${part.id} 的${missing.portId === 'p' ? '正' : '负'}端尚未连接，请先完成接线或另存草稿。`;
+  }
+  const probes = readInstruments(doc)?.components.filter(c => c.type === 'MeasurementProbe');
+  if (!probes?.length) return;
+  const diagram = instrumentDiagram(doc);
+  try {
+    for (const probe of probes) voltagePair(diagram, probe.id);
+  } catch (error) {
+    return `${error instanceof Error ? error.message : '请检查电压表接线。'}可先另存草稿。`;
+  }
 }
 
 function checkInstrumentWire(wire: ConnectionDecl, local: Map<string, ComponentDecl>): void {
@@ -162,7 +201,9 @@ export function instrumentCommand(doc: SchematicDocument, command: CanvasCommand
 }
 
 /** 与原生结果共用时间范围，仅采样接到示波器的独立支路，不重算或补造任何原生通道。 */
-export function localInstrumentSignals(doc: SchematicDocument, stopTimeS: number, nativeSignals: readonly SignalSeries[] = []): SignalSeries[] {
+export function localInstrumentSignals(doc: SchematicDocument, stopTimeS: number, nativeSignals: readonly SignalSeries[] = [],
+    run?: { runId?: string; expectedRunId?: string }): SignalSeries[] {
+  if (run && (!run.runId || run.runId !== run.expectedRunId)) throw new Error('测量记录与请求的作业不匹配，请重新运行。');
   const instruments = readInstruments(doc);
   if (!instruments?.components.length) return [];
   const selected = scopeSignalIds(doc).filter(id => id.endsWith('.out'));
@@ -194,7 +235,7 @@ export function localInstrumentSignals(doc: SchematicDocument, stopTimeS: number
   return selected.map(id => {
     const sourceId = id.slice(0, -4);
     if (probes.has(sourceId)) {
-      return probeSeries(sourceId, voltageFactor(diagram, sourceId, buckStage(diagram)?.coil.n), nativeSignals);
+      return probeSeries(sourceId, voltagePair(diagram, sourceId), buckStage(diagram)?.coil.n, nativeSignals);
     }
     const signal = series.get(id);
     if (!signal) throw new Error(`本地仪器未生成信号 ${id}。`);

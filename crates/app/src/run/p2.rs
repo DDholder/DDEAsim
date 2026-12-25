@@ -179,6 +179,28 @@ pub(crate) fn decode(
             });
         }
     }
+    let observations = first
+        .get("voltageObservations")
+        .map(|request| ddea_project::VoltageObservations::parse(request, &snapshot["model"]))
+        .transpose()
+        .map_err(project_error)?;
+    let observation_start = ds.signals.len();
+    if let Some(plan) = &observations {
+        for pair in &plan.pairs {
+            let id = pair.channel();
+            require(ds.find_signal(&id).is_none(), "电压观测通道重复。")?;
+            ds.signals.push(SignalSeries {
+                descriptor: SignalDescriptor {
+                    id,
+                    name: format!("电压 {} − {}", pair.p, pair.n),
+                    quantity: SignalQuantity::Voltage,
+                    kind: "analog".into(),
+                    unit: "V".into(),
+                },
+                samples: Vec::new(),
+            });
+        }
+    }
     for (i, frame) in frames.enumerate() {
         let values = &frame["values"];
         let time = number(&frame["time"])?;
@@ -213,7 +235,15 @@ pub(crate) fn decode(
                 .as_array()
                 .ok_or_else(|| bad("Expected trace"))?;
             require(rows.len() == row_count, "Missing Buck trace samples")?;
-            for row in rows {
+            require(
+                (i == 0 || frame.get("voltageObservations").is_none())
+                    && match &observations {
+                        Some(plan) => plan.valid_rows(&frame, row_count),
+                        None => frame.get("voltageTrace").is_none(),
+                    },
+                "电压观测计划变化或轨迹不完整。",
+            )?;
+            for (row_index, row) in rows.iter().enumerate() {
                 require(
                     row.as_array().is_some_and(|r| r.len() == trace.len() + 1),
                     "Invalid Buck trace row",
@@ -234,6 +264,17 @@ pub(crate) fn decode(
                         value: number(&row[col + 1])?,
                         ..Default::default()
                     });
+                }
+                if let Some(plan) = &observations {
+                    for col in 0..plan.pairs.len() {
+                        ds.signals[observation_start + col]
+                            .samples
+                            .push(WaveformSample {
+                                time,
+                                value: number(&frame["voltageTrace"][row_index][col])?,
+                                ..Default::default()
+                            });
+                    }
                 }
             }
             for &idx in &trace {
@@ -322,6 +363,43 @@ pub(crate) fn decode(
         });
     }
     Ok(ds)
+}
+
+#[test]
+fn voltage_trace_decode_requires_complete_synchronous_values() {
+    let info = RunManifestInfo {
+        workload: "buck-g1".into(),
+        published_prefix_seq: Some(1),
+        ..Default::default()
+    };
+    let snapshot = serde_json::json!({ "model": {
+        "kind":"circuit","components":[{"p":"sw","n":"out"}],
+        "experiment":{"workload":{"kind":"buck-g1"},"endTime":1e-5,"switchFrequency":100000}
+    }});
+    let mut frame = serde_json::json!({
+        "s":1,"time":0.0,"microstep":0,"events":[],
+        "values":{"vout":12.0,"iL":1.0,"gate":0,"duty":0.5},
+        "units":{"vout":"V","iL":"A","gate":"1","duty":"1"},
+        "trace":[[0.0,12.0,1.0,0]],
+        "voltageObservations":{"version":1,"pairs":[{"p":"sw","n":"out"}]},
+        "voltageTrace":[[-12.2]]
+    });
+    let data = decode(std::iter::once(frame.clone()), &info, &snapshot).unwrap();
+    let measured = data.find_signal(r#"V["sw","out"]"#).unwrap();
+    assert_eq!(measured.descriptor.unit, "V");
+    assert_eq!(measured.samples[0].value, -12.2);
+    assert_eq!(
+        measured.samples[0].time,
+        data.find_signal("vout").unwrap().samples[0].time
+    );
+    for rows in [
+        serde_json::json!([]),
+        serde_json::json!([[null]]),
+        serde_json::json!([[1., 2.]]),
+    ] {
+        frame["voltageTrace"] = rows;
+        assert!(decode(std::iter::once(frame.clone()), &info, &snapshot).is_err());
+    }
 }
 
 pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) -> Result<()> {

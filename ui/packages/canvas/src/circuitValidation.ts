@@ -5,61 +5,20 @@ import {
   isMeasurementProbeComponent,
   isResistanceInput,
   isNumericSource,
-  resolveComponentPorts,
-  resolveInstancePorts,
 } from './library.js';
 import { getConnectionId } from './model.js';
-import { splitGraph } from './wireSegments.js';
-import { classifyPort, isPowerSwitch, isPwmTerminal, portMismatch, wiringDirection } from './portRules.js';
-import { buckStage, displayInstance, isBuckPwm, isBuckSample } from './buckView.js';
+import { analyzeCircuitTopology } from './editorGraph.js';
+import { classifyPort, portMismatch, wiringDirection } from './portRules.js';
+import { buckStage, isBuckPwm, isBuckSample } from './buckView.js';
 import type {
   CanvasDiagnostic,
   CircuitValidationResult,
-  ComponentDecl,
   ConnectionEndpoint,
   ElectricalNet,
   ElectricalTerminalRef,
   PortDecl,
   SchematicDocument,
 } from './types.js';
-
-class DisjointSet {
-  private parent = new Map<string, string>();
-
-  public add(item: string): void {
-    if (!this.parent.has(item)) {
-      this.parent.set(item, item);
-    }
-  }
-
-  public find(item: string): string {
-    this.add(item);
-    let curr = item;
-    while (this.parent.get(curr) !== curr) {
-      curr = this.parent.get(curr)!;
-    }
-    let walk = item;
-    while (walk !== curr) {
-      const next = this.parent.get(walk)!;
-      this.parent.set(walk, curr);
-      walk = next;
-    }
-    return curr;
-  }
-
-  public union(a: string, b: string): string {
-    const ra = this.find(a);
-    const rb = this.find(b);
-    if (ra === rb) return ra;
-    // Prefer keeping "node:0" as canonical representative if present
-    if (rb === 'node:0') {
-      this.parent.set(ra, rb);
-      return rb;
-    }
-    this.parent.set(rb, ra);
-    return ra;
-  }
-}
 
 function lookupEndpointPort(
   ep: ConnectionEndpoint,
@@ -85,102 +44,30 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   const errorConnectionSet = new Set<string>();
   const voltageLoopNetSet = new Set<string>();
 
-  const defaultClockId = doc.clocks && doc.clocks.length > 0 ? doc.clocks[0].clockId : 'sample';
-
+  // 一次解析同时为网表、诊断和画布提供端子归属，避免独立并网造成断口和投影分歧。
+  const topology = analyzeCircuitTopology(doc);
+  const componentMap = new Map(doc.components?.map(c => [c.id, c]));
   const projectPortsMap = new Map<string, PortDecl>();
-  for (const p of doc.ports ?? []) {
-    projectPortsMap.set(p.portId, p);
-  }
-
-  const componentMap = new Map<string, ComponentDecl>();
   const componentPortsMap = new Map<string, Map<string, PortDecl>>();
-  for (const comp of doc.components ?? []) {
-    componentMap.set(comp.id, comp);
-    const pMap = new Map<string, PortDecl>();
-    for (const rp of resolveComponentPorts(comp, defaultClockId, doc.connections)) {
-      pMap.set(rp.port.portId, rp.port);
-    }
-    componentPortsMap.set(comp.id, pMap);
-  }
-
   const instancePortsMap = new Map<string, Map<string, PortDecl>>();
-  for (const inst of doc.instances ?? []) {
-    const pMap = new Map<string, PortDecl>();
-    for (const rp of resolveInstancePorts(displayInstance(doc, inst))) {
-      pMap.set(rp.port.portId, rp.port);
-    }
-    instancePortsMap.set(inst.instanceId, pMap);
+  for (const c of doc.components ?? []) componentPortsMap.set(c.id, new Map());
+  for (const i of doc.instances ?? []) instancePortsMap.set(i.instanceId, new Map());
+  for (const { ownerKind, ownerId, port } of topology.ports) {
+    if (ownerKind === 'projectPort') projectPortsMap.set(port.portId, port);
+    else (ownerKind === 'component' ? componentPortsMap : instancePortsMap).get(ownerId)!.set(port.portId, port);
   }
-
-  const uf = new DisjointSet();
-  const terminals: ElectricalTerminalRef[] = [];
-  const nodeNameSet = new Set<string>();
-  let hasGroundNode = false;
-
-  // 未接入电路的本地 PWM（可能只接了示波器）不是悬空电源。任一电极并网后，
-  // 两极都纳入普通电气校验，不能漏掉另一极悬空、短路或电压源回路。
-  const wired = new Set<string>();
-  const activePwm = new Set<string>();
-  const splitPins = new Map<string, string>();
-  const splitWires = new Set<string>();
-  for (const graph of doc.view?.openNets ?? []) {
-    for (const [pin, node] of splitGraph(graph).terminals) splitPins.set(pin, node);
-    for (const edge of graph.segments) if (edge.wireId) splitWires.add(edge.wireId);
+  for (const d of topology.diagnostics) {
+    // 已有方向和端口诊断在下方保留精确路径与原 code。
+    if (d.pointer.startsWith('/view/') || d.pointer === '/ports' || d.pointer.endsWith('/id')) diagnostics.push(d);
+  }
+  const openNets = doc.view?.openNets;
+  for (const graph of Array.isArray(openNets) ? openNets : []) {
+    if (!graph?.netId) continue;
     diagnostics.push({ severity: 'error', code: 'circuit.floating_terminal', pointer: '/connections',
       message: `电气线已断开（${graph.netId}），可接入新元件或接回原线。` });
   }
-  for (const { from, to } of doc.connections ?? []) {
-    const pins = [from, to];
-    if (!pins.every(ep => lookupEndpointPort(ep, componentPortsMap, instancePortsMap, projectPortsMap)?.kind === 'physical')) continue;
-    for (const ep of pins) {
-      wired.add(endpointTerminalKey(ep));
-      const id = ep.componentId ?? ep.instanceId;
-      if (isPwmTerminal(componentMap.get(id)?.type, ep.portId)) activePwm.add(id);
-    }
-  }
-
-  // 1. Register all physical terminals on components and bind implicit node names (e.g. p: "in", n: "0")
   for (const comp of doc.components ?? []) {
     const pMap = componentPortsMap.get(comp.id)!;
-    for (const [pinId, port] of pMap.entries()) {
-      if (classifyPort(comp.type, port).role !== 'terminal') continue;
-      const termKey = `term:${comp.id}.${pinId}`;
-      if (isPwmTerminal(comp.type, pinId) && !activePwm.has(comp.id) && !comp.out && !comp.ref) continue;
-      // 旧工程 drive 引用占空比输入，不是名为 duty 的电气节点。展开后只认实际电气连线。
-      const implicitPwm = pinId === 'drive' && isPowerSwitch(comp.type) && typeof comp.drive === 'string' &&
-        projectPortsMap.get(comp.drive)?.kind === 'signal';
-      if (implicitPwm && !wired.has(termKey)) continue;
-      uf.add(termKey);
-
-      const isGndPin = isGroundComponent(comp) && (pinId === 'gnd' || pinId === '0');
-      const isProbePin = isMeasurementProbeComponent(comp);
-      terminals.push({
-        nodeId: termKey,
-        componentId: comp.id,
-        pinId,
-        isGroundPin: isGndPin,
-        isProbePin,
-      });
-
-      const explicitNode = splitPins.get(termKey) ?? (implicitPwm ? undefined : comp[pinId]);
-      if (typeof explicitNode === 'string' && explicitNode.trim().length > 0) {
-        const nodeName = explicitNode.trim();
-        const nodeKey = `node:${nodeName}`;
-        uf.add(nodeKey);
-        uf.union(termKey, nodeKey);
-        nodeNameSet.add(nodeName);
-        if (nodeName === '0') {
-          hasGroundNode = true;
-        }
-      } else if (isGndPin) {
-        const nodeKey = 'node:0';
-        uf.add(nodeKey);
-        uf.union(termKey, nodeKey);
-        nodeNameSet.add('0');
-        hasGroundNode = true;
-      }
-    }
-
     // Check cross-domain power-interface components
     if (isControlledSourceComponent(comp)) {
       const ctrlPort = pMap.get('ctrl');
@@ -212,32 +99,6 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
     }
   }
 
-  // Register physical project ports & instance physical ports
-  for (const p of doc.ports ?? []) {
-    if (p.kind !== 'physical') continue;
-    const termKey = `term:self.${p.portId}`;
-    uf.add(termKey);
-    terminals.push({
-      nodeId: termKey,
-      componentId: 'self',
-      pinId: p.portId,
-    });
-  }
-  for (const inst of doc.instances ?? []) {
-    for (const p of inst.ports ?? []) {
-      if (p.kind !== 'physical') continue;
-      const termKey = `term:${inst.instanceId}.${p.portId}`;
-      uf.add(termKey);
-      terminals.push({
-        nodeId: termKey,
-        componentId: inst.instanceId,
-        pinId: p.portId,
-      });
-    }
-  }
-
-  // 2. Process connections: enforce physical <-> signal/trigger isolation & merge physical nets
-  const physicalConnectionIds: { connId: string; fromKey: string; toKey: string }[] = [];
   const signalDrivenInputs = new Set<string>();
 
   const connections = doc.connections ?? [];
@@ -304,24 +165,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
       return;
     }
 
-    if (fromClass.role === 'terminal' && toClass.role === 'terminal') {
-      if (splitWires.has(connId)) return;
-      const fromKey = endpointTerminalKey(conn.from);
-      const toKey = endpointTerminalKey(conn.to);
-      uf.union(fromKey, toKey);
-      if (conn.netName && conn.netName.trim().length > 0) {
-        const netName = conn.netName.trim();
-        const nodeKey = `node:${netName}`;
-        uf.add(nodeKey);
-        uf.union(fromKey, nodeKey);
-        nodeNameSet.add(netName);
-        if (netName === '0') {
-          hasGroundNode = true;
-        }
-      }
-      physicalConnectionIds.push({ connId, fromKey, toKey });
-      return;
-    }
+    if (fromClass.role === 'terminal' && toClass.role === 'terminal') return;
 
     const validFromDir = wiringDirection(doc.kind, fromPort, fromOwner === 'self', instancePortsMap.has(toOwner)) === 'output';
     const validToDir = wiringDirection(doc.kind, toPort, toOwner === 'self', instancePortsMap.has(fromOwner)) === 'input';
@@ -400,63 +244,55 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
     });
   }
 
-  // 3. Build merged ElectricalNet objects
-  const rootToTerminals = new Map<string, ElectricalTerminalRef[]>();
-  const rootToNodeNames = new Map<string, Set<string>>();
-  const rootToConnections = new Map<string, string[]>();
-  const terminalToNet: Record<string, string> = {};
-
-  for (const t of terminals) {
-    const root = uf.find(t.nodeId);
-    const arr = rootToTerminals.get(root) ?? [];
-    arr.push(t);
-    rootToTerminals.set(root, arr);
-  }
-  for (const name of nodeNameSet) {
-    const root = uf.find(`node:${name}`);
-    const set = rootToNodeNames.get(root) ?? new Set<string>();
-    set.add(name);
-    rootToNodeNames.set(root, set);
-  }
-  for (const pc of physicalConnectionIds) {
-    const root = uf.find(pc.fromKey);
-    const arr = rootToConnections.get(root) ?? [];
-    arr.push(pc.connId);
-    rootToConnections.set(root, arr);
-  }
-
-  let autoNetCounter = 1;
+  // 电气成员由编辑图唯一确定。仅在导出场景时恢复旧工程的遍历顺序和无 ID 边的显示键。
+  const terminalToNet: Record<string, string> = Object.create(null);
+  const terminals: ElectricalTerminalRef[] = [];
   const nets: ElectricalNet[] = [];
-  const rootToNetId = new Map<string, string>();
   const groundNetIds = new Set<string>();
-
-  for (const [root, terms] of rootToTerminals.entries()) {
-    const names = Array.from(rootToNodeNames.get(root) ?? []).sort();
-    const isGround = names.includes('0') || terms.some((t) => t.isGroundPin);
-    if (isGround) hasGroundNode = true;
-    const netId = isGround
-      ? '0'
-      : names.length > 0
-        ? names[0]
-        : `net_${autoNetCounter++}`;
-    rootToNetId.set(root, netId);
-    if (isGround) groundNetIds.add(netId);
-
-    for (const t of terms) {
-      terminalToNet[`${t.componentId}.${t.pinId}`] = netId;
-    }
-    for (const n of names) {
-      terminalToNet[n] = netId;
-    }
-
-    nets.push({
-      netId,
-      isGround,
-      nodeNames: names,
-      terminals: terms,
-      connectionIds: rootToConnections.get(root) ?? [],
-    });
+  const byKey = new Map<string, ElectricalNet>();
+  for (const group of topology.nets) {
+    const net: ElectricalNet = {
+      netId: '', isGround: group.isGround, nodeNames: group.nodeNames, terminals: [], connectionIds: [],
+    };
+    for (const t of group.terminals) byKey.set(t.key, net);
   }
+  let auto = 1;
+  const reserved = new Set(topology.nets.flatMap(n => n.nodeNames));
+  for (const kind of ['component', 'projectPort', 'instance'] as const) {
+    for (const t of topology.terminals) {
+      if (t.ownerKind !== kind) continue;
+      const net = byKey.get(t.key);
+      if (!net) continue;
+      if (!net.netId) {
+        net.netId = net.isGround ? '0' : net.nodeNames[0];
+        if (!net.netId) {
+          while (reserved.has(`net_${auto}`)) auto++;
+          net.netId = `net_${auto++}`;
+        }
+        if (net.isGround) groundNetIds.add(net.netId);
+        nets.push(net);
+      }
+      const comp = kind === 'component' && componentMap.get(t.ownerId);
+      const key = `${t.ownerId}.${t.portId}`;
+      const terminal: ElectricalTerminalRef = {
+        nodeId: `term:${key}`, componentId: t.ownerId, pinId: t.portId,
+        ...(comp && {
+          isGroundPin: isGroundComponent(comp) && (t.portId === 'gnd' || t.portId === '0'),
+          isProbePin: isMeasurementProbeComponent(comp),
+        }),
+      };
+      net.terminals.push(terminal);
+      terminals.push(terminal);
+    }
+  }
+  for (const net of nets) {
+    for (const t of net.terminals) terminalToNet[`${t.componentId}.${t.pinId}`] = net.netId;
+    for (const name of net.nodeNames) terminalToNet[name] = net.netId;
+  }
+  for (const e of topology.edges) {
+    byKey.get(e.from.key)?.connectionIds.push(getConnectionId(connections[e.index], e.index));
+  }
+  const hasGroundNode = groundNetIds.size > 0;
 
   // 4. Missing ground ("0") detection
   const hasElectricalComponents = terminals.length > 0;
