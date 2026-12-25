@@ -1,3 +1,5 @@
+#[path = "a4_ops.rs"]
+pub mod a4_ops;
 #[path = "job_runner.rs"]
 pub mod job_runner;
 #[path = "project_ops.rs"]
@@ -8,10 +10,12 @@ use crate::{
     native::Host,
     payload,
 };
+use a4_ops::{A4State, BatchEvent};
 use anyhow::{Context, Result};
+use ddea_app::cblock_build::CBlockBuildConfig;
 use ddea_app::project_tree::load_live_run_prefix;
 use ddea_app::*;
-use job_runner::{JobEvent, JobRunner};
+use job_runner::{CBlockJobRequest, JobEvent, JobRunner, parse_breakpoints};
 use project_ops::ProjectOps;
 use serde_json::{Value, json};
 use std::{
@@ -31,11 +35,13 @@ pub struct Bridge {
     generation: u64,
     project_ops: ProjectOps,
     job_runner: JobRunner,
+    a4_state: A4State,
 }
 
 impl Drop for Bridge {
     fn drop(&mut self) {
         self.job_runner.shutdown();
+        self.a4_state.shutdown();
     }
 }
 
@@ -55,7 +61,7 @@ impl LoadError {
     fn send(self, host: &mut Host, config: &Launch, report: &mut Report) -> Result<bool> {
         let message = self.diagnostics[0]["message"]
             .as_str()
-            .unwrap_or("Load failed");
+            .unwrap_or("加载失败");
         host.send(
             if self.run {
                 "run.error"
@@ -96,6 +102,7 @@ impl Input {
 impl Bridge {
     pub fn shutdown(&mut self) {
         self.job_runner.shutdown();
+        self.a4_state.shutdown();
     }
 
     pub fn on_window_activate(&mut self, host: &mut Host) -> Result<()> {
@@ -240,7 +247,219 @@ impl Bridge {
                         ),
                     )?;
                 }
+                JobEvent::CBlockBuildUpdate {
+                    profile,
+                    toolchain,
+                    cache_key,
+                    dll_path,
+                    symbol_path,
+                    has_debug_symbols,
+                    worker_pid,
+                    ..
+                } => {
+                    host.send(
+                        "cblock.buildResult",
+                        payload::cblock_build_result(
+                            true,
+                            &profile,
+                            &toolchain,
+                            Some(&cache_key),
+                            dll_path.as_deref(),
+                            symbol_path.as_deref(),
+                            has_debug_symbols,
+                            worker_pid,
+                            &[],
+                        ),
+                    )?;
+                }
+                JobEvent::CBlockRunning {
+                    run_id,
+                    out_dir,
+                    s,
+                    d,
+                    time_s,
+                    frozen_revision,
+                    worker_pid,
+                    symbol_path,
+                } => {
+                    let mut st = payload::job_status(
+                        &run_id,
+                        "running",
+                        s,
+                        d,
+                        time_s,
+                        None,
+                        &frozen_revision,
+                        false,
+                        Some(&out_dir),
+                        &[],
+                    );
+                    if let Some(pid) = worker_pid {
+                        st["workerPid"] = json!(pid);
+                    }
+                    if let Some(sym) = symbol_path {
+                        st["symbolPath"] = json!(sym);
+                    }
+                    host.send("job.status", st)?;
+                }
+                JobEvent::CBlockPaused {
+                    run_id,
+                    out_dir,
+                    s,
+                    d,
+                    time_s,
+                    frozen_revision,
+                    worker_pid,
+                    symbol_path,
+                    dataset,
+                } => {
+                    if let Some(ds) = dataset {
+                        self.apply_cblock_dataset(
+                            host, report, &out_dir, &run_id, "paused", s, d, false, ds,
+                        )?;
+                    }
+                    let mut st = payload::job_status(
+                        &run_id,
+                        "paused",
+                        s,
+                        d,
+                        time_s,
+                        Some(s),
+                        &frozen_revision,
+                        false,
+                        Some(&out_dir),
+                        &[],
+                    );
+                    if let Some(pid) = worker_pid {
+                        st["workerPid"] = json!(pid);
+                    }
+                    if let Some(sym) = symbol_path {
+                        st["symbolPath"] = json!(sym);
+                    }
+                    host.send("job.status", st)?;
+                }
+                JobEvent::CBlockTerminal {
+                    run_id,
+                    out_dir,
+                    status,
+                    s,
+                    d,
+                    time_s,
+                    frozen_revision,
+                    is_complete,
+                    error,
+                    worker_pid,
+                    symbol_path,
+                    dataset,
+                } => {
+                    if let Some(ds) = dataset {
+                        self.apply_cblock_dataset(
+                            host,
+                            report,
+                            &out_dir,
+                            &run_id,
+                            &status,
+                            s,
+                            d,
+                            is_complete,
+                            ds,
+                        )?;
+                    }
+                    self.job_runner.clear_if_finished(&run_id);
+                    let diags = if error.is_empty() {
+                        Vec::new()
+                    } else {
+                        vec![payload::diag_item(
+                            "error",
+                            &format!("run.{status}"),
+                            &error,
+                            "",
+                        )]
+                    };
+                    let mut st = payload::job_status(
+                        &run_id,
+                        &status,
+                        s,
+                        d,
+                        time_s,
+                        None,
+                        &frozen_revision,
+                        is_complete,
+                        Some(&out_dir),
+                        &diags,
+                    );
+                    if let Some(pid) = worker_pid {
+                        st["workerPid"] = json!(pid);
+                    }
+                    if let Some(sym) = symbol_path {
+                        st["symbolPath"] = json!(sym);
+                    }
+                    host.send("job.status", st)?;
+                }
             }
+        }
+        while let Some(bev) = self.a4_state.batch_coordinator.try_recv_event() {
+            match bev {
+                BatchEvent::Progress(val) => {
+                    host.send("batch.updated", val)?;
+                }
+                BatchEvent::Terminal { summary, .. } => {
+                    if let Ok(parsed) = serde_json::from_value::<BatchSummary>(summary.clone()) {
+                        self.a4_state.last_batch_summary = Some(parsed);
+                    }
+                    host.send("batch.updated", summary)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_cblock_dataset(
+        &mut self,
+        host: &mut Host,
+        report: &mut Report,
+        out_dir: &Path,
+        run_id: &str,
+        status: &str,
+        s: u64,
+        d: u64,
+        is_complete: bool,
+        ds: WaveformDataset,
+    ) -> Result<()> {
+        self.detach(host)?;
+        if self.run_id.as_deref() != Some(run_id) {
+            self.last_view = None;
+            report.buffer_bytes = 0;
+        }
+        let has_waveforms = !ds.signals.is_empty();
+        let mut data = json!({
+            "runId": run_id,
+            "format": "ddea.cblock-debug/1",
+            "sourcePath": out_dir,
+            "status": status,
+            "isComplete": is_complete,
+            "inferredCrash": false,
+            "simulated": false,
+            "hasWaveforms": has_waveforms,
+            "verifiedPrefixD": d,
+            "hasGap": false,
+            "hasPartialTail": false,
+            "diagnostics": [],
+            "lastCommitS": s,
+        });
+        if let Some(win) = default_statistical_window(&ds)
+            && let Ok(sig_metrics) = compute_dataset_metrics(&ds, &win)
+        {
+            data["metrics"] = json!({ "signals": sig_metrics });
+        }
+        self.cache.ingest_dataset(&ds);
+        self.dataset = Some(ds);
+        self.run_id = Some(run_id.to_owned());
+        self.set_status(&data);
+        self.send_run(host, data)?;
+        if has_waveforms && host.supports_shared() {
+            self.envelope(host, report)?;
         }
         Ok(())
     }
@@ -284,7 +503,7 @@ impl Bridge {
         if doc_null && config.smoke {
             let message = loaded["diagnostics"][0]["message"]
                 .as_str()
-                .unwrap_or("Failed to load project");
+                .unwrap_or("工程加载失败");
             report.stage = "project_error";
             report.finish(2, message);
             report.details["diagnostics"] = loaded["diagnostics"].clone();
@@ -307,7 +526,7 @@ impl Bridge {
                 json!({
                     "targetPath": target_path,
                     "targetKind": target_kind,
-                    "reason": "Expected targetKind 'circuit' or 'control'",
+                    "reason": "targetKind 仅支持 'circuit' 或 'control'",
                 }),
             )?;
             return Ok(());
@@ -319,7 +538,7 @@ impl Bridge {
                 json!({
                     "targetPath": target_path,
                     "targetKind": target_kind,
-                    "reason": "Peer editor disabled (--peer-unavailable)",
+                    "reason": "关联编辑器已禁用（--peer-unavailable）",
                     "targetSummary": target_summary.unwrap_or_else(|| resolved.display().to_string()),
                 }),
             )?;
@@ -331,14 +550,14 @@ impl Bridge {
                 json!({
                     "targetPath": target_path,
                     "targetKind": target_kind,
-                    "reason": format!("Target project file not found: {}", resolved.display()),
+                    "reason": format!("未找到目标工程文件：{}", resolved.display()),
                     "targetSummary": target_summary.unwrap_or_else(|| resolved.display().to_string()),
                 }),
             )?;
             return Ok(());
         }
         let launch_result = (|| -> Result<()> {
-            let exe = std::env::current_exe().context("Cannot resolve desktop_host.exe")?;
+            let exe = std::env::current_exe().context("无法解析 desktop_host.exe 路径")?;
             let mut cmd = Command::new(exe);
             cmd.arg("--project")
                 .arg(&resolved)
@@ -354,7 +573,7 @@ impl Bridge {
             } else if !config.url.is_empty() {
                 cmd.arg("--dev-url").arg(strip_mode_query(&config.url));
             }
-            cmd.spawn().context("Failed to launch peer desktop_host")?;
+            cmd.spawn().context("启动关联桌面宿主进程失败")?;
             Ok(())
         })();
         match launch_result {
@@ -396,7 +615,7 @@ impl Bridge {
                 false,
                 "ipc",
                 "ipc.invalid_envelope",
-                "IPC message must be an object",
+                "IPC 消息必须是 JSON 对象",
             )
             .send(host, config, report);
         }
@@ -405,7 +624,7 @@ impl Bridge {
                 false,
                 "ipc",
                 "ipc.version_mismatch",
-                "Expected protocolVersion 1.0",
+                "protocolVersion 必须为 1.0",
             )
             .send(host, config, report);
         }
@@ -425,7 +644,7 @@ impl Bridge {
                     return self.open_project_path(host, config, report, project_path);
                 } else {
                     if config.smoke {
-                        report.finish(0, "Smoke verification passed");
+                        report.finish(0, "冒烟验证通过");
                         report.details = json!({"fixtureId":format!("none({})",config.mode),"signalCount":0,"rawSampleCount":0,"renderedVertexCount":0});
                     }
                     return Ok(config.smoke);
@@ -437,7 +656,7 @@ impl Bridge {
                         false,
                         kind,
                         "dialog.suppressed",
-                        "Dialogs suppressed in smoke mode",
+                        "冒烟模式下已抑制弹窗对话框",
                     )
                     .send(host, config, report);
                 }
@@ -448,7 +667,7 @@ impl Bridge {
             }
             "project.openPath" => {
                 let Some(path) = field(p, "path") else {
-                    return LoadError::new(false, kind, "field.required", "Missing path")
+                    return LoadError::new(false, kind, "field.required", "缺少 path 字段")
                         .send(host, config, report);
                 };
                 return self.open_project_path(host, config, report, Path::new(path));
@@ -457,7 +676,7 @@ impl Bridge {
                 let path = field(p, "path").map(Path::new);
                 let view_only = p["viewOnly"].as_bool().unwrap_or(false);
                 let Some(doc) = p.get("document").filter(|v| v.is_object()) else {
-                    return LoadError::new(false, kind, "field.required", "Missing document")
+                    return LoadError::new(false, kind, "field.required", "缺少 document 字段")
                         .send(host, config, report);
                 };
                 match self.project_ops.save(path, doc, view_only) {
@@ -482,7 +701,7 @@ impl Bridge {
             "project.validateTree" => {
                 let path = field(p, "path").map(Path::new);
                 let Some(doc) = p.get("document").filter(|v| v.is_object()) else {
-                    return LoadError::new(false, kind, "field.required", "Missing document")
+                    return LoadError::new(false, kind, "field.required", "缺少 document 字段")
                         .send(host, config, report);
                 };
                 let (validated, trust_upd) = self.project_ops.validate_tree(path, doc);
@@ -520,7 +739,7 @@ impl Bridge {
                             "diagnostics": [payload::diag_item(
                                 "error",
                                 "dialog.suppressed",
-                                "Header file dialog suppressed in smoke mode",
+                                "冒烟模式下已抑制头文件选择对话框",
                                 "",
                             )],
                         }),
@@ -604,6 +823,280 @@ impl Bridge {
                 self.open_peer(host, config, target_path, target_kind)?;
                 return Ok(false);
             }
+            "model.previewDiff" => {
+                host.send(
+                    "model.diffResult",
+                    a4_ops::handle_model_preview_diff(&self.project_ops, p),
+                )?;
+                return Ok(false);
+            }
+            "l2.previewShortWindow" => {
+                host.send(
+                    "l2.shortWindowPreview",
+                    a4_ops::handle_l2_preview_short_window(self.dataset.as_ref(), p),
+                )?;
+                return Ok(false);
+            }
+            "l2.runShortWindow" => {
+                host.send(
+                    "l2.result",
+                    a4_ops::handle_l2_run_short_window(self.dataset.as_ref(), &self.project_ops, p),
+                )?;
+                return Ok(false);
+            }
+            "l2.loadDoublePulse" => {
+                host.send(
+                    "l2.result",
+                    a4_ops::handle_l2_load_double_pulse(&self.project_ops, config, p),
+                )?;
+                return Ok(false);
+            }
+            "sweep.importCurve" => {
+                let mut payload_owned = p.clone();
+                let has_input = field(p, "path").is_some()
+                    || p.get("contentText")
+                        .and_then(Value::as_str)
+                        .is_some_and(|s| !s.is_empty());
+                if !has_input {
+                    if config.smoke {
+                        host.send(
+                            "sweep.curveImported",
+                            json!({
+                                "diagnostics": [payload::diag_item(
+                                    "error",
+                                    "dialog.suppressed",
+                                    "冒烟模式下已抑制扫频文件选择对话框",
+                                    "",
+                                )],
+                            }),
+                        )?;
+                        return Ok(false);
+                    }
+                    let Some(picked) = host.pick_sweep_file() else {
+                        return Ok(false);
+                    };
+                    payload_owned["path"] = json!(picked);
+                }
+                host.send(
+                    "sweep.curveImported",
+                    a4_ops::handle_sweep_import_curve(&self.project_ops, &payload_owned),
+                )?;
+                return Ok(false);
+            }
+            "sweep.analyzeOverlay" => {
+                host.send(
+                    "sweep.overlayResult",
+                    a4_ops::handle_sweep_analyze_overlay(&mut self.a4_state, p),
+                )?;
+                return Ok(false);
+            }
+            "batch.load" => {
+                let path = if let Some(raw) = field(p, "path") {
+                    let cand = Path::new(raw);
+                    if cand.is_absolute() {
+                        cand.to_path_buf()
+                    } else if let Some(dir) = a4_ops::project_dir_from_ops(&self.project_ops, None)
+                        && dir.join(cand).is_file()
+                    {
+                        dir.join(cand)
+                    } else {
+                        cand.to_path_buf()
+                    }
+                } else if config.smoke {
+                    host.send(
+                        "batch.updated",
+                        json!({
+                            "totalCases": 0,
+                            "completedCount": 0,
+                            "failedCount": 0,
+                            "cancelledCount": 0,
+                            "notExecutedCount": 0,
+                            "allPassed": false,
+                            "medianElapsedMs": 0,
+                            "p95ElapsedMs": 0,
+                            "maxPeakMemoryBytes": 0,
+                            "totalOutputBytes": 0,
+                            "running": false,
+                            "cases": [],
+                            "diagnostics": [payload::diag_item(
+                                "error",
+                                "dialog.suppressed",
+                                "冒烟模式下已抑制批量文件选择对话框",
+                                "",
+                            )],
+                        }),
+                    )?;
+                    return Ok(false);
+                } else if let Some(picked) = host.pick_batch_file() {
+                    picked
+                } else {
+                    return Ok(false);
+                };
+                let res = a4_ops::handle_batch_load(&mut self.a4_state, &path);
+                host.send("batch.updated", res)?;
+                return Ok(false);
+            }
+            "batch.run" => {
+                let spec_val = if p.get("spec").is_some() {
+                    &p["spec"]
+                } else {
+                    p
+                };
+                let suite: BatchSuiteSpec = match serde_json::from_value(spec_val.clone()) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        host.send(
+                            "batch.updated",
+                            json!({
+                                "totalCases": 0,
+                                "completedCount": 0,
+                                "failedCount": 0,
+                                "cancelledCount": 0,
+                                "notExecutedCount": 0,
+                                "allPassed": false,
+                                "medianElapsedMs": 0,
+                                "p95ElapsedMs": 0,
+                                "maxPeakMemoryBytes": 0,
+                                "totalOutputBytes": 0,
+                                "running": false,
+                                "cases": [],
+                                "diagnostics": [payload::diag_item(
+                                    "error",
+                                    "batch.invalid_spec",
+                                    &e.to_string(),
+                                    "/spec",
+                                )],
+                            }),
+                        )?;
+                        return Ok(false);
+                    }
+                };
+                let base_dir = a4_ops::project_dir_from_ops(&self.project_ops, None)
+                    .unwrap_or_else(|| {
+                        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
+                    });
+                match self.a4_state.batch_coordinator.start_batch(
+                    base_dir,
+                    suite,
+                    Some(host.hwnd()),
+                ) {
+                    Ok(initial) => host.send("batch.updated", initial)?,
+                    Err(err_val) => host.send("batch.updated", err_val)?,
+                }
+                return Ok(false);
+            }
+            "batch.cancel" => {
+                let batch_id = p["batchId"].as_str().unwrap_or_default();
+                let _ = self.a4_state.batch_coordinator.cancel_batch(batch_id);
+                return Ok(false);
+            }
+            "report.exportComparison" => {
+                let fmt = p["format"].as_str().unwrap_or("json");
+                let out_path = if let Some(raw) = field(p, "outputPath") {
+                    PathBuf::from(raw)
+                } else if config.smoke {
+                    host.send(
+                        "report.error",
+                        json!({
+                            "code": "report.modal_suppressed",
+                            "message": "冒烟模式下必须显式提供 outputPath",
+                        }),
+                    )?;
+                    return Ok(false);
+                } else {
+                    let dialog_fmt = match fmt {
+                        "markdown" | "md" => "markdown",
+                        "html" => "html",
+                        _ => "report_json",
+                    };
+                    let Some(picked) = host.pick_file(Some(dialog_fmt)) else {
+                        host.send(
+                            "report.error",
+                            json!({
+                                "code": "report.cancelled",
+                                "message": "已取消报告导出",
+                            }),
+                        )?;
+                        return Ok(false);
+                    };
+                    picked
+                };
+                match a4_ops::handle_report_export(&self.a4_state, p, &out_path) {
+                    Ok(exported) => host.send("report.exported", exported)?,
+                    Err(err_val) => host.send("report.error", err_val)?,
+                }
+                return Ok(false);
+            }
+            "cblock.compile" => {
+                let (build_res, trust_upd) =
+                    a4_ops::handle_cblock_compile(&mut self.project_ops, p);
+                if let Some(t) = trust_upd {
+                    host.send("trust.status", t)?;
+                }
+                host.send("cblock.buildResult", build_res)?;
+                return Ok(false);
+            }
+            "cblock.debugRun" => {
+                let component_id = p["componentId"]
+                    .as_str()
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("CBlock")
+                    .to_owned();
+                let cfg: CBlockBuildConfig = match serde_json::from_value(p["config"].clone()) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        let diags = vec![payload::diag_item(
+                            "error",
+                            "cblock.invalid_config",
+                            &e.to_string(),
+                            "/config",
+                        )];
+                        host.send(
+                            "cblock.buildResult",
+                            payload::cblock_build_result(
+                                false, "debug", "auto", None, None, None, false, None, &diags,
+                            ),
+                        )?;
+                        return Ok(false);
+                    }
+                };
+                let source_path = field(p, "sourcePath").map(PathBuf::from);
+                let doc = p
+                    .get("document")
+                    .filter(|v| v.is_object())
+                    .cloned()
+                    .or_else(|| self.project_ops.root_document.clone())
+                    .or_else(|| self.project_ops.current_document.clone())
+                    .unwrap_or(Value::Null);
+                let samples: Vec<f64> = p["samples"]
+                    .as_array()
+                    .map(|arr| arr.iter().filter_map(Value::as_f64).collect())
+                    .unwrap_or_default();
+                let breakpoints = parse_breakpoints(&p["breakpoints"]);
+                let pause_for_debugger = p["pauseForDebugger"].as_bool().unwrap_or(false);
+                let frozen_revision = p["frozenRevision"].clone();
+
+                let outcome = self.job_runner.start_cblock_job(
+                    &mut self.project_ops,
+                    Some(host.hwnd()),
+                    CBlockJobRequest {
+                        source_path,
+                        document: doc,
+                        component_id,
+                        config: cfg,
+                        samples,
+                        breakpoints,
+                        pause_for_debugger,
+                        frozen_revision,
+                    },
+                );
+                if let Some(t) = outcome.trust_update {
+                    host.send("trust.status", t)?;
+                }
+                host.send("cblock.buildResult", outcome.build_result)?;
+                host.send("job.status", outcome.initial_job_status)?;
+                return Ok(false);
+            }
             "a3.rendered" => {
                 if !config.smoke
                     || (config.project.is_none()
@@ -614,22 +1107,17 @@ impl Bridge {
                 }
                 report.stage = "a3.rendered";
                 report.details = payload::a3_render_details(p);
-                report.finish(0, "Smoke verification passed");
+                report.finish(0, "冒烟验证通过");
                 return Ok(true);
             }
             "fixture.loadBuiltin" => {
                 let Some(id) = field(p, "fixtureId") else {
-                    return LoadError::new(false, kind, "field.required", "Missing fixtureId")
+                    return LoadError::new(false, kind, "field.required", "缺少 fixtureId 字段")
                         .send(host, config, report);
                 };
                 let Some(path) = config.builtin(id) else {
-                    return LoadError::new(
-                        false,
-                        id,
-                        "fixture.not_found",
-                        "Built-in fixture not found",
-                    )
-                    .send(host, config, report);
+                    return LoadError::new(false, id, "fixture.not_found", "未找到指定的内置夹具")
+                        .send(host, config, report);
                 };
                 Input::Fixture(path)
             }
@@ -640,7 +1128,7 @@ impl Bridge {
                         run,
                         kind,
                         "dialog.suppressed",
-                        "Dialogs suppressed in smoke mode",
+                        "冒烟模式下已抑制弹窗对话框",
                     )
                     .send(host, config, report);
                 }
@@ -659,14 +1147,14 @@ impl Bridge {
             }
             "run.loadPath" => {
                 let Some(path) = field(p, "path") else {
-                    return LoadError::new(true, kind, "field.required", "Missing path")
+                    return LoadError::new(true, kind, "field.required", "缺少 path 字段")
                         .send(host, config, report);
                 };
                 Input::Run(path.into())
             }
             "shm.attach" => {
                 let Some(name) = field(p, "mappingName") else {
-                    return LoadError::new(true, kind, "field.required", "Missing mappingName")
+                    return LoadError::new(true, kind, "field.required", "缺少 mappingName 字段")
                         .send(host, config, report);
                 };
                 let ms = p["pollIntervalMs"]
@@ -711,7 +1199,7 @@ impl Bridge {
                 }
                 report.stage = "scope.rendered";
                 report.details = payload::render_details(p);
-                report.finish(0, "Smoke verification passed");
+                report.finish(0, "冒烟验证通过");
                 return Ok(true);
             }
             _ => return Ok(false),
@@ -913,13 +1401,13 @@ impl Bridge {
             host.send("export.error", json!({"code":code,"message":message}))
         };
         let Some(ds) = self.dataset.as_ref() else {
-            return error(host, "export.no_dataset", "No dataset is loaded");
+            return error(host, "export.no_dataset", "当前未加载可导出的数据集");
         };
         let label = p["format"].as_str().unwrap_or("json");
         let format = match label {
             "json" => RawExportFormat::Json,
             "csv" => RawExportFormat::Csv,
-            _ => return error(host, "export.invalid_format", "Expected json or csv"),
+            _ => return error(host, "export.invalid_format", "导出格式仅支持 json 或 csv"),
         };
         let output = if let Some(path) = field(p, "outputPath") {
             PathBuf::from(path)
@@ -927,12 +1415,12 @@ impl Bridge {
             return error(
                 host,
                 "export.modal_suppressed",
-                "outputPath is required in smoke mode",
+                "冒烟模式下必须显式提供 outputPath",
             );
         } else if let Some(path) = host.pick_file(Some(label)) {
             path
         } else {
-            return error(host, "export.cancelled", "Export cancelled");
+            return error(host, "export.cancelled", "已取消导出");
         };
         let win = &p["window"];
         let statistical_window =
@@ -957,7 +1445,7 @@ impl Bridge {
                     "sampleCount": result.total_raw_samples,
                     "verifiedPrefixD": self.status["verifiedPrefixD"],
                     "isComplete": self.status["isComplete"],
-                    "message": format!("Exported raw uncompressed waveform to {} ({} raw samples)",
+                    "message": format!("已导出原始未压缩波形至 {}（共 {} 个原始样本）",
                         result.primary_path.display(), result.total_raw_samples),
                 }),
             ),

@@ -228,7 +228,7 @@ export function createMoveNodeCommand(
   mergeKey?: string,
 ): CanvasCommand {
   return {
-    label: `Move ${ownerKind} ${id}`,
+    label: `移动${ownerKind === 'component' ? '器件' : ownerKind === 'instance' ? '实例' : '端口'} ${id}`,
     category: 'view',
     mergeKey,
     apply: (doc) => updateNodePlacement(doc, ownerKind, id, nextPlacement),
@@ -243,7 +243,7 @@ export function createRotateNodeCommand(
 ): CanvasCommand {
   let capturedPrev: NodePlacement | null = null;
   return {
-    label: `Rotate ${ownerKind} ${id}`,
+    label: `旋转${ownerKind === 'component' ? '器件' : ownerKind === 'instance' ? '实例' : '端口'} ${id}`,
     category: 'view',
     apply: (doc) => {
       const prev = capturedPrev ?? resolveNodePlacement(doc, ownerKind, id);
@@ -264,7 +264,7 @@ export function createSetViewportCommand(
   mergeKey = 'viewport',
 ): CanvasCommand {
   return {
-    label: 'Update viewport',
+    label: '更新视口',
     category: 'view',
     mergeKey,
     apply: (doc) =>
@@ -287,7 +287,7 @@ export function createSetWireWaypointsCommand(
   mergeKey?: string,
 ): CanvasCommand {
   return {
-    label: `Route wire ${connectionId}`,
+    label: `调整连线路径 ${connectionId}`,
     category: 'view',
     mergeKey,
     apply: (doc) => updateWireWaypoints(doc, connectionId, nextWaypoints),
@@ -303,7 +303,7 @@ export function createAddComponentCommand(
 ): CanvasCommand {
   let prevViewEntry: NodePlacement | undefined;
   return {
-    label: `Add component ${component.id}`,
+    label: `添加器件 ${component.id}`,
     category: 'model',
     apply: (doc) => {
       prevViewEntry = doc.view?.components[component.id];
@@ -340,7 +340,7 @@ export function createRemoveComponentCommand(componentId: string): CanvasCommand
   let removedConnections: { index: number; conn: ConnectionDecl }[] = [];
 
   return {
-    label: `Remove component ${componentId}`,
+    label: `移除器件 ${componentId}`,
     category: 'model',
     apply: (doc) => {
       const comps = doc.components ?? [];
@@ -401,7 +401,7 @@ export function createUpdateComponentPropsCommand(
 ): CanvasCommand {
   let prevComponent: ComponentDecl | null = null;
   return {
-    label: `Update ${componentId}`,
+    label: `更新器件 ${componentId}`,
     category: 'model',
     apply: (doc) => {
       const comps = doc.components ?? [];
@@ -428,7 +428,7 @@ export function createAddConnectionCommand(
 ): CanvasCommand {
   let assignedId: string | undefined = connection.id;
   return {
-    label: `Connect ${connection.from.instanceId}.${connection.from.portId} -> ${connection.to.instanceId}.${connection.to.portId}`,
+    label: `连接 ${connection.from.instanceId}.${connection.from.portId} -> ${connection.to.instanceId}.${connection.to.portId}`,
     category: 'model',
     apply: (doc) => {
       const conns = doc.connections ?? [];
@@ -465,7 +465,7 @@ export function createRemoveConnectionCommand(connectionIdOrIndex: string | numb
   let removedWaypoints: Point[] | undefined;
 
   return {
-    label: `Remove connection ${String(connectionIdOrIndex)}`,
+    label: `移除连线 ${String(connectionIdOrIndex)}`,
     category: 'model',
     apply: (doc) => {
       const conns = doc.connections ?? [];
@@ -508,7 +508,7 @@ export function createAddInstanceCommand(
   placement?: NodePlacement,
 ): CanvasCommand {
   return {
-    label: `Add instance ${instance.instanceId}`,
+    label: `添加实例 ${instance.instanceId}`,
     category: 'model',
     apply: (doc) => {
       const nextDoc: SchematicDocument = {
@@ -543,7 +543,7 @@ export function createUpdateOverridesCommand(
   let prevFidelity: InstanceDecl['fidelity'];
 
   return {
-    label: `Update overrides for ${instanceId}`,
+    label: `更新实例覆盖 ${instanceId}`,
     category: 'model',
     apply: (doc) => {
       const instances = (doc.instances ?? []).map((inst) => {
@@ -574,7 +574,7 @@ export function createUpdateOverridesCommand(
 
 export function createAddProbeCommand(probe: ProbeDecl): CanvasCommand {
   return {
-    label: `Add probe ${probe.probeId}`,
+    label: `添加探针 ${probe.probeId}`,
     category: 'model',
     apply: (doc) => ({
       ...doc,
@@ -590,7 +590,7 @@ export function createAddProbeCommand(probe: ProbeDecl): CanvasCommand {
 export function createRenameProbeCommand(probeId: string, nextName: string): CanvasCommand {
   let prevName = '';
   return {
-    label: `Rename probe ${probeId}`,
+    label: `重命名探针 ${probeId}`,
     category: 'model',
     apply: (doc) => ({
       ...doc,

@@ -19,7 +19,7 @@ fn main() -> std::process::ExitCode {
     let mut config = match Launch::parse(std::env::args().skip(1)) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("[desktop_host] CLI error: {e:#}");
+            eprintln!("[desktop_host] 命令行参数错误：{e:#}");
             return 1.into();
         }
     };
@@ -30,13 +30,13 @@ fn main() -> std::process::ExitCode {
         report.finish(4, format!("{e:#}"));
     }
     if report.code != 0 {
-        eprintln!("[desktop_host] {}: {}", report.stage, report.message);
+        eprintln!("[desktop_host] {}：{}", report.stage, report.message);
         if !config.smoke {
             unsafe {
                 MessageBoxW(
                     None,
                     &HSTRING::from(&report.message),
-                    w!("DDEAsim Desktop Host Error"),
+                    w!("DDEAsim 桌面宿主错误"),
                     MB_ICONERROR,
                 );
             }
@@ -45,7 +45,7 @@ fn main() -> std::process::ExitCode {
     if config.smoke
         && let Err(e) = report.write(&config)
     {
-        eprintln!("[desktop_host] Cannot write smoke report: {e:#}");
+        eprintln!("[desktop_host] 无法写入冒烟报告：{e:#}");
         return 4.into();
     }
     report.code.into()
@@ -53,6 +53,6 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("desktop_host requires Windows with the WebView2 runtime");
+    eprintln!("desktop_host 需要在已安装 WebView2 运行时的 Windows 上运行");
     std::process::exit(4);
 }

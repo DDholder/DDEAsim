@@ -44,10 +44,7 @@ impl Launch {
         };
         let mut args = args;
         while let Some(flag) = args.next() {
-            let mut value = || {
-                args.next()
-                    .with_context(|| format!("Missing value after {flag}"))
-            };
+            let mut value = || args.next().with_context(|| format!("参数 {flag} 缺少取值"));
             match flag.as_str() {
                 "--fixture" => config.fixture = Some(value()?.into()),
                 "--run-dir" => config.run = Some(value()?.into()),
@@ -57,7 +54,7 @@ impl Launch {
                     config.mode = value()?;
                     config.mode_explicit = true;
                     if !matches!(config.mode.as_str(), "circuit" | "control") {
-                        bail!("Expected --mode circuit or control")
+                        bail!("--mode 仅支持 circuit 或 control")
                     }
                 }
                 "--peer-unavailable" => config.peer_unavailable = true,
@@ -66,19 +63,46 @@ impl Launch {
                 "--user-data-dir" => config.profile = absolute(value()?)?,
                 "--smoke" => config.smoke = true,
                 "--smoke-timeout-ms" => {
-                    config.timeout = value()?.parse().context("Invalid --smoke-timeout-ms")?;
+                    config.timeout = value()?.parse().context("无效的 --smoke-timeout-ms 数值")?;
                     if !(1..=3600000).contains(&config.timeout) {
-                        bail!("Expected --smoke-timeout-ms 1..3600000")
+                        bail!("--smoke-timeout-ms 必须在 1..=3600000 范围内")
                     }
                 }
                 "--smoke-report" => config.report = Some(value()?.into()),
-                _ => bail!("Unknown CLI argument: {flag}"),
+                _ => bail!("未知的命令行参数：{flag}"),
             }
         }
         Ok(config)
     }
 
     pub fn resolve(&mut self) -> Result<()> {
+        let exe_dir = env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(Path::to_owned));
+        self.resolve_with_bundle_dir(exe_dir.as_deref())
+    }
+
+    pub fn resolve_with_bundle_dir(&mut self, exe_dir: Option<&Path>) -> Result<()> {
+        if let Some(dir) = exe_dir {
+            let bundle_path = dir.join("bundle.json");
+            if bundle_path.is_file() {
+                let raw = fs::read_to_string(&bundle_path)
+                    .with_context(|| format!("读取包清单失败：{}", bundle_path.display()))?;
+                let val: Value = serde_json::from_str(&raw)
+                    .with_context(|| format!("包清单 JSON 无效：{}", bundle_path.display()))?;
+                if val["peerUnavailable"] == true || val["standalone"] == true {
+                    self.peer_unavailable = true;
+                }
+                if !self.mode_explicit
+                    && let Some(bundle_mode) = val["mode"].as_str()
+                {
+                    if !matches!(bundle_mode, "circuit" | "control") {
+                        bail!("bundle.json 中存在无效模式 '{bundle_mode}'");
+                    }
+                    self.mode = bundle_mode.to_owned();
+                }
+            }
+        }
         if let Some(project) = &mut self.project {
             *project = absolute(&*project)?;
             if !self.mode_explicit {
@@ -122,7 +146,9 @@ impl Launch {
                 .as_ref()
                 .is_some_and(|p| p.join("index.html").is_file())
             {
-                bail!("UI dist not found; run pnpm -r --if-present build or pass --ui-dir <path>")
+                bail!(
+                    "未找到 UI 构建产物；请先运行 pnpm -r --if-present build 或传入 --ui-dir <路径>"
+                )
             }
         } else {
             // A page allowed onto the native bridge may open runs and export
@@ -131,7 +157,7 @@ impl Launch {
                 origin(&self.url),
                 Some((_, "localhost" | "127.0.0.1" | "[::1]", _))
             ) {
-                bail!("--dev-url requires a loopback HTTP(S) URL")
+                bail!("--dev-url 仅允许本地回环 HTTP(S) 地址")
             }
             self.ui = None;
         }
@@ -151,10 +177,34 @@ impl Launch {
     }
 
     pub fn builtin(&self, id: &str) -> Option<PathBuf> {
-        let name = match id {
-            "b0_buck" => "b0_buck_reference.json",
-            "v01_rc" => "v01_rc_analytical.json",
-            "v01_rl" => "v01_rl_analytical.json",
+        let candidates: &[&str] = match id {
+            "b0_buck" => &[
+                "tests/app/fixtures/b0_buck_reference.json",
+                "fixtures/b0_buck_reference.json",
+            ],
+            "v01_rc" => &[
+                "tests/app/fixtures/v01_rc_analytical.json",
+                "fixtures/v01_rc_analytical.json",
+            ],
+            "v01_rl" => &[
+                "tests/app/fixtures/v01_rl_analytical.json",
+                "fixtures/v01_rl_analytical.json",
+            ],
+            "v09_dpt" => &[
+                "tests/app/fixtures/a4/v09_model_diff/dpt_waveform.json",
+                "fixtures/a4/v09_model_diff/dpt_waveform.json",
+                "fixtures/v09_dpt.json",
+            ],
+            "v10_pfc_batch" => &[
+                "tests/app/fixtures/a4/v10_pfc_batch/pfc_10khz_harmonics_waveform.json",
+                "fixtures/a4/v10_pfc_batch/pfc_10khz_harmonics_waveform.json",
+                "fixtures/v10_pfc_batch.json",
+            ],
+            "v11_sweep" => &[
+                "tests/app/fixtures/a4/v11_sweep/l0_analytical.json",
+                "fixtures/a4/v11_sweep/l0_analytical.json",
+                "fixtures/v11_sweep.json",
+            ],
             _ => return None,
         };
         let dirs = self
@@ -164,13 +214,7 @@ impl Launch {
             .chain(&self.ui)
             .cloned()
             .chain(roots());
-        search(
-            dirs,
-            &[
-                &format!("tests/app/fixtures/{name}"),
-                &format!("fixtures/{name}"),
-            ],
-        )
+        search(dirs, candidates)
     }
 }
 
@@ -359,6 +403,54 @@ mod tests {
             parse("--dev-url http://127.0.0.1:5173/ --smoke --project ctrl.ddea --mode circuit")?;
         explicit.resolve()?;
         assert_eq!(explicit.mode, "circuit");
+        Ok(())
+    }
+
+    #[test]
+    fn bundle_json_enforces_standalone_peer_unavailable_and_default_mode() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let ui_dir = tmp.path().join("ui");
+        fs::create_dir_all(&ui_dir)?;
+        fs::write(ui_dir.join("index.html"), "<html></html>")?;
+        fs::write(
+            tmp.path().join("bundle.json"),
+            r#"{"mode":"control","standalone":true,"peerUnavailable":true}"#,
+        )?;
+
+        let mut cfg = parse(&format!("--smoke --ui-dir {}", ui_dir.display()))?;
+        cfg.resolve_with_bundle_dir(Some(tmp.path()))?;
+        assert_eq!(cfg.mode, "control");
+        assert!(cfg.peer_unavailable);
+        assert!(cfg.url.contains("mode=control"));
+
+        let mut explicit = parse(&format!(
+            "--smoke --ui-dir {} --mode circuit",
+            ui_dir.display()
+        ))?;
+        explicit.resolve_with_bundle_dir(Some(tmp.path()))?;
+        assert_eq!(explicit.mode, "circuit");
+        assert!(explicit.peer_unavailable);
+        Ok(())
+    }
+
+    #[test]
+    fn builtin_registers_stage_a4_fixture_ids() -> Result<()> {
+        let mut cfg = parse("--dev-url http://127.0.0.1:5173/ --smoke")?;
+        cfg.resolve()?;
+        cfg.fixture = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+        for id in [
+            "b0_buck",
+            "v01_rc",
+            "v01_rl",
+            "v09_dpt",
+            "v10_pfc_batch",
+            "v11_sweep",
+        ] {
+            let found = cfg.builtin(id);
+            assert!(found.is_some(), "missing builtin fixture '{id}'");
+            assert!(found.unwrap().is_file(), "builtin '{id}' not a file");
+        }
+        assert!(cfg.builtin("nonexistent").is_none());
         Ok(())
     }
 }

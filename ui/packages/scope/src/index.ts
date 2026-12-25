@@ -35,6 +35,7 @@ export {
 } from './transform.js';
 export {
   OscilloscopeCanvas,
+  computeTimeWindowFromDrag,
   formatSIValue,
   type OscilloscopeCanvasProps,
   type SignalDisplayMode,

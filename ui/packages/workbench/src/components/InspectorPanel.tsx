@@ -2,10 +2,14 @@ import React, { useState } from 'react';
 import {
   createUpdateComponentPropsCommand,
   createUpdateOverridesCommand,
+  getDefaultL2Pins,
+  isSwitchingDeviceType,
   type CanvasCommand,
   type ComponentDecl,
   type FidelityLevel,
   type InstanceDecl,
+  type L2DeviceConfig,
+  type ParasiticPolicy,
   type PathOverrideDecl,
   type SchematicDocument,
 } from '@ddea/canvas';
@@ -17,6 +21,7 @@ export interface InspectorPanelProps {
   onExecuteCommand: (command: CanvasCommand) => void;
   onOpenCBlockWizard: (component: ComponentDecl) => void;
   onOpenPeerEditor: (instance: InstanceDecl) => void;
+  onPreviewModelDiff?: () => void;
 }
 
 const NUMERIC_COMPONENT_KEYS = [
@@ -45,7 +50,7 @@ function createUpdatePathOverridesCommand(
 ): CanvasCommand {
   let prevPathOverrides: PathOverrideDecl[] | undefined;
   return {
-    label: 'Update path overrides',
+    label: '更新路径覆盖',
     category: 'model',
     apply: (doc) => {
       prevPathOverrides = doc.pathOverrides ? structuredClone(doc.pathOverrides) : undefined;
@@ -68,6 +73,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onExecuteCommand,
   onOpenCBlockWizard,
   onOpenPeerEditor,
+  onPreviewModelDiff,
 }) => {
   const [newOverrideKey, setNewOverrideKey] = useState('');
   const [newOverrideVal, setNewOverrideVal] = useState('0');
@@ -91,14 +97,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     );
     return (
       <div className="inspector-panel" data-testid="inspector-component">
-        <div className="panel-title">Component: {selectedComp.id}</div>
+        <div className="panel-title">器件：{selectedComp.id}</div>
         <div className="inspector-kv">
-          <span>Type</span>
+          <span>类型</span>
           <code>{selectedComp.type}</code>
         </div>
         {selectedComp.clockId && (
           <div className="inspector-kv">
-            <span>Clock</span>
+            <span>时钟</span>
             <code>{selectedComp.clockId}</code>
           </div>
         )}
@@ -124,7 +130,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {Array.isArray(selectedComp.num) && (
           <label className="inspector-field">
-            <span>num (comma-sep)</span>
+            <span>分子系数 num（逗号分隔）</span>
             <input
               type="text"
               className="a3-input"
@@ -145,7 +151,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {Array.isArray(selectedComp.den) && (
           <label className="inspector-field">
-            <span>den (comma-sep)</span>
+            <span>分母系数 den（逗号分隔）</span>
             <input
               type="text"
               className="a3-input"
@@ -166,9 +172,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         {selectedComp.type === 'CBlock' && (
           <div className="inspector-section">
-            <div className="panel-title">C-Block Port Table</div>
+            <div className="panel-title">C-Block 端口表</div>
             <div className="inspector-kv">
-              <span>blockName</span>
+              <span>块名称 (blockName)</span>
               <code>{selectedComp.cblock?.blockName ?? selectedComp.id}</code>
             </div>
             <button
@@ -177,10 +183,202 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               onClick={() => onOpenCBlockWizard(selectedComp)}
               data-testid="open-cblock-wizard-btn"
             >
-              Open C-Block Header &amp; Diff Wizard…
+              打开 C-Block 头文件与差异向导…
             </button>
           </div>
         )}
+
+        {isSwitchingDeviceType(selectedComp.type) && (() => {
+          const l2Cfg: L2DeviceConfig = selectedComp.l2Config ?? {};
+          const isDiode = selectedComp.type.toLowerCase() === 'diode';
+          const defaultPins = getDefaultL2Pins(selectedComp.type);
+          const schematicPins = isDiode ? ['p', 'n'] : ['p', 'n', 'drive'];
+          const pinMap = l2Cfg.pinMap ?? {};
+          const updateL2Cfg = (patch: Partial<L2DeviceConfig>) => {
+            onExecuteCommand(
+              createUpdateComponentPropsCommand(selectedComp.id, {
+                l2Config: { ...l2Cfg, ...patch },
+              }),
+            );
+          };
+          return (
+            <div className="inspector-section" data-testid="inspector-l2-binding">
+              <div className="panel-title">L1 / L2 器件模型绑定</div>
+              <div className="inspector-kv">
+                <span>L1 模型</span>
+                <code>{selectedComp.model ?? '—'}</code>
+              </div>
+              <label className="inspector-field">
+                <span>L2 模型卡 / SPICE（.json / .lib）</span>
+                <input
+                  type="text"
+                  className="a3-input a3-input-sm"
+                  disabled={readOnly}
+                  data-testid="inspector-l2-model-input"
+                  placeholder="例如：sic_mosfet_1200v.model.json"
+                  value={selectedComp.l2Model ?? ''}
+                  onChange={(e) =>
+                    onExecuteCommand(
+                      createUpdateComponentPropsCommand(selectedComp.id, {
+                        l2Model: e.target.value,
+                      }),
+                    )
+                  }
+                />
+              </label>
+              <label className="inspector-field">
+                <span>子电路名称 (Subckt)</span>
+                <input
+                  type="text"
+                  className="a3-input a3-input-sm"
+                  disabled={readOnly}
+                  data-testid="inspector-l2-subckt-input"
+                  placeholder="例如：SIC_MOS_1200V"
+                  value={l2Cfg.subckt ?? ''}
+                  onChange={(e) => updateL2Cfg({ subckt: e.target.value })}
+                />
+              </label>
+              {!isDiode && (
+                <label className="inspector-field">
+                  <span>驱动参考端 (driveRef)</span>
+                  <input
+                    type="text"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    data-testid="inspector-l2-driveref-input"
+                    placeholder="例如：S 或 sw"
+                    value={l2Cfg.driveRef ?? ''}
+                    onChange={(e) => updateL2Cfg({ driveRef: e.target.value })}
+                  />
+                </label>
+              )}
+              <div className="inline-add-row">
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>Rg,on (Ω)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    value={l2Cfg.rgOnOhm ?? ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateL2Cfg({ rgOnOhm: Number.isFinite(v) ? v : undefined });
+                    }}
+                  />
+                </label>
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>Rg,off (Ω)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    value={l2Cfg.rgOffOhm ?? ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateL2Cfg({ rgOffOhm: Number.isFinite(v) ? v : undefined });
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="inline-add-row">
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>Vgs,on (V)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    value={l2Cfg.vgsOnV ?? ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateL2Cfg({ vgsOnV: Number.isFinite(v) ? v : undefined });
+                    }}
+                  />
+                </label>
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>Vgs,off (V)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    value={l2Cfg.vgsOffV ?? ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateL2Cfg({ vgsOffV: Number.isFinite(v) ? v : undefined });
+                    }}
+                  />
+                </label>
+              </div>
+              <div className="inline-add-row">
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>温度 (°C)</span>
+                  <input
+                    type="number"
+                    step="any"
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    value={l2Cfg.tempC ?? ''}
+                    onChange={(e) => {
+                      const v = Number(e.target.value);
+                      updateL2Cfg({ tempC: Number.isFinite(v) ? v : undefined });
+                    }}
+                  />
+                </label>
+                <label className="inspector-field" style={{ flex: 1 }}>
+                  <span>寄生参数策略</span>
+                  <select
+                    className="a3-input a3-input-sm"
+                    disabled={readOnly}
+                    data-testid="inspector-l2-parasitic-select"
+                    value={l2Cfg.parasiticPolicy ?? 'keep'}
+                    onChange={(e) =>
+                      updateL2Cfg({ parasiticPolicy: e.target.value as ParasiticPolicy })
+                    }
+                  >
+                    <option value="keep">保留 (keep)</option>
+                    <option value="open">开路 (open)</option>
+                    <option value="short">短路 (short)</option>
+                  </select>
+                </label>
+              </div>
+              <div className="inspector-field">
+                <span>引脚映射（原理图 → 子电路）</span>
+                <div className="inline-add-row">
+                  {schematicPins.map((pin, idx) => (
+                    <label key={pin} style={{ flex: 1, fontSize: 10 }}>
+                      {pin}→
+                      <input
+                        type="text"
+                        className="a3-input a3-input-sm"
+                        disabled={readOnly}
+                        placeholder={defaultPins[idx] ?? pin}
+                        value={pinMap[pin] ?? ''}
+                        onChange={(e) =>
+                          updateL2Cfg({
+                            pinMap: { ...pinMap, [pin]: e.target.value },
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+              {onPreviewModelDiff && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={onPreviewModelDiff}
+                  data-testid="inspector-preview-l2-diff-btn"
+                >
+                  预览 L1/L2 差异
+                </button>
+              )}
+            </div>
+          );
+        })()}
       </div>
     );
   }
@@ -216,18 +414,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
     return (
       <div className="inspector-panel" data-testid="inspector-instance">
-        <div className="panel-title">Instance: {selectedInst.instanceId}</div>
+        <div className="panel-title">子工程实例：{selectedInst.instanceId}</div>
         <div className="inspector-kv">
-          <span>Target Project</span>
+          <span>目标工程</span>
           <code>{selectedInst.targetProjectId}</code>
         </div>
         <div className="inspector-kv">
-          <span>Template Path</span>
+          <span>模板路径</span>
           <code>{selectedInst.relativePath}</code>
         </div>
 
         <label className="inspector-field">
-          <span>Fidelity</span>
+          <span>保真度</span>
           <select
             className="a3-input"
             value={fidelity}
@@ -235,34 +433,33 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             onChange={(e) => setFidelity(e.target.value as FidelityLevel)}
             data-testid="instance-fidelity-select"
           >
-            <option value="L0">L0 (Ideal / Average)</option>
-            <option value="L1">L1 (Switching / Cycle-Accurate)</option>
-            <option value="L2">L2 (Unavailable - Blocked)</option>
+            <option value="L0">L0（理想 / 平均模型）</option>
+            <option value="L1">L1（开关 / 逐拍精确）</option>
+            <option value="L2">L2（不可用 - 已阻断）</option>
           </select>
         </label>
 
         {isL2 && (
           <div className="error-banner" data-testid="l2-blocked-warning">
-            <code>fidelity.unavailable</code>: L2 is unavailable (no implicit fallback). Run is
-            blocked until set to L0 or L1.
+            <code>fidelity.unavailable</code>：L2 暂不可用（不执行隐式回退）。请切换至 L0 或 L1 后再运行。
           </div>
         )}
 
         <div className="inspector-section">
-          <div className="panel-title">Per-Instance Overrides</div>
+          <div className="panel-title">实例级参数覆盖</div>
           <div className="empty-hint">
-            Overrides apply only to this instance; source template on disk is never mutated.
+            参数覆盖仅作用于当前实例，绝不会修改磁盘上的源模板文件。
           </div>
 
           {Object.keys(overrides).length === 0 ? (
-            <div className="empty-hint">Using template parameter defaults.</div>
+            <div className="empty-hint">当前使用模板默认参数。</div>
           ) : (
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Parameter</th>
-                  <th>Default</th>
-                  <th>Override</th>
+                  <th>参数</th>
+                  <th>默认值</th>
+                  <th>覆盖值</th>
                   <th />
                 </tr>
               </thead>
@@ -274,7 +471,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       <td>
                         <code>{paramId}</code>
                       </td>
-                      <td>{decl ? decl.default : 'tpl'}</td>
+                      <td>{decl ? decl.default : '模板'}</td>
                       <td>
                         <input
                           type="number"
@@ -294,9 +491,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           className="btn btn-xs"
                           disabled={readOnly}
                           onClick={() => removeOverride(paramId)}
-                          title="Revert to template default"
+                          title="恢复模板默认值"
                         >
-                          Reset
+                          重置
                         </button>
                       </td>
                     </tr>
@@ -310,7 +507,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <input
               type="text"
               className="a3-input a3-input-sm"
-              placeholder="paramId"
+              placeholder="参数名"
               value={newOverrideKey}
               onChange={(e) => setNewOverrideKey(e.target.value)}
             />
@@ -334,7 +531,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }
               }}
             >
-              Set
+              设置
             </button>
           </div>
         </div>
@@ -346,7 +543,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             onClick={() => onOpenPeerEditor(selectedInst)}
             data-testid="open-peer-editor-btn"
           >
-            Open Peer Editor ({selectedInst.relativePath})
+            打开关联编辑器 ({selectedInst.relativePath})
           </button>
         </div>
       </div>
@@ -357,34 +554,34 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   return (
     <div className="inspector-panel" data-testid="inspector-project">
-      <div className="panel-title">Project Summary</div>
+      <div className="panel-title">工程摘要</div>
       <div className="inspector-kv">
-        <span>projectId</span>
+        <span>工程 ID</span>
         <code>{document.projectId}</code>
       </div>
       <div className="inspector-kv">
-        <span>kind</span>
-        <code>{document.kind}</code>
+        <span>领域类型</span>
+        <code>{document.kind === 'control' ? '控制 (control)' : '电路 (circuit)'}</code>
       </div>
       <div className="inspector-kv">
-        <span>ports / instances</span>
+        <span>端口 / 实例数</span>
         <span>
           {(document.ports ?? []).length} / {(document.instances ?? []).length}
         </span>
       </div>
 
       <div className="inspector-section">
-        <div className="panel-title">Declared Parameters ({declaredParams.length})</div>
+        <div className="panel-title">已声明参数 ({declaredParams.length})</div>
         {declaredParams.length === 0 ? (
-          <div className="empty-hint">No template parameters declared.</div>
+          <div className="empty-hint">未声明模板参数。</div>
         ) : (
           <table className="data-table">
             <thead>
               <tr>
-                <th>ID</th>
-                <th>Default</th>
-                <th>Range</th>
-                <th>Unit</th>
+                <th>参数 ID</th>
+                <th>默认值</th>
+                <th>范围</th>
+                <th>单位</th>
               </tr>
             </thead>
             <tbody>
@@ -406,16 +603,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       <div className="inspector-section">
-        <div className="panel-title">Path Overrides ({pathOverrides.length})</div>
+        <div className="panel-title">路径覆盖 ({pathOverrides.length})</div>
         <div className="empty-hint">
-          Ancestor pathOverrides (e.g. <code>ctrl_pi/inner</code>) override nested descendants
-          without editing child template files.
+          祖先级路径覆盖（例如 <code>ctrl_pi/inner</code>）可在不修改子模板文件的前提下覆写深层后代参数。
         </div>
         {pathOverrides.map((po, idx) => (
           <div key={`${po.path}-${idx}`} className="path-override-card">
             <div className="path-override-hdr">
               <code>{po.path}</code>
-              <span>{po.fidelity ?? 'inherit'}</span>
+              <span>{po.fidelity ?? '继承'}</span>
               <button
                 type="button"
                 className="btn btn-xs"
@@ -425,11 +621,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onExecuteCommand(createUpdatePathOverridesCommand(next));
                 }}
               >
-                Remove
+                移除
               </button>
             </div>
             <div className="empty-hint">
-              {po.overrides ? JSON.stringify(po.overrides) : 'fidelity-only'}
+              {po.overrides ? JSON.stringify(po.overrides) : '仅覆盖保真度'}
             </div>
           </div>
         ))}
@@ -438,7 +634,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <input
             type="text"
             className="a3-input a3-input-sm"
-            placeholder="Descendant path (e.g. left)"
+            placeholder="后代实例路径（例如 left）"
             value={newPathStr}
             onChange={(e) => setNewPathStr(e.target.value)}
           />
@@ -446,7 +642,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <input
               type="text"
               className="a3-input a3-input-sm"
-              placeholder="param"
+              placeholder="参数名"
               value={newPathParam}
               onChange={(e) => setNewPathParam(e.target.value)}
             />
@@ -480,15 +676,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 setNewPathStr('');
               }}
             >
-              Add Override
+              添加覆盖
             </button>
           </div>
         </div>
       </div>
 
       <div className="empty-hint">
-        Select a component or sub-project instance on the canvas to inspect parameters or open its
-        peer editor.
+        请在画布中选择器件或子工程实例以检视参数或打开关联编辑器。
       </div>
     </div>
   );

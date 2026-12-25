@@ -53,7 +53,7 @@ const ProbeRow: React.FC<{
             type="checkbox"
             checked={checked}
             onChange={onToggle}
-            aria-label={`Toggle probe ${probe.key}`}
+            aria-label={`切换探针 ${probe.key}`}
           />
           {editing ? (
             <input
@@ -78,7 +78,7 @@ const ProbeRow: React.FC<{
           <div className="probe-actions" onClick={(e) => e.stopPropagation()}>
             {editing ? (
               <button type="button" className="btn btn-xs btn-primary" onClick={commit}>
-                Save
+                保存
               </button>
             ) : (
               <button
@@ -89,14 +89,14 @@ const ProbeRow: React.FC<{
                   setEditing(true);
                 }}
               >
-                Rename
+                重命名
               </button>
             )}
           </div>
         )}
       </div>
       <div className="probe-leaf-meta">
-        <code className="probe-key-badge" title="Persistent scope channel key">
+        <code className="probe-key-badge" title="持久示波器通道键">
           key={probe.key}
         </code>
         <span>
@@ -121,13 +121,13 @@ const ProbeNodeBranch: React.FC<ProbeNodeViewProps> = ({
     <div className="probe-tree-branch" style={{ paddingLeft: depth > 0 ? 10 : 0 }}>
       <div className="probe-tree-node-hdr">
         <span className="probe-node-title">
-          {isRoot ? `Root (${node.projectId})` : `${node.instancePath} → ${node.projectId}`}
+          {isRoot ? `根工程 (${node.projectId})` : `${node.instancePath} → ${node.projectId}`}
         </span>
-        <span className="badge badge-mode">{node.kind}</span>
+        <span className="badge badge-mode">{node.kind === 'control' ? '控制' : '电路'}</span>
       </div>
 
       {node.probes.length === 0 && node.children.length === 0 && (
-        <div className="empty-hint">No probes in this node.</div>
+        <div className="empty-hint">该节点暂无探针。</div>
       )}
 
       {node.probes.map((probe) => (
@@ -173,19 +173,18 @@ export const ProbeTreePanel: React.FC<ProbeTreePanelProps> = ({
   return (
     <div className="probe-tree-panel" data-testid="probe-tree-panel">
       <div className="panel-title-row">
-        <span className="panel-title">Hierarchical Probe Tree</span>
+        <span className="panel-title">层级探针树</span>
         {onAddProbe && (
           <button type="button" className="btn btn-xs" onClick={onAddProbe}>
-            + Probe
+            + 添加探针
           </button>
         )}
       </div>
       <div className="probe-tree-note">
-        Renaming a probe updates display labels while preserving its persistent{' '}
-        <code>instancePath/probeId</code> scope key.
+        重命名探针仅更新显示名称，并保持其持久通道键 <code>instancePath/probeId</code> 不变。
       </div>
       {!probeTree ? (
-        <div className="empty-hint">Open or validate a project to view its ProbeTree.</div>
+        <div className="empty-hint">请打开或校验工程以查看探针树。</div>
       ) : (
         <ProbeNodeBranch
           node={probeTree}

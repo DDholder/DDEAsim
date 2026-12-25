@@ -84,7 +84,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
     }
     if (!(windowS > 0 && Number.isFinite(windowS)) || (!isBuck && !(ts > 0 && Number.isFinite(ts))) ||
         (prewarp !== undefined && !(Number.isFinite(prewarp) && prewarp > 0))) {
-      setCompileErrors(['Sampling time, window and optional prewarp must be positive finite numbers.']);
+      setCompileErrors(['采样周期、统计窗口及可选预畸变频率必须为正有限数值。']);
       return;
     }
 
@@ -109,7 +109,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
 
     if (preset === 'buck_l0') {
       if (!Number.isFinite(piDesign.kp) || !Number.isFinite(piDesign.ki)) {
-        setCompileErrors(['Enter finite PI gains.']);
+        setCompileErrors(['请输入有限的 PI 增益数值。']);
         return;
       }
       setCompileErrors([]);
@@ -205,7 +205,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
     <div className="tuning-panel" data-testid="tuning-bode-panel">
       <div className="tuning-toolbar">
         <label className="tuning-ctl">
-          <span>Source</span>
+          <span>分析来源</span>
           <select
             className="a3-input a3-input-sm"
             data-testid="tuning-source"
@@ -213,11 +213,11 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
             onChange={(e) => { setPreset(e.target.value as PresetSource); setCompileErrors([]); }}
           >
             <option value="subgraph">
-              Selected Control Subgraph ({selectedIds.length > 0 ? selectedIds.join(', ') : 'all'})
+              当前选中控制子图（{selectedIds.length > 0 ? selectedIds.join(', ') : '全部'}）
             </option>
-            <option value="v07_first_order">V07 First-Order (K=1, τ=1ms)</option>
-            <option value="buck_l0">Buck L0 Average + PI</option>
-            <option value="buck_c3">C3 Buck PID · CLI reference</option>
+            <option value="v07_first_order">V07 一阶惯性（K=1，τ=1ms）</option>
+            <option value="buck_l0">Buck L0 平均模型 + PI</option>
+            <option value="buck_c3">C3 Buck PID · CLI 参考</option>
           </select>
         </label>
 
@@ -233,14 +233,14 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
         </>}
         {preset === 'buck_c3' ? <span>PID · Tustin · ωp = 1000 rad/s · Ts = 10 µs</span> : <>
         <label className="tuning-ctl">
-          <span>Method</span>
+          <span>离散化方法</span>
           <select
             className="a3-input a3-input-sm"
             value={method}
             onChange={(e) => setMethod(e.target.value as 'zoh' | 'tustin')}
           >
-            <option value="zoh">ZOH</option>
-            <option value="tustin">Tustin (Bilinear)</option>
+            <option value="zoh">ZOH（零阶保持）</option>
+            <option value="tustin">Tustin（双线性变换）</option>
           </select>
         </label>
 
@@ -257,11 +257,11 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
 
         {method === 'tustin' && (
           <label className="tuning-ctl">
-            <span>Prewarp ωp (rad/s)</span>
+            <span>预畸变 ωp (rad/s)</span>
             <input
               type="text"
               className="a3-input a3-input-sm"
-              placeholder="optional"
+              placeholder="可选"
               value={prewarpText}
               onChange={(e) => setPrewarpText(e.target.value)}
             />
@@ -269,7 +269,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
         )}
 
         <label className="tuning-ctl">
-          <span>Multirate Window (s)</span>
+          <span>多速率窗口 (s)</span>
           <input
             type="text"
             className="a3-input a3-input-sm"
@@ -285,21 +285,21 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
           onClick={handleRunAnalyze}
           data-testid="tuning-analyze-btn"
         >
-          Analyze Bode &amp; Loops
+          分析波特图与环路
         </button>
         {preset === 'buck_l0' && (
           <button type="button" className="btn" data-testid="tuning-apply-l1"
             disabled={!l1Pi || !onApplyL1} onClick={() => l1Pi && onApplyL1?.(l1Pi)}>
-            Apply PI to L1
+            应用 PI 到 L1
           </button>
         )}
       </div>
 
       {preset === 'buck_l0' && <div className="empty-hint" data-testid="tuning-l1-summary">
         {l1Pi
-          ? `L1 · Kp ${l1Pi.kp}, Ki ${l1Pi.ki}, bias ${l1Pi.bias}. Equivalent before saturation; G1 integrates first.`
-          : 'Analyze a compatible unsaturated PI to derive L1 gains.'}
-        {!onApplyL1 && ' Open an editable coupled Buck root to apply.'}
+          ? `L1 · Kp ${l1Pi.kp}, Ki ${l1Pi.ki}, bias ${l1Pi.bias}。饱和前等效；G1 先执行积分。`
+          : '请先分析兼容的未饱和 PI 参数以推导 L1 增益。'}
+        {!onApplyL1 && ' 请打开可编辑的组合 Buck 根工程以应用参数。'}
       </div>}
 
       {allDiags.length > 0 && (
@@ -312,22 +312,21 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
 
       {!result ? (
         <div className="empty-hint tuning-placeholder">
-          Click <strong>Analyze Bode &amp; Loops</strong> to compute continuous &amp; discrete Bode
-          responses, Nyquist limit, discrete z-plane poles, margins, and algebraic loop diagnostics.
+          点击<strong>分析波特图与环路</strong>以计算连续域与离散域波特响应、奈奎斯特频率限制、离散 Z 平面极点、稳定裕度与代数环诊断。
         </div>
       ) : (
         <div className="tuning-grid">
           <div className="bode-charts-col">
             <div className="bode-legend">
               <span className="legend-item">
-                <span className="legend-line solid-sky" /> Continuous
+                <span className="legend-line solid-sky" /> 连续域
               </span>
               <span className="legend-item">
-                <span className="legend-line dashed-emerald" /> Discrete ({result.discrete?.method?.kind.toUpperCase() ?? '—'})
+                <span className="legend-line dashed-emerald" /> 离散域（{result.discrete?.method?.kind.toUpperCase() ?? '—'}）
               </span>
               {chart.nyquistRadS && (
                 <span className="legend-item">
-                  <span className="legend-line dashed-amber" /> Nyquist ={' '}
+                  <span className="legend-line dashed-amber" /> 奈奎斯特频率 ={' '}
                   {formatNum(chart.nyquistRadS, 4)} rad/s
                 </span>
               )}
@@ -338,7 +337,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
               className="bode-svg"
               viewBox={`0 0 ${chart.svgW} ${chart.magH}`}
               role="img"
-              aria-label="Bode Magnitude Plot (dB)"
+              aria-label="波特幅频图 (dB)"
             >
               <rect
                 x={chart.padL}
@@ -387,7 +386,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
                 0 dB
               </text>
               <text x={14} y={chart.magH / 2} fill="#94a3b8" fontSize="10" textAnchor="middle" transform={`rotate(-90 14 ${chart.magH / 2})`}>
-                Mag (dB)
+                幅值 (dB)
               </text>
               {chart.nyquistX !== null && (
                 <line
@@ -419,7 +418,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
               className="bode-svg"
               viewBox={`0 0 ${chart.svgW} ${chart.phaseH}`}
               role="img"
-              aria-label="Bode Phase Plot (deg)"
+              aria-label="波特相频图 (°)"
             >
               <rect
                 x={chart.padL}
@@ -454,7 +453,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
                 textAnchor="middle"
                 transform={`rotate(-90 14 ${chart.phaseH / 2})`}
               >
-                Phase (°)
+                相位 (°)
               </text>
               {chart.nyquistX !== null && (
                 <line
@@ -484,18 +483,18 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
 
           <div className="bode-metrics-col">
             {result.buckAnalysis && <div className="a3-card" data-testid="tuning-c3-result">
-              <div className="panel-title">C3 · open loop · ZOH plant</div>
+              <div className="panel-title">C3 · 开环 · ZOH 被控对象</div>
               <details>
-                <summary>Design, sampled ABCD, Bode &amp; PWM replay</summary>
+                <summary>设计参数、采样 ABCD、波特图与 PWM 重放</summary>
                 <pre style={{ maxWidth: 260, maxHeight: 240, overflow: 'auto' }}>{JSON.stringify(result.buckAnalysis, null, 2)}</pre>
               </details>
             </div>}
             <div className="a3-card">
-              <div className="panel-title">Stability Margins</div>
+              <div className="panel-title">稳定裕度</div>
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Curve</th>
+                    <th>曲线</th>
                     <th>GM (dB)</th>
                     <th>PM (°)</th>
                     <th>ωgc (rad/s)</th>
@@ -503,13 +502,13 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
                 </thead>
                 <tbody>
                   <tr>
-                    <td>Continuous</td>
+                    <td>连续域</td>
                     <td>{formatNum(result.margins.continuous?.gainMarginDb)}</td>
                     <td>{formatNum(result.margins.continuous?.phaseMarginDeg)}</td>
                     <td>{formatNum(result.margins.continuous?.gainCrossoverRadS)}</td>
                   </tr>
                   <tr>
-                    <td>Discrete</td>
+                    <td>离散域</td>
                     <td>{formatNum(result.margins.discrete?.gainMarginDb)}</td>
                     <td>{formatNum(result.margins.discrete?.phaseMarginDeg)}</td>
                     <td>{formatNum(result.margins.discrete?.gainCrossoverRadS)}</td>
@@ -519,7 +518,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
             </div>
 
             <div className="a3-card">
-              <div className="panel-title">Discrete Z-Plane Poles ({result.discretePoles.length})</div>
+              <div className="panel-title">离散 Z 平面极点 ({result.discretePoles.length})</div>
               <div className="zplane-row">
                 <svg width={96} height={96} viewBox="-1.3 -1.3 2.6 2.6" className="zplane-svg">
                   <line x1={-1.2} y1={0} x2={1.2} y2={0} stroke="#334155" strokeWidth={0.03} />
@@ -534,7 +533,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
                 </svg>
                 <div className="pole-list">
                   {result.discretePoles.length === 0 ? (
-                    <span className="empty-hint">None</span>
+                    <span className="empty-hint">无</span>
                   ) : (
                     result.discretePoles.map((p, idx) => (
                       <div key={idx}>
@@ -551,9 +550,9 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
 
             {result.buckOperatingPoint && (
               <div className="a3-card">
-                <div className="panel-title">Buck L0 Operating Point</div>
+                <div className="panel-title">Buck L0 工作点</div>
                 <div className="inspector-kv">
-                  <span>Mode</span>
+                  <span>工作模式</span>
                   <span className={`badge ${result.buckOperatingPoint.ccm ? 'badge-complete' : 'badge-incomplete'}`}>
                     {result.buckOperatingPoint.ccm ? 'CCM' : 'DCM'}
                   </span>
@@ -571,14 +570,14 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
             {result.multirate && (
               <div className="a3-card">
                 <div className="panel-title">
-                  Multi-Rate Triggers ({(result.multirate.windowS * 1e3).toFixed(3)} ms window)
+                  多速率触发统计（{(result.multirate.windowS * 1e3).toFixed(3)} ms 窗口）
                 </div>
                 <table className="data-table">
                   <thead>
                     <tr>
-                      <th>Clock</th>
-                      <th>Freq</th>
-                      <th>Triggers</th>
+                      <th>时钟</th>
+                      <th>频率</th>
+                      <th>触发次数</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -597,26 +596,26 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
             {result.algebraicLoop && (
               <div className="a3-card">
                 <div className="panel-title-row">
-                  <span className="panel-title">Algebraic Loop Check</span>
+                  <span className="panel-title">代数环检查</span>
                   {result.algebraicLoop.hasCycle && onHighlightLoopNodes && (
                     <button
                       type="button"
                       className="btn btn-xs"
                       onClick={() => onHighlightLoopNodes(Object.keys(result.algebraicLoop?.values ?? {}))}
                     >
-                      Highlight Loop
+                      高亮环路
                     </button>
                   )}
                 </div>
                 <div className="inspector-kv">
-                  <span>Status</span>
+                  <span>状态</span>
                   <span className={`badge ${result.algebraicLoop.solved ? 'badge-complete' : 'badge-error'}`}>
-                    {result.algebraicLoop.solved ? 'Solved' : 'Cycle Error'}
+                    {result.algebraicLoop.solved ? '已求解' : '环路错误'}
                   </span>
                 </div>
                 {result.algebraicLoop.cyclePaths.length > 0 && (
                   <div className="empty-hint">
-                    Cycles: {result.algebraicLoop.cyclePaths.join(' | ')}
+                    环路路径：{result.algebraicLoop.cyclePaths.join(' | ')}
                   </div>
                 )}
               </div>

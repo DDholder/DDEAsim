@@ -63,13 +63,13 @@
       evidence.peer = await reply('editor.peerOpened');
     }
 
-    const bp = find('input[placeholder="BP tick"]');
+    const bp = test('job-breakpoint-input');
     setInput(bp, '50');
     await click('job-run-btn');
     evidence.pause = await reply('job.status', 0, p => p.status === 'paused');
     evidence.preview = await reply('run.loaded', 0, p => p.D === 50);
-    await until(() => test('job-status-badge')?.textContent.includes('PAUSED'), 'paused UI');
-    [...document.querySelectorAll('.dock-tab')].find(b => b.textContent.startsWith('Probes')).click();
+    await until(() => test('job-status-badge')?.textContent.includes('已暂停'), 'paused UI');
+    test('dock-tab-probes').click();
     const row = await until(() => find('[data-probe-key="p_vout"]'), 'root probe');
     row.querySelector('button').click();
     const input = await until(() => row.querySelector('input[type=text]'), 'rename field');

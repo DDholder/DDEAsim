@@ -1,10 +1,17 @@
 use crate::bridge::project_ops::ProjectOps;
 use crate::payload;
 use anyhow::{Context, Result, bail};
+use ddea_app::cblock_build::{
+    CBlockBuildConfig, CBlockBuildProfile, CBlockCompileResult, compile_cblock_dll,
+};
 use ddea_app::project_tree::{format_affected_connections, lower_composite_run};
-use ddea_project::{Project, canonical_json, read_json};
+use ddea_app::{
+    SampleSide, SignalDescriptor, SignalQuantity, SignalSeries, Timescale, WaveformDataset,
+    WaveformSample,
+};
+use ddea_project::{Project, canonical_json, read_json, sha256};
 use ddea_record::{RunResult, publish_record};
-use ddea_runtime::{InterruptHandle, RunSession};
+use ddea_runtime::{InterruptHandle, RunSession, WorkerProcess};
 use serde_json::{Value, json};
 use std::{
     collections::HashSet,
@@ -134,6 +141,50 @@ pub enum JobEvent {
         is_complete: bool,
         error: String,
     },
+    CBlockBuildUpdate {
+        profile: String,
+        toolchain: String,
+        cache_key: String,
+        dll_path: Option<PathBuf>,
+        symbol_path: Option<PathBuf>,
+        has_debug_symbols: bool,
+        worker_pid: Option<u32>,
+    },
+    CBlockRunning {
+        run_id: String,
+        out_dir: PathBuf,
+        s: u64,
+        d: u64,
+        time_s: f64,
+        frozen_revision: Value,
+        worker_pid: Option<u32>,
+        symbol_path: Option<PathBuf>,
+    },
+    CBlockPaused {
+        run_id: String,
+        out_dir: PathBuf,
+        s: u64,
+        d: u64,
+        time_s: f64,
+        frozen_revision: Value,
+        worker_pid: Option<u32>,
+        symbol_path: Option<PathBuf>,
+        dataset: Option<WaveformDataset>,
+    },
+    CBlockTerminal {
+        run_id: String,
+        out_dir: PathBuf,
+        status: String,
+        s: u64,
+        d: u64,
+        time_s: f64,
+        frozen_revision: Value,
+        is_complete: bool,
+        error: String,
+        worker_pid: Option<u32>,
+        symbol_path: Option<PathBuf>,
+        dataset: Option<WaveformDataset>,
+    },
 }
 
 #[derive(Clone)]
@@ -171,6 +222,8 @@ pub struct ActiveJob {
     pub run_id: String,
     cmd_tx: Sender<JobCommand>,
     interrupt: Arc<Mutex<Option<InterruptHandle>>>,
+    cblock_worker: Arc<Mutex<Option<Arc<WorkerProcess>>>>,
+    cblock_force_cancelled: Arc<AtomicBool>,
     finished: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
     _unsaved_temp: Option<TempDir>,
@@ -202,21 +255,26 @@ impl Drop for JobRunner {
 }
 
 pub fn resolve_worker_executable() -> Result<PathBuf> {
+    resolve_sibling_executable("ddea_worker.exe")
+}
+
+pub fn resolve_cblock_runner_executable() -> Result<PathBuf> {
+    resolve_sibling_executable("ddea_cblock_runner.exe")
+}
+
+fn resolve_sibling_executable(name: &str) -> Result<PathBuf> {
     let exe = std::env::current_exe().context("Cannot locate current executable")?;
-    let direct = exe.with_file_name("ddea_worker.exe");
+    let direct = exe.with_file_name(name);
     if direct.is_file() {
         return Ok(direct);
     }
     if exe.parent().and_then(|p| p.file_name()) == Some(OsStr::new("deps"))
-        && let Some(parent_bin) = exe
-            .parent()
-            .and_then(|p| p.parent())
-            .map(|p| p.join("ddea_worker.exe"))
+        && let Some(parent_bin) = exe.parent().and_then(|p| p.parent()).map(|p| p.join(name))
         && parent_bin.is_file()
     {
         return Ok(parent_bin);
     }
-    bail!("ddea_worker.exe not found next to {}", exe.display())
+    bail!("{name} not found next to {}", exe.display())
 }
 
 fn commit_tick_and_time(is_buck: bool, period_s: f64, s: u64) -> (u64, f64) {
@@ -326,7 +384,7 @@ impl JobRunner {
                 vec![payload::diag_item(
                     "error",
                     "job.already_running",
-                    "Another simulation job is already running or paused",
+                    "当前已有正在运行或暂停的仿真作业",
                     "",
                 )],
                 None,
@@ -350,7 +408,7 @@ impl JobRunner {
                 vec![payload::diag_item(
                     "error",
                     "field.required",
-                    "Missing frozenDocument object",
+                    "缺少 frozenDocument 对象",
                     "/frozenDocument",
                 )],
                 None,
@@ -378,7 +436,7 @@ impl JobRunner {
                         vec![payload::diag_item(
                             "error",
                             "io.error",
-                            "Cannot create temporary directory for unsaved buffer",
+                            "无法为未保存缓冲区创建临时目录",
                             "",
                         )],
                         None,
@@ -429,9 +487,9 @@ impl JobRunner {
                         .unwrap_or_default(),
                 );
                 let msg = if summary.is_empty() {
-                    "External template has breaking port or parameter changes".to_owned()
+                    "外部模板存在破坏性端口或参数变更".to_owned()
                 } else {
-                    format!("Breaking external port change: {summary}")
+                    format!("外部端口破坏性变更：{summary}")
                 };
                 return fail(
                     &temp_run_id,
@@ -546,6 +604,8 @@ impl JobRunner {
             run_id: temp_run_id.clone(),
             cmd_tx,
             interrupt,
+            cblock_worker: Arc::new(Mutex::new(None)),
+            cblock_force_cancelled: Arc::new(AtomicBool::new(false)),
             finished,
             join: Some(join),
             _unsaved_temp: unsaved_temp,
@@ -596,14 +656,24 @@ impl JobRunner {
         if !run_id.is_empty() && job.run_id != run_id {
             return false;
         }
-        if force
-            && let Some(handle) = job
+        if force {
+            job.cblock_force_cancelled.store(true, Ordering::SeqCst);
+            if let Some(handle) = job
                 .interrupt
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .as_ref()
-        {
-            handle.interrupt();
+            {
+                handle.interrupt();
+            }
+            if let Some(worker) = job
+                .cblock_worker
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .as_ref()
+            {
+                worker.terminate();
+            }
         }
         job.cmd_tx.send(JobCommand::Cancel).is_ok()
     }
@@ -613,6 +683,7 @@ impl JobRunner {
         let Some(mut job) = self.active.take() else {
             return;
         };
+        job.cblock_force_cancelled.store(true, Ordering::SeqCst);
         let _ = job.cmd_tx.send(JobCommand::Shutdown);
         if let Some(handle) = job
             .interrupt
@@ -622,6 +693,14 @@ impl JobRunner {
         {
             handle.interrupt();
         }
+        if let Some(worker) = job
+            .cblock_worker
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            worker.terminate();
+        }
         if let Some(join) = job.join.take() {
             let deadline = Instant::now() + Duration::from_secs(5);
             while !join.is_finished() && Instant::now() < deadline {
@@ -630,6 +709,263 @@ impl JobRunner {
             if join.is_finished() {
                 let _ = join.join();
             }
+        }
+    }
+}
+
+pub struct CBlockJobRequest {
+    pub source_path: Option<PathBuf>,
+    pub document: Value,
+    pub component_id: String,
+    pub config: CBlockBuildConfig,
+    pub samples: Vec<f64>,
+    pub breakpoints: Vec<Breakpoint>,
+    pub pause_for_debugger: bool,
+    pub frozen_revision: Value,
+}
+
+pub struct CBlockStartOutcome {
+    pub build_result: Value,
+    pub initial_job_status: Value,
+    pub trust_update: Option<Value>,
+}
+
+impl JobRunner {
+    pub fn start_cblock_job(
+        &mut self,
+        project_ops: &mut ProjectOps,
+        hwnd: Option<HWND>,
+        req: CBlockJobRequest,
+    ) -> CBlockStartOutcome {
+        let step_timeout = if req.config.profile == CBlockBuildProfile::Debug {
+            Duration::from_secs(300)
+        } else {
+            Duration::from_secs(30)
+        };
+        self.start_cblock_job_with_timeout(project_ops, hwnd, req, step_timeout)
+    }
+
+    pub fn start_cblock_job_with_timeout(
+        &mut self,
+        project_ops: &mut ProjectOps,
+        hwnd: Option<HWND>,
+        req: CBlockJobRequest,
+        step_timeout: Duration,
+    ) -> CBlockStartOutcome {
+        let run_id = Uuid::new_v4().simple().to_string();
+        let profile_str = req.config.profile.as_str().to_owned();
+        let toolchain_str = req.config.toolchain.as_str().to_owned();
+
+        let fail = |diags: Vec<Value>,
+                    trust_update: Option<Value>,
+                    build_override: Option<Value>| CBlockStartOutcome {
+            build_result: build_override.unwrap_or_else(|| {
+                payload::cblock_build_result(
+                    false,
+                    &profile_str,
+                    &toolchain_str,
+                    None,
+                    None,
+                    None,
+                    false,
+                    None,
+                    &diags,
+                )
+            }),
+            initial_job_status: payload::job_status(
+                &run_id,
+                "failed",
+                0,
+                0,
+                0.0,
+                None,
+                &req.frozen_revision,
+                false,
+                None,
+                &diags,
+            ),
+            trust_update,
+        };
+
+        if self.is_active() {
+            return fail(
+                vec![payload::diag_item(
+                    "error",
+                    "job.already_running",
+                    "当前已有正在运行或暂停的仿真作业",
+                    "",
+                )],
+                None,
+                None,
+            );
+        }
+        if let Some(mut old) = self.active.take()
+            && let Some(join) = old.join.take()
+        {
+            let _ = join.join();
+        }
+
+        // 1. Verify TrustGate & build config BEFORE compiling or creating .ddea_runs/<run_id>.
+        let (project_root, comp_gi) = match project_ops.verify_cblock_trust(
+            req.source_path.as_deref(),
+            &req.document,
+            &req.component_id,
+            &req.config,
+        ) {
+            Ok(pair) => pair,
+            Err((trust_upd, diag)) => return fail(vec![diag], trust_upd, None),
+        };
+
+        // 2. Compile DLL (debug -O0 -g with symbols or release -O2).
+        let build_out = project_root.join(".ddea_build").join(&req.component_id);
+        let compile_res: CBlockCompileResult = match compile_cblock_dll(
+            &project_root,
+            &req.config,
+            comp_gi.as_deref(),
+            &build_out,
+            &req.component_id,
+        ) {
+            Ok(res) => res,
+            Err(diag) => return fail(vec![json!(diag)], None, None),
+        };
+
+        let compile_diags: Vec<Value> = compile_res.diagnostics.iter().map(|d| json!(d)).collect();
+        let build_payload = payload::cblock_build_result(
+            compile_res.ok,
+            compile_res.profile.as_str(),
+            &compile_res.toolchain,
+            Some(&compile_res.cache_key),
+            compile_res.dll_path.as_deref(),
+            compile_res.symbol_path.as_deref(),
+            compile_res.has_debug_symbols,
+            None,
+            &compile_diags,
+        );
+        if !compile_res.ok {
+            return fail(compile_diags, None, Some(build_payload));
+        }
+
+        // 3. Resolve ddea_cblock_runner.exe BEFORE creating .ddea_runs/<run_id>.
+        let runner_exe = match resolve_cblock_runner_executable() {
+            Ok(p) => p,
+            Err(e) => {
+                return fail(
+                    vec![payload::diag_item(
+                        "error",
+                        "cblock.runner_not_found",
+                        &e.to_string(),
+                        "",
+                    )],
+                    None,
+                    None,
+                );
+            }
+        };
+
+        // 4. Re-verify TrustGate immediately prior to creating .ddea_runs/<run_id>.
+        if let Err((trust_upd, diag)) = project_ops.verify_cblock_trust(
+            req.source_path.as_deref(),
+            &req.document,
+            &req.component_id,
+            &req.config,
+        ) {
+            return fail(vec![diag], trust_upd, None);
+        }
+
+        let runs_base = project_root.join(".ddea_runs");
+        let out_dir = runs_base.join(&run_id);
+        let frozen_snapshot = json!({
+            "format": "ddea.cblock-snapshot/1",
+            "componentId": req.component_id,
+            "model": req.document,
+            "cblockConfig": req.config,
+            "cacheKey": compile_res.cache_key,
+            "dllPath": compile_res.dll_path,
+            "dllSha256": compile_res.dll_sha256,
+            "symbolPath": compile_res.symbol_path,
+            "digest": sha256(canonical_json(&req.document).as_bytes()),
+        });
+
+        let setup_res = (|| -> Result<()> {
+            fs::create_dir_all(&runs_base)?;
+            fs::create_dir(&out_dir)?;
+            let snap_dir = out_dir.join("snapshot");
+            fs::create_dir(&snap_dir)?;
+            let mut file = File::create_new(snap_dir.join("input.json"))?;
+            writeln!(file, "{}", canonical_json(&frozen_snapshot))?;
+            Ok(())
+        })();
+        if let Err(e) = setup_res {
+            return fail(
+                vec![payload::diag_item("error", "io.error", &e.to_string(), "")],
+                None,
+                None,
+            );
+        }
+
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let cblock_worker = Arc::new(Mutex::new(None));
+        let force_cancelled = Arc::new(AtomicBool::new(false));
+        let finished = Arc::new(AtomicBool::new(false));
+        let notify = JobNotify::new(self.event_tx.clone(), hwnd, self.shutting_down.clone());
+
+        let run_id_thread = run_id.clone();
+        let out_dir_thread = out_dir.clone();
+        let cblock_worker_thread = cblock_worker.clone();
+        let force_thread = force_cancelled.clone();
+        let finished_thread = finished.clone();
+        let project_root_str = project_root.to_string_lossy().replace('\\', "/");
+        let frozen_rev_copy = req.frozen_revision.clone();
+        let symbol_path_copy = compile_res.symbol_path.clone();
+
+        let join = thread::spawn(move || {
+            drive_cblock_session(
+                &runner_exe,
+                &run_id_thread,
+                &out_dir_thread,
+                &project_root_str,
+                &req,
+                &compile_res,
+                step_timeout,
+                cmd_rx,
+                cblock_worker_thread,
+                force_thread,
+                &notify,
+            );
+            finished_thread.store(true, Ordering::SeqCst);
+        });
+
+        self.active = Some(ActiveJob {
+            run_id: run_id.clone(),
+            cmd_tx,
+            interrupt: Arc::new(Mutex::new(None)),
+            cblock_worker,
+            cblock_force_cancelled: force_cancelled,
+            finished,
+            join: Some(join),
+            _unsaved_temp: None,
+        });
+
+        let mut initial_job = payload::job_status(
+            &run_id,
+            "accepted",
+            0,
+            0,
+            0.0,
+            None,
+            &frozen_rev_copy,
+            false,
+            Some(&out_dir),
+            &[],
+        );
+        if let Some(sym) = &symbol_path_copy {
+            initial_job["symbolPath"] = json!(sym);
+        }
+
+        CBlockStartOutcome {
+            build_result: build_payload,
+            initial_job_status: initial_job,
+            trust_update: None,
         }
     }
 }
@@ -872,8 +1208,7 @@ fn drive_session(
     let mut transitions = session.transitions().to_vec();
     if terminal.status.is_empty() {
         terminal.status = "failed".into();
-        terminal.error =
-            run_error.unwrap_or_else(|| "Run session terminated without status".into());
+        terminal.error = run_error.unwrap_or_else(|| "运行会话未返回终态即终止".into());
         transitions.push("failed".into());
     }
 
@@ -888,7 +1223,7 @@ fn drive_session(
     ) {
         terminal.complete = false;
         terminal.status = "failed".into();
-        terminal.error = format!("Cannot publish run record: {error:#}. {}", terminal.error);
+        terminal.error = format!("无法发布运行记录：{error:#}。{}", terminal.error);
     }
 
     let (_, time_s) = commit_tick_and_time(is_buck, period_s, terminal.last_seen);
@@ -908,9 +1243,555 @@ fn drive_session(
     let _ = read_json(out_dir.join("snapshot/input.json"));
 }
 
+fn build_cblock_dataset(run_id: &str, period_s: f64, frames: &[Value]) -> WaveformDataset {
+    let mut ds = WaveformDataset {
+        schema_version: "1.0".into(),
+        fixture_id: run_id.to_owned(),
+        timescale: Timescale {
+            time_unit: "s".into(),
+            tick_seconds: period_s,
+            epoch_seconds: 0.0,
+        },
+        signals: Vec::new(),
+        events: Vec::new(),
+        analytical_reference: None,
+    };
+    let Some(first) = frames.first() else {
+        return ds;
+    };
+    let Some(vals) = first["values"].as_object() else {
+        return ds;
+    };
+    let mut ids: Vec<String> = vals.keys().cloned().collect();
+    ids.sort();
+    for id in ids {
+        let mut samples = Vec::with_capacity(frames.len());
+        for f in frames {
+            if let (Some(t), Some(v)) = (f["time"].as_f64(), f["values"][&id].as_f64())
+                && t.is_finite()
+                && v.is_finite()
+            {
+                samples.push(WaveformSample {
+                    time: t,
+                    side: SampleSide::Continuous,
+                    value: v,
+                });
+            }
+        }
+        ds.signals.push(SignalSeries {
+            descriptor: SignalDescriptor {
+                id: id.clone(),
+                name: id,
+                quantity: SignalQuantity::Dimensionless,
+                unit: "1".into(),
+                kind: "analog".into(),
+            },
+            samples,
+        });
+    }
+    ds
+}
+
+#[allow(clippy::too_many_arguments)]
+fn publish_cblock_record(
+    out_dir: &Path,
+    run_id: &str,
+    project_root_str: &str,
+    compile_res: &CBlockCompileResult,
+    status: &str,
+    s: u64,
+    d: u64,
+    worker_pid: Option<u32>,
+    frames: &[Value],
+    transitions: &[String],
+    error: &str,
+) -> Result<()> {
+    let mut frames_buf = String::new();
+    for f in frames {
+        frames_buf.push_str(&canonical_json(f));
+        frames_buf.push('\n');
+    }
+    fs::write(out_dir.join("frames.jsonl"), frames_buf.as_bytes())?;
+    fs::write(out_dir.join("events.jsonl"), b"")?;
+
+    let metrics = json!({
+        "schemaVersion": "1.0",
+        "samples": frames.len(),
+        "events": 0,
+        "lastTime": frames.last().and_then(|f| f["time"].as_f64()).unwrap_or(0.0),
+    });
+    fs::write(
+        out_dir.join("metrics.json"),
+        serde_json::to_vec_pretty(&metrics)?,
+    )?;
+
+    let diag_text = if error.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "{}\n",
+            canonical_json(&json!({
+                "severity": "error",
+                "code": format!("run.{status}"),
+                "message": error,
+                "S": s,
+                "D": d,
+            }))
+        )
+    };
+    fs::write(out_dir.join("diagnostics.jsonl"), diag_text.as_bytes())?;
+
+    let complete = status == "completed" && s == d;
+    let manifest = json!({
+        "format": "ddea.cblock-debug/1",
+        "engine": "cblock-runner/1",
+        "executor": "cblock-runner",
+        "platform": "windows",
+        "runId": run_id,
+        "projectRoot": project_root_str,
+        "status": status,
+        "recordComplete": complete,
+        "S": s,
+        "lastSeen": s,
+        "D": d,
+        "workerPid": worker_pid,
+        "profile": compile_res.profile.as_str(),
+        "toolchain": compile_res.toolchain,
+        "cacheKey": compile_res.cache_key,
+        "dllPath": compile_res.dll_path,
+        "dllSha256": compile_res.dll_sha256,
+        "symbolPath": compile_res.symbol_path,
+        "hasDebugSymbols": compile_res.has_debug_symbols,
+        "transitions": transitions,
+        "simulated": false,
+    });
+    let manifest_bytes = serde_json::to_string_pretty(&manifest)? + "\n";
+    let tmp = out_dir.join("manifest.json.tmp");
+    fs::write(&tmp, manifest_bytes.as_bytes())?;
+    fs::rename(&tmp, out_dir.join("manifest.json"))?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn drive_cblock_session(
+    runner_exe: &Path,
+    run_id: &str,
+    out_dir: &Path,
+    project_root_str: &str,
+    req: &CBlockJobRequest,
+    compile_res: &CBlockCompileResult,
+    step_timeout: Duration,
+    cmd_rx: Receiver<JobCommand>,
+    worker_slot: Arc<Mutex<Option<Arc<WorkerProcess>>>>,
+    force_cancelled: Arc<AtomicBool>,
+    notify: &JobNotify,
+) {
+    let comp = req.document["components"].as_array().and_then(|arr| {
+        arr.iter()
+            .find(|c| c["id"].as_str() == Some(req.component_id.as_str()))
+    });
+    let mut cblock_spec = comp
+        .and_then(|c| c.get("cblock"))
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    if cblock_spec
+        .get("blockName")
+        .and_then(Value::as_str)
+        .is_none()
+    {
+        cblock_spec["blockName"] = json!(req.component_id);
+    }
+
+    let mut params_map = serde_json::Map::new();
+    if let Some(c) = comp
+        && let Some(p_arr) = cblock_spec["params"].as_array()
+    {
+        for p in p_arr {
+            if let Some(id) = p["id"].as_str() {
+                if let Some(v) = c.get(id).and_then(Value::as_f64) {
+                    params_map.insert(id.to_owned(), json!(v));
+                } else if let Some(v) = c["params"][id].as_f64() {
+                    params_map.insert(id.to_owned(), json!(v));
+                }
+            }
+        }
+    }
+
+    let period_s = req.document["clocks"][0]["period"]
+        .as_f64()
+        .filter(|&p| p.is_finite() && p > 0.0)
+        .unwrap_or(1e-5);
+    let steps = if req.samples.is_empty() {
+        20u64
+    } else {
+        req.samples.len() as u64
+    };
+
+    let worker = match WorkerProcess::new(runner_exe, run_id, step_timeout) {
+        Ok(w) => Arc::new(w),
+        Err(e) => {
+            let err_msg = format!("{e:#}");
+            let _ = publish_cblock_record(
+                out_dir,
+                run_id,
+                project_root_str,
+                compile_res,
+                "failed",
+                0,
+                0,
+                None,
+                &[],
+                &["failed".into()],
+                &err_msg,
+            );
+            notify.push(JobEvent::CBlockTerminal {
+                run_id: run_id.into(),
+                out_dir: out_dir.to_path_buf(),
+                status: "failed".into(),
+                s: 0,
+                d: 0,
+                time_s: 0.0,
+                frozen_revision: req.frozen_revision.clone(),
+                is_complete: false,
+                error: err_msg,
+                worker_pid: None,
+                symbol_path: compile_res.symbol_path.clone(),
+                dataset: None,
+            });
+            return;
+        }
+    };
+
+    *worker_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker.clone());
+
+    let mut seq = 1u64;
+    let start_payload = json!({
+        "dllPath": compile_res.dll_path,
+        "expectedDllSha256": compile_res.dll_sha256,
+        "spec": cblock_spec,
+        "params": Value::Object(params_map),
+        "periodS": period_s,
+        "samples": req.samples,
+        "steps": steps,
+    });
+
+    let mut transitions = vec!["accepted".to_owned()];
+    let mut frames: Vec<Value> = Vec::new();
+    let mut s = 0u64;
+    let mut d = 0u64;
+    let mut worker_pid: Option<u32> = None;
+    let mut status = "failed".to_owned();
+    let mut error = String::new();
+
+    match worker.request(seq, "start", &start_payload) {
+        Ok(started) => {
+            worker_pid = started["pid"].as_u64().map(|p| p as u32);
+            let total_steps = started["steps"].as_u64().unwrap_or(steps);
+            notify.push(JobEvent::CBlockBuildUpdate {
+                profile: compile_res.profile.as_str().into(),
+                toolchain: compile_res.toolchain.clone(),
+                cache_key: compile_res.cache_key.clone(),
+                dll_path: compile_res.dll_path.clone(),
+                symbol_path: compile_res.symbol_path.clone(),
+                has_debug_symbols: compile_res.has_debug_symbols,
+                worker_pid,
+            });
+
+            let mut paused = false;
+            let mut fired_breakpoints = HashSet::new();
+
+            if req.pause_for_debugger {
+                seq += 1;
+                if let Err(e) = worker.request(seq, "pause", &Value::Null) {
+                    error = if force_cancelled.load(Ordering::SeqCst) {
+                        status = "cancelled".into();
+                        "已强制取消工作进程".into()
+                    } else {
+                        format!("{e:#}")
+                    };
+                } else {
+                    paused = true;
+                    transitions.push("paused".into());
+                    notify.push(JobEvent::CBlockPaused {
+                        run_id: run_id.into(),
+                        out_dir: out_dir.to_path_buf(),
+                        s,
+                        d,
+                        time_s: 0.0,
+                        frozen_revision: req.frozen_revision.clone(),
+                        worker_pid,
+                        symbol_path: compile_res.symbol_path.clone(),
+                        dataset: None,
+                    });
+                }
+            } else {
+                notify.push(JobEvent::CBlockRunning {
+                    run_id: run_id.into(),
+                    out_dir: out_dir.to_path_buf(),
+                    s: 0,
+                    d: 0,
+                    time_s: 0.0,
+                    frozen_revision: req.frozen_revision.clone(),
+                    worker_pid,
+                    symbol_path: compile_res.symbol_path.clone(),
+                });
+            }
+
+            if error.is_empty() {
+                'driver: loop {
+                    while let Ok(cmd) = cmd_rx.try_recv() {
+                        match cmd {
+                            JobCommand::Pause => {
+                                if !paused {
+                                    seq += 1;
+                                    if let Err(e) = worker.request(seq, "pause", &Value::Null) {
+                                        if force_cancelled.load(Ordering::SeqCst) {
+                                            status = "cancelled".into();
+                                            error = "Forced worker cancellation".into();
+                                        } else {
+                                            error = format!("{e:#}");
+                                        }
+                                        break 'driver;
+                                    }
+                                    paused = true;
+                                    transitions.push("paused".into());
+                                    let time_s = s.saturating_sub(1) as f64 * period_s;
+                                    let ds = (!frames.is_empty())
+                                        .then(|| build_cblock_dataset(run_id, period_s, &frames));
+                                    notify.push(JobEvent::CBlockPaused {
+                                        run_id: run_id.into(),
+                                        out_dir: out_dir.to_path_buf(),
+                                        s,
+                                        d,
+                                        time_s,
+                                        frozen_revision: req.frozen_revision.clone(),
+                                        worker_pid,
+                                        symbol_path: compile_res.symbol_path.clone(),
+                                        dataset: ds,
+                                    });
+                                }
+                            }
+                            JobCommand::Resume => {
+                                if paused {
+                                    seq += 1;
+                                    if let Err(e) = worker.request(seq, "resume", &Value::Null) {
+                                        if force_cancelled.load(Ordering::SeqCst) {
+                                            status = "cancelled".into();
+                                            error = "Forced worker cancellation".into();
+                                        } else {
+                                            error = format!("{e:#}");
+                                        }
+                                        break 'driver;
+                                    }
+                                    paused = false;
+                                    transitions.push("resumed".into());
+                                    let time_s = s.saturating_sub(1) as f64 * period_s;
+                                    notify.push(JobEvent::CBlockRunning {
+                                        run_id: run_id.into(),
+                                        out_dir: out_dir.to_path_buf(),
+                                        s,
+                                        d,
+                                        time_s,
+                                        frozen_revision: req.frozen_revision.clone(),
+                                        worker_pid,
+                                        symbol_path: compile_res.symbol_path.clone(),
+                                    });
+                                }
+                            }
+                            JobCommand::Cancel | JobCommand::Shutdown => {
+                                transitions.push("cancel-requested".into());
+                                if !force_cancelled.load(Ordering::SeqCst) {
+                                    seq += 1;
+                                    let _ = worker.request(seq, "cancel", &Value::Null);
+                                }
+                                status = "cancelled".into();
+                                if force_cancelled.load(Ordering::SeqCst) {
+                                    error = "Forced worker cancellation".into();
+                                }
+                                break 'driver;
+                            }
+                        }
+                    }
+
+                    // Debugger Pause Timeout Safety: while paused, block strictly on host `cmd_rx`
+                    // without issuing ANY timed worker requests so `lldb`-paused workers never time out.
+                    if paused {
+                        match cmd_rx.recv() {
+                            Ok(JobCommand::Resume) => {
+                                seq += 1;
+                                if let Err(e) = worker.request(seq, "resume", &Value::Null) {
+                                    if force_cancelled.load(Ordering::SeqCst) {
+                                        status = "cancelled".into();
+                                        error = "Forced worker cancellation".into();
+                                    } else {
+                                        error = format!("{e:#}");
+                                    }
+                                    break 'driver;
+                                }
+                                paused = false;
+                                transitions.push("resumed".into());
+                                let time_s = s.saturating_sub(1) as f64 * period_s;
+                                notify.push(JobEvent::CBlockRunning {
+                                    run_id: run_id.into(),
+                                    out_dir: out_dir.to_path_buf(),
+                                    s,
+                                    d,
+                                    time_s,
+                                    frozen_revision: req.frozen_revision.clone(),
+                                    worker_pid,
+                                    symbol_path: compile_res.symbol_path.clone(),
+                                });
+                                continue 'driver;
+                            }
+                            Ok(JobCommand::Pause) => continue 'driver,
+                            Ok(JobCommand::Cancel) | Ok(JobCommand::Shutdown) | Err(_) => {
+                                transitions.push("cancel-requested".into());
+                                if !force_cancelled.load(Ordering::SeqCst) {
+                                    seq += 1;
+                                    let _ = worker.request(seq, "cancel", &Value::Null);
+                                }
+                                status = "cancelled".into();
+                                if force_cancelled.load(Ordering::SeqCst) {
+                                    error = "Forced worker cancellation".into();
+                                }
+                                break 'driver;
+                            }
+                        }
+                    }
+
+                    if s >= total_steps {
+                        seq += 1;
+                        match worker.request(seq, "finish", &Value::Null) {
+                            Ok(_) => {
+                                status = "completed".into();
+                                transitions.push("completed".into());
+                            }
+                            Err(e) => {
+                                if force_cancelled.load(Ordering::SeqCst) {
+                                    status = "cancelled".into();
+                                    error = "Forced worker cancellation".into();
+                                } else {
+                                    status = "failed".into();
+                                    error = format!("{e:#}");
+                                }
+                            }
+                        }
+                        break 'driver;
+                    }
+
+                    seq += 1;
+                    match worker.request(seq, "step", &Value::Null) {
+                        Ok(frame) => {
+                            s = frame["s"].as_u64().unwrap_or(s + 1);
+                            d = s;
+                            let time_s = frame["time"]
+                                .as_f64()
+                                .unwrap_or_else(|| s.saturating_sub(1) as f64 * period_s);
+                            let tick = s.saturating_sub(1);
+                            frames.push(frame);
+
+                            if hit_breakpoint(
+                                &req.breakpoints,
+                                &mut fired_breakpoints,
+                                s,
+                                tick,
+                                time_s,
+                            ) {
+                                seq += 1;
+                                if let Err(e) = worker.request(seq, "pause", &Value::Null) {
+                                    if force_cancelled.load(Ordering::SeqCst) {
+                                        status = "cancelled".into();
+                                        error = "Forced worker cancellation".into();
+                                    } else {
+                                        error = format!("{e:#}");
+                                    }
+                                    break 'driver;
+                                }
+                                paused = true;
+                                transitions.push("paused".into());
+                                let ds = Some(build_cblock_dataset(run_id, period_s, &frames));
+                                notify.push(JobEvent::CBlockPaused {
+                                    run_id: run_id.into(),
+                                    out_dir: out_dir.to_path_buf(),
+                                    s,
+                                    d,
+                                    time_s,
+                                    frozen_revision: req.frozen_revision.clone(),
+                                    worker_pid,
+                                    symbol_path: compile_res.symbol_path.clone(),
+                                    dataset: ds,
+                                });
+                            }
+                        }
+                        Err(e) => {
+                            if force_cancelled.load(Ordering::SeqCst) {
+                                status = "cancelled".into();
+                                error = "Forced worker cancellation".into();
+                            } else {
+                                status = "failed".into();
+                                error = format!("{e:#}");
+                            }
+                            break 'driver;
+                        }
+                    }
+                }
+            }
+        }
+        Err(e) => {
+            if force_cancelled.load(Ordering::SeqCst) {
+                status = "cancelled".into();
+                error = "Forced worker cancellation".into();
+            } else {
+                status = "failed".into();
+                error = format!("{e:#}");
+            }
+        }
+    }
+
+    worker.terminate();
+    if let Err(e) = publish_cblock_record(
+        out_dir,
+        run_id,
+        project_root_str,
+        compile_res,
+        &status,
+        s,
+        d,
+        worker_pid,
+        &frames,
+        &transitions,
+        &error,
+    ) {
+        status = "failed".into();
+        error = format!("无法发布 C-Block 记录：{e:#}。{error}");
+    }
+
+    let time_s = frames
+        .last()
+        .and_then(|f| f["time"].as_f64())
+        .unwrap_or(0.0);
+    let final_ds = (!frames.is_empty()).then(|| build_cblock_dataset(run_id, period_s, &frames));
+
+    notify.push(JobEvent::CBlockTerminal {
+        run_id: run_id.into(),
+        out_dir: out_dir.to_path_buf(),
+        status: status.clone(),
+        s,
+        d,
+        time_s,
+        frozen_revision: req.frozen_revision.clone(),
+        is_complete: status == "completed" && s == d,
+        error,
+        worker_pid,
+        symbol_path: compile_res.symbol_path.clone(),
+        dataset: final_ds,
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ddea_app::cblock_build::CBlockToolchain;
     use ddea_app::{load_live_run_prefix, load_run_directory};
     use tempfile::tempdir;
 
@@ -1288,5 +2169,248 @@ mod tests {
         // Once Bridge::poll_jobs finishes loading and calls clear_if_finished, TempDir is cleaned up.
         runner.clear_if_finished(&run_id);
         assert!(!out_dir.exists());
+    }
+
+    fn write_test_cblock_project(dir: &Path) -> (PathBuf, Value, CBlockBuildConfig) {
+        fs::write(
+            dir.join("pi_ctrl.h"),
+            "#ifndef PI_CTRL_H\n#define PI_CTRL_H\ntypedef struct { double kp; } BlockParams;\ntypedef struct { double u; } BlockInputs;\ntypedef struct { double y; } BlockOutputs;\ntypedef struct { double acc; } BlockState;\nvoid ddea_init(BlockState *s, const BlockParams *p, BlockOutputs *y);\nvoid ddea_step(double t, double dt, const BlockInputs *u, BlockOutputs *y, BlockState *s, const BlockParams *p);\nvoid ddea_terminate(BlockState *s, const BlockParams *p);\n#endif\n",
+        )
+        .unwrap();
+        fs::write(
+            dir.join("pi_ctrl.c"),
+            "#include \"pi_ctrl.h\"\nvoid ddea_init(BlockState *s, const BlockParams *p, BlockOutputs *y) { (void)p; s->acc = 0.0; y->y = 0.0; }\nvoid ddea_step(double t, double dt, const BlockInputs *u, BlockOutputs *y, BlockState *s, const BlockParams *p) { (void)t; s->acc += u->u * dt; y->y = p->kp * u->u + s->acc; }\nvoid ddea_terminate(BlockState *s, const BlockParams *p) { (void)s; (void)p; }\n",
+        )
+        .unwrap();
+
+        let doc = json!({
+            "schemaVersion": "1.0",
+            "interfaceVersion": "1.0",
+            "projectId": "cblock-debug-test",
+            "kind": "control",
+            "clocks": [{"clockId": "sample", "period": 0.001}],
+            "ports": [
+                {"portId": "u", "name": "U", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample"},
+                {"portId": "y", "name": "Y", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample", "directInputs": ["u"]}
+            ],
+            "components": [{
+                "id": "CB1",
+                "type": "CBlock",
+                "kp": 2.5,
+                "cblock": {
+                    "blockName": "pi_ctrl",
+                    "sources": ["pi_ctrl.c"],
+                    "generatedInterface": "pi_ctrl.h",
+                    "params": [{"id": "kp", "dtype": "double", "width": 1}],
+                    "inputs": [{"id": "u", "dtype": "double", "width": 1}],
+                    "outputs": [{"id": "y", "dtype": "double", "width": 1}],
+                    "state": [{"id": "acc", "dtype": "double", "width": 1}]
+                }
+            }]
+        });
+        let p = dir.join("cblock.ddea");
+        fs::write(&p, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
+        let cfg = CBlockBuildConfig {
+            sources: vec!["pi_ctrl.c".into()],
+            include_dirs: Vec::new(),
+            defines: Vec::new(),
+            extra_options: Vec::new(),
+            toolchain: CBlockToolchain::Auto,
+            profile: CBlockBuildProfile::Debug,
+        };
+        (p, doc, cfg)
+    }
+
+    #[test]
+    fn cblock_debug_blocks_untrusted_before_creating_runs_dir() {
+        let tmp = tempdir().unwrap();
+        let (path, doc, cfg) = write_test_cblock_project(tmp.path());
+        let mut ops = ProjectOps::default();
+        ops.open_path(&path);
+
+        let mut runner = JobRunner::default();
+        let outcome = runner.start_cblock_job(
+            &mut ops,
+            None,
+            CBlockJobRequest {
+                source_path: Some(path),
+                document: doc,
+                component_id: "CB1".into(),
+                config: cfg,
+                samples: vec![1.0, 2.0, 3.0],
+                breakpoints: Vec::new(),
+                pause_for_debugger: false,
+                frozen_revision: json!(1),
+            },
+        );
+        assert_eq!(outcome.initial_job_status["status"], "failed");
+        assert_eq!(
+            outcome.initial_job_status["diagnostics"][0]["code"],
+            "trust.denied"
+        );
+        assert_eq!(outcome.build_result["ok"], false);
+        assert!(!tmp.path().join(".ddea_runs").exists());
+    }
+
+    #[test]
+    fn cblock_debug_pause_survives_exceeding_step_timeout_then_resumes_and_completes() {
+        if resolve_cblock_runner_executable().is_err() {
+            return;
+        }
+        let tmp = tempdir().unwrap();
+        let (path, doc, cfg) = write_test_cblock_project(tmp.path());
+        let mut ops = ProjectOps::default();
+        ops.open_path(&path);
+        assert_eq!(ops.grant_trust("native")["trustGranted"], true);
+
+        let mut runner = JobRunner::default();
+        let outcome = runner.start_cblock_job_with_timeout(
+            &mut ops,
+            None,
+            CBlockJobRequest {
+                source_path: Some(path),
+                document: doc,
+                component_id: "CB1".into(),
+                config: cfg,
+                samples: vec![1.0, 2.0, 3.0, 4.0, 5.0],
+                breakpoints: vec![Breakpoint::Commit(3)],
+                pause_for_debugger: true,
+                frozen_revision: json!(1),
+            },
+            Duration::from_millis(350),
+        );
+        assert_eq!(
+            outcome.initial_job_status["status"], "accepted",
+            "{:?}",
+            outcome.initial_job_status
+        );
+        assert_eq!(outcome.build_result["ok"], true);
+        assert_eq!(outcome.build_result["hasDebugSymbols"], true);
+
+        let mut saw_pid = None;
+        let mut paused_at_zero = false;
+        let mut paused_at_bp = false;
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < deadline {
+            if let Some(ev) = runner.try_recv_event() {
+                match ev {
+                    JobEvent::CBlockBuildUpdate { worker_pid, .. } => {
+                        saw_pid = worker_pid;
+                    }
+                    JobEvent::CBlockPaused {
+                        run_id,
+                        s,
+                        worker_pid,
+                        symbol_path,
+                        ..
+                    } => {
+                        assert!(worker_pid.is_some());
+                        assert!(symbol_path.is_some());
+                        if s == 0 {
+                            paused_at_zero = true;
+                            // Wait 700ms (> 2x 350ms step_timeout!) to prove paused job NEVER times out.
+                            thread::sleep(Duration::from_millis(700));
+                            assert!(runner.resume(&run_id));
+                        } else if s == 3 {
+                            paused_at_bp = true;
+                            thread::sleep(Duration::from_millis(700));
+                            assert!(runner.resume(&run_id));
+                        }
+                    }
+                    JobEvent::CBlockTerminal {
+                        run_id,
+                        out_dir,
+                        status,
+                        s,
+                        d,
+                        is_complete,
+                        dataset,
+                        error,
+                        ..
+                    } => {
+                        assert_eq!(status, "completed", "{error}");
+                        assert!(is_complete);
+                        assert_eq!((s, d), (5, 5));
+                        assert!(paused_at_zero && paused_at_bp);
+                        assert!(saw_pid.is_some());
+                        let manifest = read_json(out_dir.join("manifest.json")).unwrap();
+                        assert_eq!(manifest["format"], "ddea.cblock-debug/1");
+                        assert_eq!(manifest["status"], "completed");
+                        let ds = dataset.unwrap();
+                        let y_sig = ds.find_signal("y").unwrap();
+                        assert_eq!(y_sig.samples.len(), 5);
+                        assert!((y_sig.samples[0].value - 2.501).abs() < 1e-6);
+                        runner.clear_if_finished(&run_id);
+                        return;
+                    }
+                    _ => {}
+                }
+            } else {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        panic!("Timed out waiting for C-Block debug run completion");
+    }
+
+    #[test]
+    fn cblock_force_cancel_while_paused_terminates_worker_cleanly() {
+        if resolve_cblock_runner_executable().is_err() {
+            return;
+        }
+        let tmp = tempdir().unwrap();
+        let (path, doc, cfg) = write_test_cblock_project(tmp.path());
+        let mut ops = ProjectOps::default();
+        ops.open_path(&path);
+        assert_eq!(ops.grant_trust("native")["trustGranted"], true);
+
+        let mut runner = JobRunner::default();
+        let outcome = runner.start_cblock_job(
+            &mut ops,
+            None,
+            CBlockJobRequest {
+                source_path: Some(path),
+                document: doc,
+                component_id: "CB1".into(),
+                config: cfg,
+                samples: vec![1.0; 10],
+                breakpoints: Vec::new(),
+                pause_for_debugger: true,
+                frozen_revision: json!(1),
+            },
+        );
+        let run_id = outcome.initial_job_status["runId"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < deadline {
+            if let Some(JobEvent::CBlockPaused { .. }) = runner.try_recv_event() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+
+        assert!(runner.cancel(&run_id, true));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if let Some(JobEvent::CBlockTerminal {
+                out_dir,
+                status,
+                is_complete,
+                ..
+            }) = runner.try_recv_event()
+            {
+                assert_eq!(status, "cancelled");
+                assert!(!is_complete);
+                let manifest = read_json(out_dir.join("manifest.json")).unwrap();
+                assert_eq!(manifest["format"], "ddea.cblock-debug/1");
+                assert_eq!(manifest["status"], "cancelled");
+                runner.clear_if_finished(&run_id);
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        panic!("Timed out waiting for C-Block force cancel");
     }
 }

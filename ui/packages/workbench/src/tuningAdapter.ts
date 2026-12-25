@@ -364,7 +364,7 @@ export function computeLocalTuningFallback(req: HostTuningAnalyzeRequest): Tunin
     return {
       ok: false, continuous: null, discrete: null, discretePoles: [],
       margins: { continuous: null, discrete: null }, multirate: null, algebraicLoop: null,
-      diagnostics: [{ code: 'tuning.host_required', message: 'C3 Buck analysis requires the desktop host.' }],
+      diagnostics: [{ code: 'tuning.host_required', message: 'C3 Buck 分析需要连接桌面宿主运行。' }],
     };
   }
   const grid =

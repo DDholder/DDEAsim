@@ -48,7 +48,7 @@ export function createV01RcFixture(): WaveformDataset {
       {
         descriptor: {
           id: 'v_c',
-          name: 'Capacitor Voltage v_c(t)',
+          name: '电容电压 v_c(t)',
           quantity: 'voltage',
           unit: 'V',
           kind: 'analog',
@@ -99,7 +99,7 @@ export function createV01RlFixture(): WaveformDataset {
       {
         descriptor: {
           id: 'i_l',
-          name: 'Inductor Current i_l(t)',
+          name: '电感电流 i_l(t)',
           quantity: 'current',
           unit: 'A',
           kind: 'analog',
@@ -329,7 +329,7 @@ export function createB0BuckFixture(): WaveformDataset {
     {
       descriptor: {
         id: 'v_sw',
-        name: 'Switch Node v_sw',
+        name: '开关节点电压 v_sw',
         quantity: 'voltage',
         unit: 'V',
         kind: 'analog',
@@ -341,7 +341,7 @@ export function createB0BuckFixture(): WaveformDataset {
     {
       descriptor: {
         id: 'i_l',
-        name: 'Inductor Current i_l',
+        name: '电感电流 i_l',
         quantity: 'current',
         unit: 'A',
         kind: 'analog',
@@ -353,7 +353,7 @@ export function createB0BuckFixture(): WaveformDataset {
     {
       descriptor: {
         id: 'v_out',
-        name: 'Output Voltage v_out',
+        name: '输出电压 v_out',
         quantity: 'voltage',
         unit: 'V',
         kind: 'analog',
@@ -365,7 +365,7 @@ export function createB0BuckFixture(): WaveformDataset {
     {
       descriptor: {
         id: 'duty',
-        name: 'PWM Duty Command',
+        name: 'PWM 占空比指令',
         quantity: 'register',
         unit: '1',
         kind: 'register',

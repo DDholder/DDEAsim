@@ -1,0 +1,39 @@
+{
+  "curveId": "l1_buck_injection",
+  "label": "Buck L1 Injection Sweep (Hz)",
+  "sourceKind": "L1_injection",
+  "frequencyUnit": "Hz",
+  "phaseUnit": "deg",
+  "loopSign": 1,
+  "amplitudeRetestTolDb": 0.5,
+  "amplitudeRetestTolDeg": 5.0,
+  "operatingCondition": {
+    "vinV": 24.0,
+    "voutV": 12.0,
+    "ioutA": 1.0,
+    "loadOhm": 12.0,
+    "switchingHz": 100000.0,
+    "tempC": 45.0,
+    "injectionPoint": "duty_sum",
+    "returnPoint": "vout_fb",
+    "note": "Dual-amplitude small-signal injection with subharmonic gap"
+  },
+  "points": [
+    {"freq": 50.0, "magDb": 30.2, "phase": -94.0, "amplitude": 0.02, "settled": true},
+    {"freq": 150.0, "magDb": 20.5, "phase": -102.0, "amplitude": 0.02, "settled": true},
+    {"freq": 400.0, "magDb": 11.4, "phase": -115.0, "amplitude": 0.02, "settled": true},
+    {"freq": 1200.0, "magDb": 1.8, "phase": -130.0, "amplitude": 0.02, "settled": true},
+    {"freq": 2000.0, "magDb": -2.4, "phase": -142.0, "amplitude": 0.02, "settled": true},
+    {"freq": 2500.0, "magDb": -5.0, "phase": -178.0, "amplitude": 0.05, "clipped": true, "settled": true},
+    {"freq": 3000.0, "magDb": -7.5, "phase": 165.0, "amplitude": 0.05, "unlocked": true},
+    {"freq": 4500.0, "magDb": -11.0, "phase": -168.0, "amplitude": 0.02, "settled": true},
+    {"freq": 8000.0, "magDb": -18.5, "phase": 160.0, "amplitude": 0.02, "settled": true},
+    {"freq": 15000.0, "magDb": -27.0, "phase": 125.0, "amplitude": 0.02, "settled": true},
+    {"freq": 20000.0, "magDb": -31.0, "phase": 100.0, "amplitude": 0.05, "modeChanged": true}
+  ],
+  "retestPoints": [
+    {"freq": 400.0, "magDb": 11.3, "phase": -115.8, "amplitude": 0.04},
+    {"freq": 1200.0, "magDb": 1.9, "phase": -130.5, "amplitude": 0.04},
+    {"freq": 4500.0, "magDb": -8.2, "phase": -150.0, "amplitude": 0.04}
+  ]
+}

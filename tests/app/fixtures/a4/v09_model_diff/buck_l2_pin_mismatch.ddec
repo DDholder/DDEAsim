@@ -1,0 +1,32 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "buck-l2-pin-mismatch",
+  "kind": "circuit",
+  "ports": [],
+  "components": [
+    {"id": "Vin", "type": "Voltage", "p": "in", "n": "0", "value": 24},
+    {
+      "id": "Q1",
+      "type": "Switch",
+      "p": "in",
+      "n": "sw",
+      "model": "buck-model.json",
+      "drive": "duty",
+      "l2Model": "sic_mosfet_1200v.json",
+      "l2Config": {
+        "subckt": "SIC_MOS_1200V",
+        "pinMap": {"p": "D", "drive": "D", "n": "UNKNOWN_PIN"},
+        "driveRef": "S",
+        "parasiticPolicy": "keep"
+      }
+    },
+    {"id": "D1", "type": "Diode", "p": "0", "n": "sw", "model": "buck-model.json"},
+    {"id": "L1", "type": "L", "p": "sw", "n": "out", "value": 0.0001, "initialCurrent": 1},
+    {"id": "C1", "type": "C", "p": "out", "n": "0", "value": 0.00022, "initialVoltage": 12},
+    {"id": "load", "type": "R", "p": "out", "n": "0", "value": 12}
+  ],
+  "resources": [
+    {"relativePath": "buck-model.json", "restricted": false}
+  ]
+}

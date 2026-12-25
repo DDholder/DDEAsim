@@ -8,6 +8,30 @@ export type PortDtype = 'double' | 'float' | 'int32_t' | 'uint8_t';
 
 export type FidelityLevel = 'L0' | 'L1' | 'L2';
 
+export type ParasiticPolicy = 'keep' | 'open' | 'short';
+
+export interface L2Parasitics {
+  lGateH?: number;
+  lDrainH?: number;
+  lSourceH?: number;
+  cGsF?: number;
+  cGdF?: number;
+  cDsF?: number;
+}
+
+export interface L2DeviceConfig {
+  subckt?: string;
+  pinMap?: Record<string, string>;
+  driveRef?: string;
+  rgOnOhm?: number;
+  rgOffOhm?: number;
+  vgsOnV?: number;
+  vgsOffV?: number;
+  tempC?: number;
+  parasiticPolicy?: ParasiticPolicy;
+  parasitics?: L2Parasitics;
+}
+
 export type PortSide = 'left' | 'right' | 'top' | 'bottom';
 
 export interface Point {
@@ -128,6 +152,8 @@ export interface ComponentDecl {
   gnd?: string;
   drive?: string;
   model?: string;
+  l2Model?: string;
+  l2Config?: L2DeviceConfig;
   value?: number;
   /** Control block parameters or arbitrary component properties */
   clockId?: string;

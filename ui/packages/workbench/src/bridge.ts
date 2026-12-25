@@ -29,6 +29,7 @@ export interface IpcEnvelope<T = unknown> {
 export interface DiagnosticItem {
   severity?: string;
   code?: string;
+  componentId?: string;
   instancePath?: string;
   pointer?: string;
   sourceLocation?: string;
@@ -63,6 +64,38 @@ export interface HostExportErrorPayload {
   diagnostics?: DiagnosticItem[];
 }
 
+export interface ThdResultData {
+  fundamentalHz: number;
+  steadyStartTime: number;
+  windowStart: number;
+  windowEnd: number;
+  cycleCount: number;
+  minHarmonic: number;
+  maxHarmonic: number;
+  resampleRateHz: number;
+  resampleCount: number;
+  antialiasStrategy: string;
+  dcOffset: number;
+  fundamentalRms: number;
+  fundamentalAmplitude: number;
+  thdRatio: number;
+  thdPercent: number;
+  harmonicRms: Record<string, number>;
+}
+
+export interface EnergyBreakdownData {
+  windowStart: number;
+  windowEnd: number;
+  inputEnergyJ: number;
+  outputEnergyJ: number;
+  explicitLossEnergyJ: number;
+  storedEnergyStartJ: number;
+  storedEnergyEndJ: number;
+  deltaStoredEnergyJ: number;
+  balanceResidualJ: number;
+  efficiency: number;
+}
+
 export interface RunLoadedMetadata {
   runId: string;
   format: string;
@@ -84,6 +117,9 @@ export interface RunLoadedMetadata {
   timeBounds?: { minTime: number; maxTime: number };
   metrics?: {
     signals?: Record<string, { sampleCount?: number; mean: number; rms: number; min: number; max: number }>;
+    thd?: Record<string, ThdResultData> | ThdResultData;
+    energy?: EnergyBreakdownData;
+    energyBreakdown?: EnergyBreakdownData;
     [key: string]: unknown;
   };
 }
@@ -501,6 +537,279 @@ export interface A3RenderedReport {
   trustGranted?: boolean;
 }
 
+// ---------- A4 Rust-Aligned IPC Types (§4.1 – §4.6) ----------
+
+export type ParasiticPolicy = 'keep' | 'open' | 'short';
+
+export interface ModelDiffItem {
+  componentId: string;
+  componentType: string;
+  l1Model?: string | null;
+  l2ModelId?: string | null;
+  subcktName?: string | null;
+  tempC?: number | null;
+  rgOnOhm?: number | null;
+  rgOffOhm?: number | null;
+  vgsOnV?: number | null;
+  vgsOffV?: number | null;
+  driveRef?: string | null;
+  parasiticPolicy?: ParasiticPolicy | string | null;
+  pinMapping?: Record<string, string>;
+  foldedNodes?: string[];
+  status: 'ok' | 'warning' | 'error';
+  diagnostics: DiagnosticItem[];
+}
+
+export interface ModelDiffReport {
+  ok: boolean;
+  projectRoot?: string | null;
+  items: ModelDiffItem[];
+  netlistPreview: string;
+  diagnostics: DiagnosticItem[];
+}
+
+export interface DoublePulseMetrics {
+  vdsPeakV: number;
+  dvDtVPerNs: number;
+  diDtAPerNs: number;
+  eOnJ: number;
+  eOffJ: number;
+  tempC: number;
+  rgOnOhm: number;
+  rgOffOhm: number;
+  vgsOnV: number;
+  vgsOffV: number;
+  tOnWindow: [number, number];
+  tOffWindow: [number, number];
+  parasiticPolicy: string;
+  modelSource: string;
+}
+
+export interface GateEdge {
+  time: number;
+  side?: 'left' | 'right';
+  fromLevel?: number;
+  toLevel?: number;
+  value?: number;
+}
+
+export interface ShortWindowPreview {
+  startTime: number;
+  endTime: number;
+  durationS: number;
+  gateTransitions: GateEdge[];
+  initialBusVoltageV: number;
+  initialCurrentA: number;
+  initialGateLevel: number;
+  preRunS: number;
+  openLoopReplay: boolean;
+  diagnostics: DiagnosticItem[];
+}
+
+export interface L2ShortWindowResult {
+  runId: string;
+  openLoopReplay: boolean;
+  openLoopLabel: string;
+  windowStart: number;
+  windowEnd: number;
+  preRunS: number;
+  convergenceStatus: string;
+  modelSource: string;
+  metrics: DoublePulseMetrics;
+  dataset: WaveformDataset;
+  diagnostics: DiagnosticItem[];
+}
+
+export type SweepSourceKind = 'L0_analytical' | 'L1_injection' | 'prototype_measured';
+
+export interface SweepOperatingCondition {
+  vinV?: number;
+  voutV?: number;
+  ioutA?: number;
+  loadOhm?: number;
+  switchingHz?: number;
+  tempC?: number;
+  injectionPoint?: string;
+  returnPoint?: string;
+  note?: string;
+  [key: string]: unknown;
+}
+
+export interface SweepPointInput {
+  freq: number;
+  magDb: number;
+  phase: number;
+  amplitude?: number;
+  settled?: boolean;
+  clipped?: boolean;
+  unlocked?: boolean;
+  modeChanged?: boolean;
+  valid?: boolean;
+  invalidReason?: string;
+}
+
+export interface SweepCurveInput {
+  curveId: string;
+  label: string;
+  sourceKind: SweepSourceKind;
+  frequencyUnit: 'Hz' | 'rad/s';
+  phaseUnit: 'deg' | 'rad';
+  loopSign?: 1 | -1;
+  amplitudeRetestTolDb?: number;
+  amplitudeRetestTolDeg?: number;
+  operatingCondition?: SweepOperatingCondition;
+  points: SweepPointInput[];
+  retestPoints?: SweepPointInput[];
+}
+
+export interface SweepCurveImportedPayload {
+  curve?: SweepCurveInput;
+  diagnostics: DiagnosticItem[];
+}
+
+export interface MissingBand {
+  startRadS: number;
+  endRadS: number;
+  reason?: string;
+}
+
+export interface CrossoverMargin {
+  kind: 'gain' | 'phase' | string;
+  omegaRadS: number;
+  freqHz: number;
+  phaseMarginDeg?: number | null;
+  gainMarginDb?: number | null;
+  magDb?: number;
+  phaseDeg?: number;
+}
+
+export interface SweepNormalizedPoint {
+  omegaRadS: number;
+  freqHz: number;
+  magDb: number;
+  phaseDeg: number;
+  rawPhaseDeg?: number;
+  valid: boolean;
+  invalidReason?: string;
+  bandIndex?: number;
+}
+
+export interface SweepCurveResult {
+  curveId: string;
+  label: string;
+  sourceKind: SweepSourceKind;
+  loopSign?: 1 | -1;
+  operatingCondition?: SweepOperatingCondition;
+  points: SweepNormalizedPoint[];
+  missingBands: MissingBand[];
+  crossovers: CrossoverMargin[];
+  invalidPoints?: SweepNormalizedPoint[];
+}
+
+export interface SweepOverlayResult {
+  ok: boolean;
+  displayFreqUnit?: 'Hz' | 'rad/s';
+  curves: SweepCurveResult[];
+  diagnostics: DiagnosticItem[];
+}
+
+export type BatchCaseStatus = 'completed' | 'failed' | 'cancelled' | 'not_executed';
+
+export interface BatchCaseSpec {
+  caseId: string;
+  projectPath: string;
+  overrides?: Record<string, number>;
+  seed?: number;
+  dependsOnCaseId?: string;
+  thdSignalId?: string;
+  fundamentalHz?: number;
+}
+
+export interface BatchSuiteSpec {
+  batchId?: string;
+  title?: string;
+  maxConcurrency?: number;
+  cases: BatchCaseSpec[];
+}
+
+export interface BatchSolverStats {
+  acceptedSteps: number;
+  rejectedSteps: number;
+  rootEvents: number;
+  luFactorizations: number;
+}
+
+export interface BatchCaseMetrics {
+  voutMean?: number;
+  voutRms?: number;
+  thdPercent?: number;
+  efficiency?: number;
+  vdsPeakV?: number;
+  [key: string]: unknown;
+}
+
+export interface BatchCaseResult {
+  caseId: string;
+  status: BatchCaseStatus;
+  notExecutedReason?: string;
+  dependsOnCaseId?: string;
+  parameters: Record<string, unknown>;
+  seed?: number;
+  runDir?: string | null;
+  l2Result?: L2ShortWindowResult;
+  elapsedMs: number;
+  peakMemoryBytes: number;
+  outputBytes: number;
+  solverStats?: BatchSolverStats;
+  metrics?: BatchCaseMetrics;
+  diagnostics: DiagnosticItem[];
+}
+
+export interface BatchSummary {
+  batchId?: string;
+  title?: string;
+  running?: boolean;
+  totalCases: number;
+  completedCount: number;
+  failedCount: number;
+  cancelledCount: number;
+  notExecutedCount: number;
+  allPassed: boolean;
+  medianElapsedMs: number;
+  p95ElapsedMs: number;
+  maxPeakMemoryBytes: number;
+  totalOutputBytes: number;
+  cases: BatchCaseResult[];
+  diagnostics?: DiagnosticItem[];
+}
+
+export interface ReportExportedPayload {
+  format: 'json' | 'markdown' | 'html';
+  outputPath: string;
+  message?: string;
+}
+
+export interface CBlockBuildConfig {
+  sources: string[];
+  includeDirs: string[];
+  defines: string[];
+  extraOptions: string[];
+  toolchain: 'auto' | 'clang' | 'msvc';
+  profile: 'debug' | 'release';
+}
+
+export interface CBlockBuildResult {
+  ok: boolean;
+  profile: 'debug' | 'release';
+  toolchain: string;
+  cacheKey?: string;
+  dllPath?: string | null;
+  symbolPath?: string | null;
+  hasDebugSymbols: boolean;
+  workerPid?: number | null;
+  diagnostics: DiagnosticItem[];
+}
+
 export interface BridgeCallbacks {
   onFixtureLoaded: (dataset: WaveformDataset) => void;
   onFixtureError: (error: HostFixtureErrorPayload) => void;
@@ -526,6 +835,16 @@ export interface BridgeCallbacks {
   onJobStatus?: (payload: JobStatusPayload) => void;
   onPeerOpened?: (payload: PeerOpenedPayload) => void;
   onPeerUnavailable?: (payload: PeerUnavailablePayload) => void;
+  // A4 Callbacks
+  onModelDiffResult?: (payload: ModelDiffReport) => void;
+  onL2ShortWindowPreview?: (payload: ShortWindowPreview) => void;
+  onL2Result?: (payload: L2ShortWindowResult) => void;
+  onSweepCurveImported?: (payload: SweepCurveImportedPayload) => void;
+  onSweepOverlayResult?: (payload: SweepOverlayResult) => void;
+  onBatchUpdated?: (payload: BatchSummary) => void;
+  onReportExported?: (payload: ReportExportedPayload) => void;
+  onReportError?: (payload: HostExportErrorPayload) => void;
+  onCBlockBuildResult?: (payload: CBlockBuildResult) => void;
 }
 
 interface SharedBufferReceivedEvent extends Event {
@@ -620,7 +939,7 @@ function asSampleSide(val: unknown): SampleSide {
  */
 export function normalizeDatasetPayload(raw: unknown, fallbackSource?: string): WaveformDataset {
   if (!raw || typeof raw !== 'object') {
-    throw new Error('Dataset payload must be a JSON object');
+    throw new Error('数据集载荷必须是 JSON 对象。');
   }
   const obj = raw as Record<string, unknown>;
 
@@ -1076,6 +1395,132 @@ export class WorkbenchBridge {
     }
   }
 
+  // ---------- A4 Model Diff / Short-Window L2 / Sweep / Batch / Report / C-Block ----------
+
+  public previewModelDiff(params: { path?: string | null; document: SchematicDocument }): void {
+    this.send('model.previewDiff', {
+      ...(params.path ? { path: params.path } : {}),
+      document: params.document,
+    });
+  }
+
+  public previewShortWindow(params: {
+    startTime: number;
+    endTime: number;
+    gateSignalId?: string;
+    componentId?: string;
+    preRunS?: number;
+    tempC?: number;
+    parasiticPolicy?: string;
+  }): void {
+    this.send('l2.previewShortWindow', params);
+  }
+
+  public runShortWindow(params: {
+    startTime: number;
+    endTime: number;
+    gateSignalId?: string;
+    componentId?: string;
+    preRunS?: number;
+    tempC?: number;
+    parasiticPolicy?: string;
+  }): void {
+    this.send('l2.runShortWindow', params);
+  }
+
+  public loadDoublePulse(params?: {
+    path?: string | null;
+    componentId?: string;
+    document?: SchematicDocument;
+  }): void {
+    this.send('l2.loadDoublePulse', {
+      ...(params?.path ? { path: params.path } : {}),
+      ...(params?.componentId ? { componentId: params.componentId } : {}),
+      ...(params?.document ? { document: params.document } : {}),
+    });
+  }
+
+  public importSweepCurve(params: {
+    path?: string;
+    contentText?: string;
+    format?: 'json' | 'csv';
+    sourceKind: SweepSourceKind;
+    label?: string;
+    frequencyUnit?: 'Hz' | 'rad/s';
+    phaseUnit?: 'deg' | 'rad';
+    loopSign?: 1 | -1;
+    operatingCondition?: SweepOperatingCondition;
+  }): void {
+    this.send('sweep.importCurve', params);
+  }
+
+  public analyzeSweepOverlay(params: {
+    curves: SweepCurveInput[];
+    displayFreqUnit?: 'Hz' | 'rad/s';
+  }): void {
+    this.send('sweep.analyzeOverlay', params);
+  }
+
+  public loadBatch(path?: string): void {
+    this.send('batch.load', path ? { path } : {});
+  }
+
+  public runBatch(spec: BatchSuiteSpec): void {
+    this.send('batch.run', { spec });
+  }
+
+  public cancelBatch(batchId: string): void {
+    this.send('batch.cancel', { batchId });
+  }
+
+  public exportComparisonReport(params: {
+    format: 'json' | 'markdown' | 'html';
+    outputPath?: string;
+    title?: string;
+    sweepOverlay?: unknown;
+    batchSummary?: unknown;
+  }): void {
+    this.send('report.exportComparison', params);
+  }
+
+  public compileCBlock(params: {
+    sourcePath?: string | null;
+    document: SchematicDocument;
+    componentId: string;
+    config: CBlockBuildConfig;
+  }): void {
+    this.send('cblock.compile', {
+      ...(params.sourcePath ? { sourcePath: params.sourcePath } : {}),
+      document: params.document,
+      componentId: params.componentId,
+      config: params.config,
+    });
+  }
+
+  public debugRunCBlock(params: {
+    sourcePath?: string | null;
+    document: SchematicDocument;
+    componentId: string;
+    config: CBlockBuildConfig;
+    samples?: number[];
+    breakpoints?: number[];
+    pauseForDebugger?: boolean;
+  }): void {
+    this.send('cblock.debugRun', {
+      ...(params.sourcePath ? { sourcePath: params.sourcePath } : {}),
+      document: params.document,
+      componentId: params.componentId,
+      config: params.config,
+      ...(params.samples ? { samples: params.samples } : {}),
+      ...(params.breakpoints && params.breakpoints.length > 0
+        ? { breakpoints: params.breakpoints }
+        : {}),
+      ...(params.pauseForDebugger !== undefined
+        ? { pauseForDebugger: params.pauseForDebugger }
+        : {}),
+    });
+  }
+
   public exportRaw(
     format: 'json' | 'csv',
     windowRange: { startTime: number; endTime: number },
@@ -1096,7 +1541,7 @@ export class WorkbenchBridge {
     if (!active) {
       this.callbacks.onExportError({
         code: 'export.no_dataset',
-        message: 'No dataset loaded to export.',
+        message: '当前没有可导出的波形数据集。',
       });
       return;
     }
@@ -1158,7 +1603,7 @@ export class WorkbenchBridge {
         this.callbacks.onExportCompleted({
           format: 'json',
           outputPath: fileName,
-          message: `Downloaded ${fileName} (browser fallback, raw_uncompressed)`,
+          message: `已下载 ${fileName}（浏览器回退模式，原始未压缩）`,
         });
       } else {
         const lines: string[] = ['signal_id,unit,kind,time_s,side,value'];
@@ -1174,7 +1619,7 @@ export class WorkbenchBridge {
         this.callbacks.onExportCompleted({
           format: 'csv',
           outputPath: fileName,
-          message: `Downloaded ${fileName} (browser fallback)`,
+          message: `已下载 ${fileName}（浏览器回退模式）`,
         });
       }
     } catch (err) {
@@ -1268,7 +1713,7 @@ export class WorkbenchBridge {
         diagnostics: [
           {
             code: 'ipc.version_mismatch',
-            message: `Unsupported protocolVersion "${envelope.protocolVersion}" (expected "${PROTOCOL_VERSION}")`,
+            message: `不支持的 protocolVersion "${envelope.protocolVersion}"（预期 "${PROTOCOL_VERSION}"）`,
           },
         ],
       });
@@ -1447,6 +1892,63 @@ export class WorkbenchBridge {
       }
       case 'editor.peerUnavailable': {
         this.callbacks.onPeerUnavailable?.((envelope.payload ?? {}) as PeerUnavailablePayload);
+        break;
+      }
+      // A4 Messages
+      case 'model.diffResult': {
+        this.callbacks.onModelDiffResult?.((envelope.payload ?? {}) as ModelDiffReport);
+        break;
+      }
+      case 'l2.shortWindowPreview': {
+        this.callbacks.onL2ShortWindowPreview?.((envelope.payload ?? {}) as ShortWindowPreview);
+        break;
+      }
+      case 'l2.result': {
+        const raw = (envelope.payload ?? {}) as Record<string, unknown>;
+        const rawDataset = raw.dataset;
+        const normalizedDataset =
+          rawDataset && typeof rawDataset === 'object'
+            ? normalizeDatasetPayload(rawDataset, String(raw.runId ?? 'l2_short_window'))
+            : {
+                schemaVersion: '1.0',
+                fixtureId: String(raw.runId ?? 'l2_short_window'),
+                timescale: { timeUnit: 's', tickSeconds: 1e-9 },
+                signals: [],
+                events: [],
+              };
+        this.callbacks.onL2Result?.({
+          ...(raw as unknown as L2ShortWindowResult),
+          openLoopReplay: true,
+          openLoopLabel:
+            typeof raw.openLoopLabel === 'string' && raw.openLoopLabel.trim()
+              ? raw.openLoopLabel
+              : '开环重放（不向 L1 反馈）',
+          dataset: normalizedDataset,
+        });
+        break;
+      }
+      case 'sweep.curveImported': {
+        this.callbacks.onSweepCurveImported?.((envelope.payload ?? {}) as SweepCurveImportedPayload);
+        break;
+      }
+      case 'sweep.overlayResult': {
+        this.callbacks.onSweepOverlayResult?.((envelope.payload ?? {}) as SweepOverlayResult);
+        break;
+      }
+      case 'batch.updated': {
+        this.callbacks.onBatchUpdated?.((envelope.payload ?? {}) as BatchSummary);
+        break;
+      }
+      case 'report.exported': {
+        this.callbacks.onReportExported?.((envelope.payload ?? {}) as ReportExportedPayload);
+        break;
+      }
+      case 'report.error': {
+        this.callbacks.onReportError?.((envelope.payload ?? {}) as HostExportErrorPayload);
+        break;
+      }
+      case 'cblock.buildResult': {
+        this.callbacks.onCBlockBuildResult?.((envelope.payload ?? {}) as CBlockBuildResult);
         break;
       }
       default:

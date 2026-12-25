@@ -25,42 +25,40 @@ export const ExternalDiffModal: React.FC<ExternalDiffModalProps> = ({
       <div className="a3-modal-card a3-modal-wide">
         <div className="a3-modal-header">
           <div>
-            <strong>External Template Change Diff</strong>
+            <strong>外部模板变更差异</strong>
             <span className={`badge ${diff.breaking ? 'badge-error' : 'badge-incomplete'}`}>
-              {diff.breaking ? 'BREAKING PORT DIFF · RUN BLOCKED' : 'ADVISORY / MIGRATABLE'}
+              {diff.breaking ? '破坏性端口变更 · 已阻止运行' : '提示 / 可迁移'}
             </span>
           </div>
           <button type="button" className="btn btn-xs" onClick={onClose}>
-            Close
+            关闭
           </button>
         </div>
 
         <div className="a3-modal-body">
           <div className="preservation-banner" data-testid="edits-preserved-banner">
-            Unsaved parent edits ({dirtyEditCount} model revision(s)) and {overrideCount} instance /
-            path override(s) remain preserved in memory.
+            未保存的父工程编辑（{dirtyEditCount} 次模型修订）与 {overrideCount} 项实例/路径覆盖均已保留在内存中。
           </div>
 
           {diff.breaking && (
             <div className="error-banner">
-              <strong>Run Blocked:</strong> One or more external template port changes break
-              existing parent connections (<code>reference.port_breaking</code>). Reconnect or
-              restore compatible ports before running.
+              <strong>已阻止运行：</strong>一个或多个外部模板端口变更破坏了现有父工程连接（
+              <code>reference.port_breaking</code>）。请在运行前重新连线或恢复兼容端口。
             </div>
           )}
 
           {diff.items.length === 0 ? (
-            <div className="empty-hint">No external template modifications detected.</div>
+            <div className="empty-hint">未检测到外部模板修改。</div>
           ) : (
             <table className="data-table">
               <thead>
                 <tr>
-                  <th>Source</th>
-                  <th>Project ID</th>
-                  <th>Change</th>
-                  <th>Code</th>
-                  <th>Breaking</th>
-                  <th>Message</th>
+                  <th>来源文件</th>
+                  <th>工程 ID</th>
+                  <th>变更类型</th>
+                  <th>诊断码</th>
+                  <th>破坏性</th>
+                  <th>说明</th>
                 </tr>
               </thead>
               <tbody>
@@ -75,7 +73,7 @@ export const ExternalDiffModal: React.FC<ExternalDiffModalProps> = ({
                       <code>{item.code}</code>
                     </td>
                     <td className={item.breaking ? 'sev-error' : 'sev-info'}>
-                      {item.breaking ? 'YES' : item.migratable ? 'Migratable' : 'No'}
+                      {item.breaking ? '是' : item.migratable ? '可迁移' : '否'}
                     </td>
                     <td className="diag-msg-cell">{item.message}</td>
                   </tr>
@@ -87,21 +85,21 @@ export const ExternalDiffModal: React.FC<ExternalDiffModalProps> = ({
           {diff.affectedConnections.length > 0 && (
             <div className="diff-section">
               <div className="panel-title">
-                Affected Connections ({diff.affectedConnections.length})
+                受影响的连接 ({diff.affectedConnections.length})
               </div>
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Owner Path</th>
-                    <th>From</th>
-                    <th>To</th>
-                    <th>Reason</th>
+                    <th>所属路径</th>
+                    <th>起点</th>
+                    <th>终点</th>
+                    <th>原因</th>
                   </tr>
                 </thead>
                 <tbody>
                   {diff.affectedConnections.map((conn, idx) => (
                     <tr key={idx}>
-                      <td>{conn.ownerPath || 'root'}</td>
+                      <td>{conn.ownerPath || '根工程'}</td>
                       <td>
                         <code>
                           {conn.fromInstance}:{conn.fromPort}
@@ -123,10 +121,10 @@ export const ExternalDiffModal: React.FC<ExternalDiffModalProps> = ({
 
         <div className="a3-modal-footer">
           <button type="button" className="btn" onClick={onRecheck}>
-            Re-check Disk Templates
+            重新检查磁盘模板
           </button>
           <button type="button" className="btn btn-primary" onClick={onClose}>
-            Keep Parent Edits &amp; Dismiss
+            保留父工程编辑并关闭
           </button>
         </div>
       </div>

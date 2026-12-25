@@ -19,6 +19,9 @@ import {
   type SchematicDocument,
 } from '@ddea/canvas';
 import type {
+  BatchCaseResult,
+  BatchSummary,
+  CBlockBuildResult,
   CBlockHeaderDiff,
   CompositeTreeSummary,
   DiagnosticItem,
@@ -27,18 +30,23 @@ import type {
   JobStatusPayload,
   JobStatusValue,
   L1PiParameters,
+  L2ShortWindowResult,
+  ModelDiffReport,
   PeerUnavailablePayload,
   ProbeItem,
   ProbeTreeNode,
   ProjectLoadedPayload,
   ProjectSavedPayload,
   ProjectTreeValidatedPayload,
+  ShortWindowPreview,
+  SweepCurveInput,
+  SweepOverlayResult,
   TrustStatusPayload,
   TuningAnalyzeResult,
 } from './bridge.js';
 
 export type SurfaceMode = 'scope' | 'circuit' | 'control';
-export type CenterTabId = 'schematic' | 'scope' | 'tuning';
+export type CenterTabId = 'schematic' | 'scope' | 'tuning' | 'l2' | 'sweep' | 'batch';
 export type LeftDockTabId = 'project' | 'probes' | 'library';
 export type RightDockTabId = 'inspector' | 'diagnostics';
 
@@ -103,6 +111,18 @@ export interface WorkbenchState {
   peerFallback: PeerUnavailablePayload | null;
   peerNotice: string | null;
   tuningResult: TuningAnalyzeResult | null;
+  // A4 state (view/session-only, never alters model digest)
+  modelDiffReport: ModelDiffReport | null;
+  doublePulseResult: L2ShortWindowResult | null;
+  shortWindowSelection: { startTime: number; endTime: number } | null;
+  shortWindowPreview: ShortWindowPreview | null;
+  l2ShortWindowResult: L2ShortWindowResult | null;
+  sweepCurves: SweepCurveInput[];
+  sweepOverlayResult: SweepOverlayResult | null;
+  sweepImportDiagnostics: DiagnosticItem[];
+  batchSummary: BatchSummary | null;
+  cblockBuildResult: CBlockBuildResult | null;
+  reportExportStatus: { ok: boolean; format?: string; outputPath?: string; message: string } | null;
 }
 
 export const DEFAULT_DOCK_LAYOUT: DockLayoutState = {
@@ -359,7 +379,12 @@ export function resolveDockLayout(doc: SchematicDocument): DockLayoutState {
         ? Math.max(120, Math.min(420, obj.bottomHeightPx))
         : DEFAULT_DOCK_LAYOUT.bottomHeightPx,
     centerTab:
-      obj.centerTab === 'schematic' || obj.centerTab === 'scope' || obj.centerTab === 'tuning'
+      obj.centerTab === 'schematic' ||
+      obj.centerTab === 'scope' ||
+      obj.centerTab === 'tuning' ||
+      obj.centerTab === 'l2' ||
+      obj.centerTab === 'sweep' ||
+      obj.centerTab === 'batch'
         ? obj.centerTab
         : DEFAULT_DOCK_LAYOUT.centerTab,
     leftTab:
@@ -378,7 +403,7 @@ export function createSetDockLayoutCommand(
   nextLayout: DockLayoutState,
 ): CanvasCommand {
   return {
-    label: 'Update dock layout',
+    label: '更新停靠区布局',
     category: 'view',
     mergeKey: 'dockLayout',
     apply: (doc) =>
@@ -427,7 +452,7 @@ export function createInitialWorkbenchState(
     trust: {
       trustGranted: false,
       pinnedDigest: null,
-      readOnlyReason: 'Project opened in read-only inspection mode until explicitly trusted.',
+      readOnlyReason: '工程默认以只读检视模式打开，需显式授予原生信任。',
     },
     job: {
       runId: null,
@@ -449,6 +474,17 @@ export function createInitialWorkbenchState(
     peerFallback: null,
     peerNotice: null,
     tuningResult: null,
+    modelDiffReport: null,
+    doublePulseResult: null,
+    shortWindowSelection: null,
+    shortWindowPreview: null,
+    l2ShortWindowResult: null,
+    sweepCurves: [],
+    sweepOverlayResult: null,
+    sweepImportDiagnostics: [],
+    batchSummary: null,
+    cblockBuildResult: null,
+    reportExportStatus: null,
   };
 }
 
@@ -468,7 +504,7 @@ export function collectFidelityL2Diagnostics(doc: SchematicDocument): Diagnostic
         severity: 'error',
         code: 'fidelity.unavailable',
         pointer: `/instances/${idx}/fidelity`,
-        message: `Instance "${inst.instanceId}" requests fidelity L2, which is unavailable (no implicit fallback).`,
+        message: `实例 "${inst.instanceId}" 请求的保真度 L2 暂不可用（不执行隐式回退）。`,
       });
     }
   });
@@ -478,7 +514,7 @@ export function collectFidelityL2Diagnostics(doc: SchematicDocument): Diagnostic
         severity: 'error',
         code: 'fidelity.unavailable',
         pointer: `/pathOverrides/${idx}/fidelity`,
-        message: `Path override "${po.path}" requests fidelity L2, which is unavailable (no implicit fallback).`,
+        message: `路径覆盖 "${po.path}" 请求的保真度 L2 暂不可用（不执行隐式回退）。`,
       });
     }
   });
@@ -493,11 +529,19 @@ export interface RunReadiness {
 export function getJobRunReadiness(state: WorkbenchState): RunReadiness {
   const reasons: string[] = [];
   if (isJobActive(state.job.status)) {
-    reasons.push(`Simulation job is currently ${state.job.status}.`);
+    const statusLabel =
+      state.job.status === 'accepted'
+        ? '已受理'
+        : state.job.status === 'running'
+          ? '运行中'
+          : state.job.status === 'paused'
+            ? '已暂停'
+            : state.job.status;
+    reasons.push(`仿真作业当前处于${statusLabel}状态。`);
   }
   if (state.externalDiff?.breaking) {
     reasons.push(
-      `Breaking external template change (${state.externalDiff.affectedConnections.length} affected connection(s)).`,
+      `外部模板存在破坏性端口变更（影响 ${state.externalDiff.affectedConnections.length} 条连接）。`,
     );
   }
   const l2Diags = collectFidelityL2Diagnostics(state.history.present);
@@ -565,7 +609,7 @@ export function applyProjectLoaded(
         trustGranted: false,
         pinnedDigest: null,
         readOnlyReason:
-          payload.diagnostics?.[0]?.message ?? 'Project failed to load (read-only).',
+          payload.diagnostics?.[0]?.message ?? '工程加载失败（只读）。',
       },
     };
   }
@@ -607,11 +651,16 @@ export function applyProjectLoaded(
       readOnlyReason: payload.trustGranted
         ? null
         : payload.readOnly
-          ? 'Read-only inspection mode (native trust not granted)'
-          : 'Native trust not granted',
+          ? '只读检视模式（未授予原生信任）'
+          : '未授予原生信任',
     },
     peerFallback: null,
     peerNotice: null,
+    modelDiffReport: null,
+    doublePulseResult: null,
+    shortWindowPreview: null,
+    l2ShortWindowResult: null,
+    cblockBuildResult: null,
   };
 }
 
@@ -642,7 +691,7 @@ export function applyCanvasCommand(
     ? {
         trustGranted: false,
         pinnedDigest: null,
-        readOnlyReason: 'Model edited since last native trust grant.',
+        readOnlyReason: '上次授予原生信任后模型已修改。',
       }
     : state.trust;
 
@@ -667,7 +716,7 @@ export function undoWorkbench(state: WorkbenchState): WorkbenchState {
       ? {
           trustGranted: false,
           pinnedDigest: null,
-          readOnlyReason: 'Model reverted via Undo; native trust invalidated.',
+          readOnlyReason: '已通过撤销恢复模型，原生信任已失效。',
         }
       : state.trust,
   };
@@ -686,7 +735,7 @@ export function redoWorkbench(state: WorkbenchState): WorkbenchState {
       ? {
           trustGranted: false,
           pinnedDigest: null,
-          readOnlyReason: 'Model reapplied via Redo; native trust invalidated.',
+          readOnlyReason: '已通过重做重新应用模型，原生信任已失效。',
         }
       : state.trust,
   };
@@ -804,7 +853,7 @@ export function applyJobStatus(
           pinnedDigest: null,
           readOnlyReason:
             diags.find((d) => d.code === 'trust.denied')?.message ??
-            'Native trust verification failed.',
+            '原生信任校验失败。',
         }
       : state.trust,
     job: {
@@ -918,9 +967,91 @@ export function applyPeerOpened(
   targetPath: string,
   targetKind: 'circuit' | 'control',
 ): WorkbenchState {
+  const kindLabel = targetKind === 'control' ? '控制' : '电路';
   return {
     ...state,
     peerFallback: null,
-    peerNotice: `Opened ${targetKind} peer editor for ${targetPath}`,
+    peerNotice: `已打开${kindLabel}关联编辑器：${targetPath}`,
+  };
+}
+
+export function sortBatchCasesByCaseId<T extends { caseId: string }>(cases: readonly T[]): T[] {
+  return [...cases].sort((a, b) => (a.caseId < b.caseId ? -1 : a.caseId > b.caseId ? 1 : 0));
+}
+
+export function normalizeBatchSummary(summary: BatchSummary): BatchSummary {
+  const sortedCases = sortBatchCasesByCaseId<BatchCaseResult>(summary.cases ?? []);
+  const completedCount = sortedCases.filter((c) => c.status === 'completed').length;
+  const failedCount = sortedCases.filter((c) => c.status === 'failed').length;
+  const cancelledCount = sortedCases.filter((c) => c.status === 'cancelled').length;
+  const notExecutedCount = sortedCases.filter((c) => c.status === 'not_executed').length;
+  const totalCases = sortedCases.length;
+  const allPassed =
+    totalCases > 0 &&
+    completedCount === totalCases &&
+    failedCount === 0 &&
+    cancelledCount === 0 &&
+    notExecutedCount === 0;
+
+  return {
+    ...summary,
+    totalCases,
+    completedCount,
+    failedCount,
+    cancelledCount,
+    notExecutedCount,
+    allPassed,
+    cases: sortedCases,
+  };
+}
+
+export function upsertSweepCurve(
+  curves: readonly SweepCurveInput[],
+  nextCurve: SweepCurveInput,
+): SweepCurveInput[] {
+  const idx = curves.findIndex((c) => c.curveId === nextCurve.curveId);
+  if (idx >= 0) {
+    return curves.map((c, i) => (i === idx ? nextCurve : c));
+  }
+  return [...curves, nextCurve];
+}
+
+export function convertTuningResultToSweepCurve(
+  result: TuningAnalyzeResult,
+  curveKind: 'continuous' | 'discrete' = 'continuous',
+  label?: string,
+): SweepCurveInput | null {
+  const curve = curveKind === 'discrete' ? result.discrete : result.continuous;
+  if (!curve || curve.points.length === 0) return null;
+
+  const op = result.buckOperatingPoint;
+  return {
+    curveId: `l0_${curveKind}`,
+    label:
+      label ??
+      (curveKind === 'discrete'
+        ? `L0 解析（${curve.method?.kind?.toUpperCase() ?? '离散域'}）`
+        : 'L0 解析（连续域）'),
+    sourceKind: 'L0_analytical',
+    frequencyUnit: 'rad/s',
+    phaseUnit: 'deg',
+    loopSign: 1,
+    operatingCondition: op
+      ? {
+          vinV: op.vin,
+          voutV: op.voltageV,
+          ioutA: op.currentA,
+          loadOhm: op.rLoad,
+          switchingHz: op.switchingHz,
+          note: op.ccm ? 'CCM' : 'DCM',
+        }
+      : undefined,
+    points: curve.points.map((pt) => ({
+      freq: pt.omegaRadS,
+      magDb: pt.gainDb,
+      phase: pt.phaseDeg,
+      valid: pt.valid,
+      ...(pt.reason ? { invalidReason: pt.reason } : {}),
+    })),
   };
 }

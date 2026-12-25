@@ -26,7 +26,7 @@ const CLOCK_PALETTE = [
 ];
 
 export function formatClockFrequency(periodS: number): string {
-  if (!Number.isFinite(periodS) || periodS <= 0) return 'INVALID';
+  if (!Number.isFinite(periodS) || periodS <= 0) return '无效';
   const freq = 1 / periodS;
   const trim = (n: number): string => {
     const rounded = Math.round(n * 1000) / 1000;
@@ -44,7 +44,7 @@ export function deriveClockBadges(doc: SchematicDocument): Record<string, ClockB
       clockId: 'continuous',
       periodS: null,
       freqHz: null,
-      label: 'CONT',
+      label: '连续',
       color: '#94a3b8',
       isContinuous: true,
     },
@@ -167,7 +167,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'clock.duplicate',
         pointer: '/clocks',
-        message: `Duplicate or empty clockId "${clk.clockId}".`,
+        message: `重复或空的 clockId "${clk.clockId}"。`,
       });
     } else {
       seenClockIds.add(clk.clockId);
@@ -177,7 +177,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'clock.period',
         pointer: '/clocks',
-        message: `Clock "${clk.clockId}" must have a positive finite period in seconds.`,
+        message: `时钟 "${clk.clockId}" 的周期必须为正有限秒数。`,
       });
     }
   }
@@ -225,7 +225,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
           severity: 'error',
           code: 'port.clock',
           pointer: `/components/${comp.id}`,
-          message: `Unknown clockId "${port.clockId}" on ${comp.id}.${port.portId}.`,
+          message: `${comp.id}.${port.portId} 引用了未知时钟 "${port.clockId}"。`,
           componentIds: [comp.id],
         });
       }
@@ -291,7 +291,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'connection.port',
         pointer: `${pointer}/from/portId`,
-        message: `Unknown source port "${fromOwner}.${conn.from.portId}".`,
+        message: `未知源端口 "${fromOwner}.${conn.from.portId}"。`,
         connectionIds: [connId],
       });
       return;
@@ -302,7 +302,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'connection.port',
         pointer: `${pointer}/to/portId`,
-        message: `Unknown target port "${toOwner}.${conn.to.portId}".`,
+        message: `未知目标端口 "${toOwner}.${conn.to.portId}"。`,
         connectionIds: [connId],
       });
       return;
@@ -314,7 +314,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'connection.kind',
         pointer: `${pointer}/to/portId`,
-        message: `Directed control graph cannot directly wire physical terminal (${fromPort.kind} -> ${toPort.kind}); use ControlledSource or MeasurementProbe.`,
+        message: `有向控制图不能直接连接物理端子（${fromPort.kind} -> ${toPort.kind}），请使用受控源或测量探针。`,
         connectionIds: [connId],
       });
       return;
@@ -335,7 +335,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'connection.direction',
         pointer: `${pointer}/from/portId`,
-        message: `Source endpoint "${fromOwner}.${conn.from.portId}" must be an output (or project input).`,
+        message: `源端点 "${fromOwner}.${conn.from.portId}" 必须为输出端口（或工程输入端口）。`,
         connectionIds: [connId],
       });
     }
@@ -345,7 +345,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'connection.direction',
         pointer: `${pointer}/to/portId`,
-        message: `Target endpoint "${toOwner}.${conn.to.portId}" must be an input (or project output).`,
+        message: `目标端点 "${toOwner}.${conn.to.portId}" 必须为输入端口（或工程输出端口）。`,
         connectionIds: [connId],
       });
     } else {
@@ -360,7 +360,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
           severity: 'error',
           code: 'connection.drivers',
           pointer: `${pointer}/to/portId`,
-          message: `Input "${toOwner}.${conn.to.portId}" has multiple drivers (${existing.length}).`,
+          message: `输入 "${toOwner}.${conn.to.portId}" 存在多个驱动源（${existing.length} 个）。`,
           connectionIds: [...existing],
           componentIds: toOwner === 'self' ? undefined : [toOwner],
         });
@@ -373,7 +373,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'connection.kind',
         pointer: `${pointer}/to/portId`,
-        message: `Port kinds differ (${fromPort.kind} vs ${toPort.kind}).`,
+        message: `端口类型不匹配（${fromPort.kind} 与 ${toPort.kind}）。`,
         connectionIds: [connId],
       });
     }
@@ -383,7 +383,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'connection.dtype',
         pointer: `${pointer}/to/portId`,
-        message: `Data types differ (${fromPort.dtype} vs ${toPort.dtype}).`,
+        message: `数据类型不匹配（${fromPort.dtype} 与 ${toPort.dtype}）。`,
         connectionIds: [connId],
       });
     }
@@ -393,7 +393,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'connection.width',
         pointer: `${pointer}/to/portId`,
-        message: `Widths differ (${fromPort.width} vs ${toPort.width}).`,
+        message: `端口位宽不匹配（${fromPort.width} 与 ${toPort.width}）。`,
         connectionIds: [connId],
       });
     }
@@ -403,7 +403,7 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'connection.unit',
         pointer: `${pointer}/to/portId`,
-        message: `Units differ (${fromPort.unit} vs ${toPort.unit}).`,
+        message: `单位不匹配（${fromPort.unit} 与 ${toPort.unit}）。`,
         connectionIds: [connId],
       });
     }
@@ -413,9 +413,9 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'connection.clock',
         pointer: `${pointer}/to/portId`,
-        message: `Clock domains differ (${fromPort.clockId} vs ${toPort.clockId}); insert an explicit Hold/ZOH block.`,
+        message: `时钟域不匹配（${fromPort.clockId} 与 ${toPort.clockId}）；请插入显式 Hold/ZOH 模块。`,
         connectionIds: [connId],
-        suggestion: 'Insert a Hold / ZOH rate-transition block between mismatched clock domains.',
+        suggestion: '请在不匹配的时钟域之间插入 Hold / ZOH 速率转换模块。',
       });
     }
 
@@ -670,11 +670,11 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'control.algebraic_isr',
         pointer: '/connections',
-        message: `Algebraic loop involves an ISR block (disallowed side-effect callback): ${cycleStr}`,
+        message: `代数环包含 ISR 模块（不允许副作用回调）：${cycleStr}`,
         componentIds: blockIds,
         connectionIds: edgeIds,
         cyclePath,
-        suggestion: 'Insert a UnitDelay or ZOH/Hold block to break the instantaneous feedback cycle.',
+        suggestion: '请插入 UnitDelay 或 ZOH/Hold 模块以打断瞬时反馈环。',
       });
     } else if (singular) {
       for (const bid of blockIds) errorNodeSet.add(bid);
@@ -683,11 +683,11 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'control.algebraic_singular',
         pointer: '/connections',
-        message: `Singular linear algebraic loop (|det(I - F)| < 1e-12): ${cycleStr}`,
+        message: `线性代数环奇异（|det(I - F)| < 1e-12）：${cycleStr}`,
         componentIds: blockIds,
         connectionIds: edgeIds,
         cyclePath,
-        suggestion: 'Adjust loop gain or break the algebraic cycle with a UnitDelay.',
+        suggestion: '请调整环路增益或使用 UnitDelay 打断代数环。',
       });
     } else if (hasNonlinear) {
       for (const bid of blockIds) errorNodeSet.add(bid);
@@ -696,22 +696,22 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         severity: 'error',
         code: 'control.algebraic_nonlinear',
         pointer: '/connections',
-        message: `Nonlinear algebraic loop detected without UnitDelay: ${cycleStr}`,
+        message: `检测到缺少 UnitDelay 的非线性代数环：${cycleStr}`,
         componentIds: blockIds,
         connectionIds: edgeIds,
         cyclePath,
-        suggestion: 'Insert a UnitDelay block inside the feedback path.',
+        suggestion: '请在反馈路径中插入 UnitDelay 模块。',
       });
     } else {
       diagnostics.push({
         severity: 'warning',
         code: 'control.algebraic_loop',
         pointer: '/connections',
-        message: `Instantaneous algebraic loop detected: ${cycleStr}. Insert UnitDelay if unintended.`,
+        message: `检测到瞬时代数环：${cycleStr}。如非预期请插入 UnitDelay。`,
         componentIds: blockIds,
         connectionIds: edgeIds,
         cyclePath,
-        suggestion: 'Insert a UnitDelay to break the instantaneous loop or keep as solvable linear loop.',
+        suggestion: '请插入 UnitDelay 打断瞬时环路，或保留为可求解线性环路。',
       });
     }
   }

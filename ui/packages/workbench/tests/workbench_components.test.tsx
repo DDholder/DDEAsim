@@ -14,8 +14,9 @@ import { App } from '../src/App.js';
 describe('workbench A3 components, IPC bridge, and tuning compiler adapter', () => {
   it('renders App shell in browser fallback mode cleanly', () => {
     const html = renderToStaticMarkup(React.createElement(App));
-    expect(html).toContain('DDEAsim Workbench');
-    expect(html).toContain('Browser Fallback');
+    expect(html).toContain('DDEAsim 工作台');
+    expect(html).toContain('浏览器回退模式');
+    expect(html).not.toContain('Browser Fallback');
   });
 
   it('compiles control subgraph via @ddea/canvas into Rust TuningAnalyzeRequest and renders Bode SVG', () => {
@@ -46,9 +47,9 @@ describe('workbench A3 components, IPC bridge, and tuning compiler adapter', () 
         onAnalyze: vi.fn(),
       }),
     );
-    expect(html).toContain('Bode Magnitude Plot (dB)');
-    expect(html).toContain('Bode Phase Plot (deg)');
-    expect(html).toContain('Nyquist');
+    expect(html).toContain('波特幅频图 (dB)');
+    expect(html).toContain('波特相频图 (°)');
+    expect(html).toContain('奈奎斯特');
     expect(html).toContain('100.0 kHz');
   });
 
@@ -127,7 +128,8 @@ describe('workbench A3 components, IPC bridge, and tuning compiler adapter', () 
       }),
     );
     expect(inspHtml).toContain('fidelity.unavailable');
-    expect(inspHtml).toContain('Open Peer Editor');
+    expect(inspHtml).toContain('打开关联编辑器');
+    expect(inspHtml).not.toContain('Open Peer Editor');
 
     const diffHtml = renderToStaticMarkup(
       React.createElement(ExternalDiffModal, {
@@ -156,7 +158,7 @@ describe('workbench A3 components, IPC bridge, and tuning compiler adapter', () 
         onClose: vi.fn(),
       }),
     );
-    expect(diffHtml).toContain('preserved in memory');
+    expect(diffHtml).toContain('保留在内存中');
     expect(diffHtml).toContain('reference.port_breaking');
 
     const cbHtml = renderToStaticMarkup(
@@ -185,8 +187,8 @@ describe('workbench A3 components, IPC bridge, and tuning compiler adapter', () 
         onClose: vi.fn(),
       }),
     );
-    expect(cbHtml).toContain('Changes Pending Confirmation');
-    expect(cbHtml).toContain('Confirm &amp; Apply Ports to CB1');
+    expect(cbHtml).toContain('待确认变更');
+    expect(cbHtml).toContain('确认并应用端口至 CB1');
   });
 
   it('dispatches all A3 host->UI IPC envelopes through WorkbenchBridge', () => {

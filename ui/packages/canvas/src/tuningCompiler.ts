@@ -85,7 +85,7 @@ export function compileControlSubgraphToTuningRequest(
       severity: 'error',
       code: 'tuning.invalid_ts',
       pointer: '/clocks',
-      message: `Sample time Ts must be positive and finite (got ${sampleTimeS}).`,
+      message: `采样周期 Ts 必须为正有限数值（当前为 ${sampleTimeS}）。`,
     });
   }
 
@@ -100,7 +100,7 @@ export function compileControlSubgraphToTuningRequest(
         severity: 'error',
         code: 'tuning.invalid_prewarp',
         pointer: '/tuning/prewarpRadS',
-        message: `Pre-warp frequency wp=${options.prewarpRadS} must satisfy 0 < wp < pi/Ts (${nyquist.toFixed(2)} rad/s).`,
+        message: `预畸变频率 wp=${options.prewarpRadS} 必须满足 0 < wp < π/Ts（${nyquist.toFixed(2)} rad/s）。`,
       });
     }
   }
@@ -135,7 +135,7 @@ export function compileControlSubgraphToTuningRequest(
           severity: 'error',
           code: 'tuning.non_finite',
           pointer: `/components/${plantComp.id}`,
-          message: `BuckAveragePlant "${plantComp.id}" requires positive finite vin, l, c, rLoad.`,
+          message: `BuckAveragePlant "${plantComp.id}" 要求 vin、l、c、rLoad 为正有限数值。`,
           componentIds: [plantComp.id],
         });
       }
@@ -149,7 +149,7 @@ export function compileControlSubgraphToTuningRequest(
           severity: 'error',
           code: 'tuning.invalid_tau',
           pointer: `/components/${plantComp.id}`,
-          message: `First-order plant "${plantComp.id}" requires tau > 0 (got ${tau}).`,
+          message: `一阶对象 "${plantComp.id}" 要求 tau > 0（当前为 ${tau}）。`,
           componentIds: [plantComp.id],
         });
       }
@@ -163,7 +163,7 @@ export function compileControlSubgraphToTuningRequest(
           severity: 'error',
           code: 'tuning.non_finite',
           pointer: `/components/${plantComp.id}`,
-          message: `TransferFn "${plantComp.id}" contains non-finite coefficients.`,
+          message: `TransferFn "${plantComp.id}" 存在非有限系数。`,
           componentIds: [plantComp.id],
         });
       } else if (den.length === 0 || den.every((v) => v === 0) || den[0] === 0) {
@@ -171,7 +171,7 @@ export function compileControlSubgraphToTuningRequest(
           severity: 'error',
           code: 'tuning.invalid_transfer',
           pointer: `/components/${plantComp.id}`,
-          message: `TransferFn "${plantComp.id}" has an invalid or zero-leading denominator.`,
+          message: `TransferFn "${plantComp.id}" 分母无效或首项为零。`,
           componentIds: [plantComp.id],
         });
       } else if (den.length === 2 && num.length === 1 && den[1] > 0) {
@@ -182,7 +182,7 @@ export function compileControlSubgraphToTuningRequest(
             severity: 'error',
             code: 'tuning.invalid_tau',
             pointer: `/components/${plantComp.id}`,
-            message: `TransferFn "${plantComp.id}" time constant tau must be > 0.`,
+            message: `TransferFn "${plantComp.id}" 时间常数 tau 必须大于 0。`,
             componentIds: [plantComp.id],
           });
         }

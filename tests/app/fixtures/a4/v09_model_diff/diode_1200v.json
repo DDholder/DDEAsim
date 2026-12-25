@@ -1,0 +1,10 @@
+{
+  "schemaVersion": "1.0",
+  "kind": "device-model-l2",
+  "modelId": "diode_1200v",
+  "version": "1.0.0",
+  "deviceType": "Diode",
+  "subcktName": "SIC_DIODE_1200V",
+  "spiceFile": "sic_mosfet_1200v.lib",
+  "pins": ["A", "K"]
+}

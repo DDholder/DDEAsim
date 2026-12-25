@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?ifndef BundleDir?>
+  <?define BundleDir = "..\..\target\packages\DDEACircuit-win-x64"?>
+  <?endif?>
+
+  <Package
+    Name="DDEACircuit"
+    Manufacturer="DDEAsim"
+    Version="0.1.0.0"
+    UpgradeCode="B4A1E9D2-5C3F-4A88-9F11-2D7A0B1C4E01"
+    Language="1033"
+    Scope="perMachine">
+
+    <SummaryInformation
+      Description="DDEACircuit Standalone Circuit Schematic and Power Electronics Workbench (Windows x64)"
+      Manufacturer="DDEAsim" />
+
+    <MajorUpgrade
+      DowngradeErrorMessage="A newer version of DDEACircuit is already installed." />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Feature Id="MainFeature" Title="DDEACircuit Application" Level="1">
+      <ComponentGroupRef Id="RootRuntimeComponents" />
+      <ComponentGroupRef Id="UiAssetsComponents" />
+      <ComponentGroupRef Id="FixturesComponents" />
+      <ComponentGroupRef Id="ToolchainComponents" />
+      <ComponentGroupRef Id="ShortcutComponents" />
+    </Feature>
+
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="CompanyFolder" Name="DDEAsim">
+        <Directory Id="INSTALLFOLDER" Name="DDEACircuit">
+          <Directory Id="UIFOLDER" Name="ui" />
+          <Directory Id="FIXTURESFOLDER" Name="fixtures" />
+          <Directory Id="TOOLCHAINFOLDER" Name="toolchain" />
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="DDEACircuit" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="DesktopFolder" />
+
+    <ComponentGroup Id="RootRuntimeComponents" Directory="INSTALLFOLDER">
+      <Component Id="DesktopHostExe" Guid="91A4C010-6D7B-4102-A844-100000000001">
+        <File Id="desktop_host.exe" Source="$(var.BundleDir)\desktop_host.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="DdeaCliExe" Guid="91A4C010-6D7B-4102-A844-100000000002">
+        <File Id="ddea.exe" Source="$(var.BundleDir)\ddea.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="DdeaWorkerExe" Guid="91A4C010-6D7B-4102-A844-100000000003">
+        <File Id="ddea_worker.exe" Source="$(var.BundleDir)\ddea_worker.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="DdeaDiffExe" Guid="91A4C010-6D7B-4102-A844-100000000004">
+        <File Id="ddea_diff.exe" Source="$(var.BundleDir)\ddea_diff.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="DdeaLlcExe" Guid="91A4C010-6D7B-4102-A844-100000000005">
+        <File Id="ddea_llc.exe" Source="$(var.BundleDir)\ddea_llc.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="DdeaCBlockRunnerExe" Guid="91A4C010-6D7B-4102-A844-100000000006">
+        <File Id="ddea_cblock_runner.exe" Source="$(var.BundleDir)\ddea_cblock_runner.exe" KeyPath="yes" />
+      </Component>
+      <Component Id="DdeaG1FirmwareDll" Guid="91A4C010-6D7B-4102-A844-100000000007">
+        <File Id="ddea_g1_firmware.dll" Source="$(var.BundleDir)\ddea_g1_firmware.dll" KeyPath="yes" />
+      </Component>
+      <Component Id="CircuitLauncherCmd" Guid="91A4C010-6D7B-4102-A844-100000000008">
+        <File Id="DDEACircuit.cmd" Source="$(var.BundleDir)\DDEACircuit.cmd" KeyPath="yes" />
+      </Component>
+      <Component Id="BundleManifestJson" Guid="91A4C010-6D7B-4102-A844-100000000009">
+        <File Id="bundle.json" Source="$(var.BundleDir)\bundle.json" KeyPath="yes" />
+      </Component>
+      <Component Id="ThirdPartyLicensesMd" Guid="91A4C010-6D7B-4102-A844-10000000000A">
+        <File Id="THIRD_PARTY_LICENSES.md" Source="$(var.BundleDir)\THIRD_PARTY_LICENSES.md" KeyPath="yes" />
+      </Component>
+      <Component Id="LicensesJson" Guid="91A4C010-6D7B-4102-A844-10000000000B">
+        <File Id="licenses.json" Source="$(var.BundleDir)\licenses.json" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <ComponentGroup Id="UiAssetsComponents" Directory="UIFOLDER">
+      <Files Include="$(var.BundleDir)\ui\**" />
+    </ComponentGroup>
+
+    <ComponentGroup Id="FixturesComponents" Directory="FIXTURESFOLDER">
+      <Files Include="$(var.BundleDir)\fixtures\**" />
+    </ComponentGroup>
+
+    <ComponentGroup Id="ToolchainComponents" Directory="TOOLCHAINFOLDER">
+      <Files Include="$(var.BundleDir)\toolchain\**" />
+    </ComponentGroup>
+
+    <ComponentGroup Id="ShortcutComponents">
+      <Component Id="StartMenuShortcut" Directory="ApplicationProgramsFolder" Guid="91A4C010-6D7B-4102-A844-100000000010">
+        <Shortcut
+          Id="ApplicationStartMenuShortcut"
+          Name="DDEACircuit"
+          Description="Launch DDEACircuit Standalone Workbench"
+          Target="[INSTALLFOLDER]desktop_host.exe"
+          Arguments="--mode circuit --peer-unavailable"
+          WorkingDirectory="INSTALLFOLDER" />
+        <RemoveFolder Id="CleanUpShortCut" Directory="ApplicationProgramsFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\DDEAsim\DDEACircuit" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+      <Component Id="DesktopShortcut" Directory="DesktopFolder" Guid="91A4C010-6D7B-4102-A844-100000000011">
+        <Shortcut
+          Id="ApplicationDesktopShortcut"
+          Name="DDEACircuit"
+          Description="Launch DDEACircuit Standalone Workbench"
+          Target="[INSTALLFOLDER]desktop_host.exe"
+          Arguments="--mode circuit --peer-unavailable"
+          WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\DDEAsim\DDEACircuit" Name="desktopShortcut" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Package>
+</Wix>

@@ -1,0 +1,31 @@
+{
+  "batchId": "v10-pfc-suite",
+  "title": "V10 Totem-Pole PFC & Regression Batch",
+  "maxConcurrency": 2,
+  "cases": [
+    {
+      "caseId": "case_03_cblock_fail",
+      "projectPath": "../../a3/cblock_sample/cblock_project.ddea",
+      "seed": 3
+    },
+    {
+      "caseId": "case_04_dep_blocked",
+      "projectPath": "pfc_10khz_harmonics_waveform.json",
+      "dependsOnCaseId": "case_03_cblock_fail",
+      "seed": 4
+    },
+    {
+      "caseId": "case_01_pfc_steady",
+      "projectPath": "pfc_10khz_harmonics_waveform.json",
+      "thdSignalId": "i_ac",
+      "fundamentalHz": 50.0,
+      "overrides": {"vinRms": 220.0, "switchingHz": 50000.0},
+      "seed": 1
+    },
+    {
+      "caseId": "case_02_buck_l2_projected",
+      "projectPath": "../v09_model_diff/buck_l2_valid.ddec",
+      "seed": 2
+    }
+  ]
+}
