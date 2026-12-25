@@ -572,15 +572,15 @@ export interface DoublePulseMetrics {
   vdsPeakV: number;
   dvDtVPerNs: number;
   diDtAPerNs: number;
-  eOnJ: number;
-  eOffJ: number;
+  eOnJ: number | null;
+  eOffJ: number | null;
   tempC: number;
   rgOnOhm: number;
   rgOffOhm: number;
   vgsOnV: number;
   vgsOffV: number;
-  tOnWindow: [number, number];
-  tOffWindow: [number, number];
+  tOnWindow: [number, number] | null;
+  tOffWindow: [number, number] | null;
   parasiticPolicy: string;
   modelSource: string;
 }
@@ -608,6 +608,10 @@ export interface ShortWindowPreview {
 
 export interface L2ShortWindowResult {
   runId: string;
+  source?: 'p4' | 'sample' | 'approximation';
+  kind?: 'dpt' | 'shortWindow';
+  status?: string;
+  evidence?: Record<string, unknown>;
   openLoopReplay: boolean;
   openLoopLabel: string;
   windowStart: number;
@@ -615,12 +619,12 @@ export interface L2ShortWindowResult {
   preRunS: number;
   convergenceStatus: string;
   modelSource: string;
-  metrics: DoublePulseMetrics;
+  metrics: DoublePulseMetrics | null;
   dataset: WaveformDataset;
   diagnostics: DiagnosticItem[];
 }
 
-export type SweepSourceKind = 'L0_analytical' | 'L1_injection' | 'prototype_measured';
+export type SweepSourceKind = 'L0_analytical' | 'L1_injection' | 'prototype_measured' | 'software';
 
 export interface SweepOperatingCondition {
   vinV?: number;
@@ -664,6 +668,7 @@ export interface SweepCurveInput {
 
 export interface SweepCurveImportedPayload {
   curve?: SweepCurveInput;
+  curves?: SweepCurveInput[];
   diagnostics: DiagnosticItem[];
 }
 
@@ -750,6 +755,14 @@ export interface BatchCaseMetrics {
 
 export interface BatchCaseResult {
   caseId: string;
+  dependsOn?: string[];
+  reason?: string;
+  runId?: string;
+  attemptDir?: string;
+  resultRunId?: string;
+  resultFormat?: string;
+  openLoop?: boolean;
+  simulated?: boolean;
   status: BatchCaseStatus;
   notExecutedReason?: string;
   dependsOnCaseId?: string;
@@ -760,12 +773,15 @@ export interface BatchCaseResult {
   elapsedMs: number;
   peakMemoryBytes: number;
   outputBytes: number;
+  outputUnavailable?: boolean;
   solverStats?: BatchSolverStats;
   metrics?: BatchCaseMetrics;
   diagnostics: DiagnosticItem[];
 }
 
 export interface BatchSummary {
+  sourceFormat?: string;
+  elapsedMs?: number;
   batchId?: string;
   title?: string;
   running?: boolean;
@@ -779,6 +795,7 @@ export interface BatchSummary {
   p95ElapsedMs: number;
   maxPeakMemoryBytes: number;
   totalOutputBytes: number;
+  outputUnavailable?: boolean;
   cases: BatchCaseResult[];
   diagnostics?: DiagnosticItem[];
 }
@@ -1416,7 +1433,7 @@ export class WorkbenchBridge {
     this.send('l2.previewShortWindow', params);
   }
 
-  public runShortWindow(params: {
+  public runShortWindow(params: { recordPath: string; expectedRunId?: string } | {
     startTime: number;
     endTime: number;
     gateSignalId?: string;
@@ -1429,11 +1446,15 @@ export class WorkbenchBridge {
   }
 
   public loadDoublePulse(params?: {
+    recordPath?: string;
+    expectedRunId?: string;
     path?: string | null;
     componentId?: string;
     document?: SchematicDocument;
   }): void {
     this.send('l2.loadDoublePulse', {
+      ...(params?.recordPath !== undefined ? { recordPath: params.recordPath } : {}),
+      ...(params?.expectedRunId !== undefined ? { expectedRunId: params.expectedRunId } : {}),
       ...(params?.path ? { path: params.path } : {}),
       ...(params?.componentId ? { componentId: params.componentId } : {}),
       ...(params?.document ? { document: params.document } : {}),
@@ -1918,7 +1939,7 @@ export class WorkbenchBridge {
               };
         this.callbacks.onL2Result?.({
           ...(raw as unknown as L2ShortWindowResult),
-          openLoopReplay: true,
+          openLoopReplay: raw.openLoopReplay !== false,
           openLoopLabel:
             typeof raw.openLoopLabel === 'string' && raw.openLoopLabel.trim()
               ? raw.openLoopLabel

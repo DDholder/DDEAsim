@@ -42,24 +42,45 @@ function sourceKindLabel(kind: SweepSourceKind): string {
       return 'L0 解析';
     case 'L1_injection':
       return 'L1 注入';
+    case 'software':
+      return '软件频响';
     case 'prototype_measured':
-      return '样机实测';
+      return '样机实测（来源待核）';
   }
 }
 
 function formatInvalidReason(reason?: string): string {
   if (!reason) return '无效 (invalid)';
+  if (/^\[[A-Za-z, ]+\]$/.test(reason)) {
+    return reason.slice(1, -1).split(',').map((r) => formatInvalidReason(r.trim())).join('、');
+  }
   switch (reason) {
+    case 'missing gain or phase':
+      return '缺少增益或相位';
+    case 'Nonlinear':
+      return '两档响应非线性';
+    case 'InvalidSamples':
+      return '采样无效';
+    case 'InsufficientInput':
+      return '输入基波不足';
+    case 'ZeroOutput':
+      return '输出基波为零';
+    case 'AmplitudeMismatch':
     case 'amplitude_mismatch':
       return '幅值复测不一致 (amplitude_mismatch)';
+    case 'Limited':
+      return '限幅';
     case 'saturated':
       return '饱和 (saturated)';
+    case 'LostLock':
     case 'unlocked':
       return '未锁定 (unlocked)';
+    case 'ModeChanged':
     case 'mode_changed':
       return '模式切换 (mode_changed)';
     case 'clipped':
       return '削波 (clipped)';
+    case 'Unsettled':
     case 'unsettled':
       return '未稳态 (unsettled)';
     default:
@@ -73,9 +94,27 @@ function sourceKindBadgeClass(kind: SweepSourceKind): string {
       return 'badge-mode';
     case 'L1_injection':
       return 'badge-shm';
+    case 'software':
+      return 'badge-mode';
     case 'prototype_measured':
-      return 'badge-complete';
+      return 'badge-incomplete';
   }
+}
+
+function conditionText(op?: SweepOperatingCondition): string {
+  if (!op) return '—';
+  const fields = [
+    op.vinV != null && `输入 ${op.vinV} V`,
+    op.voutV != null && `输出 ${op.voutV} V`,
+    op.ioutA != null && `负载电流 ${op.ioutA} A`,
+    op.loadOhm != null && `负载 ${op.loadOhm} Ω`,
+    op.switchingHz != null && `开关频率 ${op.switchingHz} Hz`,
+    op.tempC != null && `温度 ${op.tempC} °C`,
+    op.injectionPoint && `注入点 ${op.injectionPoint}`,
+    op.returnPoint && `返回点 ${op.returnPoint}`,
+    op.note,
+  ];
+  return fields.filter(Boolean).join('；') || '—';
 }
 
 export function pointCrossesMissingBand(
@@ -413,6 +452,10 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
         <summary className="panel-title" style={{ cursor: 'pointer' }}>
           曲线导入溯源与文本粘贴选项
         </summary>
+        <p data-testid="sweep-c4-help">
+          桌面端支持直接导入 ddea sweep 输出、ddea.response/1 或单条 C4 频响 JSON。
+          C4 文件自带来源、工况、单位和方向，不使用以下覆盖值。固定对象软件注入不是 L1 电路结果。
+        </p>
         <div className="a4-form-grid">
           <label className="tuning-ctl">
             <span>来源类型（溯源）</span>
@@ -537,9 +580,9 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
         </div>
       </details>
 
-      {importDiagnostics.length > 0 && (
+      {(importDiagnostics.length > 0 || !!overlayResult?.diagnostics.length) && (
         <div className="error-banner" data-testid="sweep-import-diagnostics">
-          {importDiagnostics.map((d, i) => (
+          {[...importDiagnostics, ...(overlayResult?.diagnostics ?? [])].map((d, i) => (
             <div key={i}>
               <code>{d.code ?? 'sweep'}</code>：{d.message}
             </div>
@@ -578,7 +621,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             </thead>
             <tbody>
               {curves.map((c, idx) => (
-                <tr key={c.curveId}>
+                <tr key={c.curveId} data-source-kind={c.sourceKind}>
                   <td>
                     <span
                       className="color-swatch"
@@ -599,13 +642,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
                   <td>
                     {c.frequencyUnit}, {c.phaseUnit}, 符号={c.loopSign ?? 1}
                   </td>
-                  <td>
-                    {c.operatingCondition
-                      ? Object.entries(c.operatingCondition)
-                          .map(([k, v]) => `${k}=${v}`)
-                          .join(', ')
-                      : '—'}
-                  </td>
+                  <td>{conditionText(c.operatingCondition)}</td>
                   <td>
                     <button
                       type="button"
@@ -741,10 +778,11 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
                   )}
                   {rc.invalidMarkers.map((pt, i) => {
                     const x = chart.xOfOmega(pt.omegaRadS);
-                    const y = chart.yMag(pt.magDb);
+                    const y = Number.isFinite(pt.magDb) ? chart.yMag(pt.magDb) : chart.magH - 16;
                     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
                     return (
                       <g key={`inv-mag-${i}`} data-testid="sweep-invalid-point">
+                        <title>{`${formatInvalidReason(pt.invalidReason)}（不参与分析）`}</title>
                         <circle
                           cx={x}
                           cy={y}
@@ -821,10 +859,11 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
                   )}
                   {rc.invalidMarkers.map((pt, i) => {
                     const x = chart.xOfOmega(pt.omegaRadS);
-                    const y = chart.yPhase(pt.phaseDeg);
+                    const y = Number.isFinite(pt.phaseDeg) ? chart.yPhase(pt.phaseDeg) : chart.phaseH - 16;
                     if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
                     return (
                       <g key={`inv-ph-${i}`}>
+                        <title>{`${formatInvalidReason(pt.invalidReason)}（不参与分析）`}</title>
                         <circle
                           cx={x}
                           cy={y}
@@ -864,7 +903,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
                       return (
                         <tr key={i}>
                           <td>{co.label}</td>
-                          <td>{co.kind}</td>
+                          <td>{co.kind === 'gain_0db' ? '0 dB 交越' : co.kind === 'phase_neg180' ? '−180° 交越' : co.kind}</td>
                           <td>
                             {typeof fVal === 'number' && Number.isFinite(fVal)
                               ? fVal.toPrecision(4)

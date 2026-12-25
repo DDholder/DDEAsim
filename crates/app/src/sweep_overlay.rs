@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{f64::consts::TAU, path::Path};
 
+mod c4;
+pub use c4::{C4Sweep, HardwareStatus};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum SourceKind {
     #[default]
@@ -17,6 +20,9 @@ pub enum SourceKind {
     L1Injection,
     #[serde(rename = "prototype_measured")]
     PrototypeMeasured,
+    /// 未声明 L1 电路的外部软件曲线，包括 C4 的固定对象软件注入。
+    #[serde(rename = "software")]
+    Software,
 }
 
 impl SourceKind {
@@ -25,6 +31,7 @@ impl SourceKind {
             Self::L0Analytical => "L0_analytical",
             Self::L1Injection => "L1_injection",
             Self::PrototypeMeasured => "prototype_measured",
+            Self::Software => "software",
         }
     }
 
@@ -33,6 +40,7 @@ impl SourceKind {
             "L0_analytical" | "l0_analytical" | "L0" | "l0" => Some(Self::L0Analytical),
             "L1_injection" | "l1_injection" | "L1" | "l1" => Some(Self::L1Injection),
             "prototype_measured" | "measured" | "prototype" => Some(Self::PrototypeMeasured),
+            "software" => Some(Self::Software),
             _ => None,
         }
     }
@@ -76,13 +84,23 @@ pub struct OperatingCondition {
     pub injection_point: Option<String>,
     pub return_point: Option<String>,
     pub note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub c4: Option<Box<C4Sweep>>,
+}
+
+// C4 缺测行不能填 0。JSON 的 null 在旧数值接口中仅用作无效点的哨兵，
+// serde_json 将其写回 null；原始值及缺口理由始终保留在 c4.original 中。
+fn nullable_sample<'de, D: serde::Deserializer<'de>>(de: D) -> std::result::Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(de)?.unwrap_or(f64::NAN))
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SweepPointInput {
     pub freq: f64,
+    #[serde(deserialize_with = "nullable_sample")]
     pub mag_db: f64,
+    #[serde(deserialize_with = "nullable_sample")]
     pub phase: f64,
     pub amplitude: Option<f64>,
     pub settled: Option<bool>,
@@ -166,8 +184,11 @@ pub struct SweepImportRequest {
 pub struct NormalizedSweepPoint {
     pub omega_rad_s: f64,
     pub freq_hz: f64,
+    #[serde(deserialize_with = "nullable_sample")]
     pub mag_db: f64,
+    #[serde(deserialize_with = "nullable_sample")]
     pub phase_deg: f64,
+    #[serde(deserialize_with = "nullable_sample")]
     pub normalized_phase_deg: f64,
     pub band_index: usize,
     pub valid: bool,
@@ -302,7 +323,7 @@ fn parse_csv_curve(text: &str, stem: &str) -> Result<SweepCurveInput> {
             stem.to_owned()
         },
         label: if stem.is_empty() {
-            "Imported CSV Curve".into()
+            "导入的 CSV 曲线".into()
         } else {
             stem.to_owned()
         },
@@ -344,9 +365,8 @@ fn parse_csv_curve(text: &str, stem: &str) -> Result<SweepCurveInput> {
         }
     }
 
-    let headers = header_line.ok_or_else(|| {
-        Diagnostic::new("sweep.csv_empty", "CSV sweep input contains no header row")
-    })?;
+    let headers =
+        header_line.ok_or_else(|| Diagnostic::new("sweep.csv_empty", "CSV 扫频文件缺少表头。"))?;
     let lower_headers: Vec<String> = headers.iter().map(|h| h.to_ascii_lowercase()).collect();
 
     let find_col = |aliases: &[&str]| -> Option<usize> {
@@ -366,7 +386,7 @@ fn parse_csv_curve(text: &str, stem: &str) -> Result<SweepCurveInput> {
     .ok_or_else(|| {
         Diagnostic::new(
             "sweep.csv_missing_column",
-            "Missing required frequency column (freq, freq_hz, omega_rad_s, omega)",
+            "缺少频率列（freq、freq_hz、omega_rad_s 或 omega）。",
         )
     })?;
     if !freq_unit_from_meta {
@@ -380,14 +400,14 @@ fn parse_csv_curve(text: &str, stem: &str) -> Result<SweepCurveInput> {
     let mag_col = find_col(&["mag_db", "gain_db", "mag", "gain"]).ok_or_else(|| {
         Diagnostic::new(
             "sweep.csv_missing_column",
-            "Missing required magnitude column (mag_db, gain_db)",
+            "缺少幅值列（mag_db 或 gain_db）。",
         )
     })?;
 
     let phase_col = find_col(&["phase", "phase_deg", "phase_rad"]).ok_or_else(|| {
         Diagnostic::new(
             "sweep.csv_missing_column",
-            "Missing required phase column (phase, phase_deg, phase_rad)",
+            "缺少相位列（phase、phase_deg 或 phase_rad）。",
         )
     })?;
     if !phase_unit_from_meta {
@@ -413,19 +433,19 @@ fn parse_csv_curve(text: &str, stem: &str) -> Result<SweepCurveInput> {
         let freq: f64 = get(freq_col).parse().map_err(|_| {
             Diagnostic::new(
                 "sweep.csv_parse_error",
-                format!("Invalid frequency at CSV line {line_no}"),
+                format!("CSV 第 {line_no} 行的频率无效。"),
             )
         })?;
         let mag_db: f64 = get(mag_col).parse().map_err(|_| {
             Diagnostic::new(
                 "sweep.csv_parse_error",
-                format!("Invalid mag_db at CSV line {line_no}"),
+                format!("CSV 第 {line_no} 行的幅值无效。"),
             )
         })?;
         let phase: f64 = get(phase_col).parse().map_err(|_| {
             Diagnostic::new(
                 "sweep.csv_parse_error",
-                format!("Invalid phase at CSV line {line_no}"),
+                format!("CSV 第 {line_no} 行的相位无效。"),
             )
         })?;
         let amplitude = amp_col.and_then(|c| get(c).parse::<f64>().ok());
@@ -472,8 +492,20 @@ fn parse_csv_curve(text: &str, stem: &str) -> Result<SweepCurveInput> {
     Ok(curve)
 }
 
-/// Import a frequency sweep curve from JSON or CSV (via disk path or inline text).
+/// 原单曲线调用方不得静默丢弃 C4 同文件内的其他曲线。
 pub fn import_sweep_curve(req: &SweepImportRequest) -> Result<SweepCurveInput> {
+    let mut curves = import_sweep_curves(req)?;
+    if curves.len() != 1 {
+        return Err(Diagnostic::new(
+            "sweep.multiple_curves",
+            "此文件包含多条扫频曲线，请使用多曲线导入接口。",
+        ));
+    }
+    Ok(curves.remove(0))
+}
+
+/// 同一份 C4 报告的曲线须一起校验并导入，不接受表单默认值改写来源或单位。
+pub fn import_sweep_curves(req: &SweepImportRequest) -> Result<Vec<SweepCurveInput>> {
     let text = if let Some(ref content) = req.content_text {
         content.clone()
     } else if let Some(ref path_str) = req.path {
@@ -482,7 +514,7 @@ pub fn import_sweep_curve(req: &SweepImportRequest) -> Result<SweepCurveInput> {
             if !p.is_file() {
                 return Err(Diagnostic::new(
                     "sweep.file_not_found",
-                    format!("Sweep file not found: {}", p.display()),
+                    format!("找不到扫频文件：{}", p.display()),
                 ));
             }
             std::fs::read_to_string(p)
@@ -494,7 +526,7 @@ pub fn import_sweep_curve(req: &SweepImportRequest) -> Result<SweepCurveInput> {
     } else {
         return Err(Diagnostic::new(
             "sweep.empty_input",
-            "Provide either path or contentText for sweep import",
+            "请提供扫频文件路径或文本内容。",
         ));
     };
 
@@ -514,7 +546,11 @@ pub fn import_sweep_curve(req: &SweepImportRequest) -> Result<SweepCurveInput> {
                 && p.to_ascii_lowercase().ends_with(".csv")
             {
                 "csv".into()
-            } else if text.trim_start().starts_with('{') || text.trim_start().starts_with('[') {
+            } else if text
+                .trim_start_matches('\u{feff}')
+                .trim_start()
+                .starts_with(['{', '['])
+            {
                 "json".into()
             } else {
                 "csv".into()
@@ -524,8 +560,11 @@ pub fn import_sweep_curve(req: &SweepImportRequest) -> Result<SweepCurveInput> {
     let mut curve = match format.as_str() {
         "json" => {
             let val: Value = ddea_project::parse_json(text.as_bytes()).map_err(|e| {
-                Diagnostic::new("sweep.json_invalid", format!("Invalid sweep JSON: {e}"))
+                Diagnostic::new("sweep.json_invalid", format!("扫频 JSON 无效：{e}"))
             })?;
+            if let Some(curves) = c4::import(&val) {
+                return curves;
+            }
             let curve_val = if val.get("curve").is_some() {
                 &val["curve"]
             } else {
@@ -533,10 +572,7 @@ pub fn import_sweep_curve(req: &SweepImportRequest) -> Result<SweepCurveInput> {
             };
             let mut c: SweepCurveInput =
                 serde_json::from_value(curve_val.clone()).map_err(|e| {
-                    Diagnostic::new(
-                        "sweep.json_schema",
-                        format!("Invalid sweep curve schema: {e}"),
-                    )
+                    Diagnostic::new("sweep.json_schema", format!("扫频曲线结构无效：{e}"))
                 })?;
             if c.curve_id.trim().is_empty() {
                 c.curve_id = stem.to_owned();
@@ -550,11 +586,15 @@ pub fn import_sweep_curve(req: &SweepImportRequest) -> Result<SweepCurveInput> {
         other => {
             return Err(Diagnostic::new(
                 "sweep.unsupported_format",
-                format!("Unsupported sweep format '{other}'; expected json or csv"),
+                format!("不支持扫频格式“{other}”，请使用 JSON 或 CSV。"),
             ));
         }
     };
 
+    if let Some(trace) = &curve.operating_condition.c4 {
+        trace.analyze(&curve)?;
+        return Ok(vec![curve]);
+    }
     // Explicit request overrides take precedence over file/CSV header defaults.
     if let Some(sk) = req.source_kind {
         curve.source_kind = sk;
@@ -608,7 +648,7 @@ pub fn import_sweep_curve(req: &SweepImportRequest) -> Result<SweepCurveInput> {
         }
     }
 
-    Ok(curve)
+    Ok(vec![curve])
 }
 
 pub fn normalize_phase_mod_360(deg: f64) -> f64 {
@@ -633,7 +673,6 @@ fn wrapped_phase_diff_deg(a: f64, b: f64) -> f64 {
 }
 
 fn analyze_single_curve(curve: &SweepCurveInput) -> (AnalyzedSweepCurve, Vec<Diagnostic>) {
-    let mut diags = Vec::new();
     let loop_sign = if curve.loop_sign < 0 { -1 } else { 1 };
     let to_omega = |f: f64| match curve.frequency_unit {
         FrequencyUnit::Hz => f * TAU,
@@ -941,12 +980,32 @@ fn analyze_single_curve(curve: &SweepCurveInput) -> (AnalyzedSweepCurve, Vec<Dia
         valid_points.extend(band_points);
     }
 
-    crossovers.sort_by(|a, b| a.omega_rad_s.total_cmp(&b.omega_rad_s));
+    finish_curve(
+        curve,
+        loop_sign,
+        valid_points,
+        invalid_points,
+        valid_bands,
+        missing_bands,
+        crossovers,
+    )
+}
 
+fn finish_curve(
+    curve: &SweepCurveInput,
+    loop_sign: i8,
+    valid_points: Vec<NormalizedSweepPoint>,
+    invalid_points: Vec<NormalizedSweepPoint>,
+    valid_bands: Vec<ValidBand>,
+    missing_bands: Vec<MissingBand>,
+    mut crossovers: Vec<CrossoverMargin>,
+) -> (AnalyzedSweepCurve, Vec<Diagnostic>) {
+    let mut diags = Vec::new();
+    crossovers.sort_by(|a, b| a.omega_rad_s.total_cmp(&b.omega_rad_s));
     if valid_points.is_empty() {
         diags.push(Diagnostic::new(
             "sweep.no_valid_points",
-            format!("Curve '{}' has no valid frequency points", curve.label),
+            format!("曲线“{}”没有有效频点。", curve.label),
         ));
     }
 
@@ -982,11 +1041,23 @@ pub fn analyze_sweep_overlay(
     let mut analyzed = Vec::with_capacity(curves.len());
     let mut diagnostics = Vec::new();
     for c in curves {
-        let (res, ds) = analyze_single_curve(c);
+        let (res, ds) = if let Some(trace) = &c.operating_condition.c4 {
+            match trace.analyze(c) {
+                Ok(result) => result,
+                Err(diag) => {
+                    diagnostics.push(diag);
+                    continue;
+                }
+            }
+        } else {
+            analyze_single_curve(c)
+        };
         analyzed.push(res);
         diagnostics.extend(ds);
     }
-    let ok = !analyzed.is_empty() && analyzed.iter().all(|c| !c.valid_points.is_empty());
+    let ok = !analyzed.is_empty()
+        && diagnostics.is_empty()
+        && analyzed.iter().all(|c| !c.valid_points.is_empty());
     SweepOverlayResult {
         ok,
         display_freq_unit,

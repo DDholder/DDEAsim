@@ -1,3 +1,4 @@
+mod g3_pfc;
 mod p4;
 
 use anyhow::{Context, Result};
@@ -16,7 +17,7 @@ use uuid::Uuid;
 
 const USAGE: &str = concat!(
     "用法：ddea validate <工程> | run <工程> --out <目录> | replay <记录> --out <目录> | recover <记录>",
-    " | tune <design.json> | pfc <replay.json> | sweep <sweep.json>",
+    " | tune <design.json> | pfc <replay.json> | g3-pfc <闭环配置> | sweep <sweep.json>",
     " | device-preview <配置> | device <配置> --out <目录> --spice <库> --sha256 <摘要>",
     " | batch <批次> --out <目录> [--spice <库> --sha256 <摘要>]",
 );
@@ -76,7 +77,7 @@ fn dispatch(args: &[OsString]) -> Reply {
         return p4::dispatch(command, input, &args[2..]);
     }
     let out = match (command, &args[2..]) {
-        ("validate" | "recover" | "tune" | "pfc" | "sweep", []) => None,
+        ("validate" | "recover" | "tune" | "pfc" | "g3-pfc" | "sweep", []) => None,
         ("run" | "replay", [flag, path]) if flag == "--out" && !path.is_empty() => {
             Some(Path::new(path))
         }
@@ -104,6 +105,9 @@ fn dispatch(args: &[OsString]) -> Reply {
     path.parent()
         .filter(|root| local_root(root))
         .ok_or_else(|| Failure::new(2, input, "input.path", "", "Expected a local project"))?;
+    if command == "g3-pfc" {
+        return g3_pfc::run(input).map_err(|e| Failure::from_error(2, input, "pfc.closed_loop", e));
+    }
     if matches!(command, "tune" | "pfc" | "sweep") {
         let design =
             read_json(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;

@@ -528,7 +528,7 @@ fn v10_batch_summary_and_headless_suite_execution() {
     assert_eq!(summary.completed_count, 2);
     assert_eq!(summary.failed_count, 1);
     assert_eq!(summary.not_executed_count, 1);
-    assert!(summary.median_elapsed_ms > 0);
+    assert!(summary.median_elapsed_ms > 0.0);
     assert!(summary.p95_elapsed_ms >= summary.median_elapsed_ms);
 
     // 2. Headless suite execution on pfc_batch_suite.json (with THD + L2 projection + CBlock failure + dependent not_executed)
@@ -545,9 +545,9 @@ fn v10_batch_summary_and_headless_suite_execution() {
         ]
     );
     assert!(!executed.all_passed);
-    assert_eq!(executed.completed_count, 2);
+    assert_eq!(executed.completed_count, 1);
     assert_eq!(executed.failed_count, 1);
-    assert_eq!(executed.not_executed_count, 1);
+    assert_eq!(executed.not_executed_count, 2);
 
     let pfc = &executed.cases[0];
     assert_eq!(pfc.status, "completed");
@@ -560,7 +560,18 @@ fn v10_batch_summary_and_headless_suite_execution() {
     assert!((m.efficiency.unwrap() - 0.98).abs() < 1e-6);
     assert!(m.balance_residual_j.unwrap().abs() < 1e-6);
 
-    assert_eq!(executed.cases[1].status, "completed");
+    assert!(pfc.solver_stats.is_none());
+    let converted = &executed.cases[1];
+    assert_eq!(converted.status, "not_executed");
+    assert!(converted.solver_stats.is_none());
+    assert_eq!(converted.output_bytes, 0);
+    assert!(
+        converted
+            .not_executed_reason
+            .as_deref()
+            .unwrap()
+            .contains("未执行求解")
+    );
     assert_eq!(executed.cases[2].status, "failed");
     assert_eq!(executed.cases[3].status, "not_executed");
     assert!(

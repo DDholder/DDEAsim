@@ -1,0 +1,6 @@
+{
+  "format": "ddea.g3-pfc/1",
+  "start": "warm",
+  "load_ohm": 160.0,
+  "fault": [4497, 4503]
+}

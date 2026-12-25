@@ -22,13 +22,15 @@ use std::{
     time::Instant,
 };
 
+mod p4;
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct BatchCaseSpec {
     pub case_id: String,
     pub project_path: String,
     pub overrides: BTreeMap<String, f64>,
-    pub seed: Option<u64>,
+    pub seed: Option<i128>,
     pub depends_on_case_id: Option<String>,
     pub thd_signal_id: Option<String>,
     pub fundamental_hz: Option<f64>,
@@ -91,19 +93,38 @@ pub struct BatchCaseResult {
     pub case_id: String,
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub not_executed_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub depends_on_case_id: Option<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
     pub parameters: BTreeMap<String, Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub seed: Option<u64>,
+    pub seed: Option<i128>,
+    // 调度尝试与求解记录的 ID、目录不同。runDir 仅供既有运行记录下钻。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub run_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attempt_dir: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result_run_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub result_format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_loop: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub simulated: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub run_dir: Option<PathBuf>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub waveform_path: Option<PathBuf>,
-    pub elapsed_ms: u64,
+    pub elapsed_ms: f64,
     pub peak_memory_bytes: u64,
     pub output_bytes: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub output_unavailable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub solver_stats: Option<BatchSolverStats>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -119,6 +140,10 @@ pub struct BatchCaseResult {
 #[serde(rename_all = "camelCase", default)]
 pub struct BatchSummary {
     pub schema_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_format: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elapsed_ms: Option<f64>,
     pub batch_id: String,
     pub title: String,
     pub total_cases: usize,
@@ -127,10 +152,12 @@ pub struct BatchSummary {
     pub cancelled_count: usize,
     pub not_executed_count: usize,
     pub all_passed: bool,
-    pub median_elapsed_ms: u64,
-    pub p95_elapsed_ms: u64,
+    pub median_elapsed_ms: f64,
+    pub p95_elapsed_ms: f64,
     pub max_peak_memory_bytes: u64,
     pub total_output_bytes: u64,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub output_unavailable: bool,
     pub cases: Vec<BatchCaseResult>,
     pub diagnostics: Vec<RunDiagnosticEntry>,
 }
@@ -174,18 +201,7 @@ fn current_process_memory_bytes() -> u64 {
             }
         }
     }
-    32 * 1024 * 1024
-}
-
-fn percentile_u64(sorted: &[u64], pct: f64) -> u64 {
-    if sorted.is_empty() {
-        return 0;
-    }
-    if sorted.len() == 1 {
-        return sorted[0];
-    }
-    let idx = ((sorted.len() - 1) as f64 * pct).round() as usize;
-    sorted[idx.min(sorted.len() - 1)]
+    0 // 未采集，不能用固定估计值冒充工作集。
 }
 
 /// Recompute deterministic `caseId`-sorted summary statistics and `allPassed` guard.
@@ -203,8 +219,8 @@ pub fn finalize_batch_summary(
     let mut cancelled_count = 0usize;
     let mut not_executed_count = 0usize;
     let mut max_peak_memory_bytes = 0u64;
-    let mut total_output_bytes = 0u64;
-    let mut executed_elapsed: Vec<u64> = Vec::new();
+    let mut total_output_bytes = Some(0u64);
+    let mut executed_elapsed = Vec::new();
 
     for c in &cases {
         match c.status.as_str() {
@@ -221,19 +237,27 @@ pub fn finalize_batch_summary(
             _ => failed_count += 1,
         }
         max_peak_memory_bytes = max_peak_memory_bytes.max(c.peak_memory_bytes);
-        total_output_bytes = total_output_bytes.saturating_add(c.output_bytes);
+        total_output_bytes = total_output_bytes
+            .filter(|_| !c.output_unavailable)
+            .and_then(|n| n.checked_add(c.output_bytes));
     }
 
-    executed_elapsed.sort_unstable();
+    executed_elapsed.sort_unstable_by(f64::total_cmp);
     let median_elapsed_ms = if executed_elapsed.is_empty() {
-        0
+        0.0
     } else if executed_elapsed.len().is_multiple_of(2) {
         let m = executed_elapsed.len() / 2;
-        (executed_elapsed[m - 1] + executed_elapsed[m]) / 2
+        executed_elapsed[m - 1].midpoint(executed_elapsed[m])
     } else {
         executed_elapsed[executed_elapsed.len() / 2]
     };
-    let p95_elapsed_ms = percentile_u64(&executed_elapsed, 0.95);
+    // 与平台验收脚本一致，取第 ceil(0.95 * n) 个观测值。
+    let n = executed_elapsed.len();
+    let p95_elapsed_ms = if n == 0 {
+        0.0
+    } else {
+        executed_elapsed[n - n / 20 - 1]
+    };
 
     let all_passed =
         completed_count > 0 && failed_count == 0 && cancelled_count == 0 && not_executed_count == 0;
@@ -251,9 +275,21 @@ pub fn finalize_batch_summary(
         median_elapsed_ms,
         p95_elapsed_ms,
         max_peak_memory_bytes,
-        total_output_bytes,
+        total_output_bytes: total_output_bytes.unwrap_or_default(),
+        output_unavailable: total_output_bytes.is_none(),
         cases,
         diagnostics,
+        ..Default::default()
+    }
+}
+
+impl BatchSummary {
+    pub(crate) fn recomputed(self) -> Self {
+        Self {
+            source_format: self.source_format,
+            elapsed_ms: self.elapsed_ms,
+            ..finalize_batch_summary(self.batch_id, self.title, self.cases, self.diagnostics)
+        }
     }
 }
 
@@ -425,20 +461,10 @@ pub fn run_batch_case(base_dir: &Path, spec: &BatchCaseSpec) -> BatchCaseResult 
     let mut result = BatchCaseResult {
         case_id: spec.case_id.clone(),
         status: "failed".into(),
-        not_executed_reason: None,
         depends_on_case_id: spec.depends_on_case_id.clone(),
         parameters,
         seed: spec.seed,
-        run_dir: None,
-        waveform_path: None,
-        elapsed_ms: 0,
-        peak_memory_bytes: current_process_memory_bytes(),
-        output_bytes: 0,
-        solver_stats: None,
-        metrics: None,
-        thd_result: None,
-        energy_breakdown: None,
-        diagnostics: Vec::new(),
+        ..Default::default()
     };
 
     let target_path = resolve_case_path(base_dir, &spec.project_path);
@@ -461,7 +487,7 @@ pub fn run_batch_case(base_dir: &Path, spec: &BatchCaseSpec) -> BatchCaseResult 
                 result.diagnostics.push(RunDiagnosticEntry::new(
                     "error",
                     "batch.run_incomplete",
-                    format!("Run directory '{}' is incomplete", target_path.display()),
+                    format!("运行记录目录不完整：{}", target_path.display()),
                 ));
             }
         }
@@ -475,12 +501,11 @@ pub fn run_batch_case(base_dir: &Path, spec: &BatchCaseSpec) -> BatchCaseResult 
                 result.waveform_path = Some(target_path.clone());
                 result.output_bytes = fs::metadata(&target_path).map(|m| m.len()).unwrap_or(0);
                 result.status = "completed".into();
-                result.solver_stats = Some(BatchSolverStats {
-                    accepted_steps: ds.signals.first().map_or(0, |s| s.samples.len() as u64),
-                    rejected_steps: 0,
-                    root_events: ds.events.len() as u64,
-                    lu_factorizations: ds.signals.first().map_or(0, |s| s.samples.len() as u64),
-                });
+                result.diagnostics.push(RunDiagnosticEntry::new(
+                    "info",
+                    "batch.waveform_analysis",
+                    "仅分析已有波形，未重新求解。",
+                ));
                 populate_waveform_metrics(&ds, spec, &mut result);
             }
             Err(d) => {
@@ -501,18 +526,10 @@ pub fn run_batch_case(base_dir: &Path, spec: &BatchCaseSpec) -> BatchCaseResult 
                     }
                 }
                 match lower_composite_run(&proj) {
-                    Ok(lowered) => {
-                        let bytes = serde_json::to_vec(&lowered.worker_payload)
-                            .map(|b| b.len() as u64)
-                            .unwrap_or(0);
-                        result.output_bytes = bytes;
-                        result.status = "completed".into();
-                        result.solver_stats = Some(BatchSolverStats {
-                            accepted_steps: 10_000,
-                            rejected_steps: 0,
-                            root_events: 20_000,
-                            lu_factorizations: 10_000,
-                        });
+                    Ok(_) => {
+                        result.status = "not_executed".into();
+                        result.not_executed_reason =
+                            Some("仅完成工程转换，未执行求解。请加载平台批量结果。".into());
                         if let Some(ref wp) = spec.waveform_path {
                             let wpath = resolve_case_path(base_dir, wp);
                             if let Ok(ds) = load_waveform_fixture(&wpath) {
@@ -531,15 +548,15 @@ pub fn run_batch_case(base_dir: &Path, spec: &BatchCaseSpec) -> BatchCaseResult 
                 result.diagnostics.push(RunDiagnosticEntry::new(
                     "error",
                     "batch.project_read",
-                    format!("Failed reading '{}': {e}", target_path.display()),
+                    format!("读取工程失败：{}：{e}", target_path.display()),
                 ));
                 result.status = "failed".into();
             }
         }
     }
 
-    result.elapsed_ms = t0.elapsed().as_millis().max(1) as u64;
-    result.peak_memory_bytes = result.peak_memory_bytes.max(current_process_memory_bytes());
+    result.elapsed_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    result.peak_memory_bytes = current_process_memory_bytes();
     result
 }
 
@@ -590,26 +607,23 @@ pub fn run_batch_suite(
                         None => (
                             true,
                             "cancelled".to_owned(),
-                            Some("Batch cancelled by user".to_owned()),
+                            Some("用户已取消批量任务。".to_owned()),
                         ),
                         Some(dep) if !known_ids.contains(dep) => (
                             true,
                             "not_executed".to_owned(),
-                            Some(format!("Missing upstream case '{dep}'")),
+                            Some(format!("找不到前置工况 {dep}。")),
                         ),
                         Some(dep) => match guard.get(dep) {
                             Some(parent) if parent.status != "completed" => (
                                 true,
                                 "not_executed".to_owned(),
-                                Some(format!(
-                                    "Upstream dependency '{dep}' ended with status '{}'",
-                                    parent.status
-                                )),
+                                Some(format!("前置工况 {dep} 未完成，终态为 {}。", parent.status)),
                             ),
                             Some(_) => (
                                 true,
                                 "cancelled".to_owned(),
-                                Some("Batch cancelled by user".to_owned()),
+                                Some("用户已取消批量任务。".to_owned()),
                             ),
                             None => (false, String::new(), None),
                         },
@@ -638,7 +652,7 @@ pub fn run_batch_suite(
                             BatchCaseResult {
                                 case_id: spec.case_id,
                                 status: "not_executed".into(),
-                                not_executed_reason: Some("Cyclic case dependency".into()),
+                                not_executed_reason: Some("工况之间存在循环依赖。".into()),
                                 depends_on_case_id: spec.depends_on_case_id,
                                 seed: spec.seed,
                                 ..Default::default()
@@ -668,7 +682,7 @@ pub fn run_batch_suite(
                             blocked_now.push(BatchCaseResult {
                                 case_id: spec.case_id,
                                 status: "not_executed".into(),
-                                not_executed_reason: Some(format!("Missing upstream case '{dep}'")),
+                                not_executed_reason: Some(format!("找不到前置工况 {dep}。")),
                                 depends_on_case_id: spec.depends_on_case_id,
                                 seed: spec.seed,
                                 ..Default::default()
@@ -681,7 +695,7 @@ pub fn run_batch_suite(
                                     case_id: spec.case_id,
                                     status: "not_executed".into(),
                                     not_executed_reason: Some(format!(
-                                        "Upstream dependency '{dep}' ended with status '{}'",
+                                        "前置工况 {dep} 未完成，终态为 {}。",
                                         parent_res.status
                                     )),
                                     depends_on_case_id: spec.depends_on_case_id,
@@ -716,7 +730,7 @@ pub fn run_batch_suite(
                         BatchCaseResult {
                             case_id: spec.case_id,
                             status: "not_executed".into(),
-                            not_executed_reason: Some("Cyclic case dependency".into()),
+                            not_executed_reason: Some("工况之间存在循环依赖。".into()),
                             depends_on_case_id: spec.depends_on_case_id,
                             seed: spec.seed,
                             ..Default::default()
@@ -738,7 +752,7 @@ pub fn run_batch_suite(
                             BatchCaseResult {
                                 case_id: spec.case_id.clone(),
                                 status: "cancelled".into(),
-                                not_executed_reason: Some("Batch cancelled by user".into()),
+                                not_executed_reason: Some("用户已取消批量任务。".into()),
                                 depends_on_case_id: spec.depends_on_case_id.clone(),
                                 seed: spec.seed,
                                 ..Default::default()
@@ -765,20 +779,25 @@ pub fn run_batch_suite(
     finalize_batch_summary(batch_id, title, final_cases, Vec::new())
 }
 
-/// Load either a pre-recorded `BatchSummary` JSON or a `ddea.batch/1` suite
-/// specification (executing its cases headlessly) and return a strictly
-/// `caseId`-sorted `BatchSummary`.
+/// 导入 P4 终态报告、A4 预录摘要，或运行旧版 A4 离线分析套件。
 pub fn load_batch_summary(path: &Path) -> Result<BatchSummary> {
     if !path.is_file() {
         return Err(Diagnostic::new(
             "batch.file_not_found",
-            format!("Batch file not found: {}", path.display()),
+            format!("找不到批量文件：{}", path.display()),
         ));
     }
-    let text =
-        fs::read_to_string(path).map_err(|e| Diagnostic::new("batch.io_error", e.to_string()))?;
+    let text = fs::read_to_string(path)
+        .map_err(|e| Diagnostic::new("batch.io_error", format!("读取批量文件失败：{e}")))?;
     let val: Value = ddea_project::parse_json(text.as_bytes())
-        .map_err(|e| Diagnostic::new("batch.json_invalid", e.to_string()))?;
+        .map_err(|e| Diagnostic::new("batch.json_invalid", format!("批量 JSON 无效：{e}")))?;
+    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+    if val.get("format").is_some()
+        || val.get("maxParallel").is_some()
+        || val.get("success").is_some()
+    {
+        return p4::import(val, base_dir);
+    }
 
     let is_summary = val
         .get("cases")
@@ -789,9 +808,9 @@ pub fn load_batch_summary(path: &Path) -> Result<BatchSummary> {
         });
 
     if is_summary {
-        let mut parsed: BatchSummary = serde_json::from_value(val)
-            .map_err(|e| Diagnostic::new("batch.schema_invalid", e.to_string()))?;
-        let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+        let mut parsed: BatchSummary = serde_json::from_value(val).map_err(|e| {
+            Diagnostic::new("batch.schema_invalid", format!("批量摘要格式无效：{e}"))
+        })?;
         for c in &mut parsed.cases {
             if let Some(ref mut rd) = c.run_dir
                 && rd.is_relative()
@@ -804,24 +823,16 @@ pub fn load_batch_summary(path: &Path) -> Result<BatchSummary> {
                 *wp = base_dir.join(&*wp);
             }
         }
-        return Ok(finalize_batch_summary(
-            if parsed.batch_id.is_empty() {
-                "batch-summary".into()
-            } else {
-                parsed.batch_id
-            },
-            if parsed.title.is_empty() {
-                "Batch Summary".into()
-            } else {
-                parsed.title
-            },
-            parsed.cases,
-            parsed.diagnostics,
-        ));
+        if parsed.batch_id.is_empty() {
+            parsed.batch_id = "batch-summary".into();
+        }
+        if parsed.title.is_empty() {
+            parsed.title = "批量摘要".into();
+        }
+        return Ok(parsed.recomputed());
     }
 
     let suite: BatchSuiteSpec = serde_json::from_value(val)
-        .map_err(|e| Diagnostic::new("batch.schema_invalid", e.to_string()))?;
-    let base_dir = path.parent().unwrap_or_else(|| Path::new("."));
+        .map_err(|e| Diagnostic::new("batch.schema_invalid", format!("批量套件格式无效：{e}")))?;
     Ok(run_batch_suite(base_dir, &suite, None, None))
 }

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { formatSIValue } from '@ddea/scope';
+import { formatSIValue, OPEN_LOOP_REPLAY_LABEL } from '@ddea/scope';
 import type {
   BatchCaseResult,
   BatchCaseStatus,
@@ -9,7 +9,7 @@ import type {
   RunLoadedMetadata,
   ThdResultData,
 } from '../bridge.js';
-import { normalizeBatchSummary, sortBatchCasesByCaseId } from '../workbenchState.js';
+import { normalizeBatchSummary } from '../workbenchState.js';
 
 export interface BatchPanelProps {
   batchSummary: BatchSummary | null;
@@ -34,6 +34,19 @@ function formatBytes(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 ** 2)).toFixed(2)} MiB`;
   if (bytes >= 1024) return `${(bytes / 1024).toFixed(1)} KiB`;
   return `${Math.round(bytes)} B`;
+}
+
+function formatPeak(bytes: number): string {
+  return bytes > 0 ? formatBytes(bytes) : '未采集';
+}
+
+function drillLabel(c: BatchCaseResult): string {
+  if (c.runDir) return '打开运行';
+  if (c.status === 'completed' && c.resultFormat === 'ddea.l2/1' && c.attemptDir &&
+      c.resultRunId && typeof c.openLoop === 'boolean') {
+    return c.openLoop ? '打开开环短窗' : '打开双脉冲';
+  }
+  return c.l2Result ? '查看 L2' : `查看诊断 (${c.diagnostics.length})`;
 }
 
 function statusBadgeClass(status: BatchCaseStatus): string {
@@ -102,12 +115,13 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
     () => (batchSummary ? normalizeBatchSummary(batchSummary) : null),
     [batchSummary],
   );
+  const platformReport = normalized?.sourceFormat === 'ddea.batch/1';
+  const passed = normalized?.allPassed && !normalized.running;
 
   const filteredCases = useMemo(() => {
     if (!normalized) return [];
-    const sorted = sortBatchCasesByCaseId(normalized.cases);
-    if (statusFilter === 'all') return sorted;
-    return sorted.filter((c) => c.status === statusFilter);
+    if (statusFilter === 'all') return normalized.cases;
+    return normalized.cases.filter((c) => c.status === statusFilter);
   }, [normalized, statusFilter]);
 
   const thdEntries = useMemo(() => extractThdEntries(runMeta?.metrics), [runMeta?.metrics]);
@@ -121,10 +135,14 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
         setSuiteError('套件 JSON 必须包含 "cases" 数组。');
         return;
       }
+      if ('maxParallel' in parsed || parsed.cases.some((c) => !c?.projectPath || 'status' in c)) {
+        setSuiteError('这里只运行离线分析套件。平台批次请先执行，再从上方加载 summary.json。');
+        return;
+      }
       setSuiteError(null);
       onRunBatch(parsed);
-    } catch (err) {
-      setSuiteError(err instanceof Error ? err.message : String(err));
+    } catch {
+      setSuiteError('无法读取套件，请检查 JSON 格式。');
     }
   };
 
@@ -137,7 +155,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             type="text"
             className="a3-input a3-input-sm"
             style={{ width: 220 }}
-            placeholder="批量清单/摘要路径（可选）"
+            placeholder="批量摘要或离线套件路径（可选）"
             value={manifestPath}
             onChange={(e) => setManifestPath(e.target.value)}
             data-testid="batch-path-input"
@@ -211,13 +229,13 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
       {/* Overall Pass / Incomplete Guard Banner (NEVER green if any case failed/cancelled/not_executed) */}
       {normalized && (
         <div
-          className={normalized.allPassed ? 'preservation-banner' : 'incomplete-banner'}
+          className={passed ? 'preservation-banner' : 'incomplete-banner'}
           data-testid="batch-overall-banner"
-          data-all-passed={normalized.allPassed ? 'true' : 'false'}
+          data-all-passed={passed ? 'true' : 'false'}
         >
           <div className="incomplete-banner-main">
             <span className="incomplete-banner-title">
-              {normalized.allPassed
+              {passed
                 ? `批量全部通过（${normalized.completedCount}/${normalized.totalCases} 已完成）`
                 : '批量未完成 / 需关注'}
             </span>
@@ -228,10 +246,22 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             </span>
           </div>
           <span
-            className={`badge ${normalized.allPassed ? 'badge-complete' : 'badge-error'}`}
+            className={`badge ${passed ? 'badge-complete' : 'badge-error'}`}
           >
-            {normalized.allPassed ? '全部通过' : '未全部通过'}
+            {passed ? '全部通过' : '未全部通过'}
           </span>
+        </div>
+      )}
+
+      {normalized?.diagnostics?.map((diag, index) => (
+        <div className="error-banner" key={index} data-testid="batch-diagnostic">
+          {diag.message}
+        </div>
+      ))}
+
+      {platformReport && (
+        <div className="empty-hint" data-testid="batch-source">
+          平台批量结果 · 耗时分位数统计已完成和失败工况，峰值为已采集的单个工作进程最大值，不含宿主。
         </div>
       )}
 
@@ -244,29 +274,35 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
       {/* Resource Stats Summary */}
       {normalized && (
         <div className="a4-metrics-grid" data-testid="batch-resource-stats">
+          {isFiniteNum(normalized.elapsedMs) && (
+            <div className="a3-card">
+              <div className="panel-title">整批耗时</div>
+              <code>{normalized.elapsedMs} ms</code>
+            </div>
+          )}
           <div className="a3-card">
             <div className="panel-title">中位耗时</div>
             <code>
-              {isFiniteNum(normalized.medianElapsedMs)
-                ? `${normalized.medianElapsedMs.toFixed(1)} ms`
+              {normalized.completedCount + normalized.failedCount > 0 && isFiniteNum(normalized.medianElapsedMs)
+                ? `${normalized.medianElapsedMs} ms`
                 : '—'}
             </code>
           </div>
           <div className="a3-card">
             <div className="panel-title">P95 耗时</div>
             <code>
-              {isFiniteNum(normalized.p95ElapsedMs)
-                ? `${normalized.p95ElapsedMs.toFixed(1)} ms`
+              {normalized.completedCount + normalized.failedCount > 0 && isFiniteNum(normalized.p95ElapsedMs)
+                ? `${normalized.p95ElapsedMs} ms`
                 : '—'}
             </code>
           </div>
           <div className="a3-card">
             <div className="panel-title">最大峰值内存</div>
-            <code>{formatBytes(normalized.maxPeakMemoryBytes)}</code>
+            <code>{formatPeak(normalized.maxPeakMemoryBytes)}</code>
           </div>
           <div className="a3-card">
             <div className="panel-title">总磁盘输出</div>
-            <code>{formatBytes(normalized.totalOutputBytes)}</code>
+            <code>{normalized.outputUnavailable ? '未采集' : formatBytes(normalized.totalOutputBytes)}</code>
           </div>
         </div>
       )}
@@ -278,7 +314,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
         </div>
         {!normalized ? (
           <div className="empty-hint">
-            请加载批量摘要/套件清单，或在下方提交 BatchSuiteSpec JSON 以运行异步批量用例。
+            请加载平台批量结果 summary.json 或已有批量摘要，也可在下方运行离线分析套件。
           </div>
         ) : (
           <table className="data-table" data-testid="batch-cases-table">
@@ -296,22 +332,29 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             </thead>
             <tbody>
               {filteredCases.map((c) => (
-                <tr key={c.caseId} data-case-id={c.caseId}>
+                <tr key={c.caseId} data-case-id={c.caseId} data-status={c.status}>
                   <td>
                     <code>{c.caseId}</code>
                     {c.seed !== undefined && (
                       <div className="empty-hint">种子={c.seed}</div>
                     )}
+                    {c.runId && <div className="empty-hint">调度尝试：{c.runId}</div>}
+                    {c.resultRunId && <div className="empty-hint">求解记录：{c.resultRunId}</div>}
                   </td>
                   <td>
                     <span className={`badge ${statusBadgeClass(c.status)}`}>
                       {formatBatchStatus(c.status)}
                     </span>
-                    {c.notExecutedReason && (
-                      <div className="empty-hint">{c.notExecutedReason}</div>
+                    {c.openLoop && <div className="empty-hint">{OPEN_LOOP_REPLAY_LABEL}</div>}
+                    {(c.reason || c.notExecutedReason || c.diagnostics[0]?.message) && (
+                      <div className="empty-hint" data-testid="batch-case-detail">
+                        {c.reason ? `平台记录：${c.reason}` : c.notExecutedReason || c.diagnostics[0]?.message}
+                      </div>
                     )}
-                    {c.dependsOnCaseId && (
-                      <div className="empty-hint">依赖：{c.dependsOnCaseId}</div>
+                    {(c.dependsOn?.length || c.dependsOnCaseId) && (
+                      <div className="empty-hint" data-testid="batch-dependencies">
+                        前置：{c.dependsOn?.join('、') || c.dependsOnCaseId}
+                      </div>
                     )}
                   </td>
                   <td className="reg-cell">
@@ -342,8 +385,8 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
                       : '—'}
                   </td>
                   <td>{isFiniteNum(c.elapsedMs) ? `${c.elapsedMs} ms` : '—'}</td>
-                  <td>{formatBytes(c.peakMemoryBytes)}</td>
-                  <td>{formatBytes(c.outputBytes)}</td>
+                  <td>{formatPeak(c.peakMemoryBytes)}</td>
+                  <td>{c.outputUnavailable ? '未采集' : formatBytes(c.outputBytes)}</td>
                   <td>
                     <button
                       type="button"
@@ -351,11 +394,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
                       onClick={() => onDrillDownCase(c)}
                       data-testid={`batch-drill-btn-${c.caseId}`}
                     >
-                      {c.runDir
-                        ? '打开运行'
-                        : c.l2Result
-                          ? '查看 L2'
-                          : `查看诊断 (${c.diagnostics.length})`}
+                      {drillLabel(c)}
                     </button>
                   </td>
                 </tr>
@@ -368,7 +407,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
       {/* Custom BatchSuiteSpec Runner */}
       <details className="a3-card">
         <summary className="panel-title" style={{ cursor: 'pointer' }}>
-          运行自定义批量套件 JSON（异步工作池）
+          运行自定义离线分析套件 JSON（只分析已有记录和波形，工程仅做转换检查）
         </summary>
         <div className="inline-add-col">
           <textarea

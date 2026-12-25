@@ -1,3 +1,4 @@
+//! 图腾柱 PFC。以下为 N4 固定门极基线；[`DrivenPlant`] 单独消费实际四路电平。
 //! Open-loop, synchronous totem-pole PFC. The slow leg selects the bottom
 //! rail on the positive half-line and the top rail on the negative one.
 //! The fast leg selects the same rail to charge L, the opposite to transfer.
@@ -11,6 +12,9 @@
 use crate::{FactorKey, Matrix, Method, StageSolver, positive};
 use anyhow::{Result, ensure};
 use std::f64::consts::{SQRT_2, TAU};
+
+mod driven;
+pub use driven::{CycleResult, DrivenPlant, GateSegment};
 
 pub const SWITCH_HZ: f64 = 50_000.;
 pub const LINE_HZ: f64 = 50.;

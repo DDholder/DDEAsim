@@ -495,6 +495,85 @@ DRIVER_JS = r"""
     return ev;
   }
 
+  // 由 G3 联合脚本供给本次实际运行的记录，不使用预录的 A4 统计。
+  async function runG3(cfg) {
+    await reply('project.loaded');
+    await until(() => rendered?.payload, '工作台渲染');
+    const ev = {};
+    await click('tab-batch');
+    setInput(await until(() => testEl('batch-path-input'), '批次路径'), cfg.summaryPath);
+    let cur = replies.length;
+    await click('batch-load-btn');
+    ev.batch = await reply('batch.updated', cur);
+    if (!ev.batch.allPassed) throw new Error(JSON.stringify(ev.batch.diagnostics));
+    ev.ids = await until(() => {
+      const rows = findAll('[data-testid="batch-cases-table"] tbody tr');
+      return rows.length === 3 && rows.map((r) => r.dataset.caseId);
+    }, '三个已计算工况');
+
+    for (const [id, kind] of [['pulse', 'dpt'], ['window', 'replay']]) {
+      await click('tab-batch');
+      cur = replies.length;
+      await click('batch-drill-btn-' + id);
+      const result = await reply('l2.result', cur);
+      if (result.status !== 'completed') throw new Error(JSON.stringify(result.diagnostics));
+      await until(() => testEl(`l2-${kind}-source`)?.dataset.source === 'p4', '器件求解来源');
+      const {runId, source, metrics, openLoopReplay, openLoopLabel, dataset} = result;
+      ev[id] = {runId, source, metrics, openLoopReplay, openLoopLabel,
+                samples: dataset.signals.map((s) => s.samples.length)};
+      if (testEl('l2-overlay-scope-btn')) throw new Error('没有对应的 L1 仍允许叠加');
+      await click(`l2-${kind}-scope-btn`);
+      await until(() => testEl(`l2-${kind}-scope`)?.querySelector('canvas'), '独立器件波形');
+    }
+    ev.independentBanner = (await until(() => testEl('scope-open-loop-banner'), '独立开环标记')).textContent;
+    await click('tab-batch');
+    cur = replies.length;
+    await click('batch-drill-btn-buck');
+    ev.originRunId = (await reply('run.loaded', cur)).runId;
+    await click('tab-l2');
+    await click('l2-overlay-scope-btn');
+    ev.banner = (await until(() => testEl('scope-open-loop-banner'), '开环重放标记')).textContent;
+
+    // 成功后导入失败记录，不能继续展示上一份指标或以样例补齐。
+    await click('tab-l2');
+    setInput(await until(() => testEl('l2-record-path'), '器件记录路径'), cfg.failedPath);
+    cur = replies.length;
+    await click('l2-import-window-btn');
+    const failed = await reply('l2.result', cur);
+    await until(() => testEl('l2-replay-source')?.dataset.status === 'failed', '失败终态');
+    ev.failed = {status: failed.status, metrics: failed.metrics, signals: failed.dataset?.signals.length,
+                 diagnostic: failed.diagnostics[0]?.code, canOverlay: !!testEl('l2-overlay-scope-btn'),
+                 staleWave: !!testEl('l2-replay-scope') || !!testEl('scope-clear-l2-overlay-btn')};
+
+    await click('tab-sweep');
+    const area = await until(() => testEl('sweep-paste-textarea'), '扫频导入');
+    area.closest('details').open = true;
+    setInput(area.parentElement.querySelector('select'), 'json');
+    setInput(area, cfg.sweepText);
+    cur = replies.length;
+    await click('sweep-import-paste-btn');
+    const imported = await reply('sweep.curveImported', cur);
+    if (!imported.curves?.length) throw new Error(JSON.stringify(imported.diagnostics));
+    ev.overlay = await reply('sweep.overlayResult', cur);
+    await until(() => testEl('sweep-curves-table'), '频响曲线表');
+    cur = replies.length;
+    sendIpc('report.exportComparison', {format: 'json', outputPath: cfg.reportPath,
+      title: 'G3 批次和频响联合回归', sweepOverlay: ev.overlay, batchSummary: ev.batch});
+    await reply('report.exported', cur);
+    setInput(area, cfg.limitedText);
+    cur = replies.length;
+    await click('sweep-import-paste-btn');
+    const limited = await reply('sweep.curveImported', cur);
+    if (!limited.curves?.length) throw new Error(JSON.stringify(limited.diagnostics));
+    const overlay = await reply('sweep.overlayResult', cur);
+    await until(() => testEl('sweep-invalid-table'), '限幅频点');
+    cur = replies.length;
+    sendIpc('report.exportComparison', {format: 'json', outputPath: cfg.limitedPath,
+      title: 'G3 限幅缺口复核', sweepOverlay: overlay});
+    await reply('report.exported', cur);
+    return ev;
+  }
+
   async function main() {
     const cfg = await (await fetch('/config.json')).json();
     let evidence;
@@ -502,6 +581,7 @@ DRIVER_JS = r"""
     else if (cfg.scenario === 'v10') evidence = await runV10(cfg);
     else if (cfg.scenario === 'v11') evidence = await runV11(cfg);
     else if (cfg.scenario === 'v04') evidence = await runV04(cfg);
+    else if (cfg.scenario === 'g3') evidence = await runG3(cfg);
     else throw new Error('Unknown scenario: ' + cfg.scenario);
 
     await postHttp('/result', { ok: true, evidence });
@@ -846,9 +926,12 @@ class WebView2A4(unittest.TestCase):
             fin = ev['asyncFinal']
             self.assertFalse(fin['running'])
             self.assertFalse(fin['allPassed'])
-            self.assertEqual(fin['completedCount'], 2)
+            self.assertEqual(fin['completedCount'], 1)
             self.assertEqual(fin['failedCount'], 1)
-            self.assertEqual(fin['notExecutedCount'], 1)
+            self.assertEqual(fin['notExecutedCount'], 2)
+            # 转换成功不代表已经求解，禁止再填入固定统计。
+            self.assertEqual(fin['cases'][1]['status'], 'not_executed')
+            self.assertIsNone(fin['cases'][1].get('solverStats'))
             self.assertEqual(
                 [c['caseId'] for c in fin['cases']],
                 [

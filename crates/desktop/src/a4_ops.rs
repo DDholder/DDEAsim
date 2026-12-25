@@ -5,7 +5,7 @@ use ddea_app::{
     OPEN_LOOP_REPLAY_LABEL, ParasiticPolicy, ReportFormat, ShortWindowSpec, SweepCurveInput,
     SweepImportRequest, SweepOverlayResult, WaveformDataset, analyze_sweep_overlay,
     build_comparison_report, compute_double_pulse_metrics, export_comparison_report,
-    finalize_batch_summary, import_sweep_curve, load_batch_summary, load_waveform_fixture,
+    finalize_batch_summary, import_sweep_curves, load_batch_summary, load_waveform_fixture,
     preview_model_diff, preview_short_window, run_batch_suite, run_short_window_l2,
 };
 use serde_json::{Value, json};
@@ -390,15 +390,22 @@ pub fn handle_l2_preview_short_window(
     }
 }
 
+#[path = "a4_ops/l2_record.rs"]
+mod l2_record;
+
 pub fn handle_l2_run_short_window(
     dataset: Option<&WaveformDataset>,
     project_ops: &ProjectOps,
     payload_val: &Value,
 ) -> Value {
+    if let Some(result) = l2_record::requested(payload_val, true) {
+        return result;
+    }
     let spec = build_short_window_spec(dataset, payload_val);
     let Some(ds) = dataset else {
         return json!({
             "runId": "l2-openloop-error",
+            "kind": "shortWindow", "source": "approximation", "status": "failed",
             "openLoopReplay": true,
             "openLoopLabel": OPEN_LOOP_REPLAY_LABEL,
             "windowStart": spec.start_time,
@@ -406,22 +413,7 @@ pub fn handle_l2_run_short_window(
             "preRunS": spec.pre_run_s,
             "convergenceStatus": "failed",
             "modelSource": "none",
-            "metrics": {
-                "vdsPeakV": 0.0,
-                "dvDtVPerNs": 0.0,
-                "diDtAPerNs": 0.0,
-                "eOnJ": 0.0,
-                "eOffJ": 0.0,
-                "tempC": spec.temp_c,
-                "rgOnOhm": 4.7,
-                "rgOffOhm": 2.2,
-                "vgsOnV": 18.0,
-                "vgsOffV": -4.0,
-                "tOnWindow": [0.0, 0.0],
-                "tOffWindow": [0.0, 0.0],
-                "parasiticPolicy": spec.parasitic_policy.as_str(),
-                "modelSource": "none",
-            },
+            "metrics": null,
             "dataset": { "schemaVersion": "1.0", "fixtureId": "l2-error", "signals": [], "events": [] },
             "diagnostics": [payload::diag_item(
                 "error",
@@ -438,9 +430,17 @@ pub fn handle_l2_run_short_window(
         .or(project_ops.current_document.as_ref());
     let project_dir = project_dir_from_ops(project_ops, None);
     match run_short_window_l2(ds, &spec, doc, project_dir.as_deref()) {
-        Ok(res) => json!(res),
+        Ok(res) => {
+            let mut result = json!(res);
+            result["kind"] = json!("shortWindow");
+            result["source"] = json!("approximation");
+            result["status"] = json!("completed");
+            result["convergenceStatus"] = json!("notRun");
+            result
+        }
         Err(diag) => json!({
             "runId": "l2-openloop-error",
+            "kind": "shortWindow", "source": "approximation", "status": "failed",
             "openLoopReplay": true,
             "openLoopLabel": OPEN_LOOP_REPLAY_LABEL,
             "windowStart": spec.start_time,
@@ -448,22 +448,7 @@ pub fn handle_l2_run_short_window(
             "preRunS": spec.pre_run_s,
             "convergenceStatus": "failed",
             "modelSource": spec.model_id.unwrap_or_else(|| "none".into()),
-            "metrics": {
-                "vdsPeakV": 0.0,
-                "dvDtVPerNs": 0.0,
-                "diDtAPerNs": 0.0,
-                "eOnJ": 0.0,
-                "eOffJ": 0.0,
-                "tempC": spec.temp_c,
-                "rgOnOhm": 4.7,
-                "rgOffOhm": 2.2,
-                "vgsOnV": 18.0,
-                "vgsOffV": -4.0,
-                "tOnWindow": [0.0, 0.0],
-                "tOffWindow": [0.0, 0.0],
-                "parasiticPolicy": spec.parasitic_policy.as_str(),
-                "modelSource": "none",
-            },
+            "metrics": null,
             "dataset": { "schemaVersion": "1.0", "fixtureId": "l2-error", "signals": [], "events": [] },
             "diagnostics": [diag],
         }),
@@ -475,28 +460,30 @@ pub fn handle_l2_load_double_pulse(
     config: &Launch,
     payload_val: &Value,
 ) -> Value {
+    if let Some(result) = l2_record::requested(payload_val, false) {
+        return result;
+    }
     let explicit_path = payload_val["path"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from);
     let project_dir = project_dir_from_ops(project_ops, payload_val["path"].as_str());
 
-    let candidate_path = explicit_path
-        .as_ref()
-        .filter(|p| {
-            p.is_file()
-                && p.extension()
-                    .and_then(|e| e.to_str())
-                    .is_some_and(|e| e.eq_ignore_ascii_case("json"))
-        })
-        .cloned()
-        .or_else(|| {
-            project_dir
-                .as_ref()
-                .map(|d| d.join("dpt_waveform.json"))
-                .filter(|p| p.is_file())
-        })
-        .or_else(|| config.builtin("v09_dpt"));
+    // 旧入口的工程路径只用于定位样例；明确指定的文件即使丢失也不得改读内置样例。
+    let candidate_path = match explicit_path {
+        Some(path)
+            if !matches!(
+                path.extension().and_then(|e| e.to_str()),
+                Some("ddea" | "ddec")
+            ) =>
+        {
+            Some(path)
+        }
+        _ => project_dir
+            .map(|d| d.join("dpt_waveform.json"))
+            .filter(|p| p.is_file())
+            .or_else(|| config.builtin("v09_dpt")),
+    };
 
     let mut eval_cfg = DoublePulseEvalConfig::default();
     let doc = payload_val
@@ -542,6 +529,7 @@ pub fn handle_l2_load_double_pulse(
     let Some(dpt_path) = candidate_path else {
         return json!({
             "runId": "dpt_error",
+            "kind": "dpt", "source": "sample", "status": "failed",
             "openLoopReplay": true,
             "openLoopLabel": OPEN_LOOP_REPLAY_LABEL,
             "windowStart": 0.0,
@@ -577,12 +565,13 @@ pub fn handle_l2_load_double_pulse(
                 .map_or(0.0, |s| s.time);
             json!({
                 "runId": format!("dpt_{}", ds.fixture_id),
+                "kind": "dpt", "source": "sample", "status": "completed",
                 "openLoopReplay": true,
                 "openLoopLabel": OPEN_LOOP_REPLAY_LABEL,
                 "windowStart": t_start,
                 "windowEnd": t_end,
                 "preRunS": 0.0,
-                "convergenceStatus": "converged",
+                "convergenceStatus": "notRun",
                 "modelSource": metrics.model_source,
                 "metrics": metrics,
                 "dataset": ds,
@@ -591,6 +580,7 @@ pub fn handle_l2_load_double_pulse(
         }
         Err(diag) => json!({
             "runId": "dpt_error",
+            "kind": "dpt", "source": "sample", "status": "failed",
             "openLoopReplay": true,
             "openLoopLabel": OPEN_LOOP_REPLAY_LABEL,
             "windowStart": 0.0,
@@ -628,8 +618,9 @@ pub fn handle_sweep_import_curve(project_ops: &ProjectOps, payload_val: &Value) 
             req.path = Some(joined.to_string_lossy().into_owned());
         }
     }
-    match import_sweep_curve(&req) {
-        Ok(curve) => json!({ "curve": curve, "diagnostics": [] }),
+    match import_sweep_curves(&req) {
+        // 旧版只读取首条；新版在一次叠图分析中提交整组曲线。
+        Ok(curves) => json!({ "curve": curves.first(), "curves": curves, "diagnostics": [] }),
         Err(diag) => json!({ "diagnostics": [diag] }),
     }
 }
@@ -986,6 +977,8 @@ mod tests {
             }),
         );
         assert!(dpt["runId"].as_str().unwrap().starts_with("dpt_"));
+        assert_eq!(dpt["source"], "sample");
+        assert_eq!(dpt["convergenceStatus"], "notRun");
         assert_eq!(dpt["openLoopReplay"], true);
         assert_eq!(dpt["openLoopLabel"], OPEN_LOOP_REPLAY_LABEL);
         assert!((dpt["metrics"]["vdsPeakV"].as_f64().unwrap() - 485.0).abs() < 1e-6);
@@ -1092,9 +1085,13 @@ mod tests {
         let final_val = final_val.expect("expected BatchEvent::Terminal");
         assert_eq!(final_val["running"], false);
         assert_eq!(final_val["allPassed"], false);
-        assert_eq!(final_val["completedCount"], 2);
+        assert_eq!(final_val["completedCount"], 1);
         assert_eq!(final_val["failedCount"], 1);
-        assert_eq!(final_val["notExecutedCount"], 1);
+        assert_eq!(final_val["notExecutedCount"], 2);
+        let projected = &final_val["cases"][1];
+        assert_eq!(projected["caseId"], "case_02_buck_l2_projected");
+        assert_eq!(projected["status"], "not_executed");
+        assert!(projected["solverStats"].is_null());
 
         // Cancel test
         let suite_val2 = read_json(v10.join("pfc_batch_suite.json")).unwrap();
@@ -1278,6 +1275,8 @@ mod tests {
         );
         assert_eq!(l2["openLoopReplay"], true);
         assert_eq!(l2["openLoopLabel"], OPEN_LOOP_REPLAY_LABEL);
+        assert_eq!(l2["source"], "approximation");
+        assert_eq!(l2["convergenceStatus"], "notRun");
         assert!(l2["metrics"]["vdsPeakV"].as_f64().unwrap() > 400.0);
         assert!(l2["metrics"]["eOnJ"].as_f64().unwrap() > 0.0);
     }

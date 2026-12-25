@@ -1,6 +1,6 @@
 # DDEAsim · 电力电子与数字控制联合仿真
 
-当前分支：[G3 四线合并与开工清单](G3-prep.md) · [Rust 工作区构建与回归](../README.md) · [G2 桌面联调、示例与验收](G2.md) · [G2 合并历史](G2-prep.md)。[C++ G1 基线](G1.md)仅在历史提交 `4a5e647` 中复现。
+当前分支：[G3 首轮联调与复现](G3.md) · [G3 四线合并基线](G3-prep.md) · [Rust 工作区构建与回归](../README.md) · [G2 桌面联调、示例与验收](G2.md) · [G2 合并历史](G2-prep.md)。[C++ G1 基线](G1.md)仅在历史提交 `4a5e647` 中复现。
 
 **G1 性能**　[实测报告](G1-performance.md) · [问题与优化待办](G1-optimization-todo.md)
 

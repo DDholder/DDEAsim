@@ -3,8 +3,7 @@
 //! excluded invalid points, margins, and `caseId`-sorted batch summaries (A4e, V10, V11).
 
 use crate::{
-    BatchSummary, Diagnostic, OperatingCondition, Result, SweepOverlayResult,
-    finalize_batch_summary,
+    BatchCaseResult, BatchSummary, Diagnostic, OperatingCondition, Result, SweepOverlayResult,
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -84,8 +83,7 @@ pub fn build_comparison_report(
             operating_conditions.push(c.operating_condition.clone());
         }
     }
-    let normalized_batch =
-        batch_summary.map(|b| finalize_batch_summary(b.batch_id, b.title, b.cases, b.diagnostics));
+    let normalized_batch = batch_summary.map(BatchSummary::recomputed);
 
     ComparisonReport {
         schema_version: "1.0".into(),
@@ -110,6 +108,54 @@ fn escape_html(s: &str) -> String {
         .replace('<', "&lt;")
         .replace('>', "&gt;")
         .replace('"', "&quot;")
+}
+
+fn batch_bytes(bytes: u64, unavailable: bool) -> String {
+    if unavailable {
+        "未采集".into()
+    } else {
+        bytes.to_string()
+    }
+}
+
+fn batch_resources(batch: &BatchSummary) -> String {
+    let peak = batch_bytes(
+        batch.max_peak_memory_bytes,
+        batch.max_peak_memory_bytes == 0,
+    );
+    let output = batch_bytes(batch.total_output_bytes, batch.output_unavailable);
+    let mut text = format!(
+        "中位耗时 = {} ms | P95 耗时 = {} ms | 最大峰值内存 (B) = {peak} | 总输出 (B) = {output}",
+        batch.median_elapsed_ms, batch.p95_elapsed_ms
+    );
+    if batch.source_format.as_deref() == Some("ddea.batch/1") {
+        text.push_str("（平台批量结果，峰值仅统计已采集的单个工作进程）");
+    }
+    if let Some(ms) = batch.elapsed_ms {
+        let _ = write!(text, " | 整批耗时 = {ms} ms");
+    }
+    text
+}
+
+fn batch_note(c: &BatchCaseResult) -> String {
+    let mut notes = Vec::new();
+    if !c.depends_on.is_empty() {
+        notes.push(format!("前置：{}", c.depends_on.join("、")));
+    } else if let Some(dep) = &c.depends_on_case_id {
+        notes.push(format!("前置：{dep}"));
+    }
+    if c.open_loop == Some(true) {
+        notes.push("开环重放（不向 L1 反馈）".into());
+    }
+    if let Some(id) = &c.result_run_id {
+        notes.push(format!("求解记录：{id}"));
+    }
+    if let Some(reason) = c.reason.as_ref().or(c.not_executed_reason.as_ref()) {
+        notes.push(format!("原因：{reason}"));
+    } else if let Some(d) = c.diagnostics.first() {
+        notes.push(d.message.clone());
+    }
+    notes.join("；")
 }
 
 pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
@@ -158,6 +204,9 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
                 oc.injection_point.as_deref().unwrap_or("—"),
                 oc.return_point.as_deref().unwrap_or("—"),
             );
+            if let Some(note) = &oc.note {
+                let _ = writeln!(md, "- **工况备注**：{}", escape_html(note));
+            }
             let _ = writeln!(
                 md,
                 "- **有效点数**：{} | **已排除无效点数**：{}",
@@ -202,11 +251,11 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
                 for p in &curve.invalid_points {
                     let _ = writeln!(
                         md,
-                        "| {:.3} | {:.3} | {:.3} | {:.2} | `{}` |",
+                        "| {:.3} | {:.3} | {} | {} | `{}` |",
                         p.freq_hz,
                         p.omega_rad_s,
-                        p.mag_db,
-                        p.phase_deg,
+                        format_opt_f64(Some(p.mag_db), ""),
+                        format_opt_f64(Some(p.phase_deg), ""),
                         p.reason.as_deref().unwrap_or("invalid")
                     );
                 }
@@ -259,14 +308,7 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
             batch.cancelled_count,
             batch.not_executed_count
         );
-        let _ = writeln!(
-            md,
-            "- **资源统计**：中位耗时 = {} ms | P95 耗时 = {} ms | 最大峰值内存 = {} B | 总输出 = {} B",
-            batch.median_elapsed_ms,
-            batch.p95_elapsed_ms,
-            batch.max_peak_memory_bytes,
-            batch.total_output_bytes
-        );
+        let _ = writeln!(md, "- **资源统计**：{}", batch_resources(batch));
         let _ = writeln!(md, "\n### 用例列表（按 `caseId` 排序）\n");
         let _ = writeln!(
             md,
@@ -284,19 +326,17 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
                 .as_ref()
                 .and_then(|m| m.efficiency)
                 .map_or_else(|| "—".into(), |v| format!("{:.2}%", v * 100.0));
-            let note = c
-                .not_executed_reason
-                .as_deref()
-                .or_else(|| c.diagnostics.first().map(|d| d.message.as_str()))
-                .unwrap_or("—");
+            let note = escape_html(&batch_note(c))
+                .replace('|', "\\|")
+                .replace(['\r', '\n'], " ");
             let _ = writeln!(
                 md,
                 "| `{}` | `{}` | {} | {} | {} | {} | {} | {} |",
                 c.case_id,
                 c.status,
                 c.elapsed_ms,
-                c.peak_memory_bytes,
-                c.output_bytes,
+                batch_bytes(c.peak_memory_bytes, c.peak_memory_bytes == 0),
+                batch_bytes(c.output_bytes, c.output_unavailable),
                 thd,
                 eff,
                 note
@@ -357,14 +397,22 @@ th{{background:#0f172a;color:#cbd5e1}}
             let oc = &curve.operating_condition;
             let _ = writeln!(
                 html,
-                "<p><strong>环路符号：</strong> {} | <strong>Vin：</strong> {} | <strong>Vout：</strong> {} | <strong>Iout：</strong> {} | <strong>温度：</strong> {} | <strong>注入点：</strong> {}</p>",
+                "<p><strong>环路符号：</strong> {} | <strong>Vin：</strong> {} | <strong>Vout：</strong> {} | <strong>Iout：</strong> {} | <strong>温度：</strong> {} | <strong>注入点：</strong> {} | <strong>返回点：</strong> {}</p>",
                 curve.loop_sign,
                 escape_html(&format_opt_f64(oc.vin_v, " V")),
                 escape_html(&format_opt_f64(oc.vout_v, " V")),
                 escape_html(&format_opt_f64(oc.iout_a, " A")),
                 escape_html(&format_opt_f64(oc.temp_c, " °C")),
-                escape_html(oc.injection_point.as_deref().unwrap_or("—"))
+                escape_html(oc.injection_point.as_deref().unwrap_or("—")),
+                escape_html(oc.return_point.as_deref().unwrap_or("—"))
             );
+            if let Some(note) = &oc.note {
+                let _ = writeln!(
+                    html,
+                    "<p><strong>工况备注：</strong>{}</p>",
+                    escape_html(note)
+                );
+            }
 
             let _ = writeln!(
                 html,
@@ -404,11 +452,11 @@ th{{background:#0f172a;color:#cbd5e1}}
                 for p in &curve.invalid_points {
                     let _ = writeln!(
                         html,
-                        "<tr><td>{:.3}</td><td>{:.3}</td><td>{:.3}</td><td>{:.2}</td><td>{}</td></tr>",
+                        "<tr><td>{:.3}</td><td>{:.3}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                         p.freq_hz,
                         p.omega_rad_s,
-                        p.mag_db,
-                        p.phase_deg,
+                        format_opt_f64(Some(p.mag_db), ""),
+                        format_opt_f64(Some(p.phase_deg), ""),
                         escape_html(p.reason.as_deref().unwrap_or("invalid"))
                     );
                 }
@@ -451,17 +499,14 @@ th{{background:#0f172a;color:#cbd5e1}}
         );
         let _ = writeln!(
             html,
-            "<p><strong>全部通过：</strong> {} | 总数：{} | 已完成：{} | 失败：{} | 已取消：{} | 未执行：{}<br>中位耗时：{} ms | P95 耗时：{} ms | 最大峰值内存：{} B | 总输出：{} B</p>",
+            "<p><strong>全部通过：</strong> {} | 总数：{} | 已完成：{} | 失败：{} | 已取消：{} | 未执行：{}<br>{}</p>",
             batch.all_passed,
             batch.total_cases,
             batch.completed_count,
             batch.failed_count,
             batch.cancelled_count,
             batch.not_executed_count,
-            batch.median_elapsed_ms,
-            batch.p95_elapsed_ms,
-            batch.max_peak_memory_bytes,
-            batch.total_output_bytes
+            batch_resources(batch)
         );
         let _ = writeln!(
             html,
@@ -478,11 +523,7 @@ th{{background:#0f172a;color:#cbd5e1}}
                 .as_ref()
                 .and_then(|m| m.efficiency)
                 .map_or_else(|| "—".into(), |v| format!("{:.2}%", v * 100.0));
-            let note = c
-                .not_executed_reason
-                .as_deref()
-                .or_else(|| c.diagnostics.first().map(|d| d.message.as_str()))
-                .unwrap_or("—");
+            let note = batch_note(c);
             let _ = writeln!(
                 html,
                 "<tr><td><code>{}</code></td><td class=\"status-{}\">{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
@@ -490,11 +531,11 @@ th{{background:#0f172a;color:#cbd5e1}}
                 escape_html(&c.status),
                 escape_html(&c.status),
                 c.elapsed_ms,
-                c.peak_memory_bytes,
-                c.output_bytes,
+                batch_bytes(c.peak_memory_bytes, c.peak_memory_bytes == 0),
+                batch_bytes(c.output_bytes, c.output_unavailable),
                 escape_html(&thd),
                 escape_html(&eff),
-                escape_html(note)
+                escape_html(&note)
             );
         }
         let _ = writeln!(html, "</table></div>");

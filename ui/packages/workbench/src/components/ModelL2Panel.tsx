@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { formatSIValue, OPEN_LOOP_REPLAY_LABEL, type TimeWindowRange } from '@ddea/scope';
+import { formatSIValue, OPEN_LOOP_REPLAY_LABEL, OscilloscopeCanvas, type TimeWindowRange } from '@ddea/scope';
 import { isSwitchingDeviceType, type SchematicDocument } from '@ddea/canvas';
 import type {
   DiagnosticItem,
@@ -26,9 +26,10 @@ export interface ModelL2PanelProps {
   selectedWindow: TimeWindowRange | null;
   shortWindowPreview: ShortWindowPreview | null;
   l2Result: L2ShortWindowResult | null;
+  activeRunId?: string;
   availableGateSignals: readonly string[];
   onPreviewDiff: () => void;
-  onLoadDoublePulse: (componentId?: string) => void;
+  onLoadDoublePulse: (componentId?: string, recordPath?: string) => void;
   onPreviewShortWindow: (params: {
     startTime: number;
     endTime: number;
@@ -39,6 +40,7 @@ export interface ModelL2PanelProps {
     parasiticPolicy?: ParasiticPolicy;
   }) => void;
   onRunShortWindow: (params: {
+    recordPath?: string;
     startTime: number;
     endTime: number;
     gateSignalId?: string;
@@ -68,6 +70,110 @@ const DiagnosticsBanner: React.FC<{ diagnostics?: readonly DiagnosticItem[]; tes
           </li>
         ))}
       </ul>
+    </div>
+  );
+};
+
+function canDisplay(result: L2ShortWindowResult): boolean {
+  if (result.source === 'p4') {
+    return result.status === 'completed' && result.evidence?.ok === true &&
+      result.evidence.status === 'completed' && result.convergenceStatus === 'converged';
+  }
+  return result.convergenceStatus !== 'failed' && (!result.status || result.status === 'completed');
+}
+
+type P4Evidence = {
+  solver?: string;
+  samples?: number;
+  model?: { subcircuit: string; sha256: string };
+  diff?: { componentId: string; pins: { D: string; G: string; S: string } };
+  replay?: { source: { runId: string; digest: string }; gates: unknown[] };
+  initialization?: { currentErrorA: number; voltageErrorV: number };
+  metrics?: { windows: { kind: string; startS: number; endS: number; energyJ: number }[] };
+};
+
+// 记录有自己的观察时域。即使没有打开 L1，也能直接检查纳秒级换流细节。
+const RecordScope: React.FC<{ result: L2ShortWindowResult; replay: boolean }> = ({ result, replay }) => {
+  const [expanded, setExpanded] = useState(false);
+  const [view, setView] = useState([result.windowStart, result.windowEnd]);
+  const [cursor, setCursor] = useState<number | null>(null);
+  const testId = replay ? 'l2-replay-scope' : 'l2-dpt-scope';
+  return (
+    <>
+      <button
+        type="button"
+        className="btn btn-xs btn-secondary"
+        data-testid={`${testId}-btn`}
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        {expanded ? '收起' : '查看'}{replay ? '开环短窗' : '双脉冲'}记录波形
+      </button>
+      {expanded && (
+        <div data-testid={testId}>
+          {replay && <span className="badge badge-incomplete" data-testid="scope-open-loop-banner">{OPEN_LOOP_REPLAY_LABEL}</span>}
+          <span className="empty-hint"> 滚轮缩放，双击复位{cursor !== null && ` · 游标 ${formatSIValue(cursor, 's')}`}</span>
+          <div style={{ height: replay ? 480 : 360 }}>
+            <OscilloscopeCanvas
+              fixtureId={result.runId}
+              signals={result.dataset.signals}
+              events={result.dataset.events}
+              viewStart={view[0]}
+              viewEnd={view[1]}
+              bounds={{ minTime: result.windowStart, maxTime: result.windowEnd }}
+              cursor1={cursor}
+              cursor2={null}
+              activeCursor={1}
+              onViewChange={(start, end) => setView([start, end])}
+              onCursorChange={(_, time) => setCursor(time)}
+              onResetView={() => setView([result.windowStart, result.windowEnd])}
+            />
+          </div>
+        </div>
+      )}
+    </>
+  );
+};
+
+const ResultSource: React.FC<{ result: L2ShortWindowResult; testId: string }> = ({ result, testId }) => {
+  const complete = canDisplay(result);
+  const status = complete ? 'completed' : result.status === 'cancelled' ? 'cancelled' : 'failed';
+  const evidence = result.evidence as P4Evidence | undefined;
+  const { model, diff, replay, initialization, metrics } = evidence ?? {};
+  const source = result.source ?? 'unknown';
+  return (
+    <div data-testid={testId} data-source={source} data-status={status}>
+      {source === 'p4' ? (
+        complete ? (
+          <>
+            <strong>P4 真实求解记录 · {evidence?.solver} · 已收敛 · 未经实物校准</strong>
+            <div>观察段：{evidence?.samples} 点 · {replay ? 'L1 时标' : '瞬态时标'} · 仅导入记录，不重新求解</div>
+            <details>
+              <summary>器件、初态与能量窗</summary>
+              {diff && <div>{diff.componentId} · D→{diff.pins.D}、G→{diff.pins.G}、S→{diff.pins.S} · 驱动参考 S</div>}
+              {model && <div>{model.subcircuit} · 模型摘要 <code>{model.sha256}</code></div>}
+              {replay && initialization && (
+                <>
+                  <div>L1 运行标识：{replay.source.runId} · 摘要 <code>{replay.source.digest}</code></div>
+                  <div>预运行 {formatSIValue(result.preRunS, 's')} · 右侧初态 · 门极沿 {replay.gates.length} 个</div>
+                  <div>初态误差：{formatSIValue(initialization.currentErrorA, 'A')} / {formatSIValue(initialization.voltageErrorV, 'V')}</div>
+                </>
+              )}
+              {metrics?.windows.map((w, i) => (
+                <div key={i}>
+                  {w.kind === 'on' ? '开通' : '关断'}窗口：[{formatSIValue(w.startS, 's')}, {formatSIValue(w.endS, 's')}] · {formatSIValue(w.energyJ, 'J')}
+                </div>
+              ))}
+              <div>按有符号功率积分；无完整窗口的能量显示为“—”。</div>
+            </details>
+          </>
+        ) : <strong>P4 记录{status === 'cancelled' ? '已取消' : '导入失败'}，未采用样例。</strong>
+      ) : (
+        <strong>
+          {source === 'sample' ? '双脉冲样例' : source === 'approximation' ? '近似重放' : '来源未核实'}
+          {complete ? ' · 非 P4 求解记录，不代表实物校准' : '失败'}
+        </strong>
+      )}
     </div>
   );
 };
@@ -135,6 +241,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
   selectedWindow,
   shortWindowPreview,
   l2Result,
+  activeRunId,
   availableGateSignals,
   onPreviewDiff,
   onLoadDoublePulse,
@@ -154,6 +261,9 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
   const [preRunText, setPreRunText] = useState<string>('0.000002');
   const [tempText, setTempText] = useState<string>('125');
   const [parasiticPolicy, setParasiticPolicy] = useState<ParasiticPolicy>('keep');
+  const [recordPath, setRecordPath] = useState('');
+  const replaySourceId = (l2Result?.evidence as P4Evidence | undefined)?.replay?.source?.runId;
+  const canOverlay = l2Result?.source !== 'p4' || Boolean(activeRunId && activeRunId === replaySourceId);
 
   useEffect(() => {
     if (selectedWindow && selectedWindow.endTime > selectedWindow.startTime) {
@@ -209,7 +319,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             onClick={() => onLoadDoublePulse(componentId || undefined)}
             data-testid="l2-load-dpt-btn"
           >
-            加载双脉冲测试 (DPT)
+            加载双脉冲样例 (DPT)
           </button>
           {onEnableScopeBoxSelect && (
             <button
@@ -237,6 +347,26 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             {OPEN_LOOP_REPLAY_LABEL}
           </span>
         </div>
+      </div>
+
+      <div className="a4-section">
+        <div className="panel-title">导入已执行的 P4 器件记录</div>
+        <div className="toolbar-group">
+          <label className="tuning-ctl">
+            <span>本机记录目录或 manifest.json</span>
+            <input className="a3-input" data-testid="l2-record-path" value={recordPath}
+              onChange={(e) => setRecordPath(e.target.value)} />
+          </label>
+          <button type="button" className="btn btn-primary" data-testid="l2-import-dpt-btn"
+            disabled={!recordPath.trim()} onClick={() => onLoadDoublePulse(undefined, recordPath.trim())}>
+            导入双脉冲记录
+          </button>
+          <button type="button" className="btn btn-primary" data-testid="l2-import-window-btn"
+            disabled={!recordPath.trim()} onClick={() => onRunShortWindow({ ...buildShortWindowParams(), recordPath: recordPath.trim() })}>
+            导入开环短窗记录
+          </button>
+        </div>
+        <div className="empty-hint">以记录中的模型、驱动和窗口为准，不使用当前表单参数。导入失败不会改用样例。</div>
       </div>
 
       {/* L1/L2 Model Diff Table & Diagnostics */}
@@ -372,29 +502,21 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
           <div className="panel-title-row">
             <span className="panel-title">
               双脉冲测试 (DPT) · {doublePulseResult.runId}
-              {doublePulseResult.convergenceStatus
-                ? ` [${doublePulseResult.convergenceStatus}]`
-                : ''}
             </span>
-            {onShowL2InScope && doublePulseResult.dataset?.signals?.length > 0 && (
-              <button
-                type="button"
-                className="btn btn-xs btn-secondary"
-                onClick={() => onShowL2InScope(doublePulseResult)}
-              >
-                在示波器查看 DPT 波形
-              </button>
-            )}
           </div>
+          <ResultSource result={doublePulseResult} testId="l2-dpt-source" />
+          {canDisplay(doublePulseResult) && doublePulseResult.dataset?.signals?.length > 0 && (
+            <RecordScope key={doublePulseResult.runId} result={doublePulseResult} replay={false} />
+          )}
           <DiagnosticsBanner
             diagnostics={doublePulseResult.diagnostics}
             testId="l2-dpt-diagnostics"
           />
-          <MetricsCard
+          {canDisplay(doublePulseResult) && <MetricsCard
             title="DPT 开关瞬态指标"
             metrics={doublePulseResult.metrics}
             testId="l2-dpt-metrics"
-          />
+          />}
         </div>
       )}
 
@@ -494,7 +616,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             onClick={() => onRunShortWindow(buildShortWindowParams())}
             data-testid="l2-run-window-btn"
           >
-            运行开环 L2 重放
+            生成近似开环波形（非 P4 求解）
           </button>
         </div>
 
@@ -556,7 +678,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
           </div>
         )}
 
-        {l2Result && (
+        {l2Result && l2Result.kind !== 'dpt' && (
           <div className="a4-section" data-testid="l2-replay-result-card">
             <div className="incomplete-banner">
               <div className="incomplete-banner-main">
@@ -564,12 +686,11 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                   {l2Result.openLoopLabel || OPEN_LOOP_REPLAY_LABEL}
                 </span>
                 <span className="incomplete-banner-meta">
-                  runId={l2Result.runId} · 收敛={l2Result.convergenceStatus} · 窗口=[
-                  {formatSIValue(l2Result.windowStart, 's')},{' '}
-                  {formatSIValue(l2Result.windowEnd, 's')}]
+                  运行标识：{l2Result.runId}
+                  {canDisplay(l2Result) && <> · 窗口=[{formatSIValue(l2Result.windowStart, 's')}, {formatSIValue(l2Result.windowEnd, 's')}]</>}
                 </span>
               </div>
-              {onShowL2InScope && (
+              {onShowL2InScope && canOverlay && canDisplay(l2Result) && l2Result.dataset?.signals?.length > 0 && (
                 <button
                   type="button"
                   className="btn btn-diag-open"
@@ -580,15 +701,22 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                 </button>
               )}
             </div>
+            <ResultSource result={l2Result} testId="l2-replay-source" />
+            {l2Result.source === 'p4' && canDisplay(l2Result) && l2Result.dataset?.signals?.length > 0 && (
+              <>
+                <RecordScope key={l2Result.runId} result={l2Result} replay />
+                {!canOverlay && <div className="empty-hint">仅可与来源运行标识相同的 L1 记录叠加。</div>}
+              </>
+            )}
             <DiagnosticsBanner
               diagnostics={l2Result.diagnostics}
               testId="l2-replay-diagnostics"
             />
-            <MetricsCard
+            {canDisplay(l2Result) && <MetricsCard
               title="开环 L2 开关指标"
               metrics={l2Result.metrics}
               testId="l2-replay-metrics"
-            />
+            />}
           </div>
         )}
       </div>

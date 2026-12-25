@@ -333,6 +333,7 @@ export const App: React.FC = () => {
 
   const applyLoadedDataset = (loaded: WaveformDataset): void => {
     const b = computeDatasetBounds(loaded);
+    setL2OverlayActive(false);
     setRunMeta(null);
     setRunBounds(undefined);
     setEnvelopeDataset(null);
@@ -368,6 +369,7 @@ export const App: React.FC = () => {
       },
       onRunLoaded: (loaded, meta) => {
         const b = computeDatasetBounds(loaded, meta.timeBounds);
+        setL2OverlayActive(false);
         lastEnvelopeReqRef.current = '';
         setRunMeta(meta);
         setRunBounds(meta.timeBounds);
@@ -467,6 +469,7 @@ export const App: React.FC = () => {
       },
       // A3 handlers
       onProjectLoaded: (payload) => {
+        setL2OverlayActive(false);
         setWb((prev) => applyProjectLoaded(prev, payload));
         if (!payload.document) {
           const msg =
@@ -579,9 +582,9 @@ export const App: React.FC = () => {
       },
       onL2Result: (payload) => {
         const runId = typeof payload.runId === 'string' ? payload.runId : 'l2_result';
-        const isDpt =
-          lastL2RequestKindRef.current === 'dpt' ||
-          runId.toLowerCase().includes('dpt');
+        const isDpt = payload.kind
+          ? payload.kind === 'dpt'
+          : lastL2RequestKindRef.current === 'dpt' || runId.toLowerCase().includes('dpt');
         const vdsPk = payload.metrics?.vdsPeakV;
         const vdsStr =
           typeof vdsPk === 'number' && Number.isFinite(vdsPk)
@@ -597,7 +600,8 @@ export const App: React.FC = () => {
           );
         } else {
           setWb((prev) => ({ ...prev, l2ShortWindowResult: payload }));
-          setL2OverlayActive(Boolean(payload.dataset?.signals?.length));
+          // 外部记录可能来自另一份 L1；仅在来源匹配且用户选择叠加后显示。
+          setL2OverlayActive(payload.source !== 'p4' && Boolean(payload.dataset?.signals?.length));
           setStatusMessage(
             firstDiag
               ? `${payload.openLoopLabel || OPEN_LOOP_REPLAY_LABEL} (${runId})：${firstDiag}`
@@ -606,11 +610,10 @@ export const App: React.FC = () => {
         }
       },
       onSweepCurveImported: (payload) => {
+        const imported = payload.curves ?? (payload.curve ? [payload.curve] : []);
         setWb((prev) => {
-          const nextCurves = payload.curve
-            ? upsertSweepCurve(prev.sweepCurves, payload.curve)
-            : prev.sweepCurves;
-          if (payload.curve && hostAvailable) {
+          const nextCurves = imported.reduce(upsertSweepCurve, prev.sweepCurves);
+          if (imported.length && hostAvailable) {
             bridge.analyzeSweepOverlay({ curves: nextCurves });
           }
           return {
@@ -619,11 +622,9 @@ export const App: React.FC = () => {
             sweepImportDiagnostics: payload.diagnostics ?? [],
           };
         });
-        if (payload.curve) {
-          setStatusMessage(
-            `已导入扫频曲线 "${payload.curve.label}"（${payload.curve.sourceKind}）`,
-          );
-        }
+        setStatusMessage(imported.length
+          ? `已导入 ${imported.length} 条扫频曲线：${imported.map((c) => c.label).join('、')}`
+          : payload.diagnostics?.[0]?.message ?? '未导入扫频曲线');
       },
       onSweepOverlayResult: (payload) => {
         setWb((prev) => ({ ...prev, sweepOverlayResult: payload }));
@@ -1119,6 +1120,19 @@ export const App: React.FC = () => {
   };
 
   const handleDrillDownBatchCase = (caseResult: BatchCaseResult) => {
+    if (caseResult.status === 'completed' && caseResult.resultFormat === 'ddea.l2/1' &&
+        caseResult.attemptDir && caseResult.resultRunId && typeof caseResult.openLoop === 'boolean') {
+      if (!hostAvailable) {
+        setStatusMessage('请在桌面宿主中打开器件求解记录。');
+        return;
+      }
+      const record = { recordPath: caseResult.attemptDir, expectedRunId: caseResult.resultRunId };
+      lastL2RequestKindRef.current = caseResult.openLoop ? 'shortWindow' : 'dpt';
+      setWb((prev) => applyDockLayoutChange(prev, { centerTab: 'l2' }));
+      if (caseResult.openLoop) bridgeRef.current?.runShortWindow(record);
+      else bridgeRef.current?.loadDoublePulse(record);
+      return;
+    }
     if (caseResult.runDir) {
       if (hostAvailable) {
         bridgeRef.current?.loadRunPath(caseResult.runDir);
@@ -2054,6 +2068,7 @@ export const App: React.FC = () => {
           centerL2Content={
             <ModelL2Panel
               document={doc}
+              activeRunId={runMeta?.isComplete ? runMeta.runId : undefined}
               modelDiff={wb.modelDiffReport}
               doublePulseResult={wb.doublePulseResult}
               selectedWindow={wb.shortWindowSelection}
@@ -2061,9 +2076,10 @@ export const App: React.FC = () => {
               l2Result={wb.l2ShortWindowResult}
               availableGateSignals={(dataset?.signals ?? []).map((s) => s.descriptor.id)}
               onPreviewDiff={handlePreviewModelDiff}
-              onLoadDoublePulse={(compId) => {
+              onLoadDoublePulse={(compId, recordPath) => {
                 lastL2RequestKindRef.current = 'dpt';
                 bridgeRef.current?.loadDoublePulse({
+                  recordPath,
                   path: wb.sourcePath,
                   componentId: compId,
                   document: doc,
@@ -2078,6 +2094,10 @@ export const App: React.FC = () => {
               }}
               onRunShortWindow={(params) => {
                 lastL2RequestKindRef.current = 'shortWindow';
+                if (params.recordPath !== undefined) {
+                  bridgeRef.current?.runShortWindow({ recordPath: params.recordPath });
+                  return;
+                }
                 setWb((prev) => ({
                   ...prev,
                   shortWindowSelection: { startTime: params.startTime, endTime: params.endTime },
@@ -2095,6 +2115,15 @@ export const App: React.FC = () => {
                 setWb((prev) => applyDockLayoutChange(prev, { centerTab: 'scope' }));
               }}
               onShowL2InScope={(res) => {
+                if (res.source === 'p4') {
+                  const origin = res.evidence?.replay as { source?: { runId?: string } } | undefined;
+                  if (!runMeta?.isComplete || !runMeta.runId || runMeta.runId !== origin?.source?.runId) {
+                    setStatusMessage('短窗来源与当前 L1 记录不符，请单独查看器件波形。');
+                    return;
+                  }
+                  setViewStart(res.windowStart);
+                  setViewEnd(res.windowEnd);
+                }
                 setWb((prev) => ({
                   ...applyDockLayoutChange(prev, { centerTab: 'scope' }),
                   l2ShortWindowResult: res,
@@ -2116,6 +2145,9 @@ export const App: React.FC = () => {
                 } else if (params.contentText) {
                   try {
                     const parsed = JSON.parse(params.contentText) as SweepCurveInput;
+                    if (!Array.isArray(parsed?.points) || !parsed.curveId) {
+                      throw new Error('C4 扫频与实测文件请在桌面宿主中导入。');
+                    }
                     const nextCurves = upsertSweepCurve(wb.sweepCurves, parsed);
                     setWb((prev) => ({
                       ...prev,
