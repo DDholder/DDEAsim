@@ -34,8 +34,11 @@ mod initial;
 mod llc;
 pub mod llc_reference;
 mod magnetics;
+pub mod pfc;
+pub mod pfc_plant;
 mod pfm;
 mod project;
+pub mod replay;
 mod solver;
 mod stepper;
 mod switching;
@@ -55,6 +58,18 @@ pub use solver::*;
 pub use stepper::*;
 pub use switching::*;
 pub use transient::*;
+
+/// Solve a single integration stage. Alternative backends must validate the
+/// original equations and may reuse factors only for identical coefficients.
+pub trait StageSolver {
+    fn solve_stage(&mut self, a: &Matrix, b: &[f64], key: FactorKey) -> anyhow::Result<Vec<f64>>;
+}
+
+impl StageSolver for LinearSolver {
+    fn solve_stage(&mut self, a: &Matrix, b: &[f64], key: FactorKey) -> anyhow::Result<Vec<f64>> {
+        Ok(self.solve(a, b, key)?.x)
+    }
+}
 
 fn positive(x: f64) -> bool {
     x > 0.0 && x.is_finite()

@@ -1,6 +1,7 @@
 //! TR-BDF2 with a shared stage matrix and step-doubling LTE controller.
 use crate::{
-    CircuitPlan, FactorKey, LinearSolver, Method, Quantity, State, Storage, from_storage, positive,
+    CircuitPlan, FactorKey, LinearSolver, Method, Quantity, StageSolver, State, Storage,
+    from_storage, positive,
     solver::{Lu, dot},
 };
 use anyhow::{Result, ensure};
@@ -54,13 +55,13 @@ pub struct Trial {
     pub suggested_step: f64,
     pub retries: usize,
 }
-pub struct Stepper<'a> {
+pub struct Stepper<'a, S: StageSolver = LinearSolver> {
     plan: &'a CircuitPlan,
-    solver: &'a mut LinearSolver,
+    solver: &'a mut S,
     key: FactorKey,
 }
-impl<'a> Stepper<'a> {
-    pub fn new(plan: &'a CircuitPlan, solver: &'a mut LinearSolver) -> Self {
+impl<'a, S: StageSolver> Stepper<'a, S> {
+    pub fn new(plan: &'a CircuitPlan, solver: &'a mut S) -> Self {
         Self {
             plan,
             solver,
@@ -135,8 +136,12 @@ impl<'a> Stepper<'a> {
         }
         let stage = State {
             time: t,
-            x: self.solver.solve(&matrix, &tr, key)?.x,
+            x: self.solver.solve_stage(&matrix, &tr, key)?,
         };
+        ensure!(
+            stage.x.len() == tr.len(),
+            "TR-BDF2: invalid stage dimension"
+        );
         self.check(&stage, &bg)?;
         let b1 = p.rhs(end)?;
         let mix: Vec<_> = stage
@@ -151,8 +156,12 @@ impl<'a> Stepper<'a> {
         }
         let end = State {
             time: end,
-            x: self.solver.solve(&matrix, &bdf, key)?.x,
+            x: self.solver.solve_stage(&matrix, &bdf, key)?,
         };
+        ensure!(
+            end.x.len() == bdf.len(),
+            "TR-BDF2: invalid endpoint dimension"
+        );
         self.check(&end, &b1)?;
         Ok(FixedStep { stage, end })
     }
