@@ -1,0 +1,37 @@
+import type { DiscreteEventRecord } from './types.js';
+import { timeToPixel } from './transform.js';
+
+export const RULER = 30;
+export const AXIS = 28;
+const MIN_PITCH = 60;
+
+export function scopeLayout(width: number, height: number, tracks: number) {
+  const left = Math.min(136, Math.floor(width * 0.36));
+  const plotWidth = Math.max(1, width - left - 16);
+  const plotHeight = Math.max(1, height - RULER - AXIS);
+  // 首屏尽量只展示完整轨道，不在时间轴上方露出半行文字。
+  const rows = Math.max(1, Math.min(tracks, Math.floor(plotHeight / MIN_PITCH)));
+  const pitch = Math.max(MIN_PITCH, plotHeight / rows);
+  return {
+    left, plotWidth, plotHeight, pitch,
+    divisions: Math.max(1, Math.min(8, Math.floor(plotWidth / 102))),
+    scrollHeight: Math.max(0, tracks * pitch - plotHeight),
+  };
+}
+
+// 仅合并尺上的标记；命中检测和游标仍以完整事件序列为准。
+export function eventRuler(events: readonly DiscreteEventRecord[], start: number, end: number,
+  width: number, selected: number | null) {
+  const bins = new Map<number, { x: number; count: number }>();
+  let selectedX: number | null = null;
+  for (const { key } of events) {
+    if (key.time < start || key.time > end) continue;
+    const x = timeToPixel(key.time, start, end, width);
+    if (key.sequence === selected) selectedX = x;
+    const column = Math.floor(x / 5);
+    const bin = bins.get(column);
+    if (bin) bin.count++;
+    else bins.set(column, { x, count: 1 });
+  }
+  return { bins, selectedX };
+}

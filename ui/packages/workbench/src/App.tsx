@@ -307,6 +307,7 @@ export const App: React.FC = () => {
   const [cursor2, setCursor2] = useState<number | null>(null);
   const [activeCursor, setActiveCursor] = useState<1 | 2>(1);
   const [displayMode, setDisplayMode] = useState<SignalDisplayMode>('stacked');
+  const [scopeDetails, setScopeDetails] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<DiscreteEventRecord | null>(null);
   const [statusMessage, setStatusMessage] = useState<string>('就绪');
   const [errorBanner, setErrorBanner] = useState<HostFixtureErrorPayload | null>(null);
@@ -803,6 +804,18 @@ export const App: React.FC = () => {
 
   const incompleteBannerText = useMemo(() => buildIncompleteBannerText(runMeta), [runMeta]);
 
+  // Buck 的首屏先看电压和电流，寄存器排在后面；不改变运行记录或导出顺序。
+  const scopeOrder = useMemo(() => {
+    const signals = dataset?.signals ?? [];
+    const envelope = envelopeDataset?.signals;
+    const main = ['vout', 'iL', 'duty', 'gate'];
+    if (!main.every(id => signals.some(s => s.descriptor.id === id))) return { signals, envelope };
+    const rank = (id: string) => main.includes(id) ? main.indexOf(id) : main.length;
+    const compare = (a: { descriptor: { id: string } }, b: { descriptor: { id: string } }) =>
+      rank(a.descriptor.id) - rank(b.descriptor.id);
+    return { signals: signals.slice().sort(compare), envelope: envelope?.slice().sort(compare) };
+  }, [dataset, envelopeDataset]);
+
   // ---------- Handlers ----------
 
   const guardNavigation = (go: () => void) => {
@@ -849,6 +862,12 @@ export const App: React.FC = () => {
         handleOpenProjectClick();
       }
     }
+  };
+
+  const showSignals = (only?: string) => {
+    setDataset(prev => prev && ({ ...prev, signals: prev.signals.map(s => ({
+      ...s, visible: only === undefined || s.descriptor.id === only,
+    })) }));
   };
 
   const handleToggleSignal = (signalId: string): void => {
@@ -1245,11 +1264,17 @@ export const App: React.FC = () => {
   const renderScopeExperience = (embedded = false) => (
     <div className={`workspace-main ${embedded ? 'workspace-embedded' : ''}`}>
       <aside className="sidebar">
-        <div className="panel-title">信号列表</div>
+        <div className="scope-tools">
+          <span className="panel-title">信号列表</span>
+          {dataset && <button type="button" className="btn" data-testid="scope-show-all"
+            onClick={() => showSignals()}>全部显示</button>}
+          {embedded && <button type="button" className="btn btn-secondary" data-testid="scope-expand"
+            onClick={() => handleSwitchSurfaceMode('scope')}>展开示波器</button>}
+        </div>
         {!dataset && <div className="empty-hint">等待加载夹具或运行目录…</div>}
         {dataset && (
           <div className="signal-list">
-            {dataset.signals.map((sig) => {
+            {scopeOrder.signals.map((sig) => {
               const metrics = signalMetrics.get(sig.descriptor.id);
               const visible = sig.visible !== false;
               const envSig = envelopeSignalById.get(sig.descriptor.id);
@@ -1273,14 +1298,17 @@ export const App: React.FC = () => {
                       className="color-swatch"
                       style={{ backgroundColor: sig.color ?? '#38bdf8' }}
                     />
-                    <span className="signal-id">{sig.descriptor.id}</span>
+                    <span className="signal-id" title={sig.descriptor.id}>{sig.descriptor.id}</span>
                     <span className="signal-meta">
-                      {sig.descriptor.unit} · {sig.descriptor.kind}
+                      {sig.descriptor.unit !== '1' && sig.descriptor.unit + ' · '}
+                      {{ analog: '模拟', discrete: '离散', register: '寄存器' }[sig.descriptor.kind]}
                     </span>
                   </label>
                   <div className="signal-sub">
-                    <span>{sig.descriptor.name}</span>
+                    <span title={sig.descriptor.name}>{sig.descriptor.name}</span>
                     <span>{pointLabel}</span>
+                    <button type="button" className="btn" data-testid="scope-solo" data-signal-id={sig.descriptor.id}
+                      aria-label={`只看 ${sig.descriptor.id}`} onClick={() => showSignals(sig.descriptor.id)}>单看</button>
                   </div>
                   {metrics && (
                     <div className="signal-stats">
@@ -1322,8 +1350,8 @@ export const App: React.FC = () => {
           {dataset ? (
             <OscilloscopeCanvas
               fixtureId={dataset.fixtureId}
-              signals={dataset.signals}
-              envelopeSignals={envelopeDataset?.signals}
+              signals={scopeOrder.signals}
+              envelopeSignals={scopeOrder.envelope}
               overlaySeries={
                 l2OverlayActive && wb.l2ShortWindowResult
                   ? wb.l2ShortWindowResult.dataset.signals
@@ -1364,7 +1392,14 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        <div className="bottom-panels">
+        {showScopeControls && dataset && <button type="button" className="scope-details-toggle"
+          data-testid="scope-details" aria-expanded={scopeDetails} onClick={() => setScopeDetails(!scopeDetails)}>
+          <span>{scopeDetails ? '▾ 收起读数' : '▸ 游标读数与离散事件'} · {dataset.events.length} 个事件</span>
+          <span className="c1-text">C1：{cursor1 !== null ? formatSIValue(cursor1, 's') : '—'}</span>
+          <span className="c2-text">C2：{cursor2 !== null ? formatSIValue(cursor2, 's') : '—'}</span>
+          <span>Δt：{deltaT !== null ? formatSIValue(deltaT, 's') : '—'}</span>
+        </button>}
+        {showScopeControls && dataset && scopeDetails && <div className="bottom-panels">
           <div className="cursor-panel">
             <div className="panel-title-row">
               <span className="panel-title">双游标与窗口读数</span>
@@ -1391,7 +1426,7 @@ export const App: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {dataset.signals
+                  {scopeOrder.signals
                     .filter((s) => s.visible !== false)
                     .map((sig) => {
                       const envSig = envelopeSignalById.get(sig.descriptor.id);
@@ -1489,7 +1524,7 @@ export const App: React.FC = () => {
               </table>
             </div>
           </div>
-        </div>
+        </div>}
       </section>
     </div>
   );

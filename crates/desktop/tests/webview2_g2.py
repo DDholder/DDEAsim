@@ -85,7 +85,8 @@ def exercise(entry, *, demo=False):
                 return self.send_error(404)
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             if self.path == '/diagram':
-                if body['name'] not in ('circuit', 'control', 'demo'):
+                if body['name'] not in ('circuit', 'control', 'demo', 'scope-drawer', 'scope',
+                                        'scope-zoom', 'scope-solo', 'scope-expanded'):
                     return self.send_error(400)
                 if target := os.getenv('DDEA_DIAGRAM_DIR'):
                     folder = Path(target)

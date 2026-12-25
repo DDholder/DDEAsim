@@ -57,6 +57,59 @@
     return info;
   }
 
+  async function checkScope() {
+    const frame = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    async function capture(name, count) {
+      const canvas = await until(() => {
+        const c = test('scope-waveform');
+        return c?.dataset.envelope === 'true' && Number(c.dataset.trackCount) === count &&
+          Number(c.dataset.eventCount) === 12001 && c;
+      }, name);
+      await until(() => Math.abs(canvas.width / devicePixelRatio - canvas.clientWidth) <= 1 &&
+        Math.abs(canvas.height / devicePixelRatio - canvas.clientHeight) <= 1, '画布适应视口');
+      await frame();
+      const { width, height } = canvas.getBoundingClientRect();
+      const info = { ...canvas.dataset, width, height, channels: [...document.querySelectorAll('[data-testid="scope-solo"]')].map(b => b.dataset.signalId) };
+      if (+info.pitch < 60 || height > test('scope-tracks').clientHeight + 1) throw Error('波形轨高不足或被裁切');
+      const dpr = canvas.width / width;
+      const pixels = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      const start = Math.ceil((Number(info.plotLeft) + 5) * dpr);
+      let yellow = 0;
+      for (let y = Math.ceil(30 * dpr); y < canvas.height - 28 * dpr; y++) {
+        for (let x = start; x < canvas.width; x++) {
+          const i = (y * canvas.width + x) * 4;
+          if (pixels[i] > 140 && pixels[i + 1] > 115 && pixels[i + 2] < 65) yellow++;
+        }
+      }
+      info.yellowRatio = yellow / ((canvas.width - start) * (canvas.height - 58 * dpr));
+      if (info.yellowRatio > 0.08) throw Error('事件标记覆盖了波形');
+      await send('/diagram', { name, info, png: canvas.toDataURL('image/png').split(',')[1] });
+      return canvas;
+    }
+    await capture('scope-drawer', 9);
+    if (find('[data-testid="scope-solo"]').dataset.signalId !== 'vout') throw Error('未优先展示输出电压');
+    const drawer = test('scope-tracks');
+    drawer.scrollTop = drawer.scrollHeight;
+    await frame();
+    if (!drawer.scrollTop) throw Error('无法滚动到末轨');
+    await click('scope-expand');
+    await until(() => test('scope-details'), '独立示波器');
+    const chart = await capture('scope', 9);
+    const box = chart.getBoundingClientRect();
+    for (let i = 0; i < 5; i++) {
+      chart.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true,
+        deltaY: -100, clientX: box.left + Number(chart.dataset.plotLeft) + (box.width - Number(chart.dataset.plotLeft) - 16) / 6 }));
+      await frame();
+    }
+    await capture('scope-zoom', 9);
+    find('[data-testid="scope-solo"][data-signal-id="vout"]').click();
+    await capture('scope-solo', 1);
+    await click('scope-show-all');
+    await click('scope-details');
+    await until(() => test('scope-details').ariaExpanded === 'true', '展开事件及读数');
+    await capture('scope-expanded', 9);
+  }
+
   async function run() {
     if (new URLSearchParams(location.search).get('surface') === 'control') {
       const edit = async (component, key, value) => {
@@ -130,6 +183,7 @@
     await click('job-resume-btn');
     evidence.baseline = await reply('job.status', 0, p => p.status === 'completed');
     evidence.channels = await reply('run.loaded', 0, p => p.D === 2001);
+    if (circuit) await checkScope();
 
     if (!circuit) {
       await click('tab-tuning');
