@@ -1,10 +1,14 @@
 //! Worker protocol, run control, and host trust decisions.
 
+pub mod batch;
+pub mod device;
 #[cfg(not(windows))]
 mod portable;
 mod process;
 mod session;
+pub mod switching;
 mod trust;
+pub mod window;
 #[cfg(windows)]
 mod windows;
 

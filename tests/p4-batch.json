@@ -1,0 +1,14 @@
+{
+  "maxParallel": 2,
+  "memoryMiB": 1024,
+  "cases": [
+    {
+      "caseId": "window", "memoryMiB": 512, "seed": 1,
+      "dependsOn": ["buck"], "fromCase": "buck",
+      "device": "platform/p4/double.json",
+      "window": {"startTick": 99990, "endTick": 100085, "preRunTicks": 20}
+    },
+    {"caseId": "buck", "memoryMiB": 512, "seed": 1, "project": "g1/acceptance/buck.ddec"},
+    {"caseId": "pulse", "memoryMiB": 256, "seed": 1, "device": "platform/p4/double.json"}
+  ]
+}

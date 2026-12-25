@@ -1,3 +1,5 @@
+mod p4;
+
 use anyhow::{Context, Result};
 use ddea_cli::{BUCK_START, INSTANCE_START, local_root};
 use ddea_project::{Diagnostics, instance_plan, prepare_entry, read_json, verify_snapshot};
@@ -12,7 +14,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 use uuid::Uuid;
 
-const USAGE: &str = "ddea validate <project> | run <project> --out <dir> | replay <record> --out <dir> | recover <record> | tune <design.json>";
+const USAGE: &str = "ddea validate <project> | run <project> --out <dir> | replay <record> --out <dir> | recover <record> | tune <design.json> | device-preview <config> | device <config> --out <dir> --spice <library> --sha256 <digest> | batch <spec> --out <dir> [--spice <library> --sha256 <digest>]";
 
 fn portable(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
@@ -65,6 +67,9 @@ fn dispatch(args: &[OsString]) -> Reply {
     let usage = || Failure::new(1, Path::new(""), "usage", "", USAGE);
     let command = args.first().and_then(|s| s.to_str()).ok_or_else(usage)?;
     let input = Path::new(args.get(1).ok_or_else(usage)?);
+    if matches!(command, "device-preview" | "device" | "batch") {
+        return p4::dispatch(command, input, &args[2..]);
+    }
     let out = match (command, &args[2..]) {
         ("validate" | "recover" | "tune", []) => None,
         ("run" | "replay", [flag, path]) if flag == "--out" && !path.is_empty() => {
@@ -103,7 +108,7 @@ fn dispatch(args: &[OsString]) -> Reply {
     let (root, snapshot) =
         prepare_entry(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
     if let Some(out) = out {
-        return execute(&snapshot, &root, out, input, None);
+        return execute(&snapshot, &root, out, input, None, None);
     }
     let mut reply = json!({"ok":true,"source":portable(input),"digest":snapshot["digest"],
         "projectId":snapshot["model"]["projectId"],"scope":"single-project"});
@@ -165,7 +170,7 @@ fn replay(record: &Path, out: &Path) -> Reply {
     }
     let snapshot = verify_snapshot(&frozen, root).map_err(invalid_snapshot)?;
     let frames = verify_record(record, &manifest, &snapshot).map_err(invalid)?;
-    execute(&snapshot, root, out, record, Some(&frames))
+    execute(&snapshot, root, out, record, Some(&frames), None)
 }
 
 fn reserve_output(out: &Path, original: Option<&Path>) -> std::io::Result<()> {
@@ -196,7 +201,12 @@ fn save_snapshot(out: &Path, snapshot: &Value) -> Result<()> {
     Ok(())
 }
 
-fn run_worker(id: &str, out: &Path, payload: &Value) -> Result<(RunResult, Value, Vec<String>)> {
+fn run_worker(
+    id: &str,
+    out: &Path,
+    payload: &Value,
+    cancel: Option<&dyn Fn() -> bool>,
+) -> Result<(RunResult, Value, Vec<String>)> {
     let worker = std::env::current_exe()?.with_file_name("ddea_worker.exe");
     let mut session = RunSession::new(&worker, id, out, Duration::from_secs(10), 64)?;
     session.start(payload)?;
@@ -204,6 +214,10 @@ fn run_worker(id: &str, out: &Path, payload: &Value) -> Result<(RunResult, Value
     if session.result().status.is_empty() {
         let steps = info["steps"].as_u64().context("Missing sample count")?;
         while session.result().status.is_empty() && session.result().last_seen < steps {
+            if cancel.is_some_and(|requested| requested()) {
+                session.cancel()?;
+                break;
+            }
             session.step()?;
         }
     }
@@ -217,6 +231,7 @@ fn execute(
     out: &Path,
     source: &Path,
     expected: Option<&[Value]>,
+    cancel: Option<&dyn Fn() -> bool>,
 ) -> Reply {
     authorize_builtin(snapshot).map_err(|e| Failure::from_error(5, source, "trust.denied", e))?;
     let model = &snapshot["model"];
@@ -251,7 +266,7 @@ fn execute(
     } else {
         model
     };
-    let (terminal, info, transitions) = run_worker(&id, out, payload).unwrap_or_else(|e| {
+    let (terminal, info, transitions) = run_worker(&id, out, payload, cancel).unwrap_or_else(|e| {
         let result = RunResult {
             status: "failed".into(),
             error: format!("{e:#}"),
