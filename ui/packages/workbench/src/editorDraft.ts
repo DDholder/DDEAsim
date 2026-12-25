@@ -1,5 +1,5 @@
 import { decodeEditorGraph, isLocalSignalBlock, type SchematicDocument } from '@ddea/canvas';
-import { projectDrive } from './buckDrive.js';
+import { controllerId } from './controllerWiring.js';
 import { instrumentDiagram } from './measurements.js';
 
 // 独立草稿只承载可编辑内容。基准摘要用于冲突检查，不表示已经取得原生信任。
@@ -98,7 +98,7 @@ function checkWires(value: unknown) {
 
 const point = (v: unknown) => record(v) && coordinate(v.x) && coordinate(v.y);
 
-function checkView(view: RecordValue, owners: Set<unknown>): void {
+function checkView(view: RecordValue, owners: Set<unknown>, controller?: string): void {
   if (view.viewport !== undefined) {
     const v = view.viewport;
     requireShape(record(v) && coordinate(v.panX) && coordinate(v.panY) &&
@@ -119,6 +119,7 @@ function checkView(view: RecordValue, owners: Set<unknown>): void {
     Object.values(view.splitNodes).every(id), '拆分节点');
   checkWires(view.terminalLinks);
   checkWires(view.voltageLinks);
+  if (view.controllerWiring !== undefined) requireShape(view.controllerWiring === 1, '控制器接线版本');
   if (view.buckDrive !== undefined) {
     const drive = view.buckDrive;
     requireShape(record(drive), '驱动状态');
@@ -134,13 +135,17 @@ function checkView(view: RecordValue, owners: Set<unknown>): void {
     const local = view.instruments;
     requireShape(record(local) && Array.isArray(local.components) && Array.isArray(local.connections), '本地仪器');
     const targets = new Set<unknown>();
+    const meters = new Set<unknown>();
     for (const c of checkParts(local.components)) {
       requireShape(!owners.has(c.id) && id(c.type) && (isLocalSignalBlock(c.type) ||
         (c.type === 'MeasurementProbe' && Object.keys(c).every(key => key === 'id' || key === 'type'))), '本地仪器类型或标识');
       targets.add(c.id);
+      if (c.type === 'MeasurementProbe') meters.add(c.id);
     }
     for (const w of checkWires(local.connections)) {
-      requireShape(record(w.to) && targets.has(w.to.componentId ?? w.to.instanceId), '本地仪器的目标端点');
+      requireShape(record(w.to) && (targets.has(w.to.componentId ?? w.to.instanceId) ||
+        (controller && (w.to.componentId ?? w.to.instanceId) === controller && record(w.from) &&
+          w.from.portId === 'out' && meters.has(w.from.componentId ?? w.from.instanceId))), '本地仪器的目标端点');
     }
   }
 }
@@ -165,13 +170,12 @@ function checkDocument(value: unknown): asserts value is SchematicDocument {
   if (value.experiment !== undefined) requireShape(record(value.experiment), '实验配置');
   if (value.view !== undefined) {
     requireShape(record(value.view), '画布');
-    checkView(value.view, owners);
+    checkView(value.view, owners, controllerId(value as SchematicDocument));
   }
   const doc = value as SchematicDocument;
   if (doc.view?.openNets?.length || doc.view?.instruments) {
-    // 断口可能指向展开后的内置 PWM 或本地仪器。只在副本上检查，恢复时返回原存储形式。
-    const editable = instrumentDiagram(structuredClone(doc));
-    const diagram = projectDrive(editable);
+    // 断口可能指向仪器接线。仅在副本上展开，恢复时返回原存储形式。
+    const diagram = instrumentDiagram(structuredClone(doc));
     const graph = decodeEditorGraph(diagram);
     const problem = graph.diagnostics.find(d => d.pointer.startsWith('/view/openNets'));
     if (problem) throw new Error(`草稿断口损坏。${problem.message}`);
@@ -189,8 +193,10 @@ function checkDocument(value: unknown): asserts value is SchematicDocument {
     const local = doc.view.instruments;
     if (local) {
       const ids = new Set(local.components.map(c => c.id));
-      requireShape(editable.components?.filter(c => ids.has(c.id)).length === ids.size &&
-        (editable.connections ?? []).filter(w => ids.has(w.to.componentId ?? w.to.instanceId)).length === local.connections.length,
+      const controller = controllerId(doc);
+      requireShape(diagram.components?.filter(c => ids.has(c.id)).length === ids.size &&
+        (diagram.connections ?? []).filter(w => ids.has(w.to.componentId ?? w.to.instanceId) ||
+          (controller && (w.to.componentId ?? w.to.instanceId) === controller && ids.has(w.from.componentId ?? w.from.instanceId))).length === local.connections.length,
         '本地仪器的接线或归属');
     }
   }

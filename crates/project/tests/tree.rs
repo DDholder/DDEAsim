@@ -530,6 +530,57 @@ fn external_diff_non_breaking_vs_breaking_port_blocking() {
 }
 
 #[test]
+fn generic_storage_is_distinct_from_open_terminals_and_disconnected_islands() {
+    let mut root = read_project(a3_fixture("v06_buck_coupled/buck_coupled.ddec")).unwrap();
+    root.document["components"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"C_11","type":"C","p":"node_1","n":"0","value":1e-5,"initialVoltage":2}));
+    expect_diag(
+        resolve_project_tree(&root).unwrap_err(),
+        "circuit.floating_terminal",
+    );
+    root.document["experiment"]["workload"]["kind"] = json!("circuit-l1");
+    let locked = lock_tree_snapshot(&root).unwrap();
+    assert_eq!(locked, ddea_project::prepare_input(&root).unwrap().1);
+    let plan = ddea_project::circuit_plan(&locked).unwrap();
+    assert_eq!(plan["nets"]["node_1"], json!(["C_11.p"]));
+    let mut open = root.clone();
+    open.document["view"]["openNets"] = json!(["node_1"]);
+    for failure in [
+        lock_tree_snapshot(&open).unwrap_err(),
+        ddea_project::prepare_input(&open).unwrap_err(),
+    ] {
+        let diagnostic = expect_diag(failure, "circuit.open_terminal");
+        assert_eq!(diagnostic.0[0].pointer, "/view/openNets");
+    }
+    let mut missing = root.clone();
+    missing.document["components"][6]
+        .as_object_mut()
+        .unwrap()
+        .remove("p");
+    let diagnostic = expect_diag(
+        resolve_project_tree(&missing).unwrap_err(),
+        "circuit.open_terminal",
+    );
+    assert_eq!(diagnostic.0[0].pointer, "/components/6/p");
+    let mut island = root.clone();
+    island.document["components"][6]["n"] = json!("unreferenced");
+    expect_diag(
+        resolve_project_tree(&island).unwrap_err(),
+        "circuit.floating_terminal",
+    );
+    root.document["components"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"Voltage","id":"conflict","p":"in","n":"0","value":13}));
+    expect_diag(
+        resolve_project_tree(&root).unwrap_err(),
+        "circuit.voltage_loop",
+    );
+}
+
+#[test]
 fn power_interface_and_netlist_validation() {
     // 1. Valid electrical net merge across physical ports
     let valid_circuit = json!({

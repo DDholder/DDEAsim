@@ -44,7 +44,9 @@ import type {
   TrustStatusPayload,
   TuningAnalyzeResult,
 } from './bridge.js';
-import { prepareDocumentView } from './controlView.js';
+import { controllerId } from './controllerWiring.js';
+import { resolveCircuitDocument } from './measurements.js';
+import { circuitTarget, isCircuitL1, isLegacyCircuit } from './circuitExperiment.js';
 
 export type SurfaceMode = 'scope' | 'circuit' | 'control';
 export type CenterTabId = 'schematic' | 'scope' | 'tuning' | 'l2' | 'sweep' | 'batch';
@@ -90,6 +92,8 @@ export interface WorkbenchState {
   surfaceMode: SurfaceMode;
   projectLoaded: boolean;
   sourcePath: string | null;
+  /** 旧格式工程扩展为新拓扑后只能另存副本，不能覆盖原文件。 */
+  requiresSaveAs?: boolean;
   entryProjectId: string | null;
   history: HistoryState;
   editConflict?: boolean;
@@ -141,185 +145,6 @@ export const DEFAULT_DOCK_LAYOUT: DockLayoutState = {
   leftTab: 'library',
   rightTab: 'inspector',
 };
-
-export function createDemoCircuitDocument(): SchematicDocument {
-  return ensureDocumentView({
-    schemaVersion: '1.0',
-    interfaceVersion: '1.0',
-    projectId: 'buck-coupled',
-    kind: 'circuit',
-    clocks: [{ clockId: 'sample', period: 1e-5 }],
-    ports: [
-      {
-        portId: 'duty',
-        name: 'Duty',
-        direction: 'input',
-        kind: 'signal',
-        dtype: 'double',
-        width: 1,
-        unit: '1',
-        clockId: 'sample',
-      },
-      {
-        portId: 'vout',
-        name: 'Output Voltage',
-        direction: 'output',
-        kind: 'signal',
-        dtype: 'double',
-        width: 1,
-        unit: 'V',
-        clockId: 'sample',
-        directInputs: [],
-      },
-    ],
-    instances: [
-      {
-        instanceId: 'ctrl_pi',
-        targetProjectId: 'buck-pi',
-        relativePath: 'buck_pi.ddea',
-        interfaceVersion: '1.0',
-        fidelity: 'L1',
-        overrides: { kp: 0.01, ki: 10.0 },
-        ports: [
-          {
-            portId: 'vout',
-            name: 'Measured Voltage',
-            direction: 'input',
-            kind: 'signal',
-            dtype: 'double',
-            width: 1,
-            unit: 'V',
-            clockId: 'sample',
-          },
-          {
-            portId: 'duty',
-            name: 'Duty Command',
-            direction: 'output',
-            kind: 'signal',
-            dtype: 'double',
-            width: 1,
-            unit: '1',
-            clockId: 'sample',
-            directInputs: ['vout'],
-          },
-        ],
-      },
-    ],
-    connections: [
-      {
-        id: 'c_vout',
-        from: { instanceId: 'self', portId: 'vout' },
-        to: { instanceId: 'ctrl_pi', portId: 'vout' },
-      },
-      {
-        id: 'c_duty',
-        from: { instanceId: 'ctrl_pi', portId: 'duty' },
-        to: { instanceId: 'self', portId: 'duty' },
-      },
-    ],
-    components: [
-      { id: 'Vin', type: 'Voltage', p: 'in', n: '0', value: 24 },
-      { id: 'Q1', type: 'IGBT', p: 'in', n: 'sw', model: 'buck-model.json', drive: 'duty', thresholdVoltage: 5 },
-      { id: 'D1', type: 'Diode', p: '0', n: 'sw', model: 'buck-model.json' },
-      { id: 'L1', type: 'L', p: 'sw', n: 'out', value: 0.0001 },
-      { id: 'C1', type: 'C', p: 'out', n: '0', value: 0.00022 },
-      { id: 'load', type: 'R', p: 'out', n: '0', value: 12 },
-      { id: 'GND', type: 'Ground', gnd: '0' },
-    ],
-    probes: [
-      {
-        probeId: 'p_vout',
-        name: 'Output Voltage',
-        unit: 'V',
-        dtype: 'double',
-        policy: 'commit',
-        side: 'left',
-      },
-    ],
-    experiment: {
-      endTime: 0.02,
-      switchFrequency: buckPwmFrequency.default,
-      gateVoltage: 15,
-      workload: { kind: 'buck-g1', mode: 'pi' },
-    },
-  });
-}
-
-export function createDemoControlDocument(includeAveragePlant = true): SchematicDocument {
-  return prepareDocumentView({
-    schemaVersion: '1.0',
-    interfaceVersion: '1.0',
-    projectId: 'buck-pi',
-    kind: 'control',
-    clocks: [
-      { clockId: 'fast_pwm', period: 1e-5 },
-      { clockId: 'outer_loop', period: 2e-4 },
-    ],
-    parameters: [
-      { parameterId: 'kp', default: 0.01, min: 0, max: 1, unit: '1', visible: true },
-      { parameterId: 'ki', default: 10, min: 0, max: 100, unit: '1', visible: true },
-    ],
-    ports: [
-      {
-        portId: 'vout',
-        name: 'Vout',
-        direction: 'input',
-        kind: 'signal',
-        dtype: 'double',
-        width: 1,
-        unit: 'V',
-        clockId: 'fast_pwm',
-      },
-      {
-        portId: 'duty',
-        name: 'Duty',
-        direction: 'output',
-        kind: 'signal',
-        dtype: 'double',
-        width: 1,
-        unit: '1',
-        clockId: 'fast_pwm',
-        directInputs: ['vout'],
-      },
-    ],
-    components: [
-      { id: 'PI1', type: 'PI', kp: 0.01, ki: 10, target: 12, bias: 0.5, clockId: 'fast_pwm' },
-      ...(includeAveragePlant ? [{
-        id: 'PlantL0',
-        type: 'BuckAveragePlant',
-        vin: 24,
-        l: 0.0001,
-        c: 0.00022,
-        rLoad: 12,
-        duty: 0.5,
-        switchingHz: 100000,
-        clockId: 'fast_pwm',
-      }] : []),
-    ],
-    connections: [
-      {
-        id: 'sig_fb',
-        from: { instanceId: 'self', portId: 'vout' },
-        to: { instanceId: 'PI1', portId: 'in' },
-      },
-      {
-        id: 'sig_cmd',
-        from: { instanceId: 'PI1', portId: 'out' },
-        to: { instanceId: 'self', portId: 'duty' },
-      },
-    ],
-    probes: [
-      {
-        probeId: 'p_duty',
-        name: 'Duty',
-        unit: '1',
-        dtype: 'double',
-        policy: 'commit',
-        side: 'right',
-      },
-    ],
-  });
-}
 
 export function buildFallbackProbeTree(doc: SchematicDocument): ProbeTreeNode {
   const rootProbes: ProbeItem[] = (doc.probes ?? []).map((p: ProbeDecl, idx: number) => ({
@@ -429,10 +254,10 @@ export function createInitialWorkbenchState(
   initialSurfaceMode: SurfaceMode = 'scope',
   initialDoc?: SchematicDocument,
 ): WorkbenchState {
-  const doc = ensureDocumentView(
+  const doc = ensureDocumentView(resolveCircuitDocument(
     initialDoc ??
       createEmptyDocument(initialSurfaceMode === 'control' ? 'control' : 'circuit'),
-  );
+  ));
   const history = new CommandHistory(doc).getState();
   const digest = computeModelDigest(doc);
   return {
@@ -498,8 +323,8 @@ export function isWorkbenchDirty(state: WorkbenchState): boolean {
   return state.history.modelRevision !== state.savedRevision;
 }
 
-export function createDemoWorkspace(kind: 'control' | 'circuit'): WorkbenchState {
-  const doc = kind === 'control' ? createDemoControlDocument(false) : createDemoCircuitDocument();
+export function createBlankWorkspace(kind: 'control' | 'circuit'): WorkbenchState {
+  const doc = kind === 'control' ? createEmptyDocument('control') : circuitTarget(createEmptyDocument('circuit'));
   const state = createInitialWorkbenchState(kind, doc);
   return { ...state, projectLoaded: false, selectedProbeKeys: flattenProbeTreeItems(state.probeTree).map(p => p.key) };
 }
@@ -652,7 +477,10 @@ export function applyProjectLoaded(
 
   // The alias selects an experiment; edits, save and freeze must all use its root.
   const rootPath = payload.tree?.redirectedFromEntry && payload.rootDocument ? payload.tree.rootPath : null;
-  const doc = prepareDocumentView(rootPath && payload.rootDocument ? payload.rootDocument : payload.document);
+  const source = rootPath && payload.rootDocument ? payload.rootDocument : payload.document;
+  const doc = ensureDocumentView(resolveCircuitDocument(source));
+  const trusted = !isLegacyCircuit(source) && computeModelDigest(doc) === computeModelDigest(source) &&
+    Boolean(payload.trustGranted);
   const history = new CommandHistory(doc).getState();
   const digest = computeModelDigest(doc);
   const probeTree = payload.probeTree ?? buildFallbackProbeTree(doc);
@@ -666,6 +494,7 @@ export function applyProjectLoaded(
     surfaceMode: nextMode,
     projectLoaded: true,
     sourcePath: rootPath || payload.sourcePath || null,
+    requiresSaveAs: isLegacyCircuit(source),
     entryProjectId: rootPath ? payload.document.projectId : null,
     tuningResult: null,
     history,
@@ -684,9 +513,9 @@ export function applyProjectLoaded(
     externalDiffOpen: false,
     trust: {
       // Security invariant: never auto-trust unless host explicitly reports granted
-      trustGranted: Boolean(payload.trustGranted),
-      pinnedDigest: payload.trustGranted ? digest : null,
-      readOnlyReason: payload.trustGranted
+      trustGranted: trusted,
+      pinnedDigest: trusted ? digest : null,
+      readOnlyReason: trusted
         ? null
         : payload.readOnly
           ? '只读检视模式（未授予原生信任）'
@@ -721,7 +550,10 @@ export function applyCanvasCommand(
   state: WorkbenchState,
   command: CanvasCommand,
 ): WorkbenchState {
-  const res = pushCommand(state.history, command);
+  // 同一次接线和它所需的实验格式共用历史快照，撤销与重做不会留下过期的运行目标。
+  const res = pushCommand(state.history, command.category === 'view' ? command : {
+    ...command, apply: doc => resolveCircuitDocument(command.apply(doc), doc),
+  });
   if (!res.command) return state;
   const nextProbeTree = res.modelChanged
     ? syncProbeTreeNamesFromDoc(state.probeTree, res.state.present)
@@ -755,6 +587,7 @@ export function applyDraftRestore(state: WorkbenchState, document: SchematicDocu
     ...clean, history: edited.history,
     trust: { ...clean.trust, readOnlyReason: '恢复草稿后需重新校验工程并授予原生信任。' },
     parentProject: state.parentProject, draftOrigin: state.draftOrigin, projectLoaded: state.projectLoaded, sourcePath: state.sourcePath,
+    requiresSaveAs: state.requiresSaveAs,
     entryProjectId: state.entryProjectId, savedRevision: state.savedRevision, savedDigest: state.savedDigest,
     knownDigests: state.knownDigests, treeSummary: state.treeSummary,
     projectDiagnostics: state.projectDiagnostics, externalDiff: state.externalDiff, externalDiffOpen: state.externalDiffOpen,
@@ -829,74 +662,24 @@ export function renameProbeInWorkbench(
   return applyCanvasCommand(state, createRenameProbeCommand(probeId, trimmed));
 }
 
-export interface BuckExperimentTiming {
-  endTime: number;
-  switchFrequency: number;
-  gateVoltage?: number;
-}
-
-export const buckPwmFrequency = { min: 10000, max: 500000, default: 100000 } as const;
-
-export function checkBuckFrequency(hz: number): { error: string; nearest?: number } | undefined {
-  const { min, max } = buckPwmFrequency;
-  if (!(hz >= min && hz <= max)) return { error: `开关频率须在 ${min} 至 ${max} Hz 之间。` };
-  const ticks = 1e7 / hz;
-  if (Math.abs(ticks - Math.round(ticks)) > 1e-8) {
-    const lower = 1e7 / Math.ceil(ticks), upper = 1e7 / Math.floor(ticks);
-    return { error: '开关周期须为 100 ns 的整数倍。', nearest: hz - lower <= upper - hz ? lower : upper };
-  }
-}
-
-export function timingError({ endTime, switchFrequency, gateVoltage }: Partial<BuckExperimentTiming>): string | undefined {
-  if (gateVoltage !== undefined && (!Number.isFinite(gateVoltage) || gateVoltage < 0)) return '高电平电压须为非负有限数值（V）。';
-  if (endTime !== undefined) {
-    const ticks = endTime * 1e7;
-    if (!(endTime >= 1e-7 && endTime <= 1) || Math.abs(ticks - Math.round(ticks)) > 1e-8) {
-      return '停止时间须为 100 ns 的整数倍，范围为 0.0000001 至 1 s。';
-    }
-  }
-  if (switchFrequency !== undefined) return checkBuckFrequency(switchFrequency)?.error;
-}
-
-// 停止时间与内置 PWM 分别提交，仅在原生 Buck 实验快照中共用时序字段。
-export function applyBuckTiming(state: WorkbenchState, timing: Partial<BuckExperimentTiming>): WorkbenchState {
-  const experiment = state.history.present.experiment;
-  if ((experiment?.workload as { kind?: string } | undefined)?.kind !== 'buck-g1' || !experiment ||
-      isJobActive(state.job.status) || timingError(timing)) return state;
-  const patch: Partial<BuckExperimentTiming> = {};
-  if (timing.endTime !== undefined && timing.endTime !== experiment.endTime) patch.endTime = timing.endTime;
-  if (timing.switchFrequency !== undefined && timing.switchFrequency !== experiment.switchFrequency) {
-    patch.switchFrequency = timing.switchFrequency;
-  }
-  if (timing.gateVoltage !== undefined && timing.gateVoltage !== experiment.gateVoltage) patch.gateVoltage = timing.gateVoltage;
-  if (!Object.keys(patch).length) return state;
-  return applyCanvasCommand(state, {
-    label: patch.gateVoltage !== undefined ? '调整 PWM 电压源参数' : patch.endTime === undefined ? '调整 PWM 开关频率' :
-      patch.switchFrequency === undefined ? '调整仿真停止时间' : '调整仿真停止时间和 PWM 开关频率',
-    category: 'model',
-    apply: doc => ({ ...doc, experiment: { ...doc.experiment, ...patch } }),
-    revert: doc => ({ ...doc, experiment }),
-  });
-}
-
-export function canApplyBuckTuning(state: WorkbenchState): boolean {
+export function canApplyPiTuning(state: WorkbenchState): boolean {
   const doc = state.history.present;
   const workload = doc.experiment?.workload as { kind?: string; mode?: string } | undefined;
   const controller = doc.instances?.[0];
   return (
     !isJobActive(state.job.status) && !state.externalDiff?.breaking &&
     state.projectDiagnostics.length === 0 && doc.kind === 'circuit' &&
-    workload?.kind === 'buck-g1' && workload.mode === 'pi' && doc.experiment?.fixedDuty === undefined &&
+    isCircuitL1(doc) && workload?.mode === 'pi' && doc.experiment?.fixedDuty === undefined &&
     doc.experiment?.dutySource === undefined &&
-    doc.instances?.length === 1 && controller?.instanceId === 'ctrl_pi' &&
-    controller.targetProjectId === 'buck-pi' && controller.fidelity === 'L1' &&
-    // A higher-priority path override could silently mask the exported coefficients.
+    doc.instances?.length === 1 && controller?.fidelity === 'L1' &&
+    controllerId(doc) === controller.instanceId &&
+    // 优先级更高的路径覆盖会遮蔽本次整定的参数。
     !doc.pathOverrides?.some((item) => item.path === controller.instanceId)
   );
 }
 
-export function applyBuckTuning(state: WorkbenchState, pi: L1PiParameters): WorkbenchState {
-  if (!canApplyBuckTuning(state) || ![pi.kp, pi.ki, pi.bias].every(Number.isFinite)) return state;
+export function applyPiTuning(state: WorkbenchState, pi: L1PiParameters): WorkbenchState {
+  if (!canApplyPiTuning(state) || ![pi.kp, pi.ki, pi.bias].every(Number.isFinite)) return state;
   const controller = state.history.present.instances![0];
   return applyCanvasCommand(state, createUpdateOverridesCommand(controller.instanceId, {
     ...controller.overrides, kp: pi.kp, ki: pi.ki, bias: pi.bias,
@@ -1001,7 +784,7 @@ export function applyTrustStatus(
   state: WorkbenchState,
   payload: TrustStatusPayload,
 ): WorkbenchState {
-  if (state.draftOrigin) return state;
+  if (state.draftOrigin || (state.requiresSaveAs && isCircuitL1(state.history.present))) return state;
   return {
     ...state,
     trust: {

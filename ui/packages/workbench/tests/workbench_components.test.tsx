@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { WorkbenchBridge } from '../src/bridge.js';
 import { computeLocalTuningFallback, toHostTuningRequest } from '../src/tuningAdapter.js';
-import { createDemoControlDocument } from '../src/workbenchState.js';
+import { createDemoControlDocument } from './exampleDocuments.js';
 import { ProbeTreePanel } from '../src/components/ProbeTreePanel.js';
 import { InspectorPanel } from '../src/components/InspectorPanel.js';
 import { ExternalDiffModal } from '../src/components/ExternalDiffModal.js';

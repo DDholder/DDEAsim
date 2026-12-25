@@ -109,6 +109,9 @@ pub(crate) fn sample(net: &Network, point: &Resolved, state: &State) -> Result<S
         Ok(())
     };
     for e in &net.linear {
+        if e.kind == crate::Kind::Mutual {
+            continue;
+        }
         node(&e.p)?;
         node(&e.n)?;
         node(&e.control_p)?;
@@ -165,6 +168,13 @@ pub(crate) fn next_step(
     let mut limit = suggested.min(o.max_step);
     if limit < remaining && remaining - limit <= 4. * f64::EPSILON * boundary {
         limit = remaining;
+    } else if limit < remaining
+        && remaining - limit < o.step.min_step
+        && remaining >= 2. * o.step.min_step
+    {
+        // 连续累加固定步长可能留下小于最小步长的尾差。提前均分最后两步，
+        // 既不越过断点，也不放宽最小步长、根定位或误差控制。
+        limit = remaining * 0.5;
     }
     let h = clip_step(start.time, limit, boundary)?;
     let mut step = locate_step(

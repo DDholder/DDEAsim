@@ -16,6 +16,7 @@ function wire(source: string, target: string): ConnectionDecl {
 
 function stepId(doc: SchematicDocument, target: string) {
   const ids = new Set(['self', ...(doc.components ?? []).map(c => c.id),
+    ...signalSources(doc).map(s => s.id),
     ...(doc.instances ?? []).map(i => i.instanceId), ...(doc.view?.instruments?.components ?? []).map(c => c.id)]);
   let id = `Step_${target}`;
   while (ids.has(id)) id += '_';
@@ -24,7 +25,7 @@ function stepId(doc: SchematicDocument, target: string) {
 
 function legacyLoad(doc: SchematicDocument) {
   const step = doc.experiment?.step as { time: number; component: string; value: number } | undefined;
-  if (!step || signalSources(doc).length) return;
+  if (!step) return;
   const part = doc.components?.find(c => c.type === 'R' && c.id === step.component);
   if (!part || typeof part.value !== 'number') return;
   const source = { id: stepId(doc, part.id), type: 'Step', stepTime: step.time,
@@ -52,7 +53,8 @@ function placeSource(doc: SchematicDocument, target: string, source: string) {
 /** 旧工况在打开时也必须可见。仅展开编辑图，不就地迁移文件、修改摘要或写回视图中的数值。 */
 export function projectLoads(doc: SchematicDocument): SchematicDocument {
   const old = legacyLoad(doc);
-  const sources = old ? [old.source] : signalSources(doc);
+  const sources = signalSources(doc);
+  if (old) sources.push(old.source);
   if (!sources.length || sources.every(s => doc.components?.some(c => c.id === s.id))) return doc;
   const result = ensureDocumentView(doc);
   const parts = (doc.components ?? []).map(c => c === old?.part ? variable(c, old.source.id) : c);
@@ -67,7 +69,7 @@ export function projectLoads(doc: SchematicDocument): SchematicDocument {
   return result;
 }
 
-export function resistanceError(source: ComponentDecl, endTime?: number): string | undefined {
+export function resistanceError(source: ComponentDecl, endTime?: number, legacyTicks = false): string | undefined {
   const positive = (n: unknown) => typeof n === 'number' && Number.isFinite(n) && n > 0;
   if (!isSignalSource(source.type)) return '阻值输入需要可求值的数值信号。';
   const error = validateSignal(source);
@@ -75,8 +77,9 @@ export function resistanceError(source: ComponentDecl, endTime?: number): string
   if (source.type === 'Step') {
     const time = source.stepTime;
     const ticks = Number(time) * 1e7;
-    if (typeof time !== 'number' || time < 0 || !Number.isSafeInteger(Math.round(ticks)) || Math.abs(ticks - Math.round(ticks)) > 1e-8) {
-      return '阶跃时间须为非负数且按 100 ns 对齐。';
+    if (typeof time !== 'number' || !Number.isFinite(time) || time < 0) return '阶跃时间须为非负有限数。';
+    if (legacyTicks && (!Number.isSafeInteger(Math.round(ticks)) || Math.abs(ticks - Math.round(ticks)) > 1e-8)) {
+      return '旧版记录的阶跃时间须按 100 ns 对齐。';
     }
     if (!positive(source.initialValue) || !positive(source.finalValue)) return '可变电阻的阶跃初值和终值必须都大于 0 Ω。';
   } else {
@@ -90,16 +93,17 @@ export function resistanceError(source: ComponentDecl, endTime?: number): string
 }
 
 export function loadError(doc: SchematicDocument): string | undefined {
-  if ((doc.experiment?.workload as { kind?: string })?.kind !== 'buck-g1') return;
+  const target = (doc.experiment?.workload as { kind?: string })?.kind;
+  if (target !== 'buck-g1' && target !== 'circuit-l1') return;
   const sources = signalSources(doc);
   for (const part of doc.components ?? []) {
-    if (['R', 'VariableResistor', 'L', 'C'].includes(part.type) && (!part.p || !part.n)) {
+    if (target === 'buck-g1' && ['R', 'VariableResistor', 'L', 'C'].includes(part.type) && (!part.p || !part.n)) {
       return `请将 ${part.id} 的两个电气端子接到相应节点，或移除未接入的元件。`;
     }
     if (part.type !== 'VariableResistor') continue;
     const signal = sources.find(s => s.id === part.resistanceSource);
     if (!signal) return `请将数值信号接到 ${part.id} 的阻值输入端，或双击它改回普通电阻。`;
-    const error = resistanceError(signal, Number(doc.experiment?.endTime));
+    const error = resistanceError(signal, Number(doc.experiment?.endTime), target === 'buck-g1');
     if (error) return error;
   }
 }
@@ -110,6 +114,7 @@ export function compileLoads(raw: SchematicDocument, edited: SchematicDocument):
   const loads = new Set(parts.filter(c => c.type === 'VariableResistor').map(c => c.id));
   const old = legacyLoad(raw);
   if (!loads.size && !old && !raw.experiment?.signals) return edited;
+  const legacyTicks = (raw.experiment?.workload as { kind?: string })?.kind === 'buck-g1';
   const bindings = new Map<string, string>();
   const connections = (edited.connections ?? []).filter(w => {
     const target = endpointId(w.to);
@@ -117,28 +122,30 @@ export function compileLoads(raw: SchematicDocument, edited: SchematicDocument):
     const from = endpointId(w.from);
     const source = parts.find(c => c.id === from);
     if (w.from.portId !== 'out' || !source || !isSignalSource(source.type)) throw new Error('阻值输入需要数值源，当前求解器不能将控制器内部端口作为负载。');
-    const error = resistanceError(source);
+    const error = resistanceError(source, undefined, legacyTicks);
     if (edited.view && w.id && w.id !== `resistance:${target}` && edited.view.wires[w.id]?.tap) {
       edited.view.wires[`resistance:${target}`] = edited.view.wires[w.id];
       delete edited.view.wires[w.id];
     }
     // 允许先接线再设置参数；无效的阻值由 loadError 阻止保存和运行。
     const previous = (old?.source.id === from ? old.source : signalSources(raw).find(s => s.id === from));
-    if (error && previous && !resistanceError(previous)) throw new Error(`${from}：${error}`);
+    if (error && previous && !resistanceError(previous, undefined, legacyTicks)) throw new Error(`${from}：${error}`);
     bindings.set(target, from);
     return false;
   });
   const used = new Set(bindings.values());
   const signals = parts.filter(c => used.has(c.id)).map(freezeSource);
   const experiment = { ...edited.experiment };
-  const preserve = old && bindings.size === 1 && bindings.get(old.part.id) === old.source.id &&
-    signals.length === 1 && signals[0].type === 'Step' && signals[0].stepTime === old.source.stepTime &&
-    signals[0].initialValue === old.source.initialValue && signals[0].finalValue === old.source.finalValue;
-  if (!preserve) {
-    delete experiment.step;
-    if (signals.length) experiment.signals = signals;
-    else delete experiment.signals;
-  }
+  const original = old && signals.find(s => s.id === old.source.id);
+  // 普通阶跃与显式可变电阻允许并存。更改旧阶跃或共享其信号时，才将它转为独立数值源。
+  const preserve = old && original && (!legacyTicks || bindings.size === 1) &&
+    bindings.get(old.part.id) === original.id && [...bindings.values()].filter(id => id === original.id).length === 1 &&
+    original.type === 'Step' && original.stepTime === old.source.stepTime &&
+    original.initialValue === old.source.initialValue && original.finalValue === old.source.finalValue;
+  if (old && !preserve) delete experiment.step;
+  const explicit = preserve ? signals.filter(s => s !== original) : signals;
+  if (explicit.length) experiment.signals = explicit;
+  else delete experiment.signals;
   const components = parts.filter(c => !used.has(c.id)).map(c => {
     if (!loads.has(c.id)) return c;
     if (preserve && c.id === old.part.id) return { ...old.part, p: c.p, n: c.n };

@@ -13,13 +13,12 @@ import {
 import {
   applyDockLayoutChange,
   convertTuningResultToSweepCurve,
-  createDemoCircuitDocument,
-  createDemoControlDocument,
   createInitialWorkbenchState,
   getJobRunReadiness,
   normalizeBatchSummary,
   sortBatchCasesByCaseId,
 } from '../src/workbenchState.js';
+import { createDemoCircuitDocument, createDemoControlDocument } from './exampleDocuments.js';
 import { computeLocalTuningFallback, toHostTuningRequest } from '../src/tuningAdapter.js';
 import { InspectorPanel } from '../src/components/InspectorPanel.js';
 import { ModelL2Panel } from '../src/components/ModelL2Panel.js';

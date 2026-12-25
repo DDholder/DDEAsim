@@ -10,7 +10,7 @@ import {
   instrumentCommand, instrumentDiagram, isLocalSignalDiagram, localInstrumentSignals, scopeSignalIds,
   voltageObservations, voltageProbeEnvelope,
 } from '../src/measurements.js';
-import { createDemoCircuitDocument } from '../src/workbenchState.js';
+import { createDemoCircuitDocument } from './exampleDocuments.js';
 
 const scope = { id: 'S', type: 'Scope' };
 const duty = { id: 'D', type: 'Constant', value: 0.25 };
@@ -28,7 +28,16 @@ function setup(doc = createDemoCircuitDocument()) {
   return { history, raw, edit, connect };
 }
 
-describe('原生 Buck 只读电压表', () => {
+// 仅比较本例中新增的元件与连线。旧文件的控制回路已经有一只普通电压表和一只 PWM。
+function added(doc: SchematicDocument) {
+  const original = ['PWM_1', 'MeasurementProbe_1'];
+  const components = doc.view?.instruments?.components.filter(c => !original.includes(c.id)) ?? [];
+  const connections = doc.view?.instruments?.connections.filter(w =>
+    components.some(c => w.to.instanceId === c.id || w.from.instanceId === c.id)) ?? [];
+  return { components, connections };
+}
+
+describe('旧记录的电压表测量', () => {
   const probe = { id: 'VM', type: 'MeasurementProbe' };
   const native: SignalSeries = {
     descriptor: { id: 'vout', name: '输出电压', kind: 'analog', quantity: 'voltage', unit: 'V' },
@@ -62,7 +71,7 @@ describe('原生 Buck 只读电压表', () => {
     expect(signal.descriptor).toMatchObject({ id: 'VM.out', name: '电压表 VM', unit: 'V' });
     expect(signal.samples).toEqual(native.samples.map((s, i) => ({ ...s, value: values[i] })));
     expect(native.samples.map(s => s.value)).toEqual([12, 13, 11]);
-    const positive = raw().view!.instruments!.connections.find(w => w.to.portId === 'p')!;
+    const positive = raw().view!.instruments!.connections.find(w => w.to.instanceId === 'VM' && w.to.portId === 'p')!;
     edit(createRemoveConnectionCommand(positive.id!));
     expect(() => scopeSignalIds(raw())).toThrow(/正端/);
     history.undo();
@@ -79,7 +88,7 @@ describe('原生 Buck 只读电压表', () => {
     connect('Q1', 'n', 'VM', 'p');
     expect(() => scopeSignalIds(raw())).toThrow(/负端/);
     expect(() => connect('VM', 'p', 'C1', 'p')).toThrow(/已接线/);
-    expect(() => connect('VM', 'out', 'BuckPWM', 'in')).toThrow(/只能接示波器/);
+    expect(() => connect('VM', 'out', 'PWM_1', 'in')).toThrow(/只能接示波器/);
     expect(() => connect('VM', 'out', 'load', 'resistance')).toThrow(/只能接示波器/);
     expect(() => connect('VM', 'n', 'Q1', 'drive')).toThrow(/已有电气节点/);
     connect('VM', 'n', 'load', 'n');
@@ -137,8 +146,8 @@ describe('原生 Buck 只读电压表', () => {
     const { raw, connect } = setup(doc);
     expect(() => scopeSignalIds(raw())).toThrow(/正端/);
     connect('load', 'p', 'VM', 'p');
-    expect(raw().view?.instruments?.components).toEqual([scope, probe]);
-    expect(raw().view?.instruments?.connections).toHaveLength(3);
+    expect(added(raw()).components).toEqual([scope, probe]);
+    expect(added(raw()).connections).toHaveLength(3);
     expect(stripView(raw())).toEqual(stripView(doc));
     expect(scopeSignalIds(raw())).toEqual(['VM.out']);
   });
@@ -198,7 +207,7 @@ describe('示波器按实际接线选择测量通道', () => {
     edit(createAddComponentCommand({ ...scope, id: 'S2' }));
     connect('Q1', 'drive', 'S', 'in3');
     connect('ctrl_pi', 'duty', 'S', 'in2');
-    connect('self', 'vout');
+    connect('MeasurementProbe_1', 'out');
     expect(scopeSignalIds(raw())).toEqual(['vout', 'duty', 'vge']);
     expect(() => scopeSignalIds(raw(), 'S2')).toThrow(/未接/);
     connect('load', 'p', 'S2');
@@ -228,24 +237,24 @@ describe('原生工程仪器隔离', () => {
     const position = { x: 700, y: 340 };
     expect(edit(createAddComponentCommand(scope, position)).modelChanged).toBe(true);
     edit(createAddComponentCommand(duty));
-    connect('self', 'vout');
+    connect('MeasurementProbe_1', 'out');
     connect('D', 'out', 'S', 'in3');
     edit(createUpdateComponentPropsCommand('D', { value: 0.75 }));
     expect(edit(createMoveNodeCommand('component', 'S', position, { x: 710, y: 340 })).modelChanged).toBe(false);
     expect(raw().view?.components.S.x).toBe(710);
-    expect(raw().view?.instruments?.components).toEqual([scope, { ...duty, value: 0.75 }]);
+    expect(added(raw()).components).toEqual([scope, { ...duty, value: 0.75 }]);
     expect(stripView(raw())).toEqual(stripView(doc));
     expect(computeModelDigest(raw())).toBe(computeModelDigest(doc));
     const reopened = ensureDocumentView(JSON.parse(JSON.stringify(raw())) as SchematicDocument);
     expect(scopeSignalIds(reopened)).toEqual(['vout', 'D.out']);
     edit(createRemoveComponentCommand('S'));
-    expect(raw().view?.instruments?.connections).toEqual([]);
+    expect(added(raw()).connections).toEqual([]);
     history.undo();
     expect(raw()).toEqual(reopened);
     history.redo();
     expect(scopeSignalIds(raw())).toEqual([]);
     history.undo();
-    edit(createRemoveConnectionCommand(raw().view!.instruments!.connections[1].id!));
+    edit(createRemoveConnectionCommand(added(raw()).connections.find(w => w.from.instanceId === 'D')!.id!));
     expect(scopeSignalIds(raw())).toEqual(['vout']);
     expect(stripView(raw())).toEqual(stripView(doc));
   });
@@ -270,14 +279,14 @@ describe('原生工程仪器隔离', () => {
     connect('D', 'out');
     const commands = ['D', 'S'].map(id => instrumentCommand(raw(), createRemoveComponentCommand(id)));
     commands.forEach(command => history.pushCommand(command));
-    expect(raw().view?.instruments).toBeUndefined();
+    expect(added(raw())).toEqual({ components: [], connections: [] });
     history.undo();
-    expect(raw().view?.instruments).toEqual({ components: [scope], connections: [] });
+    expect(added(raw())).toEqual({ components: [scope], connections: [] });
     history.undo();
     expect(scopeSignalIds(raw())).toEqual(['D.out']);
     history.redo();
     history.redo();
-    expect(raw().view?.instruments).toBeUndefined();
+    expect(added(raw())).toEqual({ components: [], connections: [] });
   });
 
   it('外部视图夹带的电气元件和原生接线不能随仪器编辑回写到模型', () => {
@@ -290,10 +299,10 @@ describe('原生工程仪器隔离', () => {
     expect(() => edit(createAddComponentCommand({ ...duty, id: 'Q1' }))).toThrow(/重复/);
     edit(createAddComponentCommand(duty));
     expect(stripView(raw())).toEqual(stripView(doc));
-    expect(raw().view?.instruments).toEqual({ components: [scope, duty], connections: [] });
+    expect(added(raw())).toEqual({ components: [scope, duty], connections: [] });
   });
 
-  it('禁止数值输出直连门极、越过 PWM 或接入不支持的子工程端子；驱动频率需合法', () => {
+  it('禁止数值输出直连门极、重复驱动开关或接入不支持的子工程端子', () => {
     const { raw, edit } = setup();
     edit(createAddComponentCommand(duty));
     edit(createAddComponentCommand(pwm));
@@ -301,8 +310,8 @@ describe('原生工程仪器隔离', () => {
       wire('D', 'out', 'ctrl_pi', 'vout')]) {
       expect(() => instrumentCommand(raw(), createAddConnectionCommand(connection))).toThrow(/原生|独立/);
     }
-    expect(() => edit(createAddConnectionCommand(wire('P', 'out', 'Q1', 'drive')))).toThrow(/开关频率/);
-    expect(raw().view?.instruments?.connections).toEqual([]);
+    expect(() => edit(createAddConnectionCommand(wire('P', 'out', 'Q1', 'drive')))).toThrow(/已绑定其它驱动/);
+    expect(added(raw()).connections).toEqual([]);
   });
 
   it('只采样已接入的独立支路，保留明确的截止时刻和零时刻，不生成原生波形', () => {
@@ -312,7 +321,7 @@ describe('原生工程仪器隔离', () => {
     }
     connect('D', 'out', 'P', 'in');
     connect('P', 'out');
-    connect('self', 'vout', 'S', 'in2');
+    connect('MeasurementProbe_1', 'out', 'S', 'in2');
     connect('T', 'out', 'S', 'in3');
     expect(scopeSignalIds(raw())).toEqual(['P.out', 'vout', 'T.out']);
     const data = localInstrumentSignals(raw(), 0.02);

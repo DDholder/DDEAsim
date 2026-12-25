@@ -347,6 +347,21 @@ fn copy_projected_resources(
 /// Lower a validated standalone or composite project (from either `circuit` or `control` entry)
 /// into the canonical `ddea_worker.exe` input payload.
 pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
+    lower_run(project, &mut Value::Null)
+}
+
+/// 预检和真正运行使用相同的冻结、授权和初始化入口。只返回报告，不保留可执行对象。
+pub fn compile_circuit(project: &Project) -> Result<Value> {
+    let mut report = Value::Null;
+    let run = lower_run(project, &mut report)?;
+    if run.workload_kind != "circuit-l1" {
+        return Err(unsupported_topology("当前实验类型不支持通用 L1 电路编译。")
+            .at("/experiment/workload/kind"));
+    }
+    Ok(report)
+}
+
+fn lower_run(project: &Project, report: &mut Value) -> Result<LoweredRunPayload> {
     let mut resolved = resolve_project_tree(project).map_err(project_error)?;
     let root_dir = resolved
         .root_path
@@ -356,18 +371,40 @@ pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
 
     // Reject any uncompiled C-Blocks across the entire resolved tree.
     for (src, doc) in &resolved.templates {
-        for comp in doc["components"].as_array().into_iter().flatten() {
+        for (index, comp) in doc["components"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
             if comp["type"] == "CBlock" {
-                let id = comp["id"].as_str().unwrap_or("<unnamed>");
+                let id = comp["id"].as_str().unwrap_or("未命名");
                 return Err(unsupported_topology(format!(
-                    "Uncompiled CBlock component '{id}' in '{}' cannot run directly in built-in worker",
-                    if src.is_empty() { "root" } else { src }
-                )));
+                    "{}的 C-Block 元件 {id} 尚未编译，内置工作进程无法直接运行。",
+                    if src.is_empty() { "根工程" } else { src }
+                ))
+                .at(if src.is_empty() {
+                    format!("/components/{index}")
+                } else {
+                    format!(
+                        "/templates/{}/components/{index}",
+                        src.replace('~', "~0").replace('/', "~1")
+                    )
+                }));
             }
         }
     }
 
-    let any_l2 = resolved.templates.values().any(doc_has_l2_annotations);
+    // 与命令行使用同一器件模型分离规则，冻结后仍逐字段核对。
+    let circuit = resolved.templates[""]["experiment"]["workload"]["kind"] == "circuit-l1";
+    if circuit {
+        ddea_project::project_circuit_l1(
+            resolved.templates.get_mut("").expect("已解析根工程"),
+            &root_dir,
+        )
+        .map_err(project_error)?;
+    }
+    let any_l2 = !circuit && resolved.templates.values().any(doc_has_l2_annotations);
     let child_has_l2 = resolved
         .templates
         .iter()
@@ -385,7 +422,7 @@ pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
         .ok_or_else(|| unsupported_topology("Missing experiment.workload.kind"))?;
 
     match workload_kind {
-        "buck-g1" | "instance-samples" => {
+        "buck-g1" | "instance-samples" | "circuit-l1" => {
             // The editor plan is for inspection only. Freeze and authorize the complete
             // executable graph exactly as the CLI does, never just its power stage.
             let workload_kind = workload_kind.to_owned();
@@ -457,13 +494,19 @@ pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
                 return Err(unsupported_topology("Project changed during preparation"));
             }
             authorize_builtin(&snapshot).map_err(project_error)?;
-            let format = if buck {
+            let format = if circuit {
+                *report = ddea_compiler::compile(&snapshot, &root_dir).map_err(project_error)?;
+                "ddea.circuit-start/1"
+            } else if buck {
                 "ddea.buck-start/1"
             } else {
                 "ddea.instance-start/1"
             };
             let mut worker_payload = json!({"format": format, "snapshot": snapshot});
-            if buck {
+            if circuit {
+                worker_payload["planDigest"] = report["planDigest"].clone();
+            }
+            if buck || circuit {
                 worker_payload["projectRoot"] = json!(portable(&root_dir));
             }
 
@@ -581,7 +624,9 @@ pub fn load_live_run_prefix(
             format: "ddea.p2/1".into(),
             run_id: run_id.to_owned(),
             workload: workload.to_owned(),
-            engine_version: if buck {
+            engine_version: if workload == "circuit-l1" {
+                "circuit-l1/1".into()
+            } else if buck {
                 "buck-g1/1".into()
             } else {
                 "sample-worker/1".into()
@@ -670,6 +715,54 @@ pub fn flatten_probe_tree(node: &ProbeTreeNode) -> Vec<Probe> {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn topology_v06_preserves_legacy_and_projects_extra_nodes() -> anyhow::Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/app/fixtures/a3/v06_buck_coupled");
+        let mut project = read_project(root.join("buck_coupled.ddec"))?;
+        let legacy = lower_composite_run(&project)?;
+        assert_eq!(legacy.format, "ddea.buck-start/1");
+        let experiment = &mut project.document["experiment"];
+        experiment["workload"]["kind"] = json!("circuit-l1");
+        experiment["feedback"] = json!({"p":"out","n":"0"});
+        experiment["observations"] = json!({"version":1,"pairs":[{"p":"out","n":"node_1"}]});
+        project.document["components"].as_array_mut().unwrap().extend([
+            json!({"id":"Rf","type":"R","p":"out","n":"node_1","value":10}),
+            json!({"id":"C_11","type":"C","p":"node_1","n":"0","value":0.00001,"initialVoltage":0}),
+        ]);
+        let plan = compile_circuit(&project)?;
+        let run = lower_composite_run(&project)?;
+        assert_eq!(run.format, "ddea.circuit-start/1");
+        assert_eq!(plan["planDigest"], run.worker_payload["planDigest"]);
+        let (mut engine, _) = ddea_compiler::CircuitRun::start(&run.snapshot, &run.project_root)?;
+        let info = RunManifestInfo {
+            workload: run.workload_kind,
+            ..Default::default()
+        };
+        let meta = ddea_record::circuit_worker(&run.snapshot)?;
+        let mut trace = ddea_record::CircuitTrace::new(&run.snapshot, &meta)?;
+        let mut frames = vec![
+            trace.observe_sample(engine.step()?)?,
+            trace.observe_sample(engine.step()?)?,
+        ];
+        let dataset = p2::decode(frames.clone().into_iter(), &info, &run.snapshot)?;
+        for (id, expected) in [
+            (r#"I["Rf"]"#, 1.2),
+            (r#"V["out","node_1"]"#, 12.),
+            (r#"V["node_1","0"]"#, 0.),
+        ] {
+            let signal = dataset.find_signal(id).unwrap();
+            assert!((signal.samples[0].value - expected).abs() < 1e-6);
+        }
+        frames[1]["units"][r#"I["Rf"]"#] = json!("V");
+        assert!(p2::decode(frames.into_iter(), &info, &run.snapshot).is_err());
+        assert_eq!(
+            lower_composite_run(&read_project(root.join("buck_coupled.ddec"))?)?,
+            legacy
+        );
+        Ok(())
+    }
 
     #[test]
     fn load_live_run_prefix_reads_paused_frames_without_manifest() {

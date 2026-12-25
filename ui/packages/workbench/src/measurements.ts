@@ -1,12 +1,15 @@
 import {
-  buckStage, ensureDocumentView, getComponentTypeDescriptor, isLocalSignalBlock,
+  buckStage, ensureDocumentView, getComponentTypeDescriptor, isLocalSignalBlock, legacyControllerInterface,
   type CanvasCommand, type ComponentDecl, type ConnectionDecl, type SchematicDocument,
 } from '@ddea/canvas';
 import type { SignalSeries } from '@ddea/scope';
 import { endpointId, measuredOutputs, sampleInstrumentGraph } from './signals.js';
-import { activePwm, buckPwmId, compileDrive, dutySource, projectDrive, withDriveSource } from './buckDrive.js';
+import { compileController, driveError, importController, projectDrive, syncFeedback } from './controllerWiring.js';
 import { compileLoads, projectLoads, signalSources } from './resistance.js';
 import { bindTerminals, projectTerminals } from './terminalLinks.js';
+import { circuitTarget, isCircuitL1, isLegacyCircuit, syncObservations, voltageId } from './circuitExperiment.js';
+import { circuitPwmIssue, compileCircuitPwm, projectCircuitPwm } from './circuitPwm.js';
+import { referenceIssue } from './circuitReferences.js';
 import { needsObservation, probeSeries, splitProbeWires, voltagePair, type VoltagePair } from './voltageProbe.js';
 
 export { isLocalSignalDiagram } from './signals.js';
@@ -16,11 +19,17 @@ function nativeBuck(doc: SchematicDocument): boolean {
   return doc.kind === 'circuit' && (doc.experiment?.workload as { kind?: string } | undefined)?.kind === 'buck-g1';
 }
 
+/** 旧工程打开时即进入通用电路编辑，保留子工程接口，断线草稿不自动接回。 */
+export function resolveCircuitDocument(doc: SchematicDocument, previous?: SchematicDocument): SchematicDocument {
+  const next = importController(isLegacyCircuit(doc) ? circuitTarget(doc, previous) : doc);
+  return next === doc ? doc : syncObservations(next, instrumentDiagram(next));
+}
+
 // 外部文档的视图不能夹带原生器件和原生接线，避免下次编辑时写入求解模型。
 function readInstruments(doc: SchematicDocument) {
   const stored = doc.view?.instruments;
-  if (!nativeBuck(doc) || !Array.isArray(stored?.components) || !Array.isArray(stored?.connections)) return;
-  const reserved = new Set(['self', buckPwmId, ...signalSources(doc).map(c => c.id),
+  if ((!nativeBuck(doc) && !isCircuitL1(doc)) || !Array.isArray(stored?.components) || !Array.isArray(stored?.connections)) return;
+  const reserved = new Set(['self', ...signalSources(doc).map(c => c.id),
     ...(doc.components ?? []).map(c => c.id), ...(doc.instances ?? []).map(i => i.instanceId)]);
   const components: ComponentDecl[] = [];
   for (const c of stored.components) {
@@ -32,51 +41,66 @@ function readInstruments(doc: SchematicDocument) {
     reserved.add(c.id);
   }
   const ids = new Set(components.map(c => c.id));
-  const connections = stored.connections.filter(w => w?.from && w.to && ids.has(endpointId(w.to)));
+  const controller = legacyControllerInterface(doc);
+  const connections = stored.connections.filter(w => w?.from && w.to && (ids.has(endpointId(w.to)) ||
+    (controller && endpointId(w.to) === controller.id && w.to.portId === controller.input &&
+      components.some(c => c.id === endpointId(w.from) && c.type === 'MeasurementProbe'))));
   const native = doc.components ?? [];
   const { remaining, observations } = splitProbeWires([...native, ...components], connections,
-    new Set(native.map(c => c.id)), true);
+    new Set(native.map(c => c.id)), true, controller);
   return { components, connections: [...remaining, ...observations] };
 }
 
 /** 仪器只在编辑图中展开一次；保存、校验与原生求解仍使用未经展开的文档。 */
 export function instrumentDiagram(doc: SchematicDocument): SchematicDocument {
-  if (nativeBuck(doc)) doc = projectTerminals(projectLoads(doc));
+  doc = importController(doc);
+  if (nativeBuck(doc) || isCircuitL1(doc)) doc = projectTerminals(projectLoads(doc));
   const instruments = readInstruments(doc);
-  if (!instruments || !doc.view) return withDriveSource(doc);
+  if (!instruments || !doc.view) return doc;
   const view = { ...doc.view };
   delete view.instruments;
-  return withDriveSource({
+  const expanded = {
     ...doc, view,
     components: [...(doc.components ?? []), ...instruments.components],
     connections: [...(doc.connections ?? []), ...instruments.connections],
-  });
+  };
+  return projectDrive(projectCircuitPwm(expanded));
 }
 
 /** 只申请接入示波器且不在默认记录中的测点。同一对节点正反接共用一条原始差分轨迹。 */
 function scopePlan(doc: SchematicDocument, scopeId?: string) {
   const diagram = instrumentDiagram(doc);
   const stage = buckStage(diagram);
+  const controller = legacyControllerInterface(diagram);
+  const external = doc.experiment?.fixedDuty !== undefined || doc.experiment?.dutySource !== undefined;
   const pairs: VoltagePair[] = [];
   const signals = measuredOutputs(diagram, scopeId, endpoint => {
-    if (!stage) return;
     const id = endpointId(endpoint), pin = endpoint.portId;
-    if (id === activePwm(diagram) && pin === 'out') return 'vge';
-    if (id === activePwm(diagram) && pin === 'gate') return 'gate';
-    if (id === buckPwmId) throw new Error('该 PWM 未连接开关，请测量实际驱动开关的 PWM 输出。');
-    if (pin === 'duty' || pin === 'vout') {
-      if (pin === 'duty' && (diagram.experiment?.fixedDuty !== undefined || dutySource(diagram))) {
-        throw new Error('开环时 PI 不输出占空比。请将示波器接到 PWM 的数值输入线上。');
-      }
-      if (id === 'self' && diagram.ports.some(p => p.kind === 'signal' && p.portId === pin)) return pin;
-      if (diagram.instances?.some(i => i.instanceId === id && i.targetProjectId === 'buck-pi') &&
-          diagram.connections?.some(({ from, to }) => from.portId === pin && to.portId === pin &&
-            endpointId(from) === (pin === 'duty' ? id : 'self') && endpointId(to) === (pin === 'duty' ? 'self' : id))) return pin;
+    const part = diagram.components?.find(c => c.id === id);
+    const gate = part?.type === 'PWM' && pin === 'out' && diagram.connections?.find(w =>
+      endpointId(w.from) === id && w.from.portId === 'out' && w.to.portId === 'drive');
+    const binding = gate && diagram.components?.find(c => c.id === endpointId(gate.to))?.drive;
+    if (controller && id === controller.id && pin === controller.output && external) {
+      throw new Error('开环时 PI 不输出占空比。请将示波器接到 PWM 的数值输入线上。');
     }
+    if (isCircuitL1(doc)) {
+      if (part?.type === 'MeasurementProbe' && pin === 'out') return voltageId(voltagePair(diagram, id));
+      if (binding) return 'G' + JSON.stringify([binding]);
+      if (part?.drive && pin === 'drive') return 'G' + JSON.stringify([part.drive]);
+      if (part && (pin === 'p' || pin === 'n') && part[pin]) return voltageId({ p: part[pin], n: '0' });
+      if (id === controller?.id && pin === controller.output) return 'Y' + JSON.stringify([controller.command]);
+      if (id === controller?.id && pin === controller.input && doc.experiment?.feedback) return voltageId(doc.experiment.feedback as VoltagePair);
+      return;
+    }
+    if (!stage) return;
+    if (controller && binding === controller.command) return 'vge';
+    if (id === controller?.id && (pin === controller.output || pin === controller.input)) return pin;
     if (id === stage.gate.id && pin === 'drive' && stage.gate.drive) return 'vge';
     const component = diagram.components?.find(c => c.id === id);
     if (component?.type === 'MeasurementProbe' && pin === 'out' && nativeBuck(diagram)) {
       const pair = voltagePair(diagram, id);
+      if (pair.p === stage.coil.n && pair.n === '0' && diagram.connections?.some(w =>
+          endpointId(w.from) === id && endpointId(w.to) === controller?.id)) return 'vout';
       if (needsObservation(pair, stage.coil.n) && !pairs.some(({ p, n }) =>
           (p === pair.p && n === pair.n) || (p === pair.n && n === pair.p))) pairs.push(pair);
       return `${id}.out`;
@@ -104,12 +128,20 @@ export function voltageObservations(doc: SchematicDocument) {
 /** 未接到示波器的表笔也必须接完两端，不能将半接线状态当成已完成的正式工程。 */
 export function incompleteWiring(doc: SchematicDocument): string | undefined {
   if (doc.view?.openNets?.length) return '电气线仍有断口，请先完成接线或另存草稿。';
-  if (!nativeBuck(doc)) return;
+  if (!nativeBuck(doc) && !isCircuitL1(doc)) return;
   for (const part of doc.components ?? []) {
+    if (isCircuitL1(doc)) {
+      const problem = referenceIssue(doc, part);
+      if (problem) return problem;
+    }
     if (part.p && part.n) continue;
     const missing = getComponentTypeDescriptor(part.type)?.ports?.find(p =>
       p.kind === 'physical' && (p.portId === 'p' || p.portId === 'n') && !part[p.portId]);
     if (missing) return `元件 ${part.id} 的${missing.portId === 'p' ? '正' : '负'}端尚未连接，请先完成接线或另存草稿。`;
+  }
+  if (isCircuitL1(doc)) {
+    const issue = driveError(doc) || circuitPwmIssue(doc, instrumentDiagram(doc));
+    if (issue) return issue;
   }
   const probes = readInstruments(doc)?.components.filter(c => c.type === 'MeasurementProbe');
   if (!probes?.length) return;
@@ -130,20 +162,44 @@ function checkInstrumentWire(wire: ConnectionDecl, local: Map<string, ComponentD
   }
   if (target.type === 'Scope' && /^in[1-4]$/.test(wire.to.portId)) return;
   if (target.type === 'PWM' && ['in', 'duty'].includes(wire.to.portId)) {
-    if (!source && wire.from.portId !== 'duty') throw new Error('独立 PWM 输入需要数值信号。');
+    // 数值端口和实例输出已在 compileCircuitPwm 中按实际来源校验。
     return;
   }
   throw new Error(`${target.id}.${wire.to.portId} 不是有效的仪器输入。`);
 }
 
 function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): SchematicDocument {
-  const diagram = projectDrive(instrumentDiagram(doc));
+  doc = importController(doc);
+  const diagram = instrumentDiagram(doc);
   const applied = command.apply(diagram);
   if (applied === diagram) return doc;
   const candidate = ensureDocumentView(applied);
   const nativeIds = new Set(doc.components?.map(c => c.id));
-  const { probes, remaining, observations } = splitProbeWires(candidate.components ?? [], candidate.connections ?? [], nativeIds);
-  const compiled = compileDrive(doc, probes.size ? { ...candidate, connections: remaining } : candidate);
+  for (const c of candidate.components ?? []) {
+    if (c.type !== 'MeasurementProbe' && !isLocalSignalBlock(c.type)) nativeIds.add(c.id);
+  }
+  const controller = legacyControllerInterface(doc);
+  // 数值输入只允许一个驱动。新连线在同一历史命令中替换旧连线。
+  const inputs = new Map<string, ConnectionDecl>();
+  for (const wire of candidate.connections ?? []) {
+    const id = endpointId(wire.to);
+    if (controller && id === controller.id && wire.to.portId === controller.input &&
+        !candidate.components?.some(c => c.id === endpointId(wire.from) && c.type === 'MeasurementProbe')) {
+      throw new Error('原生控制器的电压输入需要电压表输出。');
+    }
+    if (controller && id === 'self' && [controller.feedback, controller.command].includes(wire.to.portId)) {
+      throw new Error('请直接连接控制器或 PWM，不要接入原生文件的内部端口。');
+    }
+    if ((id === controller?.id && wire.to.portId === controller.input) || (['in', 'duty'].includes(wire.to.portId) &&
+        candidate.components?.some(c => c.id === id && c.type === 'PWM'))) inputs.set(id, wire);
+  }
+  const selected = (candidate.connections ?? []).filter(w => {
+    const last = inputs.get(endpointId(w.to));
+    return !last || last === w || last.to.portId !== w.to.portId && !['in', 'duty'].includes(w.to.portId);
+  });
+  const { probes, remaining, observations } = splitProbeWires(candidate.components ?? [], selected, nativeIds, false, controller);
+  const drive = compileController(doc, { ...candidate, connections: remaining });
+  const compiled = compileCircuitPwm(doc, drive);
   const edited = compileLoads(doc, bindTerminals(doc, compiled));
   const used = new Set(['self', ...(edited.instances ?? []).map(i => i.instanceId)]);
   const local = new Map<string, ComponentDecl>();
@@ -182,12 +238,14 @@ function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): Sc
   // 原生工程可能未声明空数组；不能因仪器编辑而补字段、改变模型摘要。
   if (!doc.connections && !connections.length) delete next.connections;
   if (!doc.components && !components.length) delete next.components;
-  return next;
+  if (!isCircuitL1(next)) return next;
+  const expanded = instrumentDiagram(next);
+  return syncObservations(syncFeedback(next, expanded), expanded, diagram);
 }
 
 /** 先校验再提交历史。同一帧的独立命令仍须基于前一条命令的结果。 */
 export function instrumentCommand(doc: SchematicDocument, command: CanvasCommand): CanvasCommand {
-  if (!nativeBuck(doc) || command.category === 'view') return command;
+  if ((!nativeBuck(doc) && !isCircuitL1(doc)) || command.category === 'view') return command;
   const next = applyInstrumentEdit(doc, command);
   let before = doc;
   return {

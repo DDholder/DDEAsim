@@ -19,7 +19,7 @@ import tempfile
 from verify_rust import ROOT, TESTS, UI, check, frames
 
 
-BIN = ROOT / "target/release"
+BIN = ROOT / os.environ.get("CARGO_TARGET_DIR", "target") / "release"
 CLI = BIN / "ddea.exe"
 DIFF = BIN / "ddea_diff.exe"
 HOST = BIN / "desktop_host.exe"
@@ -254,7 +254,7 @@ class Gate:
             check(count and text.strip().endswith("OK"), f"empty or skipped UI suite: {suite}")
             self.report[suite] = int(count[1])
         extra = ["--cpp-cli", cpp_cli] if cpp_cli else []
-        log = self.command(sys.executable, "-B", ROOT / "tools/verify_rust.py", *extra)
+        log = self.command(sys.executable, "-B", ROOT / "tools/verify_rust.py", "--bin", BIN, *extra)
         path = next(line.removeprefix("Evidence: ") for line in log.read_text(encoding="utf-8").splitlines()
                     if line.startswith("Evidence: "))
         report, = Path(path).glob("g1-*/report.json")

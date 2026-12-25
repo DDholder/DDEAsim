@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import cliDesign from '../../../../tests/control/c3/buck.json';
 import { buckDesign, computeLocalTuningFallback, matchingL1Pi, toHostTuningRequest } from '../src/tuningAdapter.js';
-import { createDemoControlDocument } from '../src/workbenchState.js';
+import { createDemoControlDocument } from './exampleDocuments.js';
 
 describe('V07 desktop C3 tuning', () => {
   it('sends exactly the CLI design and never substitutes a browser estimate', () => {

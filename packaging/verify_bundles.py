@@ -78,6 +78,7 @@ DRIVER = r"""
     await until(() => rendered?.payload.projectId === id, '首屏工程');
     if (id === 'buck-coupled') {
       const canvas = await view(id, 'circuit');
+      await until(() => canvas.dataset.ports && JSON.parse(canvas.dataset.ports).length, '电路端口');
       const diagram = { ...canvas.dataset };
       let cur = replies.length;
       (await until(() => el('mode-btn-control'), '控制按钮')).click();
@@ -249,14 +250,18 @@ class VerifyBundle(unittest.TestCase):
         return report
 
     def test_default(self):
-        """从包外启动，不传工程和模式，打开包内完整 Buck 原理图。"""
+        """从包外启动，不传工程和模式时进入空白电路。"""
         rep = self.smoke('默认打开', 'circuit')
-        self.assertEqual(rep['projectId'], 'buck-coupled')
-        self.assertTrue(Path(rep['projectPath']).samefile(self.bundle / BUCK / 'buck_coupled.ddec'))
+        self.assertEqual(rep['projectId'], 'untitled-circuit')
+        self.assertFalse(rep.get('projectPath'))
+        self.assertEqual(rep['instanceCount'], 0)
+        self.assertFalse(rep['trustGranted'])
 
     def test_control(self):
         """同一可执行文件可以直接打开控制模式和指定控制工程。"""
-        self.smoke('控制模式', 'control', '--mode', 'control')
+        blank = self.smoke('控制模式', 'control', '--mode', 'control')
+        self.assertEqual(blank['projectId'], 'untitled-control')
+        self.assertFalse(blank.get('projectPath'))
         rep = self.smoke('控制入口', 'control', '--project', self.bundle / BUCK / 'buck_control_entry.ddea')
         self.assertEqual(rep['projectId'], 'buck-control-entry')
 
@@ -269,7 +274,11 @@ class VerifyBundle(unittest.TestCase):
         self.assertTrue(Path(result['childPath']).samefile(project.with_name('buck_pi.ddea')))
         self.assertTrue(Path(result['parentPath']).samefile(project))
         self.assertEqual((result['s'], result['d'], result['verified']), (2001, 2001, 2001))
-        for key, count in {'netCount': 5, 'junctionCount': 4, 'driveCount': 1,
+        pins = {(p['instanceId'], p['portId']) for p in json.loads(result['diagram']['ports'])}
+        self.assertFalse({('self', 'duty'), ('self', 'vout')} & pins)
+        self.assertTrue({('MeasurementProbe_1', 'out'), ('PWM_1', 'in'), ('ctrl_pi', 'vout'),
+                         ('ctrl_pi', 'duty')} <= pins)
+        for key, count in {'driveCount': 1, 'refCount': 1,
                            'sampleCount': 1, 'wireErrors': 0}.items():
             self.assertEqual(result['diagram'][key], str(count))
 
@@ -282,7 +291,7 @@ class VerifyBundle(unittest.TestCase):
         return result
 
     def test_pwm_example(self):
-        """从解压目录运行占空比阶跃，默认闭环示例不应被改写。"""
+        """从解压目录运行占空比阶跃，原闭环示例不应被改写。"""
         project = self.bundle / BUCK / 'buck_pwm_step.ddec'
         source = dict(id='Step_PWM', type='Step', stepTime=0.0004, initialValue=0.2, finalValue=0.7)
         default = read_json(self.bundle / BUCK / 'buck_coupled.ddec')

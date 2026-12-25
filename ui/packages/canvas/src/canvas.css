@@ -44,44 +44,6 @@
   stroke-linejoin: round;
 }
 
-.schematic-pwm {
-  position: absolute;
-  top: 0;
-  left: 0;
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 10px;
-  background: #edf5ff;
-  color: #134da3;
-  border: 1.5px solid #2968c8;
-  border-radius: 5px;
-  font: 600 13px/1.2 "Segoe UI", sans-serif;
-  white-space: nowrap;
-  cursor: pointer;
-  user-select: none;
-}
-.schematic-pwm:hover, .schematic-pwm:focus-visible { background: #d9eaff; }
-.schematic-pwm svg { width: 27px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; }
-
-/* 画布绘制元件边框与端子，蓝色图例保留双击入口，命中区域避开上下端子。 */
-.schematic-pwm[data-projected="true"] {
-  width: 156px;
-  height: 18px;
-  font-size: 12px;
-  gap: 4px;
-  box-sizing: border-box;
-  justify-content: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  cursor: move;
-  touch-action: none;
-  overflow: hidden;
-}
-.schematic-pwm[data-projected="true"] svg { flex: 0 1 22px; min-width: 14px; }
-.schematic-pwm[data-projected="true"]:focus-visible { outline: 2px solid #1262e1; }
-
 .schematic-delete-wire {
   position: absolute;
   left: 12px;

@@ -80,6 +80,7 @@ struct Segment {
     point: Resolved,
     indicators: Vec<Indicator<'static>>,
     bound: Option<ExcursionBound>,
+    derivative: std::sync::OnceLock<Lu>,
 }
 impl Segment {
     fn new(
@@ -101,6 +102,7 @@ impl Segment {
             point,
             indicators,
             bound,
+            derivative: std::sync::OnceLock::new(),
         })
     }
     fn settle(
@@ -122,6 +124,16 @@ impl Segment {
         )
     }
 }
+/// 一次已提交的自然换流。两侧量都在根时刻从相应的模式方程读取。
+pub struct NaturalTransition {
+    pub time: f64,
+    pub id: String,
+    pub before: crate::Mode,
+    pub after: crate::Mode,
+    pub left: f64,
+    pub right: f64,
+}
+
 /// Incremental simulation starting with all drives low. Failed operations
 /// preserve the stable point and event counts, but solver work is counted.
 pub struct Transient {
@@ -134,17 +146,30 @@ pub struct Transient {
     suggested: f64,
     stats: RunStats,
     stable: Sample,
+    last_roots: Vec<NaturalTransition>,
 }
 impl Transient {
     pub fn new(net: Network, options: SwitchOptions) -> Result<Self> {
-        let gates = options
+        Self::with_gates(net, options, &Gates::new())
+    }
+    /// 直接在第一段实际驱动下求解，避免人为制造一个全关断工况。
+    pub fn with_gates(net: Network, options: SwitchOptions, initial: &Gates) -> Result<Self> {
+        let gates: Gates = options
             .validate(&net)?
             .into_iter()
-            .map(|s| (s, false))
+            .map(|s| {
+                let high = initial.get(&s) == Some(&true);
+                (s, high)
+            })
             .collect();
+        ensure!(
+            initial.keys().all(|k| gates.contains_key(k)),
+            "存在未绑定的初始驱动。"
+        );
         let active = Segment::new(&net, &net.initial, 0., &gates, vec![], options)?;
         let stable = sample(&net, &active.point, &active.point.state)?;
         Ok(Self {
+            last_roots: Vec::new(),
             net,
             options,
             solver: LinearSolver::new(options.cache_capacity),
@@ -172,6 +197,63 @@ impl Transient {
     pub fn time(&self) -> f64 {
         self.active.point.state.time
     }
+    pub fn roots(&self) -> &[NaturalTransition] {
+        &self.last_roots
+    }
+    pub fn plan(&self) -> &CircuitPlan {
+        &self.active.point.plan
+    }
+    /// 在同一个已提交的状态上由 MNA 方程求支路电流。电容只依赖电位导数的差，
+    /// 任意公共模导数不影响结果。这里不对记录帧做数值差分。
+    pub fn currents(&self) -> Result<Storage> {
+        let point = &self.active.point;
+        let p = &point.plan;
+        let x = &point.state.x;
+        let t = self.time();
+        let mut result = Storage::new();
+        let mut dx = Vec::new();
+        if self.net.linear.iter().any(|e| e.kind == Kind::C) {
+            let b = p
+                .rhs(t)?
+                .iter()
+                .zip(p.g().mv(x))
+                .map(|(r, g)| r - g)
+                .collect::<Vec<_>>();
+            // 只在同一已装配模式内复用。门极、源项或系数变化会创建新段。
+            let factor = || Lu::full(p.e().clone());
+            dx = if self.options.cache_capacity == 0 {
+                factor().solve(&b)
+            } else {
+                self.active.derivative.get_or_init(factor).solve(&b)
+            };
+            let residual = p.e().mv(&dx);
+            ensure!(
+                residual
+                    .iter()
+                    .zip(&b)
+                    .all(|(a, b)| (a - b).abs() <= 1e-8 * (1. + a.abs() + b.abs())),
+                "电容电流未通过方程残差检查。"
+            );
+        }
+        let v = |s: &str, y: &[f64]| -> Result<f64> { Ok(p.node(s)?.map_or(0., |i| y[i])) };
+        for e in &self.net.linear {
+            let value = match e.kind {
+                Kind::Mutual => continue,
+                Kind::R => (v(&e.p, x)? - v(&e.n, x)?) / e.value,
+                Kind::C => (v(&e.p, &dx)? - v(&e.n, &dx)?) * e.value,
+                Kind::Current => e.signal.as_ref().map_or(e.value, |f| f(t)),
+                Kind::VCCS => (v(&e.control_p, x)? - v(&e.control_n, x)?) * e.value,
+                Kind::CCCS => x[p.branch(&e.control_branch)?] * e.value,
+                _ => x[p.branch(&e.id)?],
+            };
+            ensure!(value.is_finite(), "{} 支路电流非有限。", e.id);
+            result.insert(e.id.clone(), value);
+        }
+        for (id, obs) in &self.stable.devices {
+            result.insert(id.clone(), obs.current);
+        }
+        Ok(result)
+    }
     pub fn set_resistance(&mut self, id: &str, ohms: f64) -> Result<()> {
         self.set_resistances([(id, ohms)])
     }
@@ -180,18 +262,26 @@ impl Transient {
         &mut self,
         changes: impl IntoIterator<Item = (&'a str, f64)>,
     ) -> Result<()> {
+        self.set_values(changes.into_iter().map(|(id, r)| (id, Kind::R, r)))
+    }
+    /// 同一断点的所有独立源和电阻一起更改，任何一项失败都不提交。
+    pub fn set_values<'a>(
+        &mut self,
+        changes: impl IntoIterator<Item = (&'a str, Kind, f64)>,
+    ) -> Result<()> {
         let mut net = self.net.clone();
         let mut changed = false;
-        for (id, ohms) in changes {
+        for (id, kind, ohms) in changes {
             ensure!(
-                positive(ohms) && ohms.recip().is_finite(),
-                "{id}：阻值无效。"
+                (kind == Kind::R && positive(ohms) && ohms.recip().is_finite())
+                    || (matches!(kind, Kind::Voltage | Kind::Current) && ohms.is_finite()),
+                "{id} 的电阻或独立源参数无效。"
             );
             let e = net
                 .linear
                 .iter_mut()
-                .find(|e| e.kind == Kind::R && e.id == id)
-                .ok_or_else(|| anyhow!("找不到电阻：{id}"))?;
+                .find(|e| e.kind == kind && e.id == id && e.signal.is_none())
+                .ok_or_else(|| anyhow!("找不到可更新的支路 {id}"))?;
             changed |= e.value != ohms;
             e.value = ohms;
         }
@@ -236,6 +326,7 @@ impl Transient {
         };
         let mut state = pending.as_ref().unwrap_or(&self.active).point.state.clone();
         let mut totals = self.stats;
+        let mut roots = Vec::new();
         totals.edges += changes;
         let mut next = self.suggested;
         while state.time < end {
@@ -274,6 +365,24 @@ impl Transient {
             if !step.roots.is_empty() {
                 version += 1;
                 let settled = segment.settle(&self.net, &state, drives, &step.roots, o)?;
+                for (i, d) in self.net.devices.iter().enumerate() {
+                    let before = segment.point.modes[i];
+                    let after = settled.point.modes[i];
+                    if before != after || step.roots.contains(&d.id) {
+                        let left = crate::observe(&segment.point.plan, &state, d, before)?.current;
+                        let right =
+                            crate::observe(&settled.point.plan, &settled.point.state, d, after)?
+                                .current;
+                        roots.push(NaturalTransition {
+                            time: state.time,
+                            id: d.id.clone(),
+                            before,
+                            after,
+                            left,
+                            right,
+                        });
+                    }
+                }
                 state = settled.point.state.clone();
                 pending = Some(settled);
             }
@@ -295,6 +404,7 @@ impl Transient {
             }
         }
         self.stats = totals;
+        self.last_roots = roots;
         self.suggested = next;
         self.version = version;
         Ok(())

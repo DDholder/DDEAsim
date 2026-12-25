@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { explicitController, wiredFixture } from './wiredFixture.js';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SchematicCanvas, type SchematicCanvasProps } from '../src/SchematicCanvas.js';
@@ -23,7 +23,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function setup(options: Partial<SchematicCanvasProps> = {}) {
+function setup(options: Partial<SchematicCanvasProps> = {}, dataset: Record<string, string> = {}) {
   const doc = ensureDocumentView({
     ...createEmptyDocument('control'),
     components: [{ id: '源', type: 'Step' }, { id: '代码', type: 'CBlock' }],
@@ -33,10 +33,9 @@ function setup(options: Partial<SchematicCanvasProps> = {}) {
   const onExecuteCommand = vi.fn<(command: CanvasCommand) => void>();
   const props = { document: doc, onExecuteCommand, selectedIds: ['源'], ...options };
   const root = SchematicCanvas(props) as ReactElement<React.HTMLProps<HTMLDivElement>>;
-  const [canvas, toolbar, pwm, remove, reconnect, resetWire] = root.props.children as ReactElement[];
+  const [canvas, toolbar, remove, reconnect, resetWire] = root.props.children as ReactElement[];
   const handlers = canvas.props as React.ComponentPropsWithRef<'canvas'>;
   const rect = { left: 21, top: 35, width: 800, height: 600 };
-  const dataset: Record<string, string> = {};
   const labels: string[] = [];
   let saveDepth = 0;
   let minSaveDepth = 0;
@@ -86,7 +85,7 @@ function setup(options: Partial<SchematicCanvasProps> = {}) {
     return { currentTarget: surface, clientX: rect.left + pt.x, clientY: rect.top + pt.y, pointerId: 1, ...extra } as unknown as React.PointerEvent<HTMLCanvasElement>;
   };
   return { doubleClick, clickTool, key, onExecuteCommand, doc: props.document, viewport, labels, drop, click, dataset,
-    pwm, remove, reconnect, resetWire, pointer, handlers, surface };
+    remove, reconnect, resetWire, pointer, handlers, surface };
 }
 
 describe('原理图画布交互', () => {
@@ -218,7 +217,7 @@ describe('原理图画布交互', () => {
       });
     }
   });
-  it('多选删除只提交一次，包含不可删除的实例时整组保持', () => {
+  it('多选删除元件和实例只提交一次，包含不可删除的工程端口时整组保持', () => {
     const { key, onExecuteCommand, doc } = setup({ selectedIds: ['源', '代码'] });
     key('Delete');
     expect(onExecuteCommand).toHaveBeenCalledTimes(1);
@@ -226,7 +225,15 @@ describe('原理图画布交互', () => {
     const deleted = remove.apply(doc);
     expect(deleted.components).toEqual([]);
     expect(remove.revert(deleted)).toEqual(doc);
-    const blocked = setup({ selectedIds: ['源', '子系统'] });
+    const batch = setup({ selectedIds: ['源', '子系统'] });
+    batch.key('Delete');
+    expect(batch.onExecuteCommand).toHaveBeenCalledTimes(1);
+    const mixed = batch.onExecuteCommand.mock.calls[0][0];
+    const result = mixed.apply(batch.doc);
+    expect(result.instances).toEqual([]);
+    expect(result.components?.map(c => c.id)).toEqual(['代码']);
+    expect(mixed.revert(result)).toEqual(batch.doc);
+    const blocked = setup({ selectedIds: ['源', 'port:系统接口'] });
     blocked.key('Delete');
     expect(blocked.onExecuteCommand).not.toHaveBeenCalled();
     const select = vi.fn();
@@ -234,8 +241,23 @@ describe('原理图画布交互', () => {
     denied.key('Delete');
     expect(select).not.toHaveBeenCalled();
   });
+  it('删除控制器实例只移除该实例、关联接线和路径覆盖，撤销完整恢复', () => {
+    const document = explicitController();
+    document.pathOverrides = ['ctrl_pi', 'ctrl_pi/inner', 'ctrl_pi_copy'].map(path => ({ path, overrides: { kp: 2 } }));
+    document.view!.wires.sense = { waypoints: [{ x: 400, y: 200 }] };
+    const canvas = setup({ document, selectedIds: ['ctrl_pi'] });
+    canvas.key('Delete');
+    const remove = canvas.onExecuteCommand.mock.calls[0][0];
+    const next = remove.apply(document);
+    expect(next.instances).toEqual([]);
+    expect(next.connections?.map(w => w.id)).toEqual(['plus', 'minus', 'gate', 'ref']);
+    expect(next.pathOverrides?.map(p => p.path)).toEqual(['ctrl_pi_copy']);
+    expect(next.view!.instances).not.toHaveProperty('ctrl_pi');
+    expect(next.view!.wires).not.toHaveProperty('sense');
+    expect(remove.revert(next)).toEqual(document);
+  });
   it('回流线只选中 D1 和 C1 之间的线段，删除保留两侧接线和地，撤销恢复', () => {
-    const doc = ensureDocumentView(JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8')));
+    const doc = wiredFixture();
     const select = (document: typeof doc, x: number, y: number) => {
       const onSelectionChange = vi.fn();
       const screen = setup({ document, onSelectionChange, selectedIds: [] });
@@ -267,8 +289,8 @@ describe('原理图画布交互', () => {
   });
 
   it('缩放后按屏幕距离选线，端子与导线间双向拖动均建立同一条分支，选网不会误删元件', () => {
-    const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
-    original.components.push({ id: 'R2', type: 'R', value: 12 });
+    const original = wiredFixture();
+    original.components!.push({ id: 'R2', type: 'R', value: 12 });
     const doc = ensureDocumentView(original);
     doc.view!.components.R2 = { x: 600, y: 0, rotation: 90 };
     doc.view!.viewport = { zoom: 1.5, panX: -240, panY: 50 };
@@ -310,19 +332,16 @@ describe('原理图画布交互', () => {
     expect(onPlaceComponent.mock.calls).toEqual([['Scope', { x: 120, y: 140 }], ['Scope', { x: 120, y: 140 }]]);
   });
 
-  it('双击示波器交给统一编辑器，降压电路 PWM 按钮独立打开频率设置', () => {
-    const onEditNode = vi.fn(), onEditPwm = vi.fn();
-    const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
-    original.components.push({ id: 'scope', type: 'Scope' });
-    const document = ensureDocumentView(original);
-    const { doubleClick, pwm, dataset } = setup({ document, onEditNode, onEditPwm });
-    const marker = pwm.props as { 'data-testid': string; onDoubleClick(): void };
-    expect(marker['data-testid']).toBe('buck-pwm');
+  it('双击示波器交给统一编辑器，不生成隐式门极和反馈接点', () => {
+    const onEditNode = vi.fn();
+    const document = wiredFixture();
+    document.components!.push({ id: 'scope', type: 'Scope' });
+    document.view!.components.scope = { x: 940, y: 110 };
+    const { doubleClick, dataset, handlers } = setup({ document, onEditNode });
+    expect(handlers).toMatchObject({ 'data-drive-count': 0, 'data-sample-count': 0 });
     expect(JSON.parse(dataset.ports).filter((p: { instanceId: string }) => p.instanceId === 'scope')).toHaveLength(4);
     const pos = document.view!.components.scope;
     doubleClick(pos.x, pos.y);
-    marker.onDoubleClick();
-    expect(onEditPwm).toHaveBeenCalledOnce();
     expect(onEditNode.mock.calls).toEqual([['scope']]);
   });
 
@@ -338,59 +357,75 @@ describe('原理图画布交互', () => {
     expect(legacy).not.toHaveBeenCalled();
   });
 
-  it('内置 PWM 可选可拖且保留双击入口，接线获焦后支持键盘及按钮删除', () => {
-    const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
-    original.components.push({ type: 'PWM', id: 'BuckPWM', switchFrequency: 100000 });
-    original.connections.push({ id: 'buck:gate', from: { instanceId: 'BuckPWM', portId: 'out' }, to: { instanceId: 'Q1', portId: 'drive' } });
-    original.connections.push({ id: 'buck:ref', from: { instanceId: 'BuckPWM', portId: 'ref' }, to: { instanceId: 'Q1', portId: 'n' } });
-    const document = ensureDocumentView(original);
-    document.view!.components.BuckPWM = { x: 200, y: 324 };
-    const onEditNode = vi.fn(), onEditPwm = vi.fn(), onSelectionChange = vi.fn();
-    const canvas = setup({ document, onEditNode, onEditPwm, onSelectionChange, selectedIds: ['BuckPWM'] });
-    const marker = canvas.pwm.props as { 'data-testid': string; onDoubleClick(): void; onPointerDown: React.PointerEventHandler<HTMLCanvasElement>; onPointerMove: React.PointerEventHandler<HTMLCanvasElement> };
-    expect(marker['data-testid']).toBe('buck-pwm');
-    expect(canvas.handlers).toMatchObject({ 'data-drive-count': 1, 'data-ref-count': 1, 'data-wire-errors': 0 });
+  it('同一负载两端的电压表引线可分别命中，互不遮挡', () => {
+    const document = explicitController();
+    document.connections!.find(w => w.id === 'minus')!.from.instanceId = 'load';
+    const onSelectionChange = vi.fn();
+    const canvas = setup({ document, onSelectionChange, selectedIds: [] });
+    expect(validateCircuitDomain(document).diagnostics).toEqual([]);
+    for (const [id, x] of [['plus', 932], ['minus', 916]] as const) {
+      canvas.handlers.onPointerDown!(canvas.pointer(x, 352));
+      expect(onSelectionChange).toHaveBeenLastCalledWith([id]);
+    }
+  });
+
+  it('普通 PWM 可编辑、移动和删除，电压表经显式信号接入控制器，电气边可断开并撤销', () => {
+    const document = explicitController();
+    const onEditNode = vi.fn(), onSelectionChange = vi.fn();
+    const canvas = setup({ document, onEditNode, onSelectionChange, selectedIds: ['P'] });
+    expect(canvas.handlers).toMatchObject({ 'data-drive-count': 1, 'data-ref-count': 1, 'data-sample-count': 1, 'data-wire-errors': 0 });
+    expect(canvas.labels).not.toContain('电压反馈');
+    expect(canvas.labels).toContain(document.instances![0].targetProjectId);
+    expect(canvas.dataset.wires).toBeUndefined();
+    expect(JSON.parse(canvas.dataset.ports).some((p: { instanceId: string }) => p.instanceId === 'self')).toBe(false);
     expect(canvas.labels).toEqual(expect.arrayContaining(['Q1 · IGBT', 'C', 'E', 'G', '+', '−']));
     expect(JSON.parse(canvas.dataset.ports)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ instanceId: 'BuckPWM', portId: 'in', domain: 'numeric', direction: 'input' }),
-      expect.objectContaining({ instanceId: 'BuckPWM', portId: 'out', domain: 'electrical', role: 'terminal', direction: 'inout' }),
-      expect.objectContaining({ instanceId: 'BuckPWM', portId: 'ref', domain: 'electrical', role: 'terminal', direction: 'inout' }),
+      expect.objectContaining({ instanceId: 'P', portId: 'in', domain: 'numeric', direction: 'input' }),
+      expect.objectContaining({ instanceId: 'P', portId: 'out', domain: 'electrical', role: 'terminal', direction: 'inout' }),
+      expect.objectContaining({ instanceId: 'P', portId: 'ref', domain: 'electrical', role: 'terminal', direction: 'inout' }),
       expect.objectContaining({ instanceId: 'Q1', portId: 'drive', domain: 'electrical', role: 'terminal' }),
       expect.objectContaining({ instanceId: 'Q1', portId: 'p', domain: 'electrical', role: 'terminal' }),
     ]));
     canvas.key('Delete');
-    expect(canvas.onExecuteCommand).not.toHaveBeenCalled();
-    canvas.doubleClick(200, 324);
-    marker.onDoubleClick();
-    expect(onEditPwm).toHaveBeenCalledTimes(2);
-    expect(onEditNode).not.toHaveBeenCalled();
-    marker.onPointerDown(canvas.pointer(200, 324));
-    marker.onPointerMove(canvas.pointer(340, 280));
+    const remove = canvas.onExecuteCommand.mock.calls[0][0];
+    const after = remove.apply(document);
+    expect(after.components?.some(c => c.id === 'P')).toBe(false);
+    expect(after.connections?.map(c => c.id)).toEqual(['plus', 'minus', 'sense']);
+    expect(remove.revert(after)).toEqual(document);
+    canvas.doubleClick(220, 380);
+    expect(onEditNode).toHaveBeenCalledWith('P');
+    canvas.handlers.onPointerDown!(canvas.pointer(220, 380));
+    canvas.handlers.onPointerMove!(canvas.pointer(340, 280));
     canvas.handlers.onPointerUp!(canvas.pointer(340, 280));
-    expect(onSelectionChange).toHaveBeenLastCalledWith(['BuckPWM']);
-    const move = canvas.onExecuteCommand.mock.calls[0][0];
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['P']);
+    const move = canvas.onExecuteCommand.mock.calls[1][0];
     expect(move.category).toBe('view');
-    expect(move.apply(document).view!.components.BuckPWM).toMatchObject({ x: 340, y: 280 });
-    const select = setup({ document, onSelectionChange, selectedIds: [] });
+    expect(move.apply(document).view!.components.P).toMatchObject({ x: 340, y: 280 });
+    const select = setup({ document, onSelectionChange, selectedIds: [] }, { inspectWires: '1' });
+    const wires = JSON.parse(select.dataset.wires);
+    expect(wires).toHaveLength(6);
+    const ref = wires.find((w: { from: { portId: string } }) => w.from.portId === 'ref');
+    expect(ref.to).toEqual({ instanceId: 'Q1', portId: 'n' });
+    expect(ref.path).toContainEqual(worldToScreen({ x: 236.5, y: 324 }, select.viewport()));
     select.handlers.onPointerDown!(select.pointer(200, 220));
     expect(select.surface.focus).toHaveBeenCalledOnce();
-    expect(onSelectionChange).toHaveBeenLastCalledWith(['buck:gate']);
-    select.handlers.onPointerDown!(select.pointer(248, 220));
-    expect(onSelectionChange).toHaveBeenLastCalledWith(['buck:ref']);
-    const reference = setup({ document, selectedIds: ['buck:ref'] });
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['gate']);
+    select.handlers.onPointerDown!(select.pointer(236.5, 220));
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['ref']);
+    const reference = setup({ document, selectedIds: ['ref'] });
     (reference.remove.props as { onClick(): void }).onClick();
     const removeRef = reference.onExecuteCommand.mock.calls[0][0];
     const withoutRef = removeRef.apply(document);
     expect(setup({ document: withoutRef }).handlers).toMatchObject({ 'data-drive-count': 1, 'data-ref-count': 0 });
     expect(removeRef.revert(withoutRef)).toEqual(document);
-    const wire = setup({ document, selectedIds: ['buck:gate'] });
+    const wire = setup({ document, selectedIds: ['gate'] });
     wire.key('Backspace');
     wire.key('Delete');
     (wire.remove.props as { onClick(): void }).onClick();
     expect(wire.onExecuteCommand).toHaveBeenCalledTimes(3);
     for (const [command] of wire.onExecuteCommand.mock.calls) {
       const disconnected = command.apply(document);
-      expect(disconnected.connections).toHaveLength(3);
+      expect(disconnected.connections).toHaveLength(5);
       expect(setup({ document: disconnected }).handlers).toMatchObject({ 'data-drive-count': 0, 'data-ref-count': 1 });
       expect(command.revert(disconnected)).toEqual(document);
     }
@@ -467,11 +502,11 @@ describe('原理图画布交互', () => {
   });
 
   it('可变电阻仅在电路库可放置，阻值源标注数值和阶跃时刻，选线删除后标注随之消失', () => {
-    const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
-    original.components = original.components.filter((c: { id: string }) => c.id !== 'load');
+    const original = wiredFixture();
+    original.components = original.components!.filter((c: { id: string }) => c.id !== 'load');
     original.components.push({ id: 'load', type: 'VariableResistor', p: 'out', n: '0' },
       { id: 'step', type: 'Step', initialValue: 12, finalValue: 6, stepTime: 0.005 });
-    original.connections.push({ id: 'wire', from: { instanceId: 'step', portId: 'out' }, to: { instanceId: 'load', portId: 'resistance' } });
+    original.connections!.push({ id: 'wire', from: { instanceId: 'step', portId: 'out' }, to: { instanceId: 'load', portId: 'resistance' } });
     const document = ensureDocumentView(original);
     document.view!.components.step = { x: 820, y: 180, rotation: 180 };
     const onPlaceComponent = vi.fn(), onSelectionChange = vi.fn();
@@ -505,7 +540,7 @@ describe('原理图画布交互', () => {
   });
 
   it('选中派生电气线支持拖段微调、拐角 2D 拖动、Shift 精细微调、Ctrl 折弯、方向键微调与重置走线', () => {
-    const doc = ensureDocumentView(JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8')));
+    const doc = wiredFixture();
     const selectAt = (document: typeof doc, x: number, y: number) => {
       const onSelectionChange = vi.fn();
       const s = setup({ document, onSelectionChange, selectedIds: [] });
@@ -595,8 +630,8 @@ describe('原理图画布交互', () => {
   });
 
   it('拖动 T 型分支首段时抽头沿母线平滑滑动，重置走线保留抽头', () => {
-    const raw = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
-    raw.components.push({ id: 'R2', type: 'R', value: 12 });
+    const raw = wiredFixture();
+    raw.components!.push({ id: 'R2', type: 'R', value: 12 });
     const doc = ensureDocumentView(raw);
     doc.view!.components.R2 = { x: 600, y: 0, rotation: 90 };
     doc.connections!.push({ id: 'tap_r2', from: { instanceId: 'L1', portId: 'n' }, to: { instanceId: 'R2', portId: 'n' } });

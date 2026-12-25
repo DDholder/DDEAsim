@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { wiredFixture as fixture } from './wiredFixture.js';
 import { describe, expect, it } from 'vitest';
 import {
   computeModelDigest, ensureDocumentView, findWorldPortForEndpoint, getDocumentObstacleRects,
-  hitTestDocument, isOrthogonalPath, resolveAllWorldPorts, routeOrthogonalWire, screenToWorld, updateNodePlacement,
+  hitTestDocument, isOrthogonalPath, legacyControllerInterface, resolveAllWorldPorts, routeOrthogonalWire, screenToWorld, updateNodePlacement,
   validateCircuitDomain, worldToScreen, type Point, type SchematicDocument,
 } from '../src/index.js';
 import { buildCircuitScene, derivedWireKey, fitDiagram } from '../src/circuitScene.js';
@@ -10,15 +10,11 @@ import { buildScopeWiring } from '../src/scopeWiring.js';
 import { editSegment } from '../src/wireSegments.js';
 import { engineeringLabel } from '../src/electricalSymbols.js';
 
-function fixture(): SchematicDocument {
-  return JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
-}
-
 function scene(doc: SchematicDocument, paths = new Map<string, Point[]>()) {
   return buildCircuitScene(doc, validateCircuitDomain(doc), resolveAllWorldPorts(doc), paths);
 }
 
-describe('降压电路的模型投影', () => {
+describe('电路图显式接线与电网布局', () => {
   it.each([false, true])('电压表两端均有观察线，保留原有母线和地线，接入线段 %s', tap => {
     const initial = ensureDocumentView(fixture());
     const base = scene(initial);
@@ -50,7 +46,7 @@ describe('降压电路的模型投影', () => {
     }
   });
 
-  it('从工程真实端子绘制母线、结点、采样、驱动和地，不改变模型摘要', () => {
+  it('只为真实端子绘制母线、结点和地，不推断采样和门极连线，不改变模型摘要', () => {
     const source = fixture();
     const digest = computeModelDigest(source);
     const doc = ensureDocumentView(source);
@@ -64,10 +60,9 @@ describe('降压电路的模型投影', () => {
     expect(net('out').junctions).toEqual([{ x: 520, y: 100 }]);
     expect(net('0').ground).toEqual({ x: 320, y: 260 });
     expect(net('0').junctions).toEqual([{ x: 320, y: 260 }, { x: 520, y: 260 }]);
-    expect(view.signals.find(s => s.role === 'legacyPwm')?.path).toEqual([{ x: 200, y: 364 }, { x: 200, y: 134 }]);
-    expect(view.signals.find(s => s.role === 'sample')?.path).toEqual([
-      { x: 660, y: 100 }, { x: 780, y: 100 }, { x: 780, y: 364 },
-    ]);
+    expect(view).toMatchObject({ driveCount: 0, refCount: 0, sampleCount: 0 });
+    expect(view.projectedPaths.size).toBe(0);
+    expect(resolveAllWorldPorts(doc).filter(p => p.resolved.ownerId === 'self')).toHaveLength(2);
     expect(doc.instances?.[0].ports).toBeUndefined();
     expect(doc.connections).toHaveLength(2);
     expect(computeModelDigest(doc)).toBe(digest);
@@ -99,13 +94,13 @@ describe('降压电路的模型投影', () => {
     const doc = ensureDocumentView(fixture());
     doc.probes = [];
     doc.components!.find(c => c.id === 'Q1')!.drive = 'unknown';
-    expect(scene(doc).signals).toEqual([]);
+    expect(scene(doc)).toMatchObject({ driveCount: 0, sampleCount: 0 });
     doc.instances![0].ports = [];
     expect(validateCircuitDomain(doc).errorConnectionIds).toHaveLength(2);
     const source = fixture();
     source.components!.find(c => c.id === 'L1')!.n = 'other';
     const broken = ensureDocumentView(source);
-    expect(scene(broken).signals.some(s => s.role === 'sample')).toBe(false);
+    expect(scene(broken).sampleCount).toBe(0);
     expect(validateCircuitDomain(broken).valid).toBe(false);
   });
 
@@ -122,7 +117,8 @@ describe('降压电路的模型投影', () => {
     ]));
     expect(view.networks.find(n => n.netId === 'in')!.branches).toHaveLength(0);
     expect(view.networks.find(n => n.netId === 'sw')!.branches).toHaveLength(1);
-    expect(view.signals.some(s => s.role === 'legacyPwm')).toBe(false);
+    expect(view.driveCount).toBe(0);
+    expect(validateCircuitDomain(doc).errorConnectionIds).toContain('d');
   });
 
   it('编辑器移动及自定义旋转后仍能命中，视口不裁剪导入图', () => {
@@ -145,11 +141,39 @@ describe('降压电路的模型投影', () => {
     }
   });
 
+  it('根端口、实例及其输入输出可独立重命名，缓存不能掩盖错误的端口契约', () => {
+    const doc = fixture();
+    const binding = { id: 'reg', feedback: 'voltage', command: 'ratio', input: 'sensor', output: 'cmd' };
+    const inst = doc.instances![0];
+    inst.instanceId = binding.id;
+    inst.targetProjectId = 'controller';
+    doc.ports[0].portId = binding.command;
+    doc.ports[1].portId = binding.feedback;
+    doc.connections = [
+      { from: { instanceId: 'self', portId: binding.feedback }, to: { instanceId: binding.id, portId: binding.input } },
+      { from: { instanceId: binding.id, portId: binding.output }, to: { instanceId: 'self', portId: binding.command } },
+    ];
+    expect(legacyControllerInterface(doc)).toEqual(binding);
+    doc.view!.controllerWiring = binding;
+    doc.ports[0].unit = 'V';
+    expect(legacyControllerInterface(doc)).toBeUndefined();
+    doc.connections = [];
+    expect(legacyControllerInterface(doc)).toBeUndefined();
+    doc.ports = [{ ...doc.ports[0], portId: 'extra' }];
+    expect(resolveAllWorldPorts(doc).filter(p => p.resolved.ownerId === binding.id)
+      .map(p => p.resolved.port.portId)).toEqual(['sensor', 'cmd']);
+    inst.fidelity = 'L0';
+    expect(legacyControllerInterface(doc)).toBeUndefined();
+  });
+
   it('只改变参数显示，反向驱动仍报错', () => {
     const doc = ensureDocumentView(fixture());
     expect(doc.components!.map(engineeringLabel)).toEqual(['24 V', '', '', '100 µH', '220 µF', '12 Ω']);
+    const inst = doc.instances![0];
+    inst.ports = resolveAllWorldPorts(doc).filter(p => p.resolved.ownerId === inst.instanceId).map(p => p.resolved.port);
     const c = doc.connections![0];
     [c.from, c.to] = [c.to, c.from];
+    expect(legacyControllerInterface(doc)).toBeUndefined();
     expect(validateCircuitDomain(doc).diagnostics.map(d => d.code)).toContain('connection.direction');
   });
 

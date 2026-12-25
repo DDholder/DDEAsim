@@ -1,15 +1,16 @@
 import {
-  canRejoinNodes, getComponentTypeDescriptor, isMeasurementProbeComponent,
+  canRejoinNodes, getComponentTypeDescriptor, hasControlVoltage, isMeasurementProbeComponent, resolveComponentPorts,
   type ComponentDecl, type ConnectionDecl, type ConnectionEndpoint, type SchematicDocument,
 } from '@ddea/canvas';
 import { endpointId } from './signals.js';
 
 // 旧网表只用 p/n 表示功率支路。根据实际端口判断可写性，不把观察器、数值端或未知类型降格成电阻。
-const pin = (p: ConnectionEndpoint) => p.portId === 'p' || p.portId === 'n' || p.portId === 'gnd';
+const pin = (p: ConnectionEndpoint) => ['p', 'n', 'gnd', 'controlP', 'controlN'].includes(p.portId);
 function writablePin(c: ComponentDecl, p: ConnectionEndpoint): boolean {
   const descriptor = getComponentTypeDescriptor(c.type);
   if (!descriptor?.ports || isMeasurementProbeComponent(c)) return false;
   const physical = (port: { portId: string; kind: string }) => port.portId === p.portId && port.kind === 'physical';
+  if (hasControlVoltage(c)) return resolveComponentPorts(c).some(({ port }) => physical(port));
   return (p.portId !== 'gnd' || !!descriptor.isGround) && descriptor.ports.some(physical) &&
     (!c.ports?.length || c.ports.some(physical));
 }
@@ -41,7 +42,8 @@ export function projectTerminals(doc: SchematicDocument): SchematicDocument {
 }
 
 export function bindTerminals(raw: SchematicDocument, edited: SchematicDocument): SchematicDocument {
-  if (!raw.instances?.length || !edited.view) return edited;
+  const free = (raw.experiment?.workload as { kind?: string })?.kind === 'circuit-l1';
+  if ((!free && !raw.instances?.length) || !edited.view) return edited;
   const original = new Set(raw.connections?.map(linkKey));
   const remaining = new Set(edited.connections);
   const byKey = new Map([...remaining].map(w => [linkKey(w), w]));
@@ -76,21 +78,25 @@ export function bindTerminals(raw: SchematicDocument, edited: SchematicDocument)
     if (typeof node === 'string' && typeof other === 'string' && other) {
       // 插入的器件移除后，允许两侧重新并为原节点；不允许把仍接在两侧的元件短掉。
       const origin = aliases[node] ?? node;
-      if (!canRejoinNodes(aliases, node, other, parts.values())) {
+      if (!canRejoinNodes(aliases, node, other, parts.values(), free)) {
         throw new Error('两端均已有节点，请先断开新支路，不能直接短接两个已绑定的端子。');
       }
-      const [keep, drop] = other === origin ? [other, node] : [node, other];
+      const [keep, drop] = other === '0' || (node !== '0' && other === origin) ? [other, node] : [node, other];
       for (const c of parts.values()) {
+        if (c.type === 'Mutual') continue;
         if (c.p === drop) replace(c, 'p', keep);
         if (c.n === drop) replace(parts.get(c.id)!, 'n', keep);
+        if (free && c.controlP === drop) replace(parts.get(c.id)!, 'controlP', keep);
+        if (free && c.controlN === drop) replace(parts.get(c.id)!, 'controlN', keep);
       }
+      if (free && to.portId !== 'gnd' && from.portId !== 'gnd') links.push({ ...w, from, to });
       delete aliases[drop];
       remaining.delete(w);
       continue;
     }
     if (typeof node !== 'string' || !node) {
       let n = 1;
-      const used = new Set([...parts.values()].flatMap(c => [c.p, c.n]));
+      const used = new Set([...parts.values()].flatMap(c => [c.p, c.n, c.controlP, c.controlN]));
       while (used.has(`node_${n}`)) n++;
       node = `node_${n}`;
       replace(source, from.portId, node);

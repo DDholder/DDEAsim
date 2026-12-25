@@ -7,28 +7,27 @@ import {
 import circuit from '../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec?raw';
 import { bindTerminals, projectTerminals } from '../src/terminalLinks.js';
 import { instrumentCommand, instrumentDiagram } from '../src/measurements.js';
-import { projectDrive } from '../src/buckDrive.js';
-import { buckBranchIssue } from '../src/runPreflight.js';
+import { incompleteWiring, resolveCircuitDocument } from '../src/measurements.js';
 
 const pin = (instanceId: string, portId: string) => ({ instanceId, portId });
 const fixture = (): SchematicDocument => ensureDocumentView(JSON.parse(circuit));
 
 describe('原生网表端子适配', () => {
   it.each([false, true])('按物理端口接入电流源，保留接点并由执行目标判断是否可运行。反向 %s', reverse => {
-    let doc = fixture();
+    let doc = resolveCircuitDocument(fixture());
     const edit = (command: CanvasCommand) => { doc = instrumentCommand(doc, command).apply(doc); };
     edit(createAddComponentCommand({ id: 'I', type: 'Current', value: 2 }));
     edit(createAddComponentCommand({ id: 'G', type: 'Ground' }));
     for (const port of ['p', 'n']) {
       const a = pin('I', port), b = port === 'p' ? pin('C1', 'p') : pin('G', 'gnd');
-      const diagram = projectDrive(instrumentDiagram(doc));
+      const diagram = instrumentDiagram(doc);
       const plan = planCanvasConnection(diagram, reverse ? { from: a, to: b } : { from: b, to: a },
         !reverse && port === 'p' ? { x: 60, y: 110 } : undefined);
       if (!('command' in plan)) throw new Error('未能生成接线命令');
       edit(plan.command);
     }
     expect(doc.components!.find(c => c.id === 'I')).toMatchObject({ p: 'out', n: '0' });
-    expect(buckBranchIssue(doc)).toMatchObject({ componentId: 'I' });
+    expect(incompleteWiring(doc)).toBeUndefined();
     const saved = JSON.parse(JSON.stringify(doc));
     const upper = saved.view.terminalLinks[0].id;
     const diagram = projectTerminals(saved);

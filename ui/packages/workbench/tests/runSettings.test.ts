@@ -1,21 +1,22 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { defaultRun, frequencyGrid, settingsError, SimulationSettings, timingError } from '../src/components/SimulationSettings.js';
-import { applyBuckTiming, createDemoWorkspace, prepareJobRun, undoWorkbench } from '../src/workbenchState.js';
+import { defaultRun, frequencyGrid, settingsError, SimulationSettings } from '../src/components/SimulationSettings.js';
+import { circuitSettingsIssue } from '../src/components/CircuitSimulation.js';
+import { applyCanvasCommand, createBlankWorkspace, prepareJobRun, undoWorkbench } from '../src/workbenchState.js';
 
 describe('各仿真档位独立校验', () => {
   it('L1 设置不显示或校验 PWM，连续、断点与本地运行都能选择新窗口或嵌入', () => {
-    const doc = createDemoWorkspace('circuit').history.present;
-    const render = (local: boolean, breakpoint: string, expand = defaultRun.expand) => renderToStaticMarkup(createElement(SimulationSettings, {
-      document: { ...doc, experiment: { ...doc.experiment, switchFrequency: 120000 } },
-      local, settings: { ...defaultRun, breakpoint, expand }, selection: null, onApply: vi.fn(), onClose: vi.fn(),
-    }));
+    const doc = createBlankWorkspace('circuit').history.present;
+    const render = (local: boolean, breakpoint: string, expand = defaultRun.expand) => {
+      const props = { document: doc, settings: { ...defaultRun, breakpoint, expand }, onApply: vi.fn(), onClose: vi.fn() };
+      return renderToStaticMarkup(createElement(SimulationSettings, { ...props, local, selection: null }));
+    };
     for (const local of [false, true]) {
       for (const breakpoint of local ? [''] : ['', '5']) {
         const html = render(local, breakpoint);
-        expect(html).toContain(`data-testid="simulation-${local ? 'stop' : 'end-time'}"`);
-        expect(html).not.toMatch(/simulation-switch-frequency|开关频率|PWM|断点运行在画布下方/);
+        expect(html).toContain(`data-testid="${local ? 'simulation-stop' : 'circuit-endTime'}"`);
+        expect(html).not.toMatch(/simulation-switch-frequency|开关频率|断点运行在画布下方/);
         expect(html).not.toMatch(/data-testid="simulation-apply"[^>]*disabled/);
         expect(html).toContain('data-testid="simulation-display"');
         expect(html).toMatch(/value="scope" selected="">新窗口/);
@@ -24,39 +25,36 @@ describe('各仿真档位独立校验', () => {
     }
   });
 
-  it('单独修改停止时间或 PWM 时保留另一项，分别可撤销，运行中不能修改', () => {
-    const before = createDemoWorkspace('circuit');
-    const pwm = applyBuckTiming(before, { switchFrequency: 50000 });
-    const stopped = applyBuckTiming(pwm, { endTime: 0.001 });
-    const changed = applyBuckTiming(stopped, { switchFrequency: 200000 });
-    expect(stopped.history.present.experiment).toMatchObject({ endTime: 0.001, switchFrequency: 50000 });
-    expect(undoWorkbench(changed).history.present.experiment).toEqual(stopped.history.present.experiment);
-    expect(undoWorkbench(stopped).history.present.experiment).toEqual(pwm.history.present.experiment);
-    expect(applyBuckTiming(stopped, { endTime: 0.001 })).toBe(stopped);
-    expect(applyBuckTiming(stopped, { switchFrequency: 120000 })).toBe(stopped);
-    expect(applyBuckTiming(stopped, { endTime: NaN })).toBe(stopped);
-    const { state, frozenDocument } = prepareJobRun(changed);
-    expect(frozenDocument.experiment).toMatchObject({ endTime: 0.001, switchFrequency: 200000 });
-    expect(applyBuckTiming(state, { switchFrequency: 100000 })).toBe(state);
+  it('空白电路可切换分析档位，器件任务不提供依赖旧记录的短窗', () => {
+    const document = createBlankWorkspace('circuit').history.present;
+    for (const level of ['L0', 'L1', 'L2'] as const) {
+      const html = renderToStaticMarkup(createElement(SimulationSettings, {
+        document, settings: { ...defaultRun, level, device: { ...defaultRun.device, kind: 'dpt' } },
+        onClose: vi.fn(), onApply: vi.fn(), local: false, selection: null,
+      }));
+      expect(html).toContain('data-testid="simulation-level"');
+      expect(html).toContain(['simulation-lower', 'circuit-endTime', 'l2-kind'][Number(level[1])]);
+      expect(html).not.toContain('value="shortWindow"');
+    }
   });
 
-  it('Buck 的停止时间和频率进入运行快照，撤销不会改动已冻结的实验', () => {
-    const before = createDemoWorkspace('circuit');
-    const timing = { endTime: 0.000045, switchFrequency: 50000 };
-    const edited = applyBuckTiming(before, timing);
-    expect(applyBuckTiming(edited, timing)).toBe(edited);
+  it('空白工作台没有预设拓扑，停止时间可独立编辑和撤销，冻结快照不跟随撤销变化', () => {
+    const before = createBlankWorkspace('circuit');
+    const doc = before.history.present;
+    expect(doc.components ?? []).toHaveLength(0);
+    expect(doc.ports).toEqual([]);
+    expect(doc.experiment?.workload).toEqual({ kind: 'circuit-l1' });
+    const endTime = 0.00100005;
+    const next = { ...doc, experiment: { ...doc.experiment, endTime } };
+    expect(circuitSettingsIssue(next, '')).toBeUndefined();
+    const edited = applyCanvasCommand(before, {
+      label: '修改时钟', category: 'model', apply: () => next, revert: () => doc,
+    });
     const { frozenDocument } = prepareJobRun(edited);
-    expect(undoWorkbench(edited).history.present.experiment).toEqual(before.history.present.experiment);
-    expect(frozenDocument.experiment).toMatchObject({ ...timing, workload: { kind: 'buck-g1' } });
+    expect(undoWorkbench(edited).history.present.experiment).toEqual(doc.experiment);
+    expect(frozenDocument.experiment?.endTime).toBe(endTime);
+    expect(frozenDocument.experiment?.switchFrequency).toBeUndefined();
     expect(edited.history.modelRevision).toBe(before.history.modelRevision + 1);
-  });
-
-  it('Buck 允许非整周期停止，不静默舍入无法表示的开关周期或停止时刻', () => {
-    const valid = { endTime: 0.000045, switchFrequency: 50000 };
-    expect(timingError(valid)).toBeUndefined();
-    for (const endTime of [0.2, 1]) expect(timingError({ ...valid, endTime })).toBeUndefined();
-    for (const endTime of [NaN, 0, 1.5e-7, 1.0000001]) expect(timingError({ ...valid, endTime })).toContain('停止时间');
-    for (const switchFrequency of [0, 120000, 600000]) expect(timingError({ ...valid, switchFrequency })).toContain('开关');
   });
 
   it('按给定角频率生成对数频点，并拦截倒序及非整数点数', () => {

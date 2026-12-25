@@ -1,5 +1,5 @@
-import { isBuckPwm } from './buckView.js';
 import { classifyPort } from './portRules.js';
+import { instancePortList } from './instanceInterface.js';
 import type {
   ComponentDecl,
   InstanceDecl,
@@ -62,7 +62,21 @@ function transistor(type: 'Switch' | 'IGBT' | 'MOSFET'): ComponentTypeDescriptor
   };
 }
 
+const controlledOutput: ComponentPortTemplate[] = [
+  { portId: 'p', name: '+', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'top' },
+  { portId: 'n', name: '−', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'bottom' },
+];
+const voltageControlledPins: ComponentPortTemplate[] = [
+  ...controlledOutput,
+  { ...controlledOutput[0], portId: 'controlP', name: '控制 +', side: 'left', offsetRatio: 0.25 },
+  { ...controlledOutput[1], portId: 'controlN', name: '控制 −', side: 'left', offsetRatio: 0.75 },
+];
+
 const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
+  CCVS: { type: 'CCVS', domain: 'circuit', width: 108, height: 76, isIdealVoltageSource: true, ports: controlledOutput },
+  CCCS: { type: 'CCCS', domain: 'circuit', width: 108, height: 76, ports: controlledOutput },
+  // 互感通过两条电感支路的标识引用同名端，无额外电气节点。
+  Mutual: { type: 'Mutual', domain: 'circuit', width: 116, height: 66, ports: [] },
   Voltage: {
     type: 'Voltage',
     domain: 'circuit',
@@ -419,6 +433,13 @@ export function getComponentTypeDescriptor(type: string): ComponentTypeDescripto
   return CIRCUIT_DESCRIPTORS[type] ?? CONTROL_DESCRIPTORS[type];
 }
 
+/** 旧控制图的状态空间块和信号桥保留原端口。连续电气模型用两个只读端子感测控制电压。 */
+export function hasControlVoltage(comp: ComponentDecl) {
+  return (['VCVS', 'VCCS'].includes(comp.type) && comp.value !== undefined) ||
+    (comp.type === 'StateSpace' && typeof comp.a === 'number') ||
+    (['VCVS', 'VCCS', 'StateSpace'].includes(comp.type) && (comp.controlP !== undefined || comp.controlN !== undefined));
+}
+
 export function isLocalSignalBlock(type: string): boolean {
   return type === 'Scope' || type === 'PWM' || SIGNAL_SOURCE_TYPES.includes(type);
 }
@@ -490,10 +511,7 @@ export function isUnitDelayLike(comp: ComponentDecl): boolean {
   return false;
 }
 
-const buckPwmSize = { width: 164, height: 32 };
-
 export function getComponentSize(comp: ComponentDecl): { width: number; height: number } {
-  if (isBuckPwm(comp)) return buckPwmSize;
   const desc = getComponentTypeDescriptor(comp.type);
   const baseW = desc?.width ?? 116;
   const baseH = desc?.height ?? 64;
@@ -558,13 +576,11 @@ export function resolveComponentPorts(
   // 3. Built-in descriptor templates
   const desc = getComponentTypeDescriptor(comp.type);
   if (desc) {
-    const buck = isBuckPwm(comp);
-    const size = buck ? buckPwmSize : desc;
     // 旧版 PWM 输出触发事件；编辑频率也不能破坏已保存的 duty/gate 接线。
-    const legacy = !buck && comp.type === 'PWM' && (comp.switchFrequency === undefined || connections?.some(c =>
+    const legacy = comp.type === 'PWM' && (comp.switchFrequency === undefined || connections?.some(c =>
       ((c.from.componentId ?? c.from.instanceId) === comp.id && c.from.portId === 'gate') ||
       ((c.to.componentId ?? c.to.instanceId) === comp.id && c.to.portId === 'duty')));
-    const templates = legacy ? legacyPwmPorts : desc.ports;
+    const templates = legacy ? legacyPwmPorts : hasControlVoltage(comp) ? voltageControlledPins : desc.ports;
     const inputIds = templates.filter((p) => p.direction === 'input').map((p) => p.portId);
     const hasExplicitDirect = Array.isArray(comp.directInputs);
 
@@ -589,15 +605,14 @@ export function resolveComponentPorts(
         clockId: portClock,
         ...(directInputs !== undefined ? { directInputs } : {}),
       };
-      const side = buck ? tpl.direction === 'input' ? 'bottom' : 'top' : tpl.side;
+      const side = tpl.side;
       return {
         ...classifyPort(comp.type, port),
         ownerKind: 'component',
         ownerId: comp.id,
         port,
         side,
-        localOffset: buck ? { x: tpl.portId === 'ref' ? 48 : 0, y: (side === 'top' ? -1 : 1) * size.height / 2 }
-          : computeSideOffset(size.width, size.height, side, tpl.offsetRatio ?? 0.5),
+        localOffset: computeSideOffset(desc.width, desc.height, side, tpl.offsetRatio ?? 0.5),
       };
     });
   }
@@ -634,8 +649,8 @@ function getComponentBaseSize(comp: ComponentDecl): { width: number; height: num
   return { width: desc?.width ?? 124, height: desc?.height ?? 68 };
 }
 
-export function resolveInstancePorts(inst: InstanceDecl): ResolvedPortInstance[] {
-  const ports = inst.ports ?? [];
+export function resolveInstancePorts(inst: InstanceDecl, doc?: SchematicDocument): ResolvedPortInstance[] {
+  const ports = instancePortList(inst, doc);
   const size = getInstanceSize(inst);
   return layoutPortList('instance', inst.instanceId, ports, size);
 }
@@ -664,7 +679,7 @@ export function resolveAllPortsInDocument(doc: SchematicDocument): ResolvedPortI
     result.push(...resolveComponentPorts(c, defaultClockId, doc.connections));
   }
   for (const inst of doc.instances ?? []) {
-    result.push(...resolveInstancePorts(inst));
+    result.push(...resolveInstancePorts(inst, doc));
   }
   return result;
 }

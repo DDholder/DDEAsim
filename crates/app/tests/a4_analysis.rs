@@ -133,6 +133,50 @@ fn v09_model_diff_covers_valid_and_all_four_error_classes() {
 }
 
 #[test]
+fn circuit_l1_separates_only_declared_device_models() {
+    let mut project = read_project(a4_fixture("v09_model_diff/buck_l2_valid.ddec")).unwrap();
+    let doc = &mut project.document;
+    doc["ports"] = json!([]);
+    doc["components"][1]["drive"] = json!("gate");
+    doc["experiment"] = json!({
+        "seed": 1, "toolchain": "DDEAsim", "endTime": 0.00004,
+        "maxStep": 1e-7, "samplePeriod": 1e-7, "workload": {"kind":"circuit-l1"},
+        "drives": [{"id":"gate", "frequency":100000, "duty":0.5}]
+    });
+    let original = doc.clone();
+    let lowered = lower_composite_run(&project).unwrap();
+    assert_eq!(project.document, original);
+    assert_eq!(lowered.snapshot["resources"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        lowered.snapshot["resources"][0]["relativePath"],
+        "buck-model.json"
+    );
+    assert!(
+        lowered.snapshot["model"]["components"][1]
+            .get("l2Config")
+            .is_none()
+    );
+
+    // 受限库、未引用的外部资源和非内置参数不能借器件卡获得执行权限。
+    for (pointer, value) in [
+        ("/resources/3/restricted", json!(true)),
+        ("/resources/3/relativePath", json!("dpt_waveform.json")),
+        ("/components/1/buildCommand", json!("external")),
+    ] {
+        let mut invalid = project.clone();
+        if pointer.ends_with("buildCommand") {
+            invalid.document["components"][1]["buildCommand"] = value;
+        } else {
+            *invalid.document.pointer_mut(pointer).unwrap() = value;
+        }
+        assert_eq!(
+            lower_composite_run(&invalid).unwrap_err().code,
+            "trust.denied"
+        );
+    }
+}
+
+#[test]
 fn l1_lowering_projects_l2_metadata_without_touching_plain_l1_trust() {
     // Standalone L2-annotated Buck project lowers to clean L1 snapshot
     let l2_proj = read_project(a4_fixture("v09_model_diff/buck_l2_valid.ddec")).unwrap();

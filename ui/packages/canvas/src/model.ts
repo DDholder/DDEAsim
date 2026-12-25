@@ -14,8 +14,6 @@ import type {
   WireViewLayout,
 } from './types.js';
 
-import { layoutPowerStage } from './buckView.js';
-
 export const DEFAULT_GRID_SIZE = 20;
 
 export const DEFAULT_VIEWPORT: ViewportState = {
@@ -47,6 +45,7 @@ export function createDefaultView(partial?: Partial<CanvasViewState>): CanvasVie
     ...(partial?.splitNodes ? { splitNodes: { ...partial.splitNodes } } : {}),
     ...(Array.isArray(voltageLinks) ? { voltageLinks: [...voltageLinks] } : {}),
     ...(partial?.instruments !== undefined ? { instruments: partial.instruments } : {}),
+    ...(partial?.controllerWiring && typeof partial.controllerWiring === 'object' ? { controllerWiring: { ...partial.controllerWiring } } : {}),
     ...(partial?.buckDrive !== undefined ? { buckDrive: { ...partial.buckDrive } } : {}),
   };
 }
@@ -76,7 +75,6 @@ export function createEmptyDocument(
 export function ensureDocumentView(doc: SchematicDocument): SchematicDocument {
   const existing = doc.view;
   const view = createDefaultView(existing);
-  const powerStage = layoutPowerStage(doc, view);
 
   const components = doc.components ?? [];
   for (let i = 0; i < components.length; i += 1) {
@@ -86,7 +84,7 @@ export function ensureDocumentView(doc: SchematicDocument): SchematicDocument {
       const row = Math.floor(i / 4);
       view.components[comp.id] = {
         x: 120 + col * 200,
-        y: (powerStage ? 500 : 120) + row * 140,
+        y: 120 + row * 140,
         rotation: 0,
       };
     }

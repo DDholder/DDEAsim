@@ -1170,9 +1170,35 @@ export interface OpenedEditorDraft {
   conflict: boolean;
 }
 
+export interface CircuitCompileInput {
+  frozenDocument: SchematicDocument;
+  frozenRevision: number;
+  sourcePath?: string | null;
+}
+
+export interface CircuitCompileReport {
+  requestId: string;
+  frozenRevision: number;
+  ok: boolean;
+  planDigest?: string;
+  channels?: Array<{ id: string; unit: string; side: string }>;
+  samples?: number;
+  samplePeriod?: number;
+  endTime?: number;
+  stage?: string;
+  components?: Array<Record<string, unknown>>;
+  nets?: Record<string, string[]>;
+  sources?: Record<string, { path: string; pointer: string; source: string }>;
+  references?: string[];
+  budget?: { rows: number; workspaceBytes: number };
+  diagnostics: DiagnosticItem[];
+}
+
 export class WorkbenchBridge {
-  private draftRequest?: {
+  private circuitRequest?: { id: string; finish: (reply: Record<string, unknown>) => void };
+  private fileRequest?: {
     id: string;
+    replyType: 'editorDraft.result.v1' | 'circuit.saved.v1' | 'circuit.templateExported.v1';
     finish: (reply: Record<string, unknown>) => void;
   };
   private callbacks: BridgeCallbacks;
@@ -1207,7 +1233,8 @@ export class WorkbenchBridge {
   }
 
   public disconnect(): void {
-    this.draftRequest?.finish({ error: '宿主连接已断开，草稿操作未确认。' });
+    this.circuitRequest?.finish({ error: '宿主连接已断开，电路预检未完成。' });
+    this.fileRequest?.finish({ error: '宿主连接已断开，文件操作未确认。' });
     const webview = typeof window !== 'undefined' ? window.chrome?.webview : undefined;
     if (webview && this.listener) {
       webview.removeEventListener('message', this.listener);
@@ -1355,15 +1382,16 @@ export class WorkbenchBridge {
   }
 
   /** 宿主独占文件选择，不从页面接收路径。同一工作台只允许一个待处理的文件对话框。 */
-  private requestDraft<T>(type: 'editorDraft.save.v1' | 'editorDraft.open.v1', text: string | undefined,
+  private requestFile<T>(type: 'editorDraft.save.v1' | 'editorDraft.open.v1' | 'circuit.saveAs.v1' | 'circuit.exportTemplate.v1',
+    data: Record<string, unknown>,
     decode: (reply: Record<string, unknown>) => T): Promise<T | undefined> {
     return new Promise((resolve, reject) => {
       if (!isWebViewHostAvailable()) throw new Error('桌面宿主不可用。');
-      if (this.draftRequest) throw new Error('请先完成当前的草稿操作。');
+      if (this.fileRequest) throw new Error('请先完成当前的草稿操作或电路另存。');
       const id = createMessageId();
       const finish = (reply: Record<string, unknown>) => {
         clearTimeout(timeout);
-        this.draftRequest = undefined;
+        this.fileRequest = undefined;
         try {
           if (typeof reply.error === 'string') throw new Error(reply.error);
           resolve(reply.cancelled === true ? undefined : decode(reply));
@@ -1371,25 +1399,27 @@ export class WorkbenchBridge {
           reject(error);
         }
       };
-      const timeout = setTimeout(() => finish({ error: '草稿操作等待超时，请检查文件后重新尝试。' }), 300_000);
-      this.draftRequest = { id, finish };
+      const timeout = setTimeout(() => finish({ error: '文件操作等待超时，请检查文件后重新尝试。' }), 300_000);
+      const replyType = type === 'circuit.exportTemplate.v1' ? 'circuit.templateExported.v1'
+        : type === 'circuit.saveAs.v1' ? 'circuit.saved.v1' : 'editorDraft.result.v1';
+      this.fileRequest = { id, finish, replyType };
       try {
-        this.send(type, { requestId: id, ...(text !== undefined && { text }) });
+        this.send(type, { requestId: id, ...data });
       } catch {
-        finish({ error: '无法向桌面宿主发送草稿请求。' });
+        finish({ error: '无法向桌面宿主发送文件请求。' });
       }
     });
   }
 
   public saveEditorDraft(text: string): Promise<string | undefined> {
-    return this.requestDraft('editorDraft.save.v1', text, reply => {
+    return this.requestFile('editorDraft.save.v1', { text }, reply => {
       if (typeof reply.path !== 'string' || !reply.path) throw new Error('宿主未确认草稿保存位置。');
       return reply.path;
     });
   }
 
   public openEditorDraft(): Promise<OpenedEditorDraft | undefined> {
-    return this.requestDraft('editorDraft.open.v1', undefined, ({ path, text, conflict }) => {
+    return this.requestFile('editorDraft.open.v1', {}, ({ path, text, conflict }) => {
       if (typeof path !== 'string' || !path || typeof text !== 'string' || typeof conflict !== 'boolean') {
         throw new Error('宿主返回的草稿信息不完整。');
       }
@@ -1399,6 +1429,60 @@ export class WorkbenchBridge {
 
   public openProjectPath(path: string): void {
     this.send('project.openPath', { path });
+  }
+
+  public saveCircuitAs(document: SchematicDocument, sourcePath?: string | null): Promise<string | undefined> {
+    return this.requestFile('circuit.saveAs.v1', { document, ...(sourcePath && { sourcePath }) }, reply => {
+      if (typeof reply.path !== 'string' || !reply.path) throw new Error('宿主未确认电路保存位置。');
+      return reply.path;
+    });
+  }
+
+  public exportCircuitTemplate({ document }: { document: SchematicDocument }): Promise<string | undefined> {
+    return this.requestFile('circuit.exportTemplate.v1', { document }, reply => {
+      if (typeof reply.path !== 'string' || !reply.path) throw new Error('宿主未确认模板保存位置。');
+      return reply.path;
+    });
+  }
+
+  public cancelCircuitCompile(): void {
+    const pending = this.circuitRequest;
+    if (!pending) return;
+    pending.finish({ error: '已取消电路预检。' });
+    this.send('circuit.cancel.v1', { requestId: pending.id });
+  }
+
+  public compileCircuit(input: CircuitCompileInput): Promise<CircuitCompileReport> {
+    return new Promise((resolve, reject) => {
+      if (!isWebViewHostAvailable()) throw new Error('电路预检需要桌面宿主。');
+      this.circuitRequest?.finish({ error: '已切换到新版电路预检。' });
+      const id = createMessageId();
+      const revision = input.frozenRevision;
+      const finish = (reply: Record<string, unknown>) => {
+        clearTimeout(timeout);
+        this.circuitRequest = undefined;
+        if (typeof reply.error === 'string') return reject(new Error(reply.error));
+        if (reply.frozenRevision !== revision || typeof reply.ok !== 'boolean'
+          || !Array.isArray(reply.diagnostics)
+          || reply.diagnostics.some(d => typeof d?.message !== 'string')
+          || (reply.ok && (typeof reply.planDigest !== 'string' || !reply.planDigest
+            || !Array.isArray(reply.channels) || reply.channels.some(c =>
+              typeof c?.id !== 'string' || typeof c.unit !== 'string' || typeof c.side !== 'string')))) {
+          return reject(new Error('电路预检回执不完整或修订号不匹配。'));
+        }
+        resolve(reply as unknown as CircuitCompileReport);
+      };
+      const timeout = setTimeout(() => finish({ error: '电路预检超时。' }), 30_000);
+      this.circuitRequest = { id, finish };
+      try {
+        this.send('circuit.compile.v1', {
+          requestId: id, frozenRevision: revision, frozenDocument: input.frozenDocument,
+          ...(input.sourcePath && { sourcePath: input.sourcePath }),
+        });
+      } catch {
+        finish({ error: '无法向桌面宿主发送预检请求。' });
+      }
+    });
   }
 
   public saveProject(params: {
@@ -1461,11 +1545,13 @@ export class WorkbenchBridge {
     frozenRevision: number;
     sourcePath?: string | null;
     breakpoints?: number[];
+    circuitPlanDigest?: string;
     voltageObservations?: { version: 1; pairs: Array<{ p: string; n: string }> };
   }): void {
     this.send('job.run', {
       frozenDocument: params.frozenDocument,
       frozenRevision: params.frozenRevision,
+      ...(params.circuitPlanDigest && { circuitPlanDigest: params.circuitPlanDigest }),
       ...(params.voltageObservations && { voltageObservations: params.voltageObservations }),
       ...(params.sourcePath ? { sourcePath: params.sourcePath } : {}),
       ...(params.breakpoints && params.breakpoints.length > 0
@@ -1476,6 +1562,10 @@ export class WorkbenchBridge {
 
   public pauseJob(runId: string): void {
     this.send('job.pause', { runId });
+  }
+
+  public stepCircuit(runId: string): void {
+    this.send('circuit.step.v1', { runId });
   }
 
   public resumeJob(runId: string): void {
@@ -1836,9 +1926,18 @@ export class WorkbenchBridge {
     }
 
     switch (envelope.type) {
+      case 'circuit.compiled.v1': {
+        const reply = envelope.payload as Record<string, unknown> | undefined;
+        if (this.circuitRequest && reply?.requestId === this.circuitRequest.id) this.circuitRequest.finish(reply);
+        return;
+      }
+      case 'circuit.templateExported.v1':
+      case 'circuit.saved.v1':
       case 'editorDraft.result.v1': {
         const reply = envelope.payload as Record<string, unknown> | undefined;
-        if (this.draftRequest && reply?.requestId === this.draftRequest.id) this.draftRequest.finish(reply);
+        if (this.fileRequest?.replyType === envelope.type && reply?.requestId === this.fileRequest.id) {
+          this.fileRequest.finish(reply);
+        }
         return;
       }
       case 'fixture.loaded':

@@ -1,4 +1,3 @@
-import { displayInstance, isBuckPwm } from './buckView.js';
 import {
   getComponentSize,
   getInstanceSize,
@@ -122,7 +121,6 @@ export function resolveAllWorldPorts(doc: SchematicDocument): WorldPortInfo[] {
   const defaultClockId =
     doc.clocks && doc.clocks.length > 0 ? doc.clocks[0].clockId : 'sample';
   const list: WorldPortInfo[] = [];
-  const projected = doc.kind === 'circuit' && doc.components?.some(isBuckPwm);
 
   for (const port of doc.ports ?? []) {
     const placement = resolveNodePlacement(doc, 'port', port.portId);
@@ -134,11 +132,6 @@ export function resolveAllWorldPorts(doc: SchematicDocument): WorldPortInfo[] {
       position: { x: placement.x + off.x, y: placement.y + off.y },
       side: rotatePortSide(resolved.side, rot),
     });
-    // 同一工程端口既与外部 PI 相连，也可从上方接到级内 PWM 或电压取样点。
-    if (projected && (port.portId === 'duty' || port.portId === 'vout')) {
-      const box = getNodeBoundingRect(placement, getProjectPortSize());
-      list.push({ resolved, position: { x: placement.x, y: box.y }, side: 'top', hitRadius: 6 });
-    }
   }
 
   for (const comp of doc.components ?? []) {
@@ -150,8 +143,6 @@ export function resolveAllWorldPorts(doc: SchematicDocument): WorldPortInfo[] {
         resolved,
         position: { x: placement.x + off.x, y: placement.y + off.y },
         side: rotatePortSide(resolved.side, rot),
-        // 给短输入线中段留出选中区域，避免两端引脚占满整个间隙。
-        ...(projected && isBuckPwm(comp) ? { hitRadius: 6 } : {}),
       });
     }
   }
@@ -159,7 +150,7 @@ export function resolveAllWorldPorts(doc: SchematicDocument): WorldPortInfo[] {
   for (const inst of doc.instances ?? []) {
     const placement = resolveNodePlacement(doc, 'instance', inst.instanceId);
     const rot = placement.rotation ?? 0;
-    for (const resolved of resolveInstancePorts(displayInstance(doc, inst))) {
+    for (const resolved of resolveInstancePorts(inst, doc)) {
       const off = rotateLocalPoint(resolved.localOffset, rot);
       list.push({
         resolved,

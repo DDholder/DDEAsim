@@ -1,4 +1,4 @@
-use crate::bridge::project_ops::ProjectOps;
+use crate::bridge::{circuit, project_ops::ProjectOps};
 use crate::payload;
 use anyhow::{Context, Result, bail};
 use ddea_app::cblock_build::{
@@ -98,12 +98,18 @@ pub fn parse_breakpoints(val: &Value) -> Vec<Breakpoint> {
 pub enum JobCommand {
     Pause,
     Resume,
+    StepCircuit,
     Cancel,
     Shutdown,
 }
 
 #[derive(Debug, Clone)]
 pub enum JobEvent {
+    CircuitReview {
+        generation: u64,
+        reply: Value,
+        receipt: Option<circuit::Receipt>,
+    },
     DeviceTerminal(Value),
     Running {
         run_id: String,
@@ -133,6 +139,7 @@ pub enum JobEvent {
         frozen_revision: Value,
     },
     Terminal {
+        circuit: bool,
         run_id: String,
         out_dir: PathBuf,
         prepared: Option<Box<ddea_app::RunDirectoryResult>>,
@@ -229,11 +236,13 @@ pub struct ActiveJob {
     cblock_force_cancelled: Arc<AtomicBool>,
     finished: Arc<AtomicBool>,
     join: Option<JoinHandle<()>>,
-    _unsaved_temp: Option<TempDir>,
+    unsaved_temp: Option<TempDir>,
 }
 
 pub struct JobRunner {
     active: Option<ActiveJob>,
+    // 保留最近一次内存电路的记录供示波器重读，窗口关闭时统一清理。
+    memory_circuit: Option<TempDir>,
     event_tx: Sender<JobEvent>,
     event_rx: Receiver<JobEvent>,
     shutting_down: Arc<AtomicBool>,
@@ -244,6 +253,7 @@ impl Default for JobRunner {
         let (event_tx, event_rx) = mpsc::channel();
         Self {
             active: None,
+            memory_circuit: None,
             event_tx,
             event_rx,
             shutting_down: Arc::new(AtomicBool::new(false)),
@@ -369,6 +379,14 @@ impl JobRunner {
         }
     }
 
+    pub(super) fn retain_verified_circuit(&mut self, run_id: &str) {
+        if let Some(job) = &mut self.active
+            && job.run_id == run_id
+        {
+            self.memory_circuit = job.unsaved_temp.take();
+        }
+    }
+
     /// Start a frozen simulation job in a dedicated `RunSession` background thread.
     /// Fails BEFORE creating an output dir or spawning `ddea_worker.exe` if:
     /// - another job is already active
@@ -447,7 +465,23 @@ impl JobRunner {
             .as_str()
             .filter(|s| !s.is_empty())
             .map(PathBuf::from);
-        let candidate_source = explicit_source.or_else(|| project_ops.entry_path.clone());
+        let circuit = frozen_doc["experiment"]["workload"]["kind"] == "circuit-l1"
+            || payload_val.get("circuitPlanDigest").is_some();
+        let candidate_source = if circuit {
+            match circuit::source(project_ops, payload_val) {
+                Ok(path) => path,
+                Err(diag) => {
+                    return fail(
+                        &temp_run_id,
+                        circuit::diagnostics(diag, &frozen_doc),
+                        None,
+                        None,
+                    );
+                }
+            }
+        } else {
+            explicit_source.or_else(|| project_ops.entry_path.clone())
+        };
 
         let (effective_source, project_dir) = if let Some(src) = candidate_source {
             let abs = absolute(&src).unwrap_or(src);
@@ -485,7 +519,7 @@ impl JobRunner {
                     vec![payload::diag_item(
                         "error",
                         "io.error",
-                        "Cannot create temporary directory for unsaved buffer",
+                        "无法为未保存电路创建临时目录",
                         "",
                     )],
                     None,
@@ -553,9 +587,28 @@ impl JobRunner {
         }) {
             Ok(l) => l,
             Err(diag) => {
-                return fail(&temp_run_id, vec![json!(diag)], None, diff_payload_opt);
+                let errors = if circuit {
+                    circuit::diagnostics(diag, &payload_val["frozenDocument"])
+                } else {
+                    vec![json!(diag)]
+                };
+                return fail(&temp_run_id, errors, None, diff_payload_opt);
             }
         };
+        if (circuit || lowered.workload_kind == "circuit-l1")
+            && let Err(diag) = circuit::check_receipt(
+                project_ops,
+                payload_val,
+                &lowered.worker_payload["planDigest"],
+            )
+        {
+            return fail(
+                &temp_run_id,
+                circuit::diagnostics(diag, &payload_val["frozenDocument"]),
+                None,
+                diff_payload_opt,
+            );
+        }
 
         // 测点只能来自本次作业的显式请求。冻结文档的视图字段不参与执行计划。
         if let Some(request) = payload_val.get("voltageObservations") {
@@ -654,7 +707,7 @@ impl JobRunner {
             cblock_force_cancelled: Arc::new(AtomicBool::new(false)),
             finished,
             join: Some(join),
-            _unsaved_temp: unsaved_temp,
+            unsaved_temp,
         });
 
         RunStartOutcome {
@@ -693,6 +746,12 @@ impl JobRunner {
             return false;
         }
         job.cmd_tx.send(JobCommand::Resume).is_ok()
+    }
+
+    pub fn step_circuit(&self, run_id: &str) -> bool {
+        self.active.as_ref().is_some_and(|job| {
+            job.run_id == run_id && job.cmd_tx.send(JobCommand::StepCircuit).is_ok()
+        })
     }
 
     pub fn cancel(&self, run_id: &str, force: bool) -> bool {
@@ -989,7 +1048,7 @@ impl JobRunner {
             cblock_force_cancelled: force_cancelled,
             finished,
             join: Some(join),
-            _unsaved_temp: None,
+            unsaved_temp: None,
         });
 
         let mut initial_job = payload::job_status(
@@ -1033,8 +1092,15 @@ fn drive_session(
     let timing = (snapshot["model"]["experiment"]["workload"]["kind"] == "buck-g1")
         .then(|| ddea_project::BuckTiming::from_model(&snapshot["model"]).ok())
         .flatten();
-    let defer_preview = long_buck(timing);
-    let period_s = snapshot["model"]["clocks"][0]["period"]
+    let circuit = ddea_record::is_circuit_l1(snapshot);
+    let defer_preview = long_buck(timing)
+        || (circuit
+            && ddea_project::circuit_plan(snapshot).is_ok_and(|report| {
+                report["samples"].as_u64().unwrap_or(0)
+                    * report["channels"].as_array().map_or(0, |c| c.len() as u64)
+                    > 200_000
+            }));
+    let mut period_s = snapshot["model"]["clocks"][0]["period"]
         .as_f64()
         .filter(|&p| p > 0.0)
         .unwrap_or(1e-5);
@@ -1058,6 +1124,7 @@ fn drive_session(
                     &["failed".into()],
                 );
                 notify.push(JobEvent::Terminal {
+                    circuit,
                     run_id: run_id.into(),
                     out_dir: out_dir.to_path_buf(),
                     prepared: None,
@@ -1107,6 +1174,18 @@ fn drive_session(
         run_error = Some(format!("{e:#}"));
     }
 
+    let end = if circuit {
+        period_s = session.started()["samplePeriod"]
+            .as_f64()
+            .unwrap_or(period_s);
+        session.started()["endTime"].as_f64()
+    } else {
+        None
+    };
+    let position = |s| {
+        let (tick, time) = commit_tick_and_time(timing, period_s, s);
+        (tick, end.map_or(time, |limit| time.min(limit)))
+    };
     if run_error.is_none() && session.result().status.is_empty() {
         let total_steps = session.started()["steps"].as_u64().unwrap_or(0);
         notify.push(JobEvent::Running {
@@ -1119,7 +1198,15 @@ fn drive_session(
         });
 
         'driver: loop {
-            while let Ok(cmd) = cmd_rx.try_recv() {
+            let mut single_step = false;
+            loop {
+                let cmd = if paused {
+                    cmd_rx.recv().unwrap_or(JobCommand::Shutdown)
+                } else if let Ok(cmd) = cmd_rx.try_recv() {
+                    cmd
+                } else {
+                    break;
+                };
                 match cmd {
                     JobCommand::Pause => {
                         if !paused {
@@ -1133,11 +1220,12 @@ fn drive_session(
                             paused = true;
                             let s = session.result().last_seen;
                             let d = session.result().durable;
-                            let (_, time_s) = commit_tick_and_time(timing, period_s, s);
+                            let (_, time_s) = position(s);
                             send_paused(s, d, time_s);
                         }
                     }
-                    JobCommand::Resume => {
+                    JobCommand::StepCircuit if !circuit => {}
+                    JobCommand::Resume | JobCommand::StepCircuit => {
                         if paused {
                             if let Err(e) = session.resume() {
                                 run_error = Some(format!("{e:#}"));
@@ -1147,9 +1235,13 @@ fn drive_session(
                                 break 'driver;
                             }
                             paused = false;
+                            if matches!(cmd, JobCommand::StepCircuit) {
+                                single_step = true;
+                                break;
+                            }
                             let s = session.result().last_seen;
                             let d = session.result().durable;
-                            let (_, time_s) = commit_tick_and_time(timing, period_s, s);
+                            let (_, time_s) = position(s);
                             notify.push(JobEvent::Running {
                                 run_id: run_id.into(),
                                 out_dir: out_dir.to_path_buf(),
@@ -1173,40 +1265,6 @@ fn drive_session(
                 break 'driver;
             }
 
-            if paused {
-                match cmd_rx.recv() {
-                    Ok(JobCommand::Resume) => {
-                        if let Err(e) = session.resume() {
-                            run_error = Some(format!("{e:#}"));
-                            break 'driver;
-                        }
-                        if !session.result().status.is_empty() {
-                            break 'driver;
-                        }
-                        paused = false;
-                        let s = session.result().last_seen;
-                        let d = session.result().durable;
-                        let (_, time_s) = commit_tick_and_time(timing, period_s, s);
-                        notify.push(JobEvent::Running {
-                            run_id: run_id.into(),
-                            out_dir: out_dir.to_path_buf(),
-                            s,
-                            d,
-                            time_s,
-                            frozen_revision: frozen_revision.clone(),
-                        });
-                        continue 'driver;
-                    }
-                    Ok(JobCommand::Pause) => continue 'driver,
-                    Ok(JobCommand::Cancel) | Ok(JobCommand::Shutdown) | Err(_) => {
-                        if let Err(e) = session.cancel() {
-                            run_error = Some(format!("{e:#}"));
-                        }
-                        break 'driver;
-                    }
-                }
-            }
-
             if session.result().last_seen >= total_steps {
                 if let Err(e) = session.finish() {
                     run_error = Some(format!("{e:#}"));
@@ -1223,9 +1281,12 @@ fn drive_session(
             }
 
             let s = session.result().last_seen;
-            let (tick, time_s) = commit_tick_and_time(timing, period_s, s);
+            let (tick, time_s) = position(s);
 
-            if hit_breakpoint(breakpoints, &mut fired_breakpoints, s, tick, time_s) {
+            if (!circuit || s < total_steps)
+                && (hit_breakpoint(breakpoints, &mut fired_breakpoints, s, tick, time_s)
+                    || single_step)
+            {
                 if let Err(e) = session.pause() {
                     run_error = Some(format!("{e:#}"));
                     break 'driver;
@@ -1293,13 +1354,14 @@ fn drive_session(
         terminal.error = format!("无法发布运行记录：{error:#}。{}", terminal.error);
     }
 
-    let (_, time_s) = commit_tick_and_time(timing, period_s, terminal.last_seen);
+    let (_, time_s) = position(terminal.last_seen);
     // 长记录的校验与解码在作业线程完成，直接移交结果，不在窗口线程再次读盘。
     let prepared = (defer_preview
         && !notify.shutting_down.load(Ordering::SeqCst)
         && out_dir.join("manifest.json").is_file())
     .then(|| Box::new(ddea_app::load_run_directory(out_dir)));
     notify.push(JobEvent::Terminal {
+        circuit,
         run_id: run_id.into(),
         out_dir: out_dir.to_path_buf(),
         prepared,
@@ -1644,6 +1706,7 @@ fn drive_cblock_session(
                                     });
                                 }
                             }
+                            JobCommand::StepCircuit => {}
                             JobCommand::Resume => {
                                 if paused {
                                     seq += 1;
@@ -1716,7 +1779,7 @@ fn drive_cblock_session(
                                 });
                                 continue 'driver;
                             }
-                            Ok(JobCommand::Pause) => continue 'driver,
+                            Ok(JobCommand::Pause | JobCommand::StepCircuit) => continue 'driver,
                             Ok(JobCommand::Cancel) | Ok(JobCommand::Shutdown) | Err(_) => {
                                 transitions.push("cancel-requested".into());
                                 if !force_cancelled.load(Ordering::SeqCst) {
@@ -1920,6 +1983,104 @@ mod tests {
         let p = dir.join("buck.ddec");
         fs::write(&p, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
         (p, doc)
+    }
+
+    #[test]
+    fn topology_memory_step_pause_freeze_and_replay() -> Result<()> {
+        if resolve_worker_executable().is_err() {
+            // 与现有真实作业测试一致。只构建宿主单测时不一定存在同目录工作进程。
+            eprintln!("未找到 ddea_worker.exe，跳过真实工作进程回归。");
+            return Ok(());
+        }
+        let temp = tempdir()?;
+        let (old_path, _) = write_test_buck_project(temp.path(), "open");
+        let mut ops = ProjectOps::default();
+        ops.open_path(&old_path);
+        let mut req = json!({"requestId":"memory","frozenRevision":8,"frozenDocument":circuit::divider(),"breakpoints":[2]});
+        let report = circuit::compile(&mut ops, &req);
+        assert_eq!(report["ok"], true, "{report}");
+        req["circuitPlanDigest"] = report["planDigest"].clone();
+        let mut runner = JobRunner::default();
+        let initial = runner.start_job(&mut ops, None, &req).initial_job_status;
+        assert_eq!(initial["status"], "accepted", "{initial}");
+        let mut pauses = Vec::new();
+        loop {
+            match runner.event_rx.recv_timeout(Duration::from_secs(15))? {
+                JobEvent::Paused {
+                    run_id,
+                    out_dir,
+                    s,
+                    d,
+                    snapshot,
+                    frozen_revision,
+                    ..
+                } => {
+                    assert_eq!(s, d);
+                    assert_eq!(frozen_revision, 8);
+                    pauses.push(s);
+                    let live = ddea_app::load_live_run_prefix(
+                        &out_dir,
+                        &snapshot,
+                        &run_id,
+                        "paused",
+                        Some(s),
+                        d,
+                    );
+                    assert!(live.diagnostics.is_empty(), "{:?}", live.diagnostics);
+                    assert_eq!(
+                        live.dataset.find_signal("I[\"ra\"]").unwrap().samples.len(),
+                        s as usize
+                    );
+                    if s == 2 {
+                        req["frozenRevision"] = json!(9);
+                        req["frozenDocument"]["components"][1]["value"] = json!(500);
+                        assert_eq!(circuit::compile(&mut ops, &req)["ok"], true);
+                        assert!(runner.step_circuit(&run_id));
+                    } else {
+                        assert!(runner.resume(&run_id));
+                    }
+                }
+                JobEvent::Terminal {
+                    run_id,
+                    status,
+                    error,
+                    out_dir,
+                    s,
+                    d,
+                    time_s,
+                    frozen_revision,
+                    ..
+                } => {
+                    assert_eq!(status, "completed", "{error}");
+                    assert_eq!(pauses, [2, 3]);
+                    assert_eq!(frozen_revision, 8);
+                    assert_eq!((s, d, time_s), (4, 4, 0.000025));
+                    runner.retain_verified_circuit(&run_id);
+                    runner.clear_if_finished(&run_id);
+                    assert!(!temp.path().join(".ddea_runs").exists());
+                    let loaded = ddea_app::load_run_directory(&out_dir);
+                    assert!(
+                        loaded.simulated && loaded.is_complete,
+                        "{:?}",
+                        loaded.diagnostics
+                    );
+                    for (id, expected) in [
+                        ("V[\"b\",\"0\"]", 6.),
+                        ("V[\"0\",\"b\"]", -6.),
+                        ("V[\"b\",\"b\"]", 0.),
+                    ] {
+                        let signal = loaded.dataset.find_signal(id).unwrap();
+                        assert_eq!(signal.samples.len(), 4);
+                        assert!(
+                            signal.samples.iter().all(|v| v.side == SampleSide::Right
+                                && (v.value - expected).abs() < 1e-6)
+                        );
+                    }
+                    return Ok(());
+                }
+                _ => {}
+            }
+        }
     }
 
     #[test]

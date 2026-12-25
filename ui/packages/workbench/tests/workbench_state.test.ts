@@ -5,7 +5,7 @@ import {
   createUpdateOverridesCommand,
 } from '@ddea/canvas';
 import {
-  applyBuckTuning,
+  applyPiTuning,
   applyCanvasCommand,
   applyCBlockSpecConfirmation,
   applyDockLayoutChange,
@@ -18,10 +18,8 @@ import {
   applyProjectSaved,
   applyProjectTreeValidated,
   applyTrustStatus,
-  canApplyBuckTuning,
-  createDemoCircuitDocument,
-  createDemoControlDocument,
-  createDemoWorkspace,
+  canApplyPiTuning,
+  createBlankWorkspace,
   navigateProject,
   openDraftCopy,
   createInitialWorkbenchState,
@@ -33,11 +31,12 @@ import {
   toggleProbeSelection,
   undoWorkbench,
 } from '../src/workbenchState.js';
+import { createDemoCircuitDocument, createDemoControlDocument } from './exampleDocuments.js';
 import type { ProjectLoadedPayload } from '../src/bridge.js';
-import { diagramFor, prepareDocumentView } from '../src/controlView.js';
+import { resolveCircuitDocument } from '../src/measurements.js';
 
 function makeLoadedCompositePayload(): ProjectLoadedPayload {
-  const doc = createDemoCircuitDocument();
+  const doc = resolveCircuitDocument(createDemoCircuitDocument());
   return {
     sourcePath: 'D:/projects/buck/buck_coupled.ddec',
     document: doc,
@@ -188,20 +187,17 @@ describe('草稿副本与原工程隔离', () => {
 });
 
 describe('workbenchState A3 invariants', () => {
-  it('仅显示有依据的隐式 PI 端口绑定，保存与冻结不加入伪连线', () => {
+  it('控制模板不合成工程连线，空白控制图不夹带实例或端口', () => {
     const doc = createDemoControlDocument(false);
     delete doc.connections;
     delete doc.view;
-    const before = computeModelDigest(doc);
-    const view = prepareDocumentView(doc);
-    const diagram = diagramFor(view);
-    expect(diagram.connections?.map(c => [c.from.portId, c.to.portId])).toEqual([['vout', 'in'], ['out', 'duty']]);
-    expect(computeModelDigest(view)).toBe(before);
-    expect(prepareJobRun(createInitialWorkbenchState('control', view)).frozenDocument?.connections).toBeUndefined();
-    expect(diagramFor({ ...view, connections: [] }).connections).toEqual([]);
-    expect(diagramFor({ ...view, projectId: 'other' }).connections).toBeUndefined();
-    expect(diagramFor({ ...view, ports: view.ports.map(p => ({ ...p, directInputs: [] })) }).connections).toBeUndefined();
-    expect(createDemoWorkspace('control').history.present.components?.map(c => c.id)).toEqual(['PI1']);
+    const state = createInitialWorkbenchState('control', doc);
+    expect(state.history.present.connections).toBeUndefined();
+    expect(computeModelDigest(state.history.present)).toBe(computeModelDigest(doc));
+    expect(prepareJobRun(state).frozenDocument?.connections).toBeUndefined();
+    const empty = createBlankWorkspace('control').history.present;
+    expect(empty.components ?? []).toEqual([]);
+    expect(empty.ports).toEqual([]);
   });
 
   it('关联导航失败不丢草稿，返回只恢复相同工程的视图和历史，不继承信任', () => {
@@ -225,6 +221,25 @@ describe('workbenchState A3 invariants', () => {
     expect(changed.history.present.components![0].value).toBe(30);
   });
 
+  it('整定按实际控制器实例写入，缺失边界接线时不猜测目标', () => {
+    const payload = makeLoadedCompositePayload();
+    const doc = payload.document!;
+    const controller = doc.instances![0];
+    const previous = controller.instanceId;
+    controller.instanceId = 'regulator';
+    for (const wire of doc.connections!) {
+      if (wire.from.instanceId === previous) wire.from.instanceId = controller.instanceId;
+      if (wire.to.instanceId === previous) wire.to.instanceId = controller.instanceId;
+    }
+    const open = () => applyProjectLoaded(createInitialWorkbenchState(), payload);
+    const pi = { kp: 0.02, ki: 12, bias: 0.4 };
+    expect(applyPiTuning(open(), pi).history.present.instances?.[0]).toMatchObject({
+      instanceId: 'regulator', overrides: pi,
+    });
+    doc.connections = doc.connections!.filter(w => w.to.instanceId !== controller.instanceId);
+    expect(canApplyPiTuning(open())).toBe(false);
+  });
+
   it('edits and freezes the resolved root, never the entry or controller template', () => {
     const payload = makeLoadedCompositePayload();
     payload.rootDocument = payload.document;
@@ -239,14 +254,14 @@ describe('workbenchState A3 invariants', () => {
     expect(opened.sourcePath).toBe(payload.tree!.rootPath);
     expect(opened.surfaceMode).toBe('control');
     expect(opened.entryProjectId).toBe('entry');
-    expect(canApplyBuckTuning(opened)).toBe(true);
+    expect(canApplyPiTuning(opened)).toBe(true);
     const pi = { kp: 0.0199, ki: 10, bias: 0.5 };
-    const tuned = applyBuckTuning(opened, pi);
+    const tuned = applyPiTuning(opened, pi);
     expect(tuned.history.modelRevision).toBe(1);
     expect(undoWorkbench(tuned).history.present.instances).toEqual(opened.history.present.instances);
     const run = prepareJobRun(tuned);
     expect(run.frozenDocument.instances?.[0].overrides).toEqual(pi);
-    expect(applyBuckTuning(run.state, { ...pi, kp: 0 })).toBe(run.state);
+    expect(applyPiTuning(run.state, { ...pi, kp: 0 })).toBe(run.state);
     const renamed = renameProbeInWorkbench(run.state, 'p_vout', 'Measured voltage');
     expect(renamed.history.present.probes?.[0].name).toBe('Measured voltage');
     expect(renamed.job.frozenDocument?.probes?.[0].name).toBe('Output Voltage');
@@ -254,7 +269,7 @@ describe('workbenchState A3 invariants', () => {
     expect(payload.rootDocument?.instances?.[0].overrides?.kp).toBe(0.01);
     expect(payload.document.instances).toBeUndefined();
     payload.rootDocument!.pathOverrides = [{ path: 'ctrl_pi', overrides: { kp: 0.015 } }];
-    expect(canApplyBuckTuning(applyProjectLoaded(opened, payload))).toBe(false);
+    expect(canApplyPiTuning(applyProjectLoaded(opened, payload))).toBe(false);
     expect(applyProjectLoaded(renamed, { ...payload, document: null }).sourcePath).toBe(opened.sourcePath);
   });
 

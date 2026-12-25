@@ -1234,8 +1234,17 @@ fn parse_probes(doc: &Value, instance_path: &str, errors: &mut Diagnostics) -> V
 /// - Floating terminals / disconnected islands without `"0"` (`circuit.floating_terminal`)
 /// - Shorted or parallel ideal voltage-source loops (`circuit.voltage_loop`)
 pub fn validate_circuit_netlist(doc: &Value) -> Vec<Diagnostic> {
+    validate_netlist(doc, doc["experiment"]["workload"]["kind"] == "circuit-l1")
+}
+
+// 通用 L1 用显式断口识别未完成的编辑。一个已命名节点即使只连接一个器件，
+// 也可能有确定的储能初值。跨层连通性在展平后再由编译器检查。
+fn validate_netlist(doc: &Value, generic: bool) -> Vec<Diagnostic> {
     if doc["kind"] != "circuit" {
         return Vec::new();
+    }
+    if generic && let Err(errors) = crate::composition::check_open_nets(doc) {
+        return errors.0;
     }
     let Some(components) = doc["components"].as_array() else {
         return Vec::new();
@@ -1262,21 +1271,24 @@ pub fn validate_circuit_netlist(doc: &Value) -> Vec<Diagnostic> {
     let mut electrical_count = 0usize;
     for (i, comp) in components.iter().enumerate() {
         let typ = comp["type"].as_str().unwrap_or_default();
-        if !matches!(
-            typ,
-            "Voltage"
-                | "Current"
-                | "R"
-                | "VariableResistor"
-                | "L"
-                | "C"
-                | "Switch"
-                | "IGBT"
-                | "Diode"
-                | "ControlledSource"
-                | "VCVS"
-                | "VCCS"
-        ) {
+        let extra = generic && matches!(typ, "Mosfet" | "MOSFET" | "CCCS" | "CCVS");
+        if !extra
+            && !matches!(
+                typ,
+                "Voltage"
+                    | "Current"
+                    | "R"
+                    | "VariableResistor"
+                    | "L"
+                    | "C"
+                    | "Switch"
+                    | "IGBT"
+                    | "Diode"
+                    | "ControlledSource"
+                    | "VCVS"
+                    | "VCCS"
+            )
+        {
             continue;
         }
         electrical_count += 1;
@@ -1289,15 +1301,26 @@ pub fn validate_circuit_netlist(doc: &Value) -> Vec<Diagnostic> {
                 *node_degree.entry(n.clone()).or_default() += 1;
                 adj.entry(p.clone()).or_default().push(n.clone());
                 adj.entry(n.clone()).or_default().push(p.clone());
-                if matches!(typ, "Voltage" | "VCVS") {
+                if typ == "Voltage" || (!generic && typ == "VCVS") {
                     if p == n {
                         diagnostics.push(Diagnostic {
                             code: "circuit.voltage_loop".into(),
                             pointer: format!("/components/{i}"),
-                            message: format!("Shorted ideal voltage source {id} on node {p}"),
+                            message: format!("理想电压源 {id} 的两端均接入节点 {p}，请检查接线。"),
                         });
                     } else {
                         voltage_edges.push((id.to_owned(), p, n));
+                    }
+                }
+            }
+            _ if generic => {
+                for pin in ["p", "n"] {
+                    if nonblank(&comp[pin]).is_none() {
+                        diagnostics.push(Diagnostic {
+                            code: "circuit.open_terminal".into(),
+                            pointer: format!("/components/{i}/{pin}"),
+                            message: format!("请补全元件 {id} 的端子 {pin}。"),
+                        });
                     }
                 }
             }
@@ -1305,7 +1328,7 @@ pub fn validate_circuit_netlist(doc: &Value) -> Vec<Diagnostic> {
                 diagnostics.push(Diagnostic {
                     code: "circuit.floating_terminal".into(),
                     pointer: format!("/components/{i}"),
-                    message: format!("Component {id} has unconnected electrical terminal"),
+                    message: format!("元件 {id} 存在尚未连接的电气端子。"),
                 });
             }
         }
@@ -1333,16 +1356,26 @@ pub fn validate_circuit_netlist(doc: &Value) -> Vec<Diagnostic> {
         }
     }
 
-    if !node_degree.contains_key("0") {
+    let mut anchors = HashSet::from(["0".to_owned()]);
+    if generic {
+        for binding in doc["netBindings"].as_array().into_iter().flatten() {
+            if let Some(node) = nonblank(&binding["node"]) {
+                anchors.insert(node.to_owned());
+            }
+        }
+    }
+    if !anchors.iter().any(|node| node_degree.contains_key(node)) {
         diagnostics.push(Diagnostic {
             code: "circuit.missing_ground".into(),
             pointer: "/components".into(),
-            message: "Circuit is missing ground reference node \"0\"".into(),
+            message: "电路缺少参考节点 0，请检查接地或物理端口绑定。".into(),
         });
     } else {
-        // BFS from "0" to detect disconnected islands.
-        let mut visited = HashSet::from(["0".to_owned()]);
-        let mut queue = std::collections::VecDeque::from(["0".to_owned()]);
+        let mut queue = anchors
+            .iter()
+            .cloned()
+            .collect::<std::collections::VecDeque<_>>();
+        let mut visited = anchors;
         while let Some(node) = queue.pop_front() {
             if let Some(neighbors) = adj.get(&node) {
                 for next in neighbors {
@@ -1355,7 +1388,7 @@ pub fn validate_circuit_netlist(doc: &Value) -> Vec<Diagnostic> {
         let mut floating: Vec<_> = node_degree
             .iter()
             .filter(|(node, deg)| {
-                !visited.contains(*node) || (**deg == 1 && !phys_ports.contains(*node))
+                !visited.contains(*node) || (!generic && **deg == 1 && !phys_ports.contains(*node))
             })
             .map(|(node, _)| node.clone())
             .collect();
@@ -1364,7 +1397,7 @@ pub fn validate_circuit_netlist(doc: &Value) -> Vec<Diagnostic> {
             diagnostics.push(Diagnostic {
                 code: "circuit.floating_terminal".into(),
                 pointer: "/components".into(),
-                message: format!("Floating electrical node \"{node}\""),
+                message: format!("请检查悬空节点「{node}」的连接和参考端。"),
             });
         }
     }
@@ -1389,7 +1422,9 @@ pub fn validate_circuit_netlist(doc: &Value) -> Vec<Diagnostic> {
                 diagnostics.push(Diagnostic {
                     code: "circuit.voltage_loop".into(),
                     pointer: "/components".into(),
-                    message: format!("Ideal voltage source loop involving {id} ({u} - {v})"),
+                    message: format!(
+                        "理想电压源 {id}（{u} 到 {v}）形成回路，请检查冗余或冲突约束。"
+                    ),
                 });
             } else {
                 parent.insert(ru, rv);
@@ -1404,6 +1439,7 @@ fn validate_tree_connections(
     tree: &Tree,
     errors: &mut Diagnostics,
 ) -> HashMap<String, HashMap<String, PortInfo>> {
+    let generic = tree.templates[""]["experiment"]["workload"]["kind"] == "circuit-l1";
     let mut interfaces = HashMap::new();
     let mut clocks_by_source = HashMap::new();
     for (path, source) in &tree.nodes {
@@ -1411,7 +1447,7 @@ fn validate_tree_connections(
             let mut local = Diagnostics::default();
             let (clocks, ports) =
                 validate_declarations_and_ports(&tree.templates[source], &mut local);
-            for d in validate_circuit_netlist(&tree.templates[source]) {
+            for d in validate_netlist(&tree.templates[source], generic) {
                 local.0.push(d);
             }
             errors.0.extend(locate_diagnostics(local, path, source).0);

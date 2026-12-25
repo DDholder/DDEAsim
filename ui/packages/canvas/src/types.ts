@@ -197,6 +197,15 @@ export interface ViewportState {
   zoom: number;
 }
 
+/** 旧工程的显式接口绑定。编辑图不显示根端口时仍保留实际端口标识。 */
+export interface LegacyControllerInterface {
+  id: string;
+  feedback: string;
+  command: string;
+  input: string;
+  output: string;
+}
+
 export interface CanvasViewState {
   viewport: ViewportState;
   components: Record<string, NodePlacement>;
@@ -215,6 +224,8 @@ export interface CanvasViewState {
   /** 编辑中附加的电压源、栅极等电气连接；不改变原生工程的字段。 */
   voltageLinks?: ConnectionDecl[];
   instruments?: { components: ComponentDecl[]; connections: ConnectionDecl[] };
+  /** 旧控制器的接线已转换为显式元件。删除元件后不再自动补回。 */
+  controllerWiring?: 1 | LegacyControllerInterface;
   buckDrive?: {
     /** 正在驱动开关的库 PWM，缺省为内置 BuckPWM。 */
     pwm?: string;

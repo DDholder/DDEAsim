@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import type { SchematicDocument } from '@ddea/canvas';
 import type { TimeWindowRange } from '@ddea/scope';
-import { timingError, type BuckExperimentTiming } from '../workbenchState.js';
 import { defaultDevice, deviceRequest, type DeviceSettings, type SimulationLevel } from '../simulation.js';
+import { defaultCircuitTime, isCircuitL1 } from '../circuitExperiment.js';
+import { CircuitSimulation, circuitSettingsIssue } from './CircuitSimulation.js';
 import { DeviceControls } from './DeviceControls.js';
 import { StudioDialog } from './StudioTools.js';
 
@@ -46,27 +47,31 @@ export function frequencyGrid(s: RunSettings) {
   return Array.from({ length: Number(s.points) }, (_, i) => Math.exp(lo + (hi - lo) * i / (Number(s.points) - 1)));
 }
 
-export { timingError };
-
 export function SimulationSettings({ document: doc, local, settings, selection, onClose, onApply, reason }: {
   document: SchematicDocument; local: boolean; settings: RunSettings; selection: TimeWindowRange | null;
-  onClose: () => void; onApply: (next: RunSettings, timing?: Pick<BuckExperimentTiming, 'endTime'>) => void; reason?: string;
+  onClose: () => void; onApply: (next: RunSettings, draft: SchematicDocument) => void; reason?: string;
 }) {
   const [s, update] = useState(settings);
-  const [end, setEnd] = useState(String(doc.experiment?.endTime ?? ''));
-  const buck = (doc.experiment?.workload as { kind?: string } | undefined)?.kind === 'buck-g1';
-  const timing = !local && s.level === 'L1' && buck ? { endTime: Number(end) } : undefined;
-  const clockError = timing && timingError(timing);
+  const [draft, setDraft] = useState(doc);
+  const generic = !local && isCircuitL1(doc);
+  const circuit = generic && s.level === 'L1';
   const restore = () => {
     if (local) update({ ...s, stop: defaultRun.stop, step: defaultRun.step, expand: defaultRun.expand });
     else if (s.level === 'L0') update({ ...s, method: defaultRun.method, lower: defaultRun.lower, upper: defaultRun.upper, points: defaultRun.points });
-    else if (s.level === 'L1') {
+    else if (circuit) {
+      setDraft({ ...draft, experiment: { ...draft.experiment, ...defaultCircuitTime } });
+      update({ ...s, breakpoint: '' });
+    } else if (s.level === 'L1') {
       update({ ...s, breakpoint: '', expand: defaultRun.expand });
-      setEnd('0.02');
     }
-    else update({ ...s, device: defaultDevice });
+    else update({ ...s, device: generic ? { ...defaultDevice, kind: 'dpt' } : defaultDevice });
   };
-  const error = clockError ?? settingsError(s, local, doc.components?.length ?? 0, doc);
+  const error = (circuit || draft !== doc ? circuitSettingsIssue(draft, s.breakpoint) : undefined)
+    ?? settingsError(s, local, draft.components?.length ?? 0, draft);
+  const changeLevel = (level: SimulationLevel) => update({
+    ...s, level, device: generic && level === 'L2' && s.device.kind === 'shortWindow'
+      ? { ...s.device, kind: 'dpt' } : s.device,
+  });
   const field = (key: 'step' | 'stop' | 'lower' | 'upper' | 'points' | 'breakpoint', label: string) => (
     <label>{label}<input type="number" className="a3-input" value={s[key]} step="any" min="0"
       placeholder={key === 'breakpoint' ? '留空连续运行' : undefined}
@@ -77,7 +82,7 @@ export function SimulationSettings({ document: doc, local, settings, selection, 
     <option value="scope">新窗口</option><option value="drawer">嵌入画布下方</option>
   </select></label>;
   return <StudioDialog title="仿真设置" onClose={onClose}>
-    <form className="simulation-form" noValidate onSubmit={e => { e.preventDefault(); if (!error) onApply(s, timing); }}>
+    <form className={circuit ? 'simulation-form circuit-settings' : 'simulation-form'} noValidate onSubmit={e => { e.preventDefault(); if (!error) onApply(s, draft); }}>
       {local ? <>
         <strong>{doc.kind === 'control' ? '控制图' : '本地信号'}时域仿真 · 固定步长</strong>
         <div className="settings-grid">{field('stop', '停止时间（s）')}{field('step', '采样步长（s）')}{display}</div>
@@ -85,27 +90,23 @@ export function SimulationSettings({ document: doc, local, settings, selection, 
         <div className="empty-hint">按连线在本地逐拍计算。不调用原生求解器，也不执行 C-Block。</div>
       </> : <>
         {doc.kind === 'circuit' && <label>仿真档位<select value={s.level} data-testid="simulation-level" className="a3-input"
-          onChange={e => update({ ...s, level: e.target.value as SimulationLevel })}>
+          onChange={e => changeLevel(e.target.value as SimulationLevel)}>
           <option value="L0">L0 · 平均小信号</option><option value="L1">L1 · 工程实验</option><option value="L2">L2 · 器件瞬态</option>
         </select></label>}
-        {s.level === 'L0' ? <div className="settings-grid">
+        {circuit ? <CircuitSimulation draft={draft} run={s} set={setDraft} update={update} />
+          : s.level === 'L0' ? <div className="settings-grid">
           {field('lower', '起始角频率（rad/s）')}{field('upper', '终止角频率（rad/s）')}{field('points', '对数频点数')}
           <label>离散化方法<select value={s.method} className="a3-input" onChange={e => update({ ...s, method: e.target.value as RunSettings['method'] })}>
             <option value="zoh">ZOH · 零阶保持</option><option value="tustin">Tustin · 双线性变换</option>
           </select></label>
-        </div> : s.level === 'L2' ? <DeviceControls settings={s.device} selection={selection} busy={false} onChange={device => update({ ...s, device })} /> : <>
-          {timing && <>
-            <label>停止时间（s）<input type="number" className="a3-input" data-testid="simulation-end-time" min="0.0000001" max="1" step="any" value={end} onChange={e => setEnd(e.target.value)} /></label>
-            {!clockError && <div className="empty-hint">仿真分辨率 100 ns，共 {Math.round(timing.endTime * 1e7).toLocaleString('zh-CN')} 步。
-              {timing.endTime > 0.02 && '长时仿真占用更多内存和磁盘空间，运行中只显示进度，暂停或完成后加载波形。'}</div>}
-          </>}
+        </div> : s.level === 'L2' ? <DeviceControls allowReplay={!generic} settings={s.device} selection={selection} busy={false} onChange={device => update({ ...s, device })} /> : <>
           <div className="settings-grid">{field('breakpoint', '断点拍数')}{display}</div>
         </>}
         {s.level === settings.level && reason && !error && <span className="empty-hint">{reason}</span>}
       </>}
       {error && <div className="sev-error" role="alert">{error}</div>}
       <footer className="settings-actions">
-        <button type="button" className="btn" onClick={restore}>恢复默认</button>
+        <button type="button" className="btn" onClick={restore}>{circuit ? '恢复默认时钟' : '恢复默认'}</button>
         <button type="button" className="btn" onClick={onClose}>取消</button>
         <button type="submit" data-testid="simulation-apply" className="btn btn-primary" disabled={!!error}>应用设置</button>
       </footer>

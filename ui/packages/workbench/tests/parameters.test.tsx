@@ -2,8 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { createUpdateComponentPropsCommand, type ComponentDecl } from '@ddea/canvas';
 import { InspectorPanel } from '../src/components/InspectorPanel.js';
-import { BuckPwmParameters, parameterChanges, parameterDraft, parseParameters } from '../src/components/ComponentParameters.js';
-import { checkBuckFrequency, createDemoControlDocument } from '../src/workbenchState.js';
+import { parameterChanges, parameterDraft, parseParameters } from '../src/components/ComponentParameters.js';
+import { createDemoControlDocument } from './exampleDocuments.js';
 
 function render(component: ComponentDecl, readOnly = false) {
   return renderToStaticMarkup(<InspectorPanel
@@ -79,29 +79,15 @@ describe('元件参数草稿', () => {
     expect(cmd.revert(applied)).toEqual(doc);
   });
 
-  it('内置 PWM 独立显示周期，越界不允许提交，最近频率保留完整精度', () => {
-    const dialog = (frequency: number) => renderToStaticMarkup(
-      <BuckPwmParameters frequency={frequency} onApply={vi.fn()} onClose={vi.fn()} />,
-    );
-    const valid = dialog(50000);
-    expect(valid).toContain('data-testid="studio-dialog"');
-    expect(valid).toMatch(/data-testid="simulation-switch-frequency"[^>]*value="50000"/);
-    expect(valid).toContain('20.0 µs');
-    expect(valid).toContain('data-testid="pwm-reset"');
-    expect(valid).not.toContain('simulation-end-time');
-    expect(valid).not.toMatch(/data-testid="pwm-apply"[^>]*disabled/);
-    for (const hz of [10000, 500000]) expect(checkBuckFrequency(hz)).toBeUndefined();
-    for (const hz of [9999, 500001]) {
-      const invalid = dialog(hz);
-      expect(invalid).toMatch(/data-testid="pwm-apply"[^>]*disabled/);
-      expect(invalid).not.toContain('data-testid="pwm-nearest"');
+  it('普通 PWM 使用同一参数面板，允许不对齐旧硬件时基的频率', () => {
+    const pwm = { id: 'P2', type: 'PWM', switchFrequency: 120000, gateVoltage: 12 };
+    const html = render(pwm);
+    expect(html).toContain('data-parameter="switchFrequency"');
+    expect(html).toContain('data-parameter="gateVoltage"');
+    expect(html).not.toContain('simulation-end-time');
+    for (const frequency of [25.5, 120000, 600000]) {
+      expect(edit(pwm, { switchFrequency: String(frequency) }).error).toBeNull();
     }
-    expect(dialog(120000)).toContain('data-testid="pwm-nearest"');
-    const nearest = checkBuckFrequency(120000)?.nearest;
-    expect(nearest).toEqual(1e7 / 83);
-    expect(checkBuckFrequency(nearest!)).toBeUndefined();
-    // 按频率差而不是周期差选择，避免跨过两个可用频率的中点。
-    expect(checkBuckFrequency(487900)?.nearest).toBe(1e7 / 21);
   });
 
   it('求和器可调整输入符号，并兼容已有的逐端口权重', () => {

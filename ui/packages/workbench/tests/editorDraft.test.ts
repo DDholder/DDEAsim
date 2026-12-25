@@ -4,8 +4,8 @@ import circuit from '../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_cou
 import control from '../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_pi.ddea?raw';
 import { editorDraftMaxBytes, inspectEditorDraft, serializeEditorDraft, restoreEditorDraft } from '../src/editorDraft.js';
 import { WorkbenchBridge } from '../src/bridge.js';
-import { createDemoCircuitDocument, createDemoControlDocument } from '../src/workbenchState.js';
-import { driveError } from '../src/buckDrive.js';
+import { createDemoCircuitDocument, createDemoControlDocument } from './exampleDocuments.js';
+import { driveError } from '../src/controllerWiring.js';
 
 function brokenCircuit(): SchematicDocument {
   const doc = ensureDocumentView(JSON.parse(circuit));

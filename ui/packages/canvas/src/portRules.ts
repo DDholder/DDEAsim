@@ -20,7 +20,7 @@ export function controlClock(part: ComponentDecl | undefined, port: PortDecl): s
   return typeof override === 'string' && override ? override : port.clockId;
 }
 
-/** 只读测量和降压级电压取样另行解析，不能用来驱动任何输入。 */
+/** 只读示波器另行解析，物理电压转数值必须使用测量端口。 */
 export function portMismatch(kind: ProjectKind, a: PortClassification, b: PortClassification): string | undefined {
   if (a.role === 'measurement' || b.role === 'measurement') return '示波器通道只能测量，不能驱动其它端口。';
   if (a.role === 'terminal' || b.role === 'terminal') {

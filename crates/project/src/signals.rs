@@ -1,11 +1,16 @@
-//! 耦合 Buck 的 PWM 与可变负载共用数值源。按工作台信号公式采样，不解释表达式或接线。
-use super::invalid;
+//! PWM 与可变电阻共用的内置数值源。按工作台信号公式采样，不解释表达式或接线。
+use crate::Diagnostics;
 use anyhow::Result;
 use serde::Deserialize;
 use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
 use std::f64::consts::TAU;
 
 const PATH: &str = "/experiment/dutySource";
+
+fn invalid(pointer: &str, message: &str) -> anyhow::Error {
+    Diagnostics::one("trust.denied", pointer, message).into()
+}
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -52,9 +57,96 @@ pub(super) enum Signal {
 }
 
 #[derive(Debug)]
-pub struct DutySource(Signal);
+pub struct DutySource(Signal, String);
+
+/// 电阻取值与拓扑无关，阶跃按秒精确排入事件队列，其余波形由求值器采样。
+#[derive(Clone)]
+pub struct ResistanceInput(Signal, String);
+
+impl ResistanceInput {
+    pub fn sample(&self, time: f64) -> Result<f64> {
+        let ohms = self.0.sample(time, &self.1)?;
+        if ohms <= 0. || !ohms.recip().is_finite() {
+            return Err(invalid(&self.1, "可变电阻须为有限正数，且倒数有限。"));
+        }
+        Ok(ohms)
+    }
+
+    pub fn continuous(&self) -> bool {
+        !matches!(self.0, Signal::Constant { .. } | Signal::Step { .. })
+    }
+
+    pub fn step(&self) -> Option<(f64, f64)> {
+        match self.0 {
+            Signal::Step {
+                step_time,
+                initial_value,
+                final_value,
+                ..
+            } if step_time > 0. && initial_value != final_value => Some((step_time, final_value)),
+            _ => None,
+        }
+    }
+}
+
+pub fn circuit_loads(exp: &Value, parts: &[Value]) -> Result<BTreeMap<String, ResistanceInput>> {
+    let mut sources = BTreeMap::new();
+    let mut used = BTreeSet::new();
+    let mut bindings = BTreeMap::new();
+    let raw: &[Value] = match exp.get("signals") {
+        None => &[],
+        Some(Value::Array(rows)) => rows,
+        _ => return Err(invalid("/experiment/signals", "信号源须为数组。")),
+    };
+    for (i, item) in raw.iter().enumerate() {
+        let path = format!("/experiment/signals/{i}");
+        let id = item["id"].as_str().unwrap_or("");
+        if id.trim().is_empty() || sources.contains_key(id) || parts.iter().any(|c| c["id"] == id) {
+            return Err(invalid(
+                &path,
+                "信号源标识须非空且不能与元件或其他信号源重名。",
+            ));
+        }
+        let source = ResistanceInput(Signal::parse(item, &path)?, path);
+        source.sample(0.)?;
+        if let Some((t, _)) = source.step() {
+            source.sample(t)?;
+        }
+        sources.insert(id, source);
+    }
+    for (i, part) in parts
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c["type"] == "VariableResistor")
+    {
+        let id = part["resistanceSource"].as_str().unwrap_or("");
+        let source = sources.get(id).ok_or_else(|| {
+            invalid(
+                &format!("/components/{i}/resistanceSource"),
+                "找不到可变电阻引用的信号源。",
+            )
+        })?;
+        used.insert(id);
+        bindings.insert(part["id"].as_str().unwrap_or("").into(), source.clone());
+    }
+    if used.len() != sources.len() {
+        return Err(invalid(
+            "/experiment/signals",
+            "存在未绑定可变电阻的信号源。",
+        ));
+    }
+    Ok(bindings)
+}
 
 impl DutySource {
+    pub fn parse(raw: &Value, path: &str) -> Result<Self> {
+        let signal = Signal::parse(raw, path)?;
+        if raw["id"].as_str().is_none_or(|s| s.trim().is_empty()) {
+            return Err(invalid(path, "信号源标识不能为空。"));
+        }
+        Ok(Self(signal, path.to_owned()))
+    }
+
     pub(super) fn compile(model: &Value) -> Result<Option<Self>> {
         let exp = &model["experiment"];
         let Some(raw) = exp.get("dutySource") else {
@@ -83,12 +175,12 @@ impl DutySource {
                 return Err(invalid(PATH, "同名的电阻和占空比信号源定义不一致。"));
             }
         }
-        Ok(Some(Self(signal)))
+        Ok(Some(Self(signal, PATH.into())))
     }
 
     /// 时间取自 PWM 周期起点的绝对刻度。只对占空比做限幅，负载直接使用原值。
     pub fn sample(&self, time: f64) -> Result<f64> {
-        Ok(self.0.sample(time, PATH)?.clamp(0., 1.))
+        Ok(self.0.sample(time, &self.1)?.clamp(0., 1.))
     }
 }
 

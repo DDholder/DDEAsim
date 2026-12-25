@@ -319,9 +319,9 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
 
       {preset === 'buck_l0' && <div className="empty-hint" data-testid="tuning-l1-summary">
         {l1Pi
-          ? `L1 · Kp ${l1Pi.kp}, Ki ${l1Pi.ki}, bias ${l1Pi.bias}。饱和前等效；G1 先执行积分。`
+          ? `L1 · Kp ${l1Pi.kp}, Ki ${l1Pi.ki}, bias ${l1Pi.bias}。饱和前等效。控制器先执行积分。`
           : '请先分析兼容的未饱和 PI 参数以推导 L1 增益。'}
-        {!onApplyL1 && ' 请打开可编辑的组合 Buck 根工程以应用参数。'}
+        {!onApplyL1 && ' 请打开含兼容 PI 控制器的可编辑电路工程以应用参数。'}
       </div>}
 
       {allDiags.length > 0 && (

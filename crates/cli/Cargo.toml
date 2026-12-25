@@ -5,6 +5,7 @@ edition = "2024"
 default-run = "ddea"
 
 [dependencies]
+ddea-compiler = { path = "../compiler" }
 ddea-control = { path = "../control" }
 ddea-kernel = { path = "../kernel" }
 ddea-g1 = { path = "../g1", default-features = false }

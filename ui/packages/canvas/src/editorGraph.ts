@@ -1,4 +1,3 @@
-import { buckStage, displayInstance, isBuckPwm, isBuckSample } from './buckView.js';
 import { createAddConnectionCommand, createRemoveConnectionCommand, type CanvasCommand } from './history.js';
 import { isGroundComponent, isMeasurementProbeComponent, resolveAllPortsInDocument } from './library.js';
 import { canonicalJson, createDefaultView, getConnectionId } from './model.js';
@@ -74,9 +73,7 @@ function analyze(document: SchematicDocument, instancePath: readonly string[] = 
   const report = (pointer: string, message: string) =>
     diagnostics.push({ severity: 'error', code: 'connection.port', pointer, message });
   const parts = new Map(document.components?.map(c => [c.id, c]));
-  const ports = resolveAllPortsInDocument({
-    ...document, instances: document.instances?.map(i => displayInstance(document, i)),
-  });
+  const ports = resolveAllPortsInDocument(document);
   const terminals: EditorTerminal[] = ports.map(({ ownerKind, ownerId, port, role }) => ({
     key: JSON.stringify([path, ownerKind, ownerId, port.portId]), ownerKind, ownerId, portId: port.portId, role,
   }));
@@ -127,7 +124,6 @@ function analyze(document: SchematicDocument, instancePath: readonly string[] = 
   };
   const ids = new Set(document.connections?.map(w => w.id).filter(Boolean));
   const assigned = new Set<string>();
-  const buck = isBuckPwm(parts.get('BuckPWM')) ? buckStage(document, true) : undefined;
   for (const [index, wire] of (document.connections ?? []).entries()) {
     const from = lookup(wire.from), to = lookup(wire.to);
     if (!from || !to) {
@@ -148,7 +144,7 @@ function analyze(document: SchematicDocument, instancePath: readonly string[] = 
     }
     if (assigned.has(id)) report(`/connections/${index}/id`, `连线标识 ${id} 重复。`);
     assigned.add(id);
-    const observation = to.role === 'measurement' || (buck && isBuckSample(wire, buck.load.id, buck.loadPort));
+    const observation = to.role === 'measurement';
     const mismatch = observation ? undefined :
       portMismatch(document.kind, identities.get(from.key)!, identities.get(to.key)!);
     if (mismatch) {
@@ -173,7 +169,8 @@ function analyze(document: SchematicDocument, instancePath: readonly string[] = 
     const part = p.ownerKind === 'component' ? parts.get(p.ownerId) : undefined;
     // 未用的 PWM 两极及旧开关的占空比引用，不应生成孤立功率网。
     const implicitDrive = part && p.portId === 'drive' && isPowerSwitch(part.type) &&
-      document.ports?.some(port => port.portId === part.drive && port.kind === 'signal');
+      (document.ports?.some(port => port.portId === part.drive && port.kind === 'signal') ||
+        (Array.isArray(document.experiment?.drives) && document.experiment.drives.some(d => d?.id === part.drive)));
     if (part && isPwmTerminal(part.type, p.portId) && !activePwm.has(part.id) && !part.out && !part.ref) continue;
     const split = cuts.get(legacyPin(p));
     if (implicitDrive && !adjacent.has(p.key) && !split) continue;
@@ -241,8 +238,8 @@ export type ElectricalEditResult = { ok: true; graph: EditorGraph } | { ok: fals
 
 /** 已拆开的两侧只有在移除跨接器件后，才允许合回原网。 */
 export function canRejoinNodes(aliases: Record<string, string>, left: string, right: string,
-  parts: Iterable<{ p?: string; n?: string }>): boolean {
-  if (left === right || (aliases[left] ?? left) !== (aliases[right] ?? right)) return false;
+  parts: Iterable<{ p?: string; n?: string }>, allowNewJoin = false): boolean {
+  if (left === right || (!allowNewJoin && (aliases[left] ?? left) !== (aliases[right] ?? right))) return false;
   for (const c of parts) {
     if ((c.p === left && c.n === right) || (c.p === right && c.n === left)) return false;
   }
@@ -267,8 +264,11 @@ function checkTerminals(graph: EditorGraph, from: EditorTerminal, to: EditorTerm
   if (a && a === b && a.nodeNames.length) return { duplicate: true };
   if (a && b && a !== b && a.nodeNames.length && b.nodeNames.length) {
     const aliases = graph.document.view?.splitNodes;
-    if (aliases && a.nodeNames.length === 1 && b.nodeNames.length === 1 &&
-        canRejoinNodes(aliases, a.nodeNames[0], b.nodeNames[0], graph.document.components ?? [])) return;
+    const free = (graph.document.experiment?.workload as { kind?: string })?.kind === 'circuit-l1';
+    if ((aliases || free) && a.nodeNames.length === 1 && b.nodeNames.length === 1 &&
+        ['p', 'n', 'gnd', 'controlP', 'controlN'].includes(from.portId) &&
+        ['p', 'n', 'gnd', 'controlP', 'controlN'].includes(to.portId) &&
+        canRejoinNodes(aliases ?? {}, a.nodeNames[0], b.nodeNames[0], graph.document.components ?? [], free)) return;
     return { error: `不能直接合并已有节点 ${a.nodeNames.join('、')} 与 ${b.nodeNames.join('、')}。` };
   }
 }
@@ -280,10 +280,7 @@ function connectionPlan(graph: EditorGraph, wire: ConnectionDecl, tap?: Point): 
   const from = lookup(wire.from), to = lookup(wire.to);
   if (!from || !to) return { error: '连接端口不存在或归属不明确，请重新选择。' };
   if ((from.role === 'terminal') !== (to.role === 'terminal') && to.role !== 'measurement') {
-    const stage = isBuckPwm(graph.document.components?.find(c => c.id === 'BuckPWM')) && buckStage(graph.document, true);
-    if (!stage || !isBuckSample(wire, stage.load.id, stage.loadPort)) {
-      return { error: '电气端子不能直连数值端口，请使用受控源或测量探针。' };
-    }
+    return { error: '电气端子不能直连数值端口，请使用受控源或测量探针。' };
   }
   if (from.role === 'terminal' && to.role === 'terminal') {
     const invalid = graph.diagnostics.find(d => d.pointer.startsWith('/view/openNets'));

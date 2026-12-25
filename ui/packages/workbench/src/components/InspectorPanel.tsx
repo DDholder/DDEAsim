@@ -3,6 +3,7 @@ import {
   createUpdateComponentPropsCommand,
   createUpdateOverridesCommand,
   getDefaultL2Pins,
+  legacyControllerInterface,
   isSwitchingDeviceType,
   type CanvasCommand,
   type ComponentDecl,
@@ -14,8 +15,12 @@ import {
   type SchematicDocument,
 } from '@ddea/canvas';
 import { componentLabel } from './ComponentLibrary.js';
+import { endpointId, isSignalSource } from '../signals.js';
+import { controllerPwmId } from '../controllerWiring.js';
 import { ComponentParameters } from './ComponentParameters.js';
 import { changeResistance, initialResistance } from '../resistance.js';
+import { referenceChoices, referenceIssue } from '../circuitReferences.js';
+import { isCircuitL1 } from '../circuitExperiment.js';
 import './parameters.css';
 
 export interface InspectorPanelProps {
@@ -106,6 +111,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   if (selectedComp) {
     const label = componentLabel(selectedComp.type);
     const igbt = selectedComp.type === 'IGBT' || selectedComp.type === 'Switch';
+    const drivenBy = document.connections?.find(w => endpointId(w.to) === selectedComp.id && w.to.portId === 'drive')?.from;
+    const gateSource = drivenBy ? endpointId(drivenBy)
+      : selectedComp.drive === legacyControllerInterface(document)?.command ? '未连接' : selectedComp.drive;
+    const controlsPwm = document.connections?.some(w => endpointId(w.from) === selectedComp.id &&
+      ['in', 'duty'].includes(w.to.portId) && document.components?.some(c => c.id === endpointId(w.to) && c.type === 'PWM'));
+    const mutual = selectedComp.type === 'Mutual';
+    const currentControlled = ['CCCS', 'CCVS'].includes(selectedComp.type);
+    const reference = referenceIssue(document, selectedComp);
     return (
       <div className="inspector-panel component-inspector" data-testid="inspector-component">
         <div className="parameter-heading">
@@ -113,13 +126,29 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <span>{label}</span>
           {label !== selectedComp.type && <code>{selectedComp.type}</code>}
         </div>
-        {(['p', 'n', 'gnd', 'drive'] as const).map(key => selectedComp[key] && (
+        {(mutual || currentControlled) && <section className="inspector-section">
+          <div className="empty-hint">{mutual ? '两电感的正端为同名端。反向耦合可填写负互感。' : '控制电流以所选支路从正端到负端为正。'}</div>
+          {(mutual ? ['p', 'n'] : ['controlBranch']).map(key => <label key={key} className="inspector-kv">
+            {key === 'p' ? '第一电感' : key === 'n' ? '第二电感' : '控制支路'}
+            <select className="a3-input" data-testid={`reference-${key}`} value={String(selectedComp[key] ?? '')}
+              disabled={readOnly} onChange={e => onExecuteCommand(createUpdateComponentPropsCommand(selectedComp.id, { [key]: e.target.value }))}>
+              <option value="">请选择</option>
+              {referenceChoices(document.components ?? [], selectedComp).map(c =>
+                <option key={c.id} value={c.id}>{c.id} · {componentLabel(c.type)}</option>)}
+            </select></label>)}
+          {reference && <div role="alert" className="sev-error">{reference}</div>}
+        </section>}
+        {isCircuitL1(document) && ['StateSpace', 'VCCS', 'VCVS'].includes(selectedComp.type) &&
+          <section className="inspector-section">
+            <div>控制电压取左侧上端减下端。上下两端为输出。</div>
+            <div>控制节点 {String(selectedComp.controlP || '未连接')} − {String(selectedComp.controlN || '未连接')}</div>
+            {selectedComp.type === 'StateSpace' && <div>连续模型　x′ = ax + bu，y = cx + du</div>}
+          </section>}
+        {!mutual && (['p', 'n', 'gnd', 'drive'] as const).map(key => (selectedComp[key] || (key === 'drive' && drivenBy)) && (
           <div className="inspector-kv" key={key}>
             <span>{igbt ? { p: '集电极 C', n: '发射极 E', gnd: '接地', drive: '栅极 G' }[key]
               : { p: '正端 p', n: '负端 n', gnd: '接地', drive: '驱动' }[key]}</span>
-            <code>{igbt && key === 'drive' && selectedComp.drive === 'duty'
-              ? document.view?.buckDrive?.gate === false ? '未连接' : document.view?.buckDrive?.pwm ?? 'BuckPWM'
-              : selectedComp[key]}</code>
+            <code>{key === 'drive' ? gateSource : selectedComp[key]}</code>
           </div>
         ))}
         {selectedComp.clockId && (
@@ -129,15 +158,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         )}
 
-        {document.kind === 'circuit' && (document.experiment?.workload as { kind?: string })?.kind === 'buck-g1' &&
+        {isCircuitL1(document) &&
           ['R', 'VariableResistor'].includes(selectedComp.type) && <ResistanceControls
             key={JSON.stringify([selectedComp.id, selectedComp.type, initialResistance(document, selectedComp)])}
             doc={document} part={selectedComp} disabled={readOnly} execute={onExecuteCommand} />}
         <ComponentParameters
           component={selectedComp}
+          synchronous={selectedComp.type === 'PWM' && controllerPwmId(document) === selectedComp.id}
+          sharedGateVoltage={isCircuitL1(document) && selectedComp.type === 'PWM' &&
+            document.components?.some(c => c.type === 'PWM' && c.id !== selectedComp.id)}
           resistanceDrive={document.components?.some(c => c.type === 'VariableResistor' && c.resistanceSource === selectedComp.id)}
-          fixedDrive={document.experiment?.fixedDuty !== undefined && document.view?.buckDrive?.source === selectedComp.id}
-          dynamicDrive={document.experiment?.dutySource !== undefined && document.view?.buckDrive?.source === selectedComp.id}
+          fixedDrive={controlsPwm && selectedComp.type === 'Constant'}
+          dynamicDrive={controlsPwm && selectedComp.type !== 'Constant' && isSignalSource(selectedComp.type)}
           endTime={Number(document.experiment?.endTime)}
           readOnly={readOnly}
           onExecuteCommand={onExecuteCommand}
@@ -579,7 +611,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       <div className="inspector-section">
         <div className="panel-title">路径覆盖 ({pathOverrides.length})</div>
         <div className="empty-hint">
-          祖先级路径覆盖（例如 <code>ctrl_pi/inner</code>）可在不修改子模板文件的前提下覆写深层后代参数。
+          用斜杠分隔各级实例名，可在当前工程覆盖子实例参数，子模板文件保持不变。
         </div>
         {pathOverrides.map((po, idx) => (
           <div key={`${po.path}-${idx}`} className="path-override-card">

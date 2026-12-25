@@ -1,4 +1,3 @@
-import { isBuckPwm } from './buckView.js';
 import { resolveComponentPorts } from './library.js';
 import { getConnectionId, resolveNodePlacement, withUpdatedView } from './model.js';
 import type { CanvasCommand } from './history.js';
@@ -29,8 +28,8 @@ export function copySelection(doc: SchematicDocument, selection: readonly string
   const parts = (doc.components ?? []).filter(c => selected.has(c.id));
   const instances = (doc.instances ?? []).filter(i => selected.has(i.instanceId));
   const ids = [...parts.map(c => c.id), ...instances.map(i => i.instanceId)];
-  if (!ids.length || new Set(ids).size !== ids.length || ids.length !== selected.size || parts.some(isBuckPwm)) {
-    throw new Error('请选择可复制的元件或子工程实例。内置 PWM、根端口和独立线段不能复制。');
+  if (!ids.length || new Set(ids).size !== ids.length || ids.length !== selected.size) {
+    throw new Error('请选择可复制的元件或子工程实例。根端口和独立线段不能复制。');
   }
   if (doc.view?.openNets?.some(net => net.pins.some(p => ids.some(id => p.key.startsWith('term:' + id + '.'))))) {
     throw new Error('选区包含未接好的断口，请先完成改线。');

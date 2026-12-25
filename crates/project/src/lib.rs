@@ -1,12 +1,16 @@
 //! DDEA project documents, validation and portable resource snapshots.
 //! Reading a document never authorizes, loads, or executes its contents.
 mod canonical;
+mod circuit;
+pub use circuit::circuit_plan;
 mod composition;
 mod coupled_buck;
 mod input;
 mod instances;
 mod overrides;
 mod references;
+mod sampled_pi;
+mod signals;
 mod snapshot;
 pub mod tree;
 mod validation;
@@ -22,13 +26,15 @@ use std::{
 };
 
 pub use canonical::canonical_json;
-pub use composition::{prepare_entry, prepare_input};
+pub use composition::{prepare_entry, prepare_input, project_circuit_l1, resolve_experiment_root};
 pub use coupled_buck::{
-    BuckGateDrive, BuckLoad, BuckPlant, BuckTiming, CoupledBuck, DutySource, DynamicLoad,
+    BuckGateDrive, BuckLoad, BuckPlant, BuckTiming, CoupledBuck, DynamicLoad, circuit_controller,
     compile_coupled_buck,
 };
 pub use input::{parse_json, read_json};
 pub use instances::*;
+pub use sampled_pi::{SampledPi, sampled_pi};
+pub use signals::{DutySource, ResistanceInput, circuit_loads};
 pub use snapshot::{
     instance_plan, lock_project, read_verified_models, sha256, validate_snapshot, verify_snapshot,
 };

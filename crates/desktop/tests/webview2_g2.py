@@ -40,7 +40,18 @@ def recorded_frames(record):
 
 def probes(record):
     for frame in recorded_frames(record):
-        yield frame['s'], frame['time'], frame['values']['vout'], frame['values']['duty']
+        values = frame['values']
+        yield frame['s'], frame['time'], values['V["out","0"]'], values['Y["duty"]']
+
+
+def circuit_reference(root, output):
+    """直接用通用编译器求解同一份原电路，保持临时源文件不变。"""
+    model = read(root)
+    model['experiment'].update(workload=dict(kind='circuit-l1', mode='pi'),
+                               feedback=dict(p='out', n='0'), maxStep=1e-6, samplePeriod=1e-5)
+    entry = root.with_name('reference.ddec')
+    entry.write_text(json.dumps(model), encoding='utf8')
+    cli('run', entry, '--out', output)
 
 
 def execution_plan(editor):
@@ -148,14 +159,16 @@ class WebView2G2(unittest.TestCase):
             folder = base / 'example'
             shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
             root = folder / 'buck_coupled.ddec'
-            exercise(root, meter=True, editor='differential')
+            attached, _ = exercise(root, meter=True, editor='differential')
+            root = Path(attached['path'])
             measured, _ = exercise(root, meter=True, editor='differential')
             self.assertTrue(measured['reopened'])
             self.assertNotEqual(measured['readings'], measured['reference'])
-            run = Path(measured['outDir'])
-            plan = read(run / 'manifest.json')['worker']['voltageObservations']
-            self.assertEqual(plan, {'version': 1, 'pairs': [{'p': 'sw', 'n': 'out'}]})
-            self.assertTrue(cli('replay', run, '--out', base / 'replayed')['match'])
+            saved, frames = self.check_circuit(measured)
+            self.assertIn(dict(p='sw', n='out'), saved['experiment']['observations']['pairs'])
+            for frame in frames:
+                values = frame['values']
+                self.assertAlmostEqual(values['V["sw","out"]'], values['V["sw","0"]'] - values['V["out","0"]'])
 
     def test_voltage_probe(self):
         with tempfile.TemporaryDirectory() as work:
@@ -164,12 +177,15 @@ class WebView2G2(unittest.TestCase):
             root = folder / 'buck_coupled.ddec'
             original = read(root)
             reference = Path(work) / 'reference'
-            cli('run', folder / 'buck_circuit_entry.ddec', '--out', reference)
+            circuit_reference(root, reference)
             attached, _ = exercise(root, meter=True)
+            self.assertEqual(read(root), original)
+            root = Path(attached['path'])
             saved = read(root)
-            self.assertEqual({k: v for k, v in saved.items() if k != 'view'},
-                             {k: v for k, v in original.items() if k != 'view'})
-            self.assertEqual(len(saved['view']['instruments']['connections']), 4)
+            self.assertEqual(saved['components'], original['components'])
+            self.assertEqual(saved['connections'], original['connections'])
+            instrument = saved['view']['instruments']
+            self.assertEqual(sum(c['type'] == 'MeasurementProbe' for c in instrument['components']), 2)
             self.assertFalse(attached['reopened'])
             measured, _ = exercise(root, meter=True)
             self.assertTrue(measured['reopened'])
@@ -178,7 +194,7 @@ class WebView2G2(unittest.TestCase):
             self.assertTrue(all('V' in cell for cell in measured['readings']))
             frames = 0
             for before, after in zip(recorded_frames(reference), recorded_frames(Path(measured['outDir'])), strict=True):
-                self.assertEqual(before, after, f'只读探针影响了第 {frames + 1} 帧')
+                self.assertEqual(before['values'], after['values'], f'只读探针影响了第 {frames + 1} 帧')
                 frames += 1
             self.assertGreater(frames, 0)
 
@@ -196,9 +212,10 @@ class WebView2G2(unittest.TestCase):
 
             # 同一电路、初值和门极驱动，先用未串入电阻的原生仿真作对照。
             reference = Path(work) / 'reference'
-            cli('run', folder / 'buck_circuit_entry.ddec', '--out', reference)
+            circuit_reference(root, reference)
             before = list(probes(reference))
             result, _ = exercise(root, series='create')
+            root = Path(result['path'])
             saved = read(root)
             parts = {c['id']: c for c in saved['components']}
             vin, q1, resistor = parts['Vin'], parts['Q1'], parts[result['id']]
@@ -228,9 +245,10 @@ class WebView2G2(unittest.TestCase):
             model['experiment']['fixedDuty'] = 0.4
             root.write_text(json.dumps(model), encoding='utf8')
             result, _ = exercise(root, branch=True)
+            root = Path(result['path'])
             self.assertIn(dict(id=result['id'], type='R', value=10, p='out', n='0'), read(root)['components'])
             reopened, _ = exercise(root, branch=True)
-            self.assertEqual(reopened, result)
+            self.assertEqual(reopened['id'], result['id'])
 
     def test_resistance(self):
         with tempfile.TemporaryDirectory() as work:
@@ -241,44 +259,66 @@ class WebView2G2(unittest.TestCase):
             del model['experiment']['step']
             root.write_text(json.dumps(model), encoding='utf8')
             result, _ = exercise(root, load=True)
-            saved = read(root)
+            root = Path(result['path'])
+            saved, frames = self.check_circuit(result)
             self.assertNotIn('step', saved['experiment'])
             self.assertEqual(saved['experiment']['signals'], [dict(id='Step_load', type='Step', stepTime=0.0004,
                                                                    initialValue=12, finalValue=9)])
             self.assertEqual(saved['components'][-1], dict(id='load', type='VariableResistor', p='out', n='0',
                                                            resistanceSource='Step_load'))
-            events = [ev for block in (Path(result['outDir']) / 'waves').glob('*.json') if block.stem.isdigit()
-                      for frame in read(block)['frames'] for ev in frame['events'] if ev['source'] == 'load']
-            self.assertEqual(events, [dict(tick=4000, source='load', left=12, right=9)])
+            for frame in frames:
+                values = frame['values']
+                expected = 12 if frame['time'] < 0.0004 - 1e-12 else 9
+                self.assertAlmostEqual(values['V["out","0"]'], expected * values['I["load"]'], places=7)
             reopened, _ = exercise(root, load=True)
             self.assertEqual(reopened['saved'], '0.0004')
 
+    def check_circuit(self, result):
+        """核对工作台冻结、保存后的独立编译和重放确实使用同一个通用计划。"""
+        entry = Path(result['path'])
+        run = Path(result['outDir'])
+        manifest = read(run / 'manifest.json')
+        self.assertEqual(manifest['engine'], 'circuit-l1/1')
+        self.assertTrue(manifest['simulated'])
+        self.assertEqual(manifest['worker']['planDigest'], result['planDigest'])
+        self.assertEqual(cli('compile', entry, '--target', 'L1', '--explain')['planDigest'], result['planDigest'])
+        replay = cli('replay', run, '--out', entry.parent / ('replay-' + run.name))
+        self.assertTrue(replay['match'] and replay['simulated'])
+        return read(entry), list(recorded_frames(run))
+
+    def check_drive(self, frames, duty, enabled=True):
+        # 通用记录按实际事件时间核对每个门极脉冲，不假定固定的轨迹列数或每周期采样点数。
+        self.assertEqual([f['values']['Y["duty"]'] for f in frames], [*duty, duty[-1]])
+        self.assertEqual([f['values']['G["duty"]'] for f in frames], [int(enabled)] * len(duty) + [0])
+        events = [event for frame in frames for event in frame['events']]
+        self.assertNotIn('isr.write', [event['source'] for event in events])
+        edges = [event for event in events if event['source'] == 'gate.duty']
+        self.assertEqual(len(edges), len(duty) * 2 if enabled else 0)
+        if enabled:
+            for i, width in enumerate(duty):
+                high, low = edges[2 * i:2 * i + 2]
+                self.assertEqual([high['left'], high['right'], low['left'], low['right']], [0, 1, 1, 0])
+                self.assertAlmostEqual(high['eventTime'], i / 100000, places=12)
+                self.assertAlmostEqual(low['eventTime'], (i + width) / 100000, places=12)
+
     def test_fixed_duty(self):
         with tempfile.TemporaryDirectory() as work:
-            base = Path(work)
-            folder = base / 'example'
+            folder = Path(work) / 'example'
             shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
             root = folder / 'buck_coupled.ddec'
+            original = root.read_bytes()
             result, _ = exercise(root, drive=True)
-            saved = read(root)
+            self.assertEqual(root.read_bytes(), original)
+            saved, frames = self.check_circuit(result)
             self.assertEqual(saved['experiment']['fixedDuty'], 0.35)
-            self.assertEqual(saved['view']['components']['BuckPWM']['x'], 300)
-            self.assertEqual(saved['connections'], read(CASE / root.name)['connections'])
-            run = Path(result['outDir'])
-            worker = read(run / 'manifest.json')['worker']
-            self.assertEqual(worker['fixedDuty'], 0.35)
-            self.assertNotIn('pi', worker)
-            frames = [frame for block in (run / 'waves').glob('*.json') if block.stem.isdigit()
-                      for frame in read(block)['frames']]
-            frames.sort(key=lambda frame: frame['s'])
-            self.assertTrue(all(f['values']['duty'] == 0.35 and f['values']['calls'] == 0 for f in frames))
-            trace = [row for frame in frames for row in frame['trace']]
-            self.assertTrue(all(len(row) == 4 for row in trace), '旧 Switch 工程应保留四列轨迹')
-            self.assertEqual([row[3] for row in trace[:100]], [1] * 35 + [0] * 65)
-            self.assertGreater(abs(trace[-1][1] - trace[0][1]), 0.1)
-            self.assertTrue(cli('replay', run, '--out', base / 'replay')['match'])
-            reopened, _ = exercise(root, drive=True)
+            self.assertEqual(saved['connections'], read(root)['connections'])
+            self.assertIn(result['pwm'], saved['view']['components'])
+            self.check_drive(frames, [0.35] * 100)
+            output = [f['values']['V["out","0"]'] for f in frames]
+            self.assertGreater(abs(output[-1] - output[0]), 0.1)
+            reopened, _ = exercise(Path(result['path']), drive=True)
             self.assertEqual(reopened['saved'], '0.35')
+            self.assertAlmostEqual(reopened['position'], result['position'], places=6)
 
     def test_igbt(self):
         with tempfile.TemporaryDirectory() as work:
@@ -290,31 +330,18 @@ class WebView2G2(unittest.TestCase):
             model['experiment']['fixedDuty'] = 0.4
             root.write_text(json.dumps(model), encoding='utf8')
 
-            # 首次将旧开关改为 IGBT；第二次重开同一工程，只提高 PWM 电压。
+            # 首次将旧开关改为 IGBT，第二次重开同一工程，只提高 PWM 电压。
             for voltage in (4, 12):
                 result, _ = exercise(root, igbt_voltage=voltage)
-                saved = read(root)
+                root = Path(result['path'])
+                saved, frames = self.check_circuit(result)
                 q1 = next(c for c in saved['components'] if c['id'] == 'Q1')
                 self.assertEqual(q1['type'], 'IGBT')
                 self.assertEqual(q1['thresholdVoltage'], 6)
                 self.assertEqual(saved['experiment']['gateVoltage'], voltage)
                 self.assertEqual(saved['experiment']['fixedDuty'], 0.4)
                 self.assertEqual(saved['experiment']['endTime'], 0.001)
-
-                waves = Path(result['outDir']) / 'waves'
-                frames = [f for block in waves.glob('*.json') if block.stem.isdigit() for f in read(block)['frames']]
-                frames.sort(key=lambda f: f['s'])
-                self.assertEqual(len(frames), 101)
-                self.assertTrue(all(f['values']['duty'] == 0.4 and f['units']['vge'] == 'V' for f in frames))
-                trace = [row for f in frames for row in f['trace']]
-                self.assertEqual(len(trace), 10001)
-                self.assertTrue(all(len(row) == 5 for row in trace))
-                self.assertEqual(trace[-1][3:], [0, 0])
-                for cycle in range(100):
-                    rows = trace[cycle * 100:(cycle + 1) * 100]
-                    label = f'{voltage} V，第 {cycle + 1} 个 PWM 周期'
-                    self.assertEqual([row[4] for row in rows], [voltage] * 40 + [0] * 60, label)
-                    self.assertEqual([row[3] for row in rows], [int(voltage > 6)] * 40 + [0] * 60, label)
+                self.check_drive(frames, [0.4] * 100, enabled=voltage > 6)
 
     def test_pwm_step(self):
         with tempfile.TemporaryDirectory() as work:
@@ -324,35 +351,17 @@ class WebView2G2(unittest.TestCase):
             model = read(root)
             del model['experiment']['step']
             root.write_text(json.dumps(model), encoding='utf8')
-
+            original = root.read_bytes()
             result, _ = exercise(root, pwm_step='create')
+            self.assertEqual(root.read_bytes(), original)
             params = dict(id=result['id'], stepTime=0.0004, initialValue=0.2, finalValue=0.7)
-            source = dict(type='Step', **params)
-            experiment = read(root)['experiment']
-            self.assertEqual(experiment['dutySource'], source)
+            saved, frames = self.check_circuit(result)
+            experiment = saved['experiment']
+            self.assertEqual(experiment['dutySource'], dict(type='Step', **params))
             self.assertNotIn('fixedDuty', experiment)
             self.assertEqual(experiment['endTime'], 0.001)
-
-            run = Path(result['outDir'])
-            worker = read(run / 'manifest.json')['worker']
-            self.assertEqual(worker['dutySource'], source)
-            self.assertNotIn('fixedDuty', worker)
-            self.assertNotIn('pi', worker)
-            frames = [frame for block in (run / 'waves').glob('*.json') if block.stem.isdigit()
-                      for frame in read(block)['frames']]
-            frames.sort(key=lambda frame: frame['s'])
-            self.assertEqual([f['values']['duty'] for f in frames], [0.2] * 40 + [0.7] * 61)
-            self.assertTrue(all(f['values']['calls'] == 0 for f in frames))
-            # 每周期 100 个采样点，前 40 周期高 20 点，之后 60 周期高 70 点；末点不启动新周期。
-            gate = [row[3] for frame in frames for row in frame['trace']]
-            self.assertEqual(len(gate), 10001)
-            self.assertEqual(gate[-1], 0)
-            for cycle in range(100):
-                high = 20 if cycle < 40 else 70
-                self.assertEqual(gate[cycle * 100:(cycle + 1) * 100], [1] * high + [0] * (100 - high),
-                                 f'第 {cycle + 1} 个 PWM 周期门极波形不符')
-
-            reopened, _ = exercise(root, pwm_step='reopen')
+            self.check_drive(frames, [0.2] * 40 + [0.7] * 60)
+            reopened, _ = exercise(Path(result['path']), pwm_step='reopen')
             self.assertEqual(reopened['saved'], params)
             self.assertEqual(reopened['endTime'], 0.001)
 
@@ -361,24 +370,37 @@ class WebView2G2(unittest.TestCase):
             result, _ = exercise(Path(work) / 'demo', demo=True)
             self.assertEqual(result['control'], '0.023')
             self.assertEqual(result['circuit'], '30')
-            self.assertEqual(result['drawing']['netCount'], '5')  # 四个功率节点和栅极节点
-            self.assertEqual(result['drawing']['wireErrors'], '0')
+            ports = json.loads(result['drawing']['ports'])
+            self.assertTrue(ports and all(p['instanceId'].startswith('Voltage_') for p in ports))
+
+    def test_legacy_g1_record_replay(self):
+        """仅为旧记录兼容性保留 G1 CLI、旧轨迹与回放断言。工作台新任务不走此入口。"""
+        with tempfile.TemporaryDirectory() as work:
+            run = Path(work) / 'g1'
+            baseline = cli('run', CASE / 'buck_circuit_entry.ddec', '--out', run)
+            frames = list(recorded_frames(run))
+            self.assertEqual(len(frames), 2001)
+            self.assertTrue((run / 'events.jsonl').stat().st_size)
+            self.assertTrue(all(len(row) == 4 for frame in frames for row in frame['trace']))
+            self.assertTrue(all({'vout', 'duty'} <= frame['values'].keys() for frame in frames))
+            replay = cli('replay', run, '--out', Path(work) / 'replayed')
+            self.assertTrue(replay['match'] and replay['simulated'])
+            self.assertEqual(replay['digest'], baseline['digest'])
 
     def test_dual_entry_edit_tune_run_and_replay(self):
+        """双入口只负责读入旧文件。工作台另存为通用电路，波形按通用通道验收。"""
         with tempfile.TemporaryDirectory() as work:
             base = Path(work)
-            reference = base / 'cli'
-            baseline = cli('run', CASE / 'buck_circuit_entry.ddec', '--out', reference)
-            expected = list(probes(reference))
-            self.assertEqual(len(expected), 2001)
             plan = None
-            self.assertTrue((reference / 'events.jsonl').stat().st_size)
+            expected = None
             for mode, ext in [('circuit', 'ddec'), ('control', 'ddea')]:
                 folder = base / mode
                 shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
                 entry = folder / f'buck_{mode}_entry.{ext}'
                 root = folder / 'buck_coupled.ddec'
                 ev, peer = exercise(entry)
+                self.assertEqual(root.read_bytes(), (CASE / root.name).read_bytes())
+                root = Path(ev['path'])
                 self.assertEqual(ev['receipt']['surfaceMode'], mode)
                 self.assertEqual(ev['receipt']['instanceCount'], 1)
                 self.assertEqual(ev['receipt']['probeCount'], 2)
@@ -387,16 +409,17 @@ class WebView2G2(unittest.TestCase):
                     plan = ev['plan']
                     saved_model = read(root)
                     instruments = saved_model['view']['instruments']
-                    self.assertEqual([c['type'] for c in instruments['components']], ['Scope', 'Constant'])
-                    self.assertEqual([w['to']['portId'] for w in instruments['connections']], ['in1', 'in2'])
+                    self.assertTrue({'MeasurementProbe', 'PWM', 'Scope', 'Constant'} <=
+                                    {c['type'] for c in instruments['components']})
+                    self.assertTrue({'in1', 'in2'} <= {w['to']['portId'] for w in instruments['connections']})
                     self.assertEqual(saved_model['experiment']['switchFrequency'], 50000)
-                    self.assertEqual(saved_model['connections'], read(CASE / root.name)['connections'])
-                    self.assertEqual(saved_model['components'], read(CASE / root.name)['components'])
+                    self.assertEqual(saved_model['connections'], read(CASE / 'buck_coupled.ddec')['connections'])
+                    self.assertEqual(saved_model['components'], read(CASE / 'buck_coupled.ddec')['components'])
                     for key in ('circuit', 'control'):
                         self.assertGreater(ev[key]['width'], 350)
                         self.assertGreater(ev[key]['height'], 240)
                         self.assertEqual(ev[key]['diagnostics'], '诊断 (0)')
-                    for key, expected_count in {'netCount': 5, 'junctionCount': 4, 'driveCount': 1,
+                    for key, expected_count in {'driveCount': 1, 'refCount': 1,
                                                 'sampleCount': 1, 'wireErrors': 0}.items():
                         self.assertEqual(ev['circuit'][key], str(expected_count))
                     self.assertEqual(Path(ev['peer']['targetPath']), folder / 'buck_pi.ddea')
@@ -406,20 +429,21 @@ class WebView2G2(unittest.TestCase):
                 else:
                     self.assertEqual(ev['plan'], plan)
                 self.assertEqual((ev['pause']['S'], ev['pause']['D']), (50, 50))
-                self.assertIn('已暂停 · S=50 · D=50', ev['pausedAfterSave'])
+                self.assertIn('已暂停 · S=50 · D=50', ev['pausedAfterEdit'])
                 self.assertTrue(ev['selected'])
-                self.assertEqual(Path(ev['saved']['sourcePath']), root)
                 self.assertEqual(read(root)['probes'][0]['name'], 'Measured voltage')
                 self.assertEqual(entry.read_bytes(), (CASE / entry.name).read_bytes())
                 self.assertEqual((folder / 'buck_pi.ddea').read_bytes(), (CASE / 'buck_pi.ddea').read_bytes())
                 run = Path(ev['baseline']['outDir'])
                 self.assertEqual(ev['pause']['runId'], ev['baseline']['runId'])
-                self.assertEqual(read(run / 'snapshot/input.json')['digest'], baseline['digest'])
-                self.assertEqual((run / 'events.jsonl').read_bytes(), (reference / 'events.jsonl').read_bytes())
-                self.assertEqual(list(probes(run)), expected)
+                self.assertEqual(read(run / 'manifest.json')['engine'], 'circuit-l1/1')
+                if expected is None:
+                    expected = list(probes(run))
+                else:
+                    self.assertEqual(list(probes(run)), expected)
                 for phase, count in [('preview', 50), ('channels', 2001)]:
                     channels = dict(ev[phase]['signals'])
-                    for key in ('p_vout', 'ctrl_pi/p_duty'):
+                    for key in ('V["out","0"]', 'Y["duty"]', 'G["duty"]'):
                         self.assertEqual(channels[key], count)
                 replay = cli('replay', run, '--out', base / f'replay-{mode}')
                 self.assertTrue(replay['match'] and replay['simulated'])
@@ -439,7 +463,7 @@ class WebView2G2(unittest.TestCase):
             self.assertEqual(execution_plan(ev['validated']['normalizedPlan']), cli('validate', root)['plan'])
             self.assertEqual(read(root)['instances'][0]['overrides'], pi)
             tuned = Path(ev['tuned']['outDir'])
-            self.assertEqual(read(tuned / 'manifest.json')['worker']['pi'], pi)
+            self.assertEqual(read(tuned / 'manifest.json')['engine'], 'circuit-l1/1')
             self.assertEqual(read(tuned / 'snapshot/input.json')['model']['instances'][0]['overrides'], pi)
             changed = list(probes(tuned))
             self.assertEqual(len(changed), len(expected))
@@ -447,8 +471,8 @@ class WebView2G2(unittest.TestCase):
                 self.assertTrue(any(a[index] != b[index] for a, b in zip(expected, changed)))
             replay = cli('replay', tuned, '--out', base / 'replay-tuned')
             self.assertTrue(replay['match'] and replay['simulated'])
-            self.assertEqual(replay['pi'], pi)
-            self.assertEqual(replay['digest'], cli('validate', root)['digest'])
+            self.assertEqual(read(tuned / 'manifest.json')['worker']['planDigest'],
+                             cli('compile', root, '--target', 'L1', '--explain')['planDigest'])
 
 
 if __name__ == '__main__':

@@ -1,10 +1,11 @@
 import { OPEN_LOOP_REPLAY_LABEL, type TimeWindowRange } from '@ddea/scope';
 import { defaultDevice, type DeviceSettings } from '../simulation.js';
 
-export function DeviceControls({ settings, onChange, busy, reason, selection }: {
+export function DeviceControls({ settings, onChange, busy, reason, selection, allowReplay = true }: {
   settings: DeviceSettings;
   onChange: (next: DeviceSettings) => void;
   busy: boolean;
+  allowReplay?: boolean;
   reason?: string;
   selection: TimeWindowRange | null;
 }) {
@@ -16,7 +17,7 @@ export function DeviceControls({ settings, onChange, busy, reason, selection }: 
         <strong>L2 · ngspice 器件瞬态</strong>
         <select className="a3-input" aria-label="器件实验" value={settings.kind} data-testid="l2-kind"
           onChange={e => change({ kind: e.target.value as DeviceSettings['kind'] })}>
-          <option value="shortWindow">Buck 开环短窗</option>
+          {allowReplay && <option value="shortWindow">开环短窗</option>}
           <option value="dpt">独立双脉冲 (DPT)</option>
         </select>
         {replay && <span className="badge badge-incomplete">{OPEN_LOOP_REPLAY_LABEL}</span>}

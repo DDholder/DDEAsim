@@ -1,30 +1,19 @@
-import { buckStage, isBuckPwm, isBuckSample, isPiExperiment } from './buckView.js';
 import {
   distancePointToSegment, findWorldPortForEndpoint, getDocumentObstacleRects,
-  getNodeBoundingRect, nearestPath, type WorldPortInfo,
+  nearestPath, type WorldPortInfo,
 } from './geometry.js';
-import { getProjectPortSize } from './library.js';
-import { getConnectionId, resolveNodePlacement } from './model.js';
+import { getConnectionId } from './model.js';
 import { isPwmTerminal } from './portRules.js';
 import { routeOrthogonalWire } from './routing.js';
 import { graphLayout, splitGraph, validWireGraph, wireGraph, type WireGraph } from './wireSegments.js';
-import type { CircuitValidationResult, ConnectionDecl, ConnectionEndpoint, ElectricalNet, Point, Rect, SchematicDocument, ViewportState } from './types.js';
+import type { CircuitValidationResult, ConnectionDecl, ElectricalNet, Point, Rect, SchematicDocument, ViewportState } from './types.js';
 
 export interface NetDrawing {
   netId: string;
-  measurement?: ConnectionEndpoint;
   branches: Point[][];
   junctions: Point[];
   ground?: Point;
   separateGroundLead?: boolean;
-}
-
-export interface SignalDrawing {
-  role: 'legacyPwm' | 'sample';
-  source: ConnectionEndpoint;
-  pwm?: boolean;
-  path: Point[];
-  label: string;
 }
 
 /** 按端点字典序生成稳定的派生电气段键，跨重绘与增删支路不漂移，器件移位后自动失效。 */
@@ -83,6 +72,21 @@ function lineObstacles(points: Point[]): Rect[] {
     const a = points[i];
     return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
   });
+}
+
+// 去掉与同一母线重合的首段，只保留真实引线。整个操作只改变显示路径。
+function trimLead(path: Point[], rail: Point[][]): void {
+  if (path.length < 3) return;
+  const [start, end] = path;
+  const horizontal = start.y === end.y;
+  const axis = horizontal ? 'x' : 'y';
+  for (const [a, b] of rail) {
+    if ((a.y === b.y) !== horizontal || distancePointToSegment(start, a, b) > 1e-6) continue;
+    const position = Math.max(Math.min(a[axis], b[axis]), Math.min(end[axis], Math.max(a[axis], b[axis])));
+    if (position === end[axis]) path.shift();
+    else path[0] = { ...start, [axis]: position };
+    return;
+  }
 }
 
 // 同排横向端子用一条母线，纵向端子接分支。移位、转向或有障碍时退回普通布线。
@@ -159,9 +163,6 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
   const electricalTaps = new Map<string, Point>();
   const pinNets = new Map<string, string>();
   const connected = new Set<WorldPortInfo>();
-  const signals: SignalDrawing[] = [];
-  const stage = buckStage(doc, true);
-  const projected = doc.components?.some(isBuckPwm);
   const projectedPaths = new Map<string, Point[]>();
   // 拖动元件后丢弃脱离端子的旧折线，手动拖出的有效路径用于显示、命中和电气结点。
   function setPath(id: string, path: Point[]) {
@@ -169,45 +170,45 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     projectedPaths.set(id, route);
     return route;
   }
-  let sampleId: string | undefined, gateId: string | undefined, refId: string | undefined;
+  let driveCount = 0, refCount = 0, sampleCount = 0;
   const types = new Map(doc.components?.map(c => [c.id, c.type]));
-  if (stage) {
+  const instances = new Set(doc.instances?.map(i => i.instanceId));
+  if (explicit.size) {
     // 先走正极，再把已布的正极线作为负极线的障碍，避免拖动或更换电源后两极重叠。
     const positivePaths = new Map<string, Point[]>();
-    const isReturn = (c: ConnectionDecl) => c.from.portId === 'ref' || c.to.portId === 'ref';
+    const isMeter = (ep: ConnectionDecl['from']) =>
+      types.get(ep.componentId ?? ep.instanceId) === 'MeasurementProbe' && ['p', 'n'].includes(ep.portId);
+    const isReturn = (c: ConnectionDecl) => [c.from, c.to].some(p => p.portId === 'ref' || (p.portId === 'n' && isMeter(p)));
     for (const [id, conn] of [...explicit].sort(([, a], [, b]) => +isReturn(a) - +isReturn(b))) {
       const source = conn.from.componentId ?? conn.from.instanceId;
       const target = conn.to.componentId ?? conn.to.instanceId;
-      if (projected && isBuckSample(conn, stage.load.id, stage.loadPort)) sampleId = id;
+      if (types.get(source) === 'MeasurementProbe' && conn.from.portId === 'out' && instances.has(target)) sampleCount++;
       const input = types.get(target) === 'PWM' && conn.to.portId === 'in';
-      const reverse = isPwmTerminal(types.get(target), conn.to.portId);
+      const reverse = isPwmTerminal(types.get(target), conn.to.portId) || isMeter(conn.to);
       const [supply, device] = reverse ? [conn.to, conn.from] : [conn.from, conn.to];
-      const deviceId = reverse ? source : target;
-      const voltage = isPwmTerminal(types.get(reverse ? target : source), supply.portId) &&
-        (deviceId === stage.gate.id || (supply.portId === 'ref' && ['p', 'n'].includes(device.portId) &&
-          circuit.terminalToNet[`${deviceId}.${device.portId}`] === circuit.terminalToNet[`${stage.gate.id}.n`]));
+      const meter = isMeter(supply);
+      const voltage = (meter || isPwmTerminal(types.get(reverse ? target : source), supply.portId)) &&
+        physical.has(`term:${reverse ? source : target}.${device.portId}`);
       if (!input && !voltage) continue;
-      if (voltage && supply.portId === 'out' && device.portId === 'drive') gateId = id;
-      if (voltage && supply.portId === 'ref') refId = id;
-      // 级内线从工程端口上方引出，横向接点留给 PI。默认两元件之间仅有 24 个单位。
-      const start = projected && source === 'self' && conn.from.portId === 'duty'
-        ? ports.find(p => p.resolved.ownerId === 'self' && p.resolved.port.portId === 'duty' && p.side === 'top')
-        : findWorldPortForEndpoint(ports, conn.from);
+      if (voltage && supply.portId === 'out' && device.portId === 'drive') driveCount++;
+      if (voltage && supply.portId === 'ref') refCount++;
+      const start = findWorldPortForEndpoint(ports, conn.from);
       const end = findWorldPortForEndpoint(ports, conn.to);
       if (!start || !end) continue;
-      // 负极与发射极默认竖直对齐；不要沿着已有功率母线再画一段重合的回线。
+      // 表笔和脉冲电压源的两极应分开布线，避免共用同一段折线。
       const supplyId = reverse ? target : source;
-      const positive = voltage && supply.portId === 'ref' && positivePaths.get(supplyId);
+      const returning = supply.portId === (meter ? 'n' : 'ref');
+      const positive = voltage && returning && positivePaths.get(supplyId);
       const blockers = positive ? [...obstacles, ...lineObstacles(positive)] : obstacles;
       const aligned = voltage && start.position.x === end.position.x && !obstructed(start.position, end.position, blockers);
       const path = aligned ? [start.position, end.position] : routeOrthogonalWire({
         start: start.position, startSide: start.side, end: end.position, endSide: end.side,
-        obstacles: blockers, obstaclePadding: positive ? 10 : 6, stubLength: positive ? 12 : 10 });
+        obstacles: blockers, obstaclePadding: positive ? 10 : 6,
+        stubLength: meter && !returning ? 28 : positive ? 12 : 10 });
       const route = setPath(id, path);
-      if (voltage && supply.portId === 'out') positivePaths.set(supplyId, route);
+      if (voltage && !returning) positivePaths.set(supplyId, route);
     }
   }
-  let sampleTap: Point | undefined;
   // 断线期间按保留下来的图边绘制，不对断开的两侧各自重新生成母线。
   const openNets = doc.view?.openNets;
   for (const graph of Array.isArray(openNets) ? openNets : []) {
@@ -265,8 +266,8 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
         edges.push([a, b]);
         const at = doc.view?.wires[id]?.tap;
         if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) {
-          // 普通分支按原网端子 → 新端子保存；Buck 编译后负端固定在 from。
-          const reversed = id === 'buck:ref' && conn.from.portId === 'ref';
+          // 电压源端子可能在编译时统一到 from 端，接点始终落在原电网。
+          const reversed = isPwmTerminal(types.get(a.resolved.ownerId), a.resolved.port.portId);
           spurs.push({ id, at, pin: reversed ? a : b, reversed });
         } else {
           const path = projectedPaths.get(id) ?? wirePaths.get(id);
@@ -284,11 +285,24 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     const rail = railPins.length > 1 && networkEdges.every(([a, b]) => railPins.includes(a) !== railPins.includes(b)) &&
       networkPins.every(p => railPins.includes(p) || networkEdges.some(pair => pair.includes(p))) ? bus(railPins, obstacles) : undefined;
     const branches = rail ?? bridgeGroups(networkPins, networkEdges, obstacles);
+    // 引线抵达同一母线即已接通。避免将末端重合部分再次画成独立线段，导致点选、断线时误拆母线。
+    if (rail) {
+      for (const segment of segments) {
+        const { id, path } = segment;
+        if (!id || path.length < 3 || doc.view?.wires[id]?.waypoints?.length) continue;
+        const clipped = [...path];
+        trimLead(clipped, rail);
+        trimLead(clipped.reverse(), rail);
+        segment.path = setPath(id, clipped.reverse());
+      }
+    }
     segments.unshift(...branches.map(path => ({ path })));
     let ground: Point | undefined;
     if (net.isGround && !net.terminals.some(t => t.isGroundPin)) {
       // “0”本身就是参考地；无专门接地元件的导入工程也画出处，不创造 Ground 实例。
-      const ref = pins.find(p => p.resolved.ownerId === stage?.diode.id) ?? pins.find(p => p.side === 'bottom') ?? pins[0];
+      // 将参考地画在母线中间的支路下方，和器件的标识、类型及声明顺序无关。
+      const leads = railPins.filter(p => p.side === 'bottom').sort((a, b) => a.position.x - b.position.x);
+      const ref = leads[Math.floor((leads.length - 1) / 2)] ?? railPins[0] ?? pins[0];
       ground = rail ? { x: ref.position.x, y: rail[0][0].y } : ref.position;
       segments.unshift({ path: [ground, { x: ground.x, y: ground.y + 24 }] });
     }
@@ -361,67 +375,20 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
       const local = !net.nodeNames.length && wire ? findWorldPortForEndpoint(ports, wire.from) : undefined;
       conductors.push({ key: segment.key, layoutKey, graph, path: segment.path, id: segment.wireId, netId: net.netId, source: local ?? source });
     }
-    const output = stage && !net.isGround && net.nodeNames.length === 1 && net.nodeNames[0] === stage.coil.n
-      ? pins.find(pin => pin.resolved.ownerId === stage.load.id && pin.resolved.port.portId === stage.loadPort) : undefined;
-    if (output && (sampleId || (isPiExperiment(doc) && stage?.coil.n === 'out'))) {
-      sampleTap = rail ? { x: output.position.x, y: rail[0][0].y } : output.position;
-    }
-    const measurement = output && { instanceId: output.resolved.ownerId, portId: output.resolved.port.portId };
     if (netHasCustomDerived) {
       const customBranches = graph.segments
         .filter(s => !(s.wireId && s.key === s.wireId && !hiddenWires.has(s.wireId)))
         .map(s => s.path);
       const finalDots = junctions(graph.segments.map(s => s.path));
-      networks.push({ netId: net.netId, branches: customBranches, junctions: finalDots, ground, measurement,
+      networks.push({ netId: net.netId, branches: customBranches, junctions: finalDots, ground,
         ...(ground ? { separateGroundLead: true } : {}) });
     } else {
-      networks.push({ netId: net.netId, branches, junctions: rawDots, ground, measurement });
+      networks.push({ netId: net.netId, branches, junctions: rawDots, ground });
     }
   };
   circuit.nets.forEach(netDrawing);
 
-  // 旧工程折叠的 PWM 仅作视图标注。展开为实际电源后，正负端完全由电气网和显式线绘制。
-  const driven = (owner: string, pin: string) => doc.connections?.some(c =>
-    (c.to.componentId ?? c.to.instanceId) === owner && c.to.portId === pin);
-  for (const p of doc.ports ?? []) {
-    if (p.kind !== 'signal' || p.width !== 1 || p.dtype !== 'double') continue;
-    const pos = resolveNodePlacement(doc, 'port', p.portId);
-    const box = getNodeBoundingRect(pos, getProjectPortSize());
-    const top = { x: pos.x, y: box.y };
-    if (p.direction === 'input' && p.unit === '1') {
-      for (const part of doc.components ?? []) {
-        if (projected && part.id === stage?.gate.id) continue;
-        if (part.drive !== p.portId || driven(part.id, 'drive') || doc.connections?.some(c =>
-          (c.from.componentId ?? c.from.instanceId) === part.id && c.from.portId === 'drive' &&
-          types.get(c.to.componentId ?? c.to.instanceId) !== 'Scope')) continue;
-        const pin = findWorldPortForEndpoint(ports, { instanceId: part.id, portId: 'drive' });
-        if (pin?.resolved.role !== 'terminal') continue;
-        const path = routeOrthogonalWire({ start: top, startSide: 'top', end: pin.position,
-          endSide: pin.side, obstacles, obstaclePadding: 8 });
-        const hz = doc.experiment?.switchFrequency;
-        const pwm = isPiExperiment(doc) && part.id === stage?.gate.id;
-        const label = !pwm ? '驱动' : typeof hz === 'number' ? `PWM · ${hz / 1000} kHz` : 'PWM';
-        signals.push({ role: 'legacyPwm', path, label, pwm, source: { instanceId: part.id, portId: 'drive' } });
-      }
-    }
-    if (sampleTap && p.direction === 'output' && p.unit === 'V' && p.portId === 'vout' &&
-        (projected ? sampleId : !driven('self', p.portId) && doc.probes?.some(probe => probe.probeId === 'p_vout' && probe.unit === 'V' && !probe.target))) {
-      // 阻值输入和电压反馈是两路不同的信号，采样路径应绕开阻值线及其端点。
-      const sampleObstacles = [...obstacles];
-      for (const [id, wire] of explicit) {
-        if (wire.to.portId !== 'resistance') continue;
-        sampleObstacles.push(...lineObstacles(wirePaths.get(id) ?? []));
-      }
-      const elbow = { x: top.x, y: sampleTap.y };
-      const path = sampleTap.x < top.x && sampleTap.y < top.y && !obstructed(sampleTap, elbow, sampleObstacles) &&
-        !obstructed(elbow, top, sampleObstacles) ? [sampleTap, elbow, top] :
-        routeOrthogonalWire({ start: sampleTap, startSide: 'right', end: top, endSide: 'top',
-          obstacles: sampleObstacles, obstaclePadding: 8 });
-      if (sampleId) setPath(sampleId, path);
-      else signals.push({ role: 'sample', path, label: '电压采样', source: { instanceId: 'self', portId: p.portId } });
-    }
-  }
-  return { networks, connected, signals, projectedPaths, sampleId, gateId, refId, conductors, electricalTaps, pinNets, hiddenWires, gaps, spurParents };
+  return { networks, connected, projectedPaths, driveCount, refCount, sampleCount, conductors, electricalTaps, pinNets, hiddenWires, gaps, spurParents };
 }
 
 export function fitDiagram(rects: Rect[], width: number, height: number): ViewportState {

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { explicitController, wiredFixture } from './wiredFixture.js';
 import { describe, expect, it } from 'vitest';
 import { buildCircuitScene } from '../src/circuitScene.js';
 import { buildScopeWiring } from '../src/scopeWiring.js';
@@ -22,7 +22,11 @@ function setup(doc: SchematicDocument, paths = new Map<string, Point[]>()) {
 }
 
 function variableBuck() {
-  const doc: SchematicDocument = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
+  const doc = wiredFixture();
+  Object.assign(doc.view!.components, {
+    step: { x: 820, y: 180, rotation: 180 }, scope: { x: 950, y: 200 },
+    dc: { x: 50, y: 380 }, pwm: { x: 200, y: 500 },
+  });
   const load = { id: 'load', type: 'VariableResistor', p: 'out', n: '0' };
   doc.components = doc.components!.map(c => c.id === load.id ? load : c);
   doc.components.push({ id: 'step', type: 'Step', initialValue: 12, finalValue: 6, stepTime: 0.005 }, constant, scope, pwm);
@@ -158,22 +162,18 @@ describe('可变电阻的显式阻值信号', () => {
     expect(validateCircuitDomain({ ...native, experiment: {} }).valid).toBe(false);
   });
 
-  it('默认电压反馈绕过阻值线，删除阻值线不丢弃并联支路端子布局', () => {
+  it('不再推断采样，删除阻值线不丢弃并联支路端子布局', () => {
     const doc = variableBuck();
-    doc.components!.push({ ...pwm, id: 'BuckPWM' }, { id: 'R2', type: 'R', p: 'out', n: '0', value: 8 });
-    doc.connections!.push({ id: 'step-line', from: ep('step', 'out'), to: ep('load', 'resistance') },
-      { id: 'sample', from: ep('load', 'p'), to: ep('self', 'vout') });
+    doc.components!.push({ id: 'R2', type: 'R', p: 'out', n: '0', value: 8 });
+    doc.connections!.push({ id: 'step-line', from: ep('step', 'out'), to: ep('load', 'resistance') });
     const diagram = ensureDocumentView(doc);
     const links = [{ id: 'branch', from: ep('R2', 'p'), to: ep('load', 'p') }];
     diagram.view!.terminalLinks = links;
     diagram.view!.components.step = { x: 820, y: 180, rotation: 180 };
     const path = [{ x: 772, y: 180 }, { x: 700, y: 180 }];
-    const { wirePaths } = setup(diagram, new Map([['step-line', path]]));
-    const sample = wirePaths.get('sample')!;
-    for (let i = 1; i < sample.length; i++) {
-      const a = sample[i - 1], b = sample[i];
-      if (Math.min(a.y, b.y) <= 180 && Math.max(a.y, b.y) >= 180) expect(a.x).toBeGreaterThan(772);
-    }
+    const { wirePaths, scene } = setup(diagram, new Map([['step-line', path]]));
+    expect(wirePaths.get('step-line')).toEqual(path);
+    expect(scene?.sampleCount).toBe(0);
     const next = createRemoveConnectionCommand('step-line').apply(ensureDocumentView(diagram));
     expect(next.view!.terminalLinks).toEqual(links);
     expect(next.view!.terminalLinks).not.toBe(links);
@@ -202,7 +202,7 @@ describe('可变电阻的显式阻值信号', () => {
     expect(invalid.nets).toEqual(validateCircuitDomain(doc).nets);
   });
 
-  it('并联电感、电容及双向负载不遮蔽主负载，反接负载仅从输出侧采样', () => {
+  it('并联支路与反接负载不再隐式提供物理到信号的直连', () => {
     const doc = variableBuck();
     const coil = { id: 'L2', type: 'L', p: 'sw', n: '', value: 1e-4 };
     doc.components!.unshift({ id: 'extra', type: 'R', p: 'out', n: '0', value: 6 },
@@ -215,25 +215,26 @@ describe('可变电阻的显式阻值信号', () => {
     const load = doc.components!.find(c => c.id === 'load')!;
     Object.assign(load, { p: '0', n: 'out' });
     expect(buckStage(doc)).toMatchObject({ load: { id: 'load' }, loadPort: 'n' });
-    doc.components!.push({ ...pwm, id: 'BuckPWM' });
-    doc.connections!.push({ from: ep('step', 'out'), to: ep('load', 'resistance') },
-      { id: 'sample', from: ep('load', 'n'), to: ep('self', 'vout') });
+    doc.connections!.push({ from: ep('step', 'out'), to: ep('load', 'resistance') });
     const diagram = ensureDocumentView(doc);
     const { pin, connect, scene } = setup(diagram);
     expect(validateCircuitDomain(diagram).diagnostics).toEqual([]);
-    expect(scene!.sampleId).toBe('sample');
-    expect(pin('load', 'n').side).toBe('top');
-    expect(connect(pin('C1', 'p'), pin('self', 'vout'))).toMatchObject({ connection: { from: ep('load', 'n') } });
+    expect(scene!.sampleCount).toBe(0);
+    const invalid = createAddConnectionCommand({ from: ep('load', 'n'), to: ep('self', 'vout') }).apply(diagram);
+    expect(validateCircuitDomain(invalid).diagnostics.some(d => d.code === 'connection.kind')).toBe(true);
+    expect(connect(pin('C1', 'p'), pin('self', 'vout'))).toHaveProperty('error');
     expect(connect(pin('load', 'p'), pin('self', 'vout'))).toHaveProperty('error');
     load.id = 'other';
     expect(buckStage(doc)).toMatchObject({ load: { id: 'extra' }, loadPort: 'p' });
+    doc.experiment!.step = { component: load.id, time: 0.005, value: 6 };
+    expect(buckStage(doc)).toMatchObject({ load: { id: 'other' }, loadPort: 'n' });
     doc.components!.shift();
     expect(buckStage(doc)).toMatchObject({ load: { id: 'other' }, loadPort: 'n' });
   });
 });
 
 describe('电气与数值端口', () => {
-  it.each(SIGNAL_SOURCE_TYPES)('%s 的数值输出可同时接内置 PWM、库 PWM 和阻值输入', type => {
+  it.each(SIGNAL_SOURCE_TYPES)('%s 的数值输出可同时接多个 PWM 和阻值输入', type => {
     const doc = variableBuck();
     doc.components!.push({ id: 'src', type }, { ...pwm, id: 'BuckPWM' });
     const diagram = ensureDocumentView(doc);
@@ -293,7 +294,7 @@ describe('电气与数值端口', () => {
     expect(validateCircuitDomain(parallel).diagnostics.map(d => d.code)).toEqual(['circuit.voltage_loop']);
     diagram.connections!.splice(-2, 2, { ...drive, id: 'new-gate' }, { ...ref, id: 'new-ref' }, input);
     const next = setup(diagram);
-    expect(next.scene?.gateId).toBe('new-gate');
+    expect(next.scene?.driveCount).toBe(1);
     expect(next.wirePaths.get('new-gate')?.[0]).toEqual(pulse.position);
     expect(next.wirePaths.get('new-gate')?.at(-1)).toEqual(gate.position);
     expect(next.connect(gate, pin('scope', 'in1'))).toMatchObject({ connection: { from: drive.to } });
@@ -333,7 +334,7 @@ describe('电气与数值端口', () => {
       }
     }
     doc.connections!.find(c => c.id === 'ref')!.to = ep('L1', 'p');
-    expect(setup(doc).scene?.refId).toBe('ref');
+    expect(setup(doc).scene?.refCount).toBe(1);
     expect(validateCircuitDomain(doc).terminalToNet['pwm.ref']).toBe('sw');
   });
 
@@ -376,36 +377,42 @@ describe('电气与数值端口', () => {
 });
 
 describe('示波器无负载接线', () => {
-  it('内置 PWM 两极分别接入电网，反向存储仍可取样、命中和删除，不重复绘制母线', () => {
-    const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
-    const before = setup(ensureDocumentView(original));
-    const originalSample = before.scene!.signals.find(s => s.role === 'sample')!;
-    const input = { id: 'buck:input', from: ep('self', 'duty'), to: ep('BuckPWM', 'in') };
-    const gate = { id: 'buck:gate', from: ep('BuckPWM', 'out'), to: ep('Q1', 'drive') };
-    const ref = { id: 'buck:ref', from: ep('BuckPWM', 'ref'), to: ep('Q1', 'n') };
-    const sample = { id: 'buck:sample', from: ep('load', 'p'), to: ep('self', 'vout') };
-    const doc = ensureDocumentView({ ...original,
-      components: [...original.components, { ...pwm, id: 'BuckPWM' }, constant, scope],
-      connections: [...original.connections, input, gate, ref, sample],
-    });
-    doc.view!.components.BuckPWM = { x: 200, y: 324 };
-    const { pin, connect, scene, wirePaths, branch } = setup(doc);
-    expect(pin('BuckPWM', 'in')).toMatchObject({ position: { x: 200, y: 340 }, side: 'bottom' });
-    expect(pin('BuckPWM', 'out')).toMatchObject({ position: { x: 200, y: 308 }, side: 'top' });
-    expect(pin('BuckPWM', 'ref')).toMatchObject({ position: { x: 248, y: 308 }, side: 'top' });
-    expect(wirePaths.get(ref.id)).toEqual([{ x: 248, y: 308 }, { x: 248, y: 100 }]);
-    expect(wirePaths.get(gate.id)).toEqual([{ x: 200, y: 308 }, { x: 200, y: 134 }]);
-    expect(wirePaths.get(input.id)).toEqual([{ x: 200, y: 364 }, { x: 200, y: 340 }]);
-    expect(hitTestDocument(doc, { x: 200, y: 348 }, wirePaths)).toMatchObject({ kind: 'wire', connectionId: input.id });
-    expect(scene!.signals).toEqual([]);
-    expect(wirePaths.get(sample.id)).toEqual(originalSample.path);
+  it('电压表、控制器与 PWM 仅以真实端口接线，支持反向点击、抽头和断线重接', () => {
+    const doc = explicitController();
     expect(validateCircuitDomain(doc).diagnostics).toEqual([]);
-    const reversed = setup({ ...doc, connections: [...original.connections, input,
-      { ...gate, from: gate.to, to: gate.from }, { ...ref, from: ref.to, to: ref.from }, sample] });
-    expect(reversed.scene).toMatchObject({ gateId: gate.id, refId: ref.id });
-    expect(reversed.wirePaths.get(ref.id)).toEqual([...wirePaths.get(ref.id)!].reverse());
+    doc.components!.push(constant, scope, { id: 'VM2', type: 'MeasurementProbe' });
+    Object.assign(doc.view!.components, {
+      dc: { x: 70, y: 380 }, scope: { x: 800, y: 530 }, VM2: { x: 980, y: 500 },
+    });
+    const { pin, connect, scene, wirePaths, branch } = setup(doc);
+    const [plus, minus, sense, input, gate, ref] = doc.connections!;
+    expect(pin('self', 'vout')).toBeUndefined();
+    expect(pin('self', 'duty')).toBeUndefined();
+    expect(scene).toMatchObject({ driveCount: 1, refCount: 1, sampleCount: 1 });
+    for (const { from, to } of [sense, input, gate, ref,
+      { from: ep('VM2', 'out'), to: sense.to }, { from: ep('dc', 'out'), to: input.to },
+      { from: gate.from, to: ep('scope', 'in1') }]) {
+      const a = pin(from.instanceId, from.portId), b = pin(to.instanceId, to.portId);
+      expect(connect(a, b)).toMatchObject({ connection: { from, to } });
+      expect(connect(b, a)).toMatchObject({ connection: { from, to } });
+    }
+    for (const { from, to } of [plus, minus]) {
+      const a = pin(from.instanceId, from.portId), b = pin(to.instanceId, to.portId);
+      expect(connect(a, b)).toMatchObject({ connection: { from, to } });
+      expect(connect(b, a)).toMatchObject({ connection: { from: to, to: from } });
+    }
+    expect(connect(pin('Q1', 'n'), pin('ctrl_pi', 'vout'))).toHaveProperty('error');
+    expect(connect(pin('Q1', 'drive'), pin('dc', 'out'))).toHaveProperty('error');
+    expect(connect(pin('Q1', 'drive'), pin('scope', 'in2'))).toMatchObject({ connection: { from: gate.to } });
+    expect(branch(pin('scope', 'in1'), { x: 330, y: 380 }, 5)).toMatchObject({ connection: { from: input.from } });
+    expect(hitTestDocument(doc, { x: 330, y: 380 }, wirePaths)).toMatchObject({ kind: 'wire', connectionId: input.id });
+    const reversed = setup({ ...doc, connections: [plus, minus, sense, input,
+      { ...gate, from: gate.to, to: gate.from }, { ...ref, from: ref.to, to: ref.from }] });
+    expect(reversed.scene).toMatchObject({ driveCount: 1, refCount: 1 });
+    expect(reversed.wirePaths.get('gate')![0]).toEqual(pin('Q1', 'drive').position);
     expect(reversed.branch(pin('scope', 'in1'), { x: 200, y: 220 }, 5)).toMatchObject({ connection: { from: gate.from } });
-    const withoutRef = setup(createRemoveConnectionCommand(ref.id).apply(doc));
+    const withoutRef = setup(createRemoveConnectionCommand('ref').apply(doc));
+    const before = setup(wiredFixture());
     for (const netId of ['sw', '0']) {
       const old = before.scene!.networks.find(n => n.netId === netId)!;
       for (const view of [scene!, reversed.scene!, withoutRef.scene!]) {
@@ -414,35 +421,22 @@ describe('示波器无负载接线', () => {
         expect(net.ground).toEqual(old.ground);
       }
     }
-    for (const { from, to } of [...doc.connections!,
-      { from: ep('ctrl_pi', 'duty'), to: input.to }, { from: ep('dc', 'out'), to: input.to },
-      { from: gate.from, to: ep('scope', 'in1') }]) {
-      const a = pin(from.instanceId, from.portId), b = pin(to.instanceId, to.portId);
-      expect(connect(a, b)).toMatchObject({ connection: { from, to } });
-      expect(connect(b, a)).toMatchObject({ connection: { from, to } });
-    }
-    expect(connect(pin('C1', 'p'), pin('self', 'vout'))).toMatchObject({ connection: { from: sample.from } });
-    expect(branch(pin('self', 'vout'), { x: 600, y: 100 }, 5)).toMatchObject({ connection: { from: sample.from } });
-    expect(connect(pin('Q1', 'n'), pin('self', 'vout'))).toHaveProperty('error');
-    expect(connect(pin('Q1', 'drive'), pin('dc', 'out'))).toHaveProperty('error');
-    expect(connect(pin('Q1', 'drive'), pin('scope', 'in2'))).toMatchObject({ connection: { from: gate.to } });
-    expect(connect(pin('BuckPWM', 'out'), pin('self', 'vout'))).toHaveProperty('error');
-    const tapped = branch(pin('scope', 'in1'), { x: 200, y: 220 }, 5);
-    expect(tapped).toMatchObject({ connection: { from: gate.from } });
-    doc.view!.wires[gate.id] = { waypoints: wirePaths.get(gate.id)! };
-    doc.view!.components.BuckPWM = { x: 400, y: 300 };
+    const detached = createRemoveConnectionCommand('sense').apply(doc);
+    expect(setup(detached).scene!.sampleCount).toBe(0);
+    expect(setup(detached).connect(pin('ctrl_pi', 'vout'), pin('VM', 'out'))).toMatchObject({
+      connection: { from: sense.from, to: sense.to },
+    });
+    doc.view!.wires.gate = { waypoints: wirePaths.get('gate')! };
+    doc.view!.components.P = { x: 400, y: 300 };
     const moved = setup(doc);
-    expect(moved.wirePaths.get(gate.id)![0]).toEqual(moved.pin('BuckPWM', 'out').position);
-    expect(moved.wirePaths.get(input.id)!.at(-1)).toEqual(moved.pin('BuckPWM', 'in').position);
-    doc.view!.components.BuckPWM = { x: 200, y: 324 };
-    doc.view!.components.dc = { x: 70, y: 380 };
-    const fixed = setup({ ...doc, connections: [{ ...input, from: ep('dc', 'out') }, gate, sample] });
-    const route = fixed.wirePaths.get(input.id)!;
+    expect(moved.wirePaths.get('gate')![0]).toEqual(moved.pin('P', 'out').position);
+    expect(moved.wirePaths.get('input')!.at(-1)).toEqual(moved.pin('P', 'in').position);
+    const fixed = setup({ ...doc, connections: [{ ...input, from: ep('dc', 'out') }, gate, ref] });
+    const route = fixed.wirePaths.get('input')!;
     expect(route[0]).toEqual(fixed.pin('dc', 'out').position);
-    expect(route.at(-1)).toEqual(fixed.pin('BuckPWM', 'in').position);
-    expect(route.every(p => p.x < 154 || p.y < 364)).toBe(true);
+    expect(route.at(-1)).toEqual(fixed.pin('P', 'in').position);
     const removed = setup({ ...doc, connections: [] });
-    expect(removed.scene!.signals).toEqual([]);
+    expect(removed.scene).toMatchObject({ driveCount: 0, refCount: 0, sampleCount: 0 });
     expect(removed.wirePaths.size).toBe(0);
   });
 
@@ -515,31 +509,26 @@ describe('示波器无负载接线', () => {
     expect(validateControlDomain(added).valid).toBe(true);
   });
 
-  it('降压电路仅测可用节点和信号，测量不新增物理网络，不驱动原生输入', () => {
-    const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
-    const doc = ensureDocumentView(original);
+  it('示波器从非接地节点读取对地电压，物理网和控制器输入保持独立', () => {
+    const doc = wiredFixture();
     const before = validateCircuitDomain(doc);
     doc.components!.push(scope, constant, pwm);
-    const diagram = ensureDocumentView(doc);
-    const { branch, pin, connect } = setup(diagram);
-    const input = pin('scope', 'in1');
-    expect(buckStage(diagram)?.load.id).toBe('load');
-    expect(connect(input, pin('Q1', 'n'))).toHaveProperty('error');
-    expect(connect(pin('dc', 'out'), pin('Q1', 'drive'))).toHaveProperty('error');
-    expect(branch(input, { x: 320, y: 100 }, 6)).toHaveProperty('error');
-    expect(branch(input, { x: 520, y: 260 }, 6)).toHaveProperty('error');
-    const taps = [
-      [{ x: 600, y: 100 }, ep('load', 'p')],
-      [{ x: 200, y: 190 }, ep('Q1', 'drive')],
-      [{ x: 780, y: 190 }, ep('self', 'vout')],
-    ] as const;
-    taps.forEach(([point, source], i) => {
-      const result = branch(pin('scope', `in${i + 1}`), point, 7);
-      if ('error' in result) throw new Error(result.error);
-      expect(result.connection.from).toEqual(source);
-      diagram.connections!.push(result.connection);
+    Object.assign(doc.view!.components, {
+      dc: { x: 100, y: 520 }, scope: { x: 300, y: 520 }, pwm: { x: 500, y: 520 },
     });
+    const { branch, pin, connect } = setup(doc);
+    const input = pin('scope', 'in1');
+    expect(connect(input, pin('Q1', 'n'))).toMatchObject({ connection: { from: ep('Q1', 'n') } });
+    expect(connect(pin('dc', 'out'), pin('Q1', 'drive'))).toHaveProperty('error');
+    expect(branch(input, { x: 520, y: 260 }, 6)).toHaveProperty('error');
+    for (const [point, net] of [[{ x: 320, y: 100 }, 'sw'], [{ x: 600, y: 100 }, 'out']] as const) {
+      const result = branch(pin('scope', net === 'sw' ? 'in2' : 'in3'), point, 7);
+      if ('error' in result) throw new Error(result.error);
+      const { instanceId, portId } = result.connection.from;
+      expect(doc.components!.find(c => c.id === instanceId)?.[portId]).toBe(net);
+      doc.connections!.push(result.connection);
+    }
     expect(connect(pin('scope', 'in4'), pin('self', 'duty'))).toMatchObject({ connection: { from: ep('ctrl_pi', 'duty') } });
-    expect(validateCircuitDomain(diagram)).toEqual(before);
+    expect(validateCircuitDomain(doc)).toEqual(before);
   });
 });

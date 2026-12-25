@@ -5,9 +5,9 @@ use anyhow::Result;
 use serde_json::{Value, json};
 
 mod plant;
-mod signal;
+use crate::signals as signal;
 pub use plant::{BuckGateDrive, BuckLoad, BuckPlant, DynamicLoad};
-pub use signal::DutySource;
+use signal::DutySource;
 
 #[derive(Debug)]
 pub struct CoupledBuck {
@@ -160,6 +160,12 @@ fn plant(model: &Value, resources: &Value) -> Result<()> {
 /// Execution still requires the record crate's built-in field allowlist and
 /// verification of model bytes against the resource lock.
 pub fn compile_coupled_buck(snapshot: &Snapshot) -> Result<CoupledBuck> {
+    plant(&snapshot["model"], &snapshot["resources"])?;
+    circuit_controller(snapshot)
+}
+
+/// 只绑定既有 PI 模板、覆盖值与端口，不要求功率网络符合专用拓扑。
+pub fn circuit_controller(snapshot: &Snapshot) -> Result<CoupledBuck> {
     let plan = instance_plan(snapshot)?;
     let [root, ctrl] = plan.instances.as_slice() else {
         return Err(invalid(
@@ -169,7 +175,6 @@ pub fn compile_coupled_buck(snapshot: &Snapshot) -> Result<CoupledBuck> {
     };
     let model = &snapshot["model"];
     let doc = &model["templates"][&ctrl.source];
-    plant(model, &snapshot["resources"])?;
     let fixed_duty = model["experiment"]
         .get("fixedDuty")
         .map(|value| {

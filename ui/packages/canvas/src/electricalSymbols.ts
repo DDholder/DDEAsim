@@ -2,7 +2,7 @@ import type { ComponentDecl, NodePlacement, Point } from './types.js';
 import type { buildCircuitScene } from './circuitScene.js';
 
 const units = new Map([['Voltage', 'V'], ['Current', 'A'], ['R', 'Ω'], ['L', 'H'], ['C', 'F']]);
-const symbols = new Set([...units.keys(), 'VariableResistor', 'VCVS', 'VCCS', 'ControlledSource', 'Switch', 'IGBT', 'MOSFET', 'Ground', 'Diode']);
+const symbols = new Set([...units.keys(), 'VariableResistor', 'VCVS', 'VCCS', 'CCVS', 'CCCS', 'ControlledSource', 'Switch', 'IGBT', 'MOSFET', 'Ground', 'Diode']);
 
 export function hasCircuitGlyph(comp: ComponentDecl) {
   return symbols.has(comp.type) && !comp.ports?.length;
@@ -28,7 +28,7 @@ interface Palette {
 export function drawPartLabel(ctx: CanvasRenderingContext2D, comp: ComponentDecl, pos: NodePlacement, colors: Palette) {
   const igbt = comp.type === 'Switch' || comp.type === 'IGBT';
   const variable = comp.type === 'VariableResistor';
-  const vertical = ['Voltage', 'Current', 'C', 'VCVS', 'VCCS', 'ControlledSource'].includes(comp.type) !==
+  const vertical = ['Voltage', 'Current', 'C', 'VCVS', 'VCCS', 'CCVS', 'CCCS', 'ControlledSource'].includes(comp.type) !==
     !!((pos.rotation ?? 0) % 180);
   const ground = comp.type === 'Ground';
   // 可变电阻的标识始终放在阻值信号端的对侧。
@@ -83,39 +83,6 @@ export function drawNetLayer(ctx: CanvasRenderingContext2D, scene: ReturnType<ty
         const half = 14 - 5 * i;
         strokePath(ctx, [{ x: x - half, y: y + 24 + 5 * i }, { x: x + half, y: y + 24 + 5 * i }]);
       }
-    }
-  }
-  for (const { role, path, label, pwm } of scene.signals) {
-    // 信号跨越回流线留空隙，不画结点；只有实际采样端有抽头。
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = colors.bg;
-    strokePath(ctx, path);
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = ctx.fillStyle = role === 'legacyPwm' ? colors.wirePhysical : colors.wireSignal;
-    strokePath(ctx, path);
-    ctx.setLineDash([]);
-    if (role === 'sample') {
-      ctx.fillStyle = colors.wirePhysical;
-      dot(ctx, path[0]);
-    }
-    const end = path[path.length - 1], prev = path[path.length - 2];
-    if (!prev) continue;
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.save();
-    ctx.translate(end.x, end.y);
-    ctx.rotate(Math.atan2(end.y - prev.y, end.x - prev.x));
-    ctx.beginPath();
-    ctx.moveTo(-5, 0);
-    ctx.lineTo(-18, -5.8);
-    ctx.lineTo(-18, 5.8);
-    ctx.fill();
-    ctx.restore();
-    const near = role === 'legacyPwm' ? path[0] : end;
-    const other = role === 'legacyPwm' ? path[1] : prev;
-    if (near.y - other.y >= 55 && !pwm) {
-      ctx.font = '13px Segoe UI, sans-serif';
-      ctx.textAlign = role === 'legacyPwm' ? 'left' : 'right';
-      ctx.fillText(label, near.x + (role === 'legacyPwm' ? 10 : -10), near.y - 34);
     }
   }
   ctx.restore();

@@ -1,6 +1,7 @@
 //! Shared execution profile: replay and live dispatch must authorize the
 //! same built-in inputs. Snapshot schema, resources and digest are checked by
 //! ddea_project before this narrower execution allowlist is applied.
+mod circuit;
 pub(crate) mod profile;
 use anyhow::Result;
 use ddea_project::Diagnostics;
@@ -17,7 +18,7 @@ fn scalar(value: &Value) -> bool {
 fn fields(object: &Value, path: &str, scalars: &[&str], children: &[&str]) -> Result<()> {
     let entries = object
         .as_object()
-        .ok_or_else(|| deny(path, "Expected a built-in data object"))?;
+        .ok_or_else(|| deny(path, "请使用内置执行器支持的数据对象。"))?;
     for (key, value) in entries {
         if children.contains(&key.as_str()) || (scalar(value) && scalars.contains(&key.as_str())) {
             continue;
@@ -25,7 +26,7 @@ fn fields(object: &Value, path: &str, scalars: &[&str], children: &[&str]) -> Re
         let escaped = key.replace('~', "~0").replace('/', "~1");
         return Err(deny(
             format!("{path}/{escaped}"),
-            "Field is not part of the built-in execution profile",
+            "该字段不属于内置执行器支持的配置，请移除或更换运行目标。",
         ));
     }
     Ok(())
@@ -35,10 +36,7 @@ fn scalar_array(object: &Value, key: &str, path: &str) -> Result<()> {
     if let Some(v) = object.get(key)
         && !v.as_array().is_some_and(|a| a.iter().all(scalar))
     {
-        return Err(deny(
-            format!("{path}/{key}"),
-            "Expected an array of data values",
-        ));
+        return Err(deny(format!("{path}/{key}"), "请使用一维标量数组。"));
     }
     Ok(())
 }
@@ -84,7 +82,7 @@ fn components(model: &Value, circuit: bool) -> Result<&[Value]> {
             _ => {
                 return Err(deny(
                     format!("{path}/type"),
-                    "Only built-in components may execute",
+                    "仅允许执行内置元件，请检查元件类型。",
                 ));
             }
         };
@@ -168,6 +166,9 @@ fn experiment(model: &Value) -> Result<()> {
 /// execution only. Native modes identify bundled firmware, never a file path.
 pub fn authorize_builtin(snapshot: &Value) -> Result<()> {
     let model = &snapshot["model"];
+    if crate::is_circuit_l1(snapshot) {
+        return circuit::authorize(snapshot);
+    }
     if model.get("templates").is_some() && model["experiment"]["workload"]["kind"] == "buck-g1" {
         return profile::authorize_coupled_buck(snapshot).map(|_| ());
     }

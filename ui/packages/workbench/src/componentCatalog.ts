@@ -3,20 +3,21 @@ import {
   type ComponentDecl, type SchematicDocument,
 } from '@ddea/canvas';
 import { defaultThresholdVoltage, signalDefaults } from './signals.js';
+import { isCircuitL1 } from './circuitExperiment.js';
 
 type Kind = SchematicDocument['kind'];
 
 // 描述编辑器能表达的端口和操作。实际能否执行、是否有对应通道仍取决于所选实验和运行记录。
 function item<T extends string>(type: T, label: string, keywords = '') {
   const descriptor = getComponentTypeDescriptor(type);
-  if (!descriptor?.ports.length) throw new Error(`元件「${label}」缺少端口定义。`);
+  if (!descriptor || (!descriptor.ports.length && type !== 'Mutual')) throw new Error(`元件「${label}」缺少端口定义。`);
   const shared = isLocalSignalBlock(type);
   const observable = !!descriptor.isMeasurementProbe;
   const physical = descriptor.ports.some(port => port.kind === 'physical');
   const mixed = physical && descriptor.ports.some(port => port.kind !== 'physical');
   const numericOutput = descriptor.ports.some(port => port.kind === 'signal' && port.direction === 'output');
   const capabilities = {
-    placement: shared ? 'shared' : descriptor.domain === 'control' ? 'control' : 'circuit',
+    placement: shared || type === 'StateSpace' ? 'shared' : descriptor.domain === 'control' ? 'control' : 'circuit',
     connection: type === 'Scope' ? 'sink' : mixed ? 'bridge' : descriptor.domain,
     persistence: shared || observable ? 'instrumentOrModel' : 'model',
     execution: observable || type === 'Scope' ? 'observer'
@@ -47,6 +48,7 @@ const groups = [
     item('R', '电阻', 'resistor Ω'),
     item('VariableResistor', '可变电阻', '可调电阻 受控负载 Ω 阶跃'),
     item('L', '电感', 'inductor 线圈'),
+    item('Mutual', '互感', '耦合电感 同名端'),
     item('C', '电容', 'capacitor'),
     item('Ground', '接地', 'gnd 参考地'),
   ] },
@@ -55,6 +57,8 @@ const groups = [
     item('Current', '电流源', '直流电流源'),
     item('VCVS', '压控电压源'),
     item('VCCS', '压控电流源'),
+    item('CCVS', '流控电压源', '电流控制电压源 跨阻'),
+    item('CCCS', '流控电流源', '电流控制电流源 电流增益'),
     item('ControlledSource', '受控源'),
   ] },
   { title: '半导体与测量', items: [
@@ -95,20 +99,6 @@ for (const group of groups) {
   for (const entry of group.items) entries.set(entry.type, entry);
 }
 
-// 仅描述 BuckPlant 可编译的原生支路。库中能绘制的桥接元件和其他内核的类型不能据此混入 G1。
-export function buckComponentRole(type: string) {
-  switch (type) {
-    case 'Voltage': return '电压源';
-    case 'IGBT':
-    case 'Switch': return '开关';
-    case 'Diode': return '续流二极管';
-    case 'L': return '电感';
-    case 'C': return '电容';
-    case 'R': return '电阻';
-    case 'VariableResistor': return '可变电阻';
-  }
-}
-
 export function componentLabel(type: string): string {
   // 历史别名只用于显示，保留工程中原有标识和大小写。
   return entries.get(type === 'ZOH' ? 'Hold' : type === 'Mosfet' ? 'MOSFET' : type)?.label ?? type;
@@ -137,23 +127,33 @@ export function createCatalogComponent(doc: SchematicDocument, type: string, id:
     case 'R': return { ...part, value: 10 };
     case 'IGBT': return { ...part, thresholdVoltage: defaultThresholdVoltage };
     case 'PWM': {
-      const buck = (doc.experiment?.workload as { kind?: string } | undefined)?.kind === 'buck-g1';
-      return { ...part, ...signalDefaults(type), ...(buck && { switchFrequency: doc.experiment?.switchFrequency }) };
+      if (isCircuitL1(doc)) return { ...part, switchFrequency: 100000, gateVoltage: doc.experiment?.gateVoltage ?? 15 };
+      return { ...part, ...signalDefaults(type) };
     }
     case 'L': return { ...part, value: 1e-4, initialCurrent: 0 };
     case 'C': return { ...part, value: 2.2e-4, initialVoltage: 0 };
     case 'Voltage': return { ...part, value: 24 };
     case 'Current': return { ...part, value: 1 };
     case 'Sum': return { ...part, bias: 0, signs: [1, 1] };
+    case 'StateSpace': return doc.kind === 'circuit'
+      ? { ...part, a: -1000, b: 1000, c: 1, d: 0, initial: 0, controlP: '', controlN: '' } : part;
+    case 'Mutual': {
+      const coils = doc.components?.filter(c => c.type === 'L') ?? [];
+      return { ...part, p: coils[0]?.id, n: coils[1]?.id, value: 1e-5 };
+    }
+    case 'CCCS':
+    case 'CCVS': return { ...part, value: 1 };
     case 'TransferFn': return { ...part, num: [1], den: [1, 1] };
     case 'UnitDelay': return { ...part, initialValue: 0 };
     case 'Saturation': return { ...part, lowerLimit: -1, upperLimit: 1 };
     case 'BuckAveragePlant': return { ...part, vin: 24, l: 1e-4, c: 2.2e-4, rLoad: 12, duty: 0.5, switchingHz: 100000 };
     case 'PI': return { ...part, kp: 0.01, ki: 10, clockId };
     case 'PID': return { ...part, kp: 0.01, ki: 10, kd: 0, filterRadS: 1000, clockId };
-    case 'Gain':
+    case 'Gain': return { ...part, gain: 1 };
     case 'VCVS':
     case 'VCCS':
+      if (isCircuitL1(doc)) return { ...part, value: 1 };
+      return { ...part, gain: 1 };
     case 'ControlledSource': return { ...part, gain: 1 };
     case 'CBlock': {
       const blockName = id.toLowerCase();

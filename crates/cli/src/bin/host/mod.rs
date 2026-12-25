@@ -2,9 +2,9 @@ mod g3_pfc;
 mod p4;
 
 use anyhow::{Context, Result};
-use ddea_cli::{BUCK_START, INSTANCE_START, local_root};
+use ddea_cli::{BUCK_START, CIRCUIT_START, INSTANCE_START, local_root};
 use ddea_project::{Diagnostics, instance_plan, prepare_entry, read_json, verify_snapshot};
-use ddea_record::{Recorder, RunResult, publish_record, verify_record};
+use ddea_record::{Recorder, RunResult, publish_record, verify_record, verify_record_with};
 use ddea_runtime::{RunSession, authorize_builtin};
 use serde_json::{Value, json};
 use std::ffi::OsString;
@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 const USAGE: &str = concat!(
     "用法：ddea validate <工程> | run <工程> --out <目录> | replay <记录> --out <目录> | recover <记录>",
+    " | compile <工程> --target L1 [--explain]",
     " | tune <design.json> | pfc <replay.json> | g3-pfc <闭环配置> | sweep <sweep.json>",
     " | device-preview <配置> | device <配置> --out <目录> --spice <库> --sha256 <摘要>",
     " | batch <批次> --out <目录> [--spice <库> --sha256 <摘要>]",
@@ -77,6 +78,12 @@ fn dispatch(args: &[OsString]) -> Reply {
         return p4::dispatch(command, input, &args[2..]);
     }
     let out = match (command, &args[2..]) {
+        ("compile", [flag, target]) if flag == "--target" && target == "L1" => None,
+        ("compile", [flag, target, explain])
+            if flag == "--target" && target == "L1" && explain == "--explain" =>
+        {
+            None
+        }
         ("validate" | "recover" | "tune" | "pfc" | "g3-pfc" | "sweep", []) => None,
         ("run" | "replay", [flag, path]) if flag == "--out" && !path.is_empty() => {
             Some(Path::new(path))
@@ -120,6 +127,48 @@ fn dispatch(args: &[OsString]) -> Reply {
     }
     let (root, snapshot) =
         prepare_entry(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
+    if command == "compile" {
+        let preview = ddea_g1::is_buck(&snapshot);
+        let original = snapshot["digest"].clone();
+        let snapshot = if preview {
+            migration_preview(input, &snapshot)
+                .map_err(|e| Failure::from_error(2, input, "circuit.migration", e))?
+        } else if !ddea_record::is_circuit_l1(&snapshot) {
+            return Err(Failure::new(
+                2,
+                input,
+                "execution.unsupported_topology",
+                "/experiment/workload/kind",
+                "请在副本中选择通用 L1 实验并确认驱动和观测配置。",
+            ));
+        } else {
+            snapshot
+        };
+        let mut report = compile_circuit(&snapshot, &root, input).map_err(|mut failure| {
+            if preview {
+                failure.response["migrationPreview"] = true.into();
+                failure.response["originalDigest"] = original.clone();
+            }
+            failure
+        })?;
+        if args.last().is_some_and(|flag| flag != "--explain")
+            && let Some(fields) = report.as_object_mut()
+        {
+            for key in ["rows", "components", "nets", "sources", "references"] {
+                fields.remove(key);
+            }
+        }
+        report["ok"] = true.into();
+        report["target"] = "L1".into();
+        report["source"] = portable(input).into();
+        report["digest"] = snapshot["digest"].clone();
+        if preview {
+            report["migrationPreview"] = true.into();
+            report["originalDigest"] = original;
+            report["message"] = "这是通用 L1 迁移预览，未修改原工程。运行原件仍使用原实验。".into();
+        }
+        return Ok(report);
+    }
     if let Some(out) = out {
         return execute(&snapshot, &root, out, input, None, None);
     }
@@ -136,6 +185,78 @@ fn dispatch(args: &[OsString]) -> Reply {
         reply["plan"] = json!(plan);
     }
     Ok(reply)
+}
+
+/// 仅替换目标标识，重新冻结所有引用。不可删除阻止编译的器件、控制或资源。
+fn migration_preview(input: &Path, original: &Value) -> Result<Value> {
+    let entry = ddea_project::read_project(absolute(input)?)?;
+    let mut project = ddea_project::resolve_experiment_root(&entry)?;
+    project.document["experiment"]["workload"]["kind"] = "circuit-l1".into();
+    let (_, preview) = ddea_project::prepare_input(&project)?;
+    let mut expected = original["model"].clone();
+    expected["experiment"]["workload"]["kind"] = "circuit-l1".into();
+    anyhow::ensure!(
+        preview["model"] == expected && preview["resources"] == original["resources"],
+        "工程或依赖在预览期间发生变化，请重新检查。"
+    );
+    Ok(preview)
+}
+
+fn compile_circuit(snapshot: &Value, root: &Path, source: &Path) -> Reply {
+    let explain = |mut failure: Failure, stage: &str| {
+        let response = &mut failure.response;
+        response["target"] = "L1".into();
+        response["digest"] = snapshot["digest"].clone();
+        response["stage"] = stage.into();
+        for issue in response["diagnostics"].as_array_mut().into_iter().flatten() {
+            if let Some((prefix, tail)) = issue["pointer"]
+                .as_str()
+                .and_then(|p| p.rsplit_once("/components/"))
+                && let Some(index) = tail.split('/').next()
+                && let Some(id) =
+                    snapshot["model"].pointer(&format!("{prefix}/components/{index}/id"))
+            {
+                issue["objectId"] = id.clone();
+            }
+            issue["suggestion"] = match issue["code"].as_str() {
+                Some("circuit.open_terminal") => "请补全端子接线，并检查网络名称。",
+                Some("circuit.short") => "请检查该支路两端是否误接到同一个网络。",
+                Some("circuit.parameter") => "请检查器件参数的单位、范围和符号。",
+                Some("trust.denied") => "请使用内置元件和已声明的非受限模型卡，移除外部执行配置。",
+                _ => "请检查网络连接、初值、驱动与实验设置后重新编译。",
+            }
+            .into();
+        }
+        failure
+    };
+    authorize_builtin(snapshot).map_err(|e| {
+        explain(
+            Failure::from_error(5, source, "trust.denied", e),
+            "authorization",
+        )
+    })?;
+    ddea_compiler::compile(snapshot, root).map_err(|e| {
+        explain(
+            Failure::from_error(2, source, "circuit.compile", e),
+            "compile",
+        )
+    })
+}
+
+// 通用电路每帧携带多通道的单位和数值，避免回放同时保留两份完整的 JSON 轨迹。
+enum Replay {
+    Legacy(Vec<Value>),
+    Circuit([u8; 32]),
+}
+
+fn trace_digest(frames: impl Iterator<Item = Value>) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    let mut hash = Sha256::new();
+    for frame in frames {
+        hash.update(ddea_project::canonical_json(&frame));
+        hash.update(b"\n");
+    }
+    hash.finalize().into()
 }
 
 fn replay(record: &Path, out: &Path) -> Reply {
@@ -182,7 +303,14 @@ fn replay(record: &Path, out: &Path) -> Reply {
         ));
     }
     let snapshot = verify_snapshot(&frozen, root).map_err(invalid_snapshot)?;
-    let frames = verify_record(record, &manifest, &snapshot).map_err(invalid)?;
+    let frames = if ddea_record::is_circuit_l1(&snapshot) {
+        Replay::Circuit(
+            verify_record_with(record, &manifest, &snapshot, |frames| trace_digest(frames))
+                .map_err(invalid)?,
+        )
+    } else {
+        Replay::Legacy(verify_record(record, &manifest, &snapshot).map_err(invalid)?)
+    };
     execute(&snapshot, root, out, record, Some(&frames), None)
 }
 
@@ -243,10 +371,17 @@ fn execute(
     root: &Path,
     out: &Path,
     source: &Path,
-    expected: Option<&[Value]>,
+    expected: Option<&Replay>,
     cancel: Option<&dyn Fn() -> bool>,
 ) -> Reply {
-    authorize_builtin(snapshot).map_err(|e| Failure::from_error(5, source, "trust.denied", e))?;
+    // 先检查再创建输出目录。回放也只从冻结快照重建计划。
+    let circuit = if ddea_record::is_circuit_l1(snapshot) {
+        Some(compile_circuit(snapshot, root, source)?)
+    } else {
+        authorize_builtin(snapshot)
+            .map_err(|e| Failure::from_error(5, source, "trust.denied", e))?;
+        None
+    };
     let model = &snapshot["model"];
     if model.pointer("/experiment/workload").is_none() {
         return Err(Failure::new(
@@ -270,10 +405,16 @@ fn execute(
     let id = Uuid::new_v4().simple().to_string();
     let root = portable(root);
     let mut envelope;
-    let payload = if buck {
+    let payload = if let Some(report) = &circuit {
+        envelope = json!({"format":CIRCUIT_START,"snapshot":snapshot,"projectRoot":root,
+            "planDigest":report["planDigest"]});
+        &envelope
+    } else if buck {
         envelope = json!({"format":BUCK_START,"snapshot":snapshot,"projectRoot":root});
-        if let Some(request) =
-            expected.and_then(|frames| frames.first()?.get("voltageObservations"))
+        if let Some(Replay::Legacy(frames)) = expected
+            && let Some(request) = frames
+                .first()
+                .and_then(|frame| frame.get("voltageObservations"))
         {
             // 已验证记录的首帧与工作进程元数据必须一致，重放不读取原工程的当前视图。
             envelope["voltageObservations"] = request.clone();
@@ -301,6 +442,10 @@ fn execute(
     let mut result = json!({"ok":true,"executor":"worker","simulated":manifest["simulated"],
         "workload":info["workload"],"S":manifest["S"],"D":terminal.durable,"runId":id,
         "digest":snapshot["digest"],"output":portable(out)});
+    if circuit.is_some() {
+        result["planDigest"] = info["planDigest"].clone();
+        result["channels"] = info["channels"].clone();
+    }
     if buck {
         result["mode"] = info["mode"].clone();
         for key in ["pi", "fixedDuty", "dutySource"] {
@@ -309,14 +454,18 @@ fn execute(
             }
         }
     }
-    if let Some(frames) = expected {
-        if Recorder::read_verified(out) != frames {
+    if let Some(reference) = expected {
+        let matches = match reference {
+            Replay::Legacy(frames) => Recorder::verified_frames(out).eq(frames.iter().cloned()),
+            Replay::Circuit(digest) => trace_digest(Recorder::verified_frames(out)) == *digest,
+        };
+        if !matches {
             return Err(Failure::new(
                 3,
                 out,
                 "replay.difference",
                 "",
-                "Committed frames differ from original",
+                "重新计算的提交帧与原记录不一致。",
             ));
         }
         result["match"] = true.into();

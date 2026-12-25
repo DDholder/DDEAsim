@@ -15,7 +15,7 @@ import time
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CLI = ROOT / 'target/release/ddea.exe'
+CLI = ROOT / os.environ.get('CARGO_TARGET_DIR', 'target') / 'release/ddea.exe'
 TESTS = ROOT / 'tests'
 CARD = TESTS / 'platform/p4/double.json'
 SELECTION = CARD.with_name('window.json')

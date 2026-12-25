@@ -1,0 +1,26 @@
+{
+  "format": "ddea.circuit-plan/1",
+  "workload": "circuit-l1",
+  "engine": "circuit-l1/1",
+  "target": "L1",
+  "backend": "dense-tr-bdf2",
+  "components": [
+    "Ground", "R", "L", "C", "Voltage", "Current", "VariableResistor",
+    "Switch", "IGBT", "Mosfet", "MOSFET", "Diode",
+    "VCVS", "VCCS", "CCVS", "CCCS", "Mutual", "StateSpace"
+  ],
+  "controls": ["Constant", "Sum", "Gain", "Limit", "UnitDelay", "ZOH", "PI", "PID", "StateSpace"],
+  "initialization": ["storage", "dc"],
+  "limits": {
+    "denseRows": 512, "components": 1024, "channels": 512, "sampleValues": 8000000,
+    "controls": 128, "cacheCapacity": 64, "appointmentsPerFrame": 200000
+  },
+  "notes": [
+    "本目录声明编译能力。各项可由桌面直接构建的范围另行验收。",
+    "电压与电流源支持常量和定时阶跃。直流初始化适用于无开关网络。",
+    "开关采用理想模型或已锁定的模型卡。每个门极须绑定驱动。保护按驱动生效。",
+    "控制块采用采样时钟。连续一阶单输入单输出状态空间用物理器件表达。",
+    "层次化物理端口为标量电压端口。不同参考域不可直接相减。",
+    "旧 PI 模板沿用原有时序。通用路径不执行原生模块，不替代专用短窗、实测或旧记录执行器。"
+  ]
+}

@@ -8,7 +8,7 @@ describe('元件目录和放置参数', () => {
     const doc = createEmptyDocument(kind, 'catalog');
     const before = structuredClone(doc);
     const entries = filterCatalog(kind).flatMap(group => group.items);
-    expect(entries).toHaveLength(25);
+    expect(entries).toHaveLength(kind === 'circuit' ? 29 : 25);
     for (const { type, descriptor, capabilities } of entries) {
       expect(descriptor).toBe(getComponentTypeDescriptor(type));
       expect(canPlaceComponent(kind, type)).toBe(true);
@@ -60,7 +60,7 @@ describe('元件目录和放置参数', () => {
     expect(part('Current').value).toBe(1);
     for (const type of ['VCVS', 'VCCS', 'ControlledSource']) expect(part(type).gain).toBe(1);
     expect(part('PWM')).toMatchObject({ switchFrequency: 100, gateVoltage: 15 });
-    doc.experiment = { workload: { kind: 'buck-g1' }, switchFrequency: 100000 };
+    doc.experiment = { workload: { kind: 'circuit-l1' }, switchFrequency: 20000 };
     expect(part('PWM')).toMatchObject({ switchFrequency: 100000, gateVoltage: 15 });
   });
 

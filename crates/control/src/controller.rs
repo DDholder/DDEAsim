@@ -80,6 +80,24 @@ impl Controller {
         Self::channel(false, inject_rejected, 0, period, pi_callback(config)?)
     }
 
+    /// 同步采样的 PI 通道使用实例自己的给定值与积分初态。
+    pub fn with_sampled_pi(
+        config: PiConfig,
+        target: f64,
+        initial: f64,
+        inject_rejected: bool,
+        period: Tick,
+    ) -> Result<Self> {
+        let mut pi = DiscretePi::new(config, initial)?;
+        Self::channel(
+            false,
+            inject_rejected,
+            0,
+            period,
+            Box::new(move |_, dt, v| Ok(pi.step(target, v, dt)?.duty)),
+        )
+    }
+
     fn channel(
         hardware: bool,
         inject_rejected: bool,

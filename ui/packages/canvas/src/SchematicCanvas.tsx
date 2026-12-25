@@ -1,5 +1,4 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { isBuckPwm } from './buckView.js';
 import { editCanvasSegment, planCanvasConnection } from './editorGraph.js';
 import { copySelection, planPaste, type CanvasSelection } from './selection.js';
 import { buildCircuitScene, fitDiagram } from './circuitScene.js';
@@ -61,6 +60,7 @@ import type {
   CanvasDiagnostic,
   ClockBadgeInfo,
   ComponentDecl,
+  ConnectionEndpoint,
   InstanceDecl,
   NodePlacement,
   Point,
@@ -241,7 +241,6 @@ export interface SchematicCanvasProps {
   onPlaceComponent?: (type: string, worldPoint: Point) => void;
   /** 统一编辑入口；未提供时才使用下方按类型区分的双击回调。 */
   onEditNode?: (id: string) => void;
-  onEditPwm?: () => void;
   onOpenPeerInstance?: (instance: InstanceDecl) => void;
   onOpenCBlock?: (component: ComponentDecl) => void;
   onDoubleClickComponent?: (component: ComponentDecl) => void;
@@ -337,11 +336,18 @@ function drawCircuitGlyph(
     ctx.stroke();
   };
   const t = comp.type;
-  if (t === 'Voltage' || t === 'Current' || t === 'VCVS' || t === 'VCCS' || t === 'ControlledSource') {
+  if (['Voltage', 'Current', 'VCVS', 'VCCS', 'CCVS', 'CCCS', 'ControlledSource'].includes(t)) {
     line(0, -y, 0, -16);
     line(0, y, 0, 16);
-    if (t === 'VCVS' || t === 'VCCS' || t === 'ControlledSource') {
-      line(-x, 0, -16, 0);
+    if (t !== 'Voltage' && t !== 'Current') {
+      if ((t === 'VCVS' || t === 'VCCS') && comp.value !== undefined) {
+        for (const sign of [-1, 1]) {
+          const offset = sign * y / 2;
+          line(-x, offset, -x + 12, offset);
+          line(-x + 16, offset, -x + 24, offset);
+          if (sign === -1) line(-x + 20, offset - 4, -x + 20, offset + 4);
+        }
+      } else if (t !== 'CCVS' && t !== 'CCCS') line(-x, 0, -16, 0);
       ctx.beginPath();
       ctx.moveTo(0, -16);
       ctx.lineTo(16, 0);
@@ -355,7 +361,7 @@ function drawCircuitGlyph(
       ctx.stroke();
     }
     ctx.lineWidth = 1.6;
-    if (t === 'Current' || t === 'VCCS') {
+    if (t === 'Current' || t === 'VCCS' || t === 'CCCS') {
       line(0, -8, 0, 8);
       line(-4, 3, 0, 8);
       line(4, 3, 0, 8);
@@ -651,7 +657,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   onSelectionChange,
   onPlaceComponent,
   onEditNode,
-  onEditPwm,
   onOpenPeerInstance,
   onOpenCBlock,
   onDoubleClickComponent,
@@ -660,7 +665,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const document = preview?.base === committed ? preview.next : committed;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const pwmRef = useRef<HTMLButtonElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const sizeRef = useRef<{ width: number; height: number }>({ width: 900, height: 600 });
   const [zoomPercent, setZoomPercent] = useState(100);
@@ -684,7 +688,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         }
       };
       wirePaths.forEach(includePath);
-      scene?.signals.forEach(s => includePath(s.path));
       scene?.networks.forEach(net => {
         net.branches.forEach(includePath);
         if (net.ground) rects.push({ ...net.ground, width: 0, height: 34 });
@@ -824,15 +827,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       tapSlide: wiring.tapParents.get(selId),
     };
   };
-  const buck = document.kind === 'circuit' ? document.components?.find(isBuckPwm) : undefined;
-  const legacyPwm = scene?.signals.find(s => s.pwm);
-  const pwm = buck ? {
-    position: resolveNodePlacement(document, 'component', buck.id),
-    label: `PWM${typeof buck.switchFrequency === 'number' ? ` · ${buck.switchFrequency / 1000} kHz` : ''} · ${engineeringValue(buck.gateVoltage ?? 15, 'V')}`,
-  } : legacyPwm && {
-    position: { x: legacyPwm.path[0].x, y: legacyPwm.path[0].y - 40, rotation: 0 }, label: legacyPwm.label,
-  };
-
   // 只有显式的网络定位或元件选择才高亮网络，点线只高亮相邻接点间的路径。
   const activeNetIds = useMemo(() => {
     const set = new Set<string>();
@@ -852,7 +846,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const latestRef = useRef({
     document,
     wiring,
-    pwm,
     scene,
     worldPorts,
     validation,
@@ -868,7 +861,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   latestRef.current = {
     document,
     wiring,
-    pwm,
     scene,
     worldPorts,
     validation,
@@ -903,7 +895,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const {
       document: doc,
       wiring: currentWiring,
-      pwm: currentPwm,
       scene: currentScene,
       worldPorts: pins,
       validation: val,
@@ -923,10 +914,16 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     canvas.dataset.panY = String(viewport.panY);
     canvas.dataset.ports = JSON.stringify(pins.map(p => ({ ...endpoint(p), domain: p.resolved.domain, role: p.resolved.role,
       direction: p.resolved.port.direction, ...worldToScreen(p.position, viewport) })));
-    if (currentPwm && pwmRef.current) {
-      const pos = worldToScreen(currentPwm.position, viewport);
-      pwmRef.current.style.transform = `translate(${pos.x}px, ${pos.y}px) translate(-50%, -50%) scale(${viewport.zoom}) rotate(${currentPwm.position.rotation ?? 0}deg)`;
-    }
+    // 桌面交互测试按需读取与命中检测一致的路径，正常绘制不序列化整张线网。
+    if (canvas.dataset.inspectWires === '1') {
+      const address = ({ componentId, instanceId, portId }: ConnectionEndpoint) => ({ instanceId: componentId ?? instanceId, portId });
+      canvas.dataset.wires = JSON.stringify((doc.connections ?? []).flatMap((conn, i) => {
+        const path = wPaths.get(getConnectionId(conn, i));
+        return path && path.length > 1 ? [{
+          from: address(conn.from), to: address(conn.to), path: path.map(p => worldToScreen(p, viewport)),
+        }] : [];
+      }));
+    } else if (canvas.dataset.wires) delete canvas.dataset.wires;
     setZoomPercent(Math.round(viewport.zoom * 100));
     const gridSize = doc.view?.gridSize ?? DEFAULT_GRID_SIZE;
     const selectedSet = new Set(selIds);
@@ -979,8 +976,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
       const fromWp = findWorldPortForEndpoint(pins, conn.from);
       const measurement = currentWiring.measurements.has(connId);
-      const sample = currentScene?.sampleId === connId;
-      const role = measurement ? 'measurement' : sample || !fromWp ? 'signal' : fromWp.resolved.role;
+      const role = measurement ? 'measurement' : fromWp?.resolved.role ?? 'signal';
       const isSelected = selectedSet.has(connId);
       const isError = errorConnSet.has(connId);
       const isLoop = loopEdgeSet.has(connId);
@@ -1019,19 +1015,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         ctx.lineTo(pts[i].x, pts[i].y);
       }
       ctx.stroke();
-      if (sample) {
-        ctx.fillStyle = COLORS.wirePhysical;
-        ctx.beginPath();
-        ctx.arc(pts[0].x, pts[0].y, 3.5, 0, Math.PI * 2);
-        ctx.fill();
-        const end = pts[pts.length - 1];
-        if (end.y - pts[pts.length - 2].y >= 55) {
-          ctx.fillStyle = ctx.strokeStyle;
-          ctx.font = '13px Segoe UI, sans-serif';
-          ctx.textAlign = 'right';
-          ctx.fillText('电压采样', end.x - 10, end.y - 34);
-        }
-      }
       ctx.restore();
 
       // Arrowhead for directed signal/trigger connections
@@ -1188,22 +1171,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const isError = errorNodeSet.has(comp.id);
       const isLoop = loopNodeSet.has(comp.id);
 
-      if (doc.kind === 'circuit' && isBuckPwm(comp) && currentPwm) {
-        ctx.save();
-        ctx.translate(placement.x, placement.y);
-        ctx.rotate((placement.rotation ?? 0) * Math.PI / 180);
-        drawRoundedRect(ctx, -size.width / 2, -size.height / 2, size.width, size.height, 5);
-        ctx.fillStyle = isSelected ? '#d3e6ff' : '#edf5ff';
-        ctx.fill();
-        ctx.strokeStyle = isSelected ? COLORS.selected : '#2968c8';
-        ctx.lineWidth = isSelected ? 2.5 : 1.5;
-        ctx.stroke();
-        pinLabel(ctx, '+', 11, -26, placement.rotation);
-        pinLabel(ctx, '−', 59, -26, placement.rotation);
-        ctx.restore();
-        continue;
-      }
-
       if (doc.kind === 'circuit' && hasCircuitGlyph(comp)) {
         if (isSelected || isError) {
           ctx.save();
@@ -1254,15 +1221,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.fillStyle = ctx.strokeStyle;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      if (inst.targetProjectId === 'buck-pi') {
-        drawFunction(ctx, 'PI');
-      } else {
-        ctx.strokeRect(-22, -12, 14, 12);
-        trace(ctx, [-8, -6], [8, -6]);
-        ctx.strokeRect(8, -12, 14, 12);
-        ctx.font = '500 13px "Segoe UI", sans-serif';
-        ctx.fillText(inst.targetProjectId, 0, 12, rect.width - 24);
-      }
+      ctx.strokeRect(-22, -12, 14, 12);
+      trace(ctx, [-8, -6], [8, -6]);
+      ctx.strokeRect(8, -12, 14, 12);
+      ctx.font = '500 13px "Segoe UI", sans-serif';
+      ctx.fillText(inst.targetProjectId, 0, 12, rect.width - 24);
       ctx.restore();
       caption(inst.instanceId, rect);
     }
@@ -1604,7 +1567,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
     if (pendingWireStart) {
       if (!readOnly && (hit.kind === 'wire' || (hit.kind === 'none' && (wiring.isScope(pendingWireStart) ||
-          wiring.isSamplePort(pendingWireStart) || wiring.electricalAt(worldPt, tolerance))))) {
+          wiring.electricalAt(worldPt, tolerance))))) {
         finishWire(wiring.branch(pendingWireStart, worldPt, tolerance));
         return;
       }
@@ -1873,10 +1836,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const handleDoubleClick: React.MouseEventHandler<HTMLCanvasElement> = (e) => {
     const worldPt = toWorldFromPointer(e);
     const hit = hitTestDocument(document, worldPt, wirePaths);
-    if (hit.kind === 'component' && hit.id === buck?.id) {
-      onEditPwm?.();
-      return;
-    }
     if (onEditNode && (hit.kind === 'component' || hit.kind === 'instance')) {
       onEditNode(hit.id);
       return;
@@ -1902,11 +1861,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const parts: string[] = [], lines: string[] = [];
     const commands: CanvasCommand[] = [];
     for (const id of new Set(selectedIds)) {
-      if (id === buck?.id) return setWireError('内置 PWM 不能删除，请先取消选中该元件。');
       const edge = scene?.conductors.find(c => c.key === id);
       if (edge && !wirePaths.has(id)) commands.push(editCanvasSegment(edge.graph, id));
       else if (wirePaths.has(id)) lines.push(id);
-      else if (document.components?.some(c => c.id === id)) parts.push(id);
+      else if (document.components?.some(c => c.id === id) || document.instances?.some(i => i.instanceId === id)) parts.push(id);
       else if (selectedIds.length > 1) return setWireError(`选区中的 ${id} 无法删除，请重新选择。`);
     }
     if (parts.length || lines.length) commands.push(parts.length === 0 && lines.length === 1
@@ -2047,9 +2005,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         data-wire-gaps={scene?.gaps.length}
         data-electrical-taps={scene?.electricalTaps.size}
         data-junction-count={scene?.networks.reduce((n, net) => n + net.junctions.length, 0)}
-        data-drive-count={scene && scene.signals.filter(s => s.role === 'legacyPwm').length + Number(!!scene.gateId)}
-        data-ref-count={scene && Number(!!scene.refId)}
-        data-sample-count={scene && scene.signals.filter(s => s.role === 'sample').length + Number(!!scene.sampleId)}
+        data-drive-count={scene?.driveCount}
+        data-ref-count={scene?.refCount}
+        data-sample-count={scene?.sampleCount}
         data-wire-errors={validation.circuit?.errorConnectionIds.length}
         data-measurement-count={wiring.measurements.size}
         data-tap-count={wiring.junctions.size}
@@ -2107,16 +2065,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4" /><rect x="6.5" y="7.5" width="7" height="5" /></svg>
         </button>
       </div>
-      {pwm && <button type="button" ref={pwmRef} className="schematic-pwm" data-testid="buck-pwm" data-projected={!!buck}
-        title="PWM：输入数值占空比，正负端输出脉冲电压。双击设置频率和电压" aria-label={`${pwm.label}，双击设置频率和电压`}
-        style={{ pointerEvents: pendingWireStart || activePlacementType ? 'none' : undefined }}
-        onPointerDown={buck ? handlePointerDown : undefined} onPointerMove={buck ? handlePointerMove : undefined}
-        onPointerUp={buck ? handlePointerUp : undefined} onPointerCancel={buck ? handlePointerUp : undefined}
-        onWheel={handleWheel}
-        onDoubleClick={onEditPwm} onClick={e => { if (e.detail === 0) onEditPwm?.(); }}>
-        <svg aria-hidden="true" viewBox="0 0 32 20"><path d="M1 17h3V3h5v14h6V3h11v14h5" /></svg>
-        {pwm.label}
-      </button>}
       {!readOnly && !pendingWireStart && !wireError && selectedIds.length === 1 && (selectedEdge || wirePaths.has(selectedIds[0])) &&
         <button type="button" className="schematic-delete-wire" data-testid="canvas-delete-wire"
           onClick={removeSelection} title="删除选中连线（Delete 或 Backspace）">删除连线</button>}

@@ -1,5 +1,5 @@
 use crate::payload;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use ddea_app::cblock_build::{
     CBlockBuildConfig, CBlockBuildProfile, CBlockToolchain, scan_transitive_includes,
     validate_cblock_build_config,
@@ -75,6 +75,7 @@ impl HostTrustPin {
 
 #[derive(Default)]
 pub struct ProjectOps {
+    pub(super) circuit_receipt: Option<super::circuit::Receipt>,
     pub entry_path: Option<PathBuf>,
     pub root_path: Option<PathBuf>,
     pub redirected_from_entry: bool,
@@ -666,8 +667,10 @@ fn compute_native_cache_key(
 impl ProjectOps {
     pub fn restore_editor_numbers(&self, kind: &str, payload: &mut Value) {
         let (path_key, doc_key) = match kind {
-            "job.run" => ("sourcePath", "frozenDocument"),
-            "cblock.compile" | "cblock.debugRun" => ("sourcePath", "document"),
+            "job.run" | "circuit.compile.v1" => ("sourcePath", "frozenDocument"),
+            "cblock.compile" | "cblock.debugRun" | "circuit.saveAs.v1" => {
+                ("sourcePath", "document")
+            }
             "project.save" | "project.validateTree" | "project.checkExternalDiff" => {
                 ("path", "document")
             }
@@ -706,6 +709,7 @@ impl ProjectOps {
             return self.failed_open(&abs, diagnostics);
         }
 
+        self.circuit_receipt = None;
         self.entry_path = Some(report.source_path.clone());
         self.root_path = Some(report.root_path.clone());
         self.redirected_from_entry = report.redirected_from_entry;
@@ -754,6 +758,18 @@ impl ProjectOps {
         document: &Value,
         view_only: bool,
     ) -> Result<(Value, Option<Value>)> {
+        if document["experiment"]["workload"]["kind"] == "circuit-l1" {
+            ensure!(
+                path.is_some()
+                    && path == self.root_path.as_deref()
+                    && self
+                        .root_document
+                        .as_ref()
+                        .is_some_and(|root| root["projectId"] == document["projectId"]
+                            && root["experiment"]["workload"]["kind"] == "circuit-l1"),
+                "新建电路或旧格式工程请先另存到新文件。"
+            );
+        }
         let target = if let Some(p) = path {
             absolute(p)?
         } else if let Some(p) = &self.entry_path {

@@ -2,6 +2,9 @@ import { createEmptyDocument, getComponentTypeDescriptor, resolveComponentPorts,
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { ComponentLibrary, componentLabel, filterLibrary } from '../src/components/ComponentLibrary.js';
+import { createCatalogComponent } from '../src/componentCatalog.js';
+import { circuitTarget } from '../src/circuitExperiment.js';
+import { referenceChoices, referenceIssue } from '../src/circuitReferences.js';
 
 const sources = ['Constant', 'Step', 'Ramp', 'SineWave', 'PulseGenerator', 'TriangleWave', 'Sawtooth', 'Clock'];
 
@@ -10,10 +13,11 @@ function matches(kind: 'control' | 'circuit', term: string) {
 }
 
 describe('图形元件库', () => {
-  it('按图种显示原有元件，并为每个图形提供有效的端口定义', () => {
+  it('按图种显示原有元件，逐项检查实际端口和互感支路引用', () => {
     const original = {
-      circuit: ['R', 'L', 'C', 'Voltage', 'Current', 'Switch', 'Diode', 'Ground', 'VCVS', 'VCCS', 'MeasurementProbe'],
-      control: ['PI', 'PID', 'Gain', 'Sum', 'TransferFn', 'UnitDelay', 'Hold', 'BuckAveragePlant', 'CBlock'],
+      circuit: ['R', 'L', 'C', 'Voltage', 'Current', 'Switch', 'Diode', 'Ground', 'VCVS', 'VCCS', 'CCVS', 'CCCS',
+        'StateSpace', 'Mutual', 'MeasurementProbe'],
+      control: ['PI', 'PID', 'Gain', 'Sum', 'TransferFn', 'UnitDelay', 'Hold', 'BuckAveragePlant', 'CBlock', 'StateSpace'],
     };
     for (const kind of ['circuit', 'control'] as const) {
       const types = matches(kind, '');
@@ -22,10 +26,32 @@ describe('图形元件库', () => {
       expect(new Set(types).size).toBe(types.length);
       const html = renderToStaticMarkup(<ComponentLibrary kind={kind} activeType={null} onSelect={vi.fn()} />);
       expect(html).toContain('data-testid="library-search"');
+      const doc = kind === 'circuit' ? circuitTarget(createEmptyDocument(kind)) : createEmptyDocument(kind);
       for (const type of types) {
         const descriptor = getComponentTypeDescriptor(type);
-        expect(descriptor?.ports.length).toBeGreaterThan(0);
-        expect(descriptor?.domain === 'control').toBe(kind === 'control' || ['Scope', 'PWM', ...sources].includes(type));
+        const component = createCatalogComponent(doc, type, 'item');
+        const ports = resolveComponentPorts(component);
+        if (type === 'Mutual') {
+          expect(kind).toBe('circuit');
+          expect(descriptor?.ports).toEqual([]);
+          expect(ports).toEqual([]);
+          expect(referenceIssue(doc, component)).toContain('两条不同的电感支路');
+          const coils = ['L1', 'L2'].map(id => createCatalogComponent(doc, 'L', id));
+          const model = { ...doc, components: [createCatalogComponent(doc, 'R', 'R1'), ...coils] };
+          const coupling = createCatalogComponent(model, type, 'M1');
+          expect(coupling).toMatchObject({ p: 'L1', n: 'L2' });
+          expect(referenceChoices(model.components, coupling)).toEqual(coils);
+          expect(referenceIssue(model, coupling)).toBeUndefined();
+        } else {
+          expect(descriptor?.ports.length).toBeGreaterThan(0);
+          expect(ports.length).toBeGreaterThan(0);
+        }
+        expect(descriptor?.domain === 'control').toBe(kind === 'control' || ['Scope', 'PWM', 'StateSpace', ...sources].includes(type));
+        if (kind === 'circuit' && ['VCVS', 'VCCS', 'StateSpace'].includes(type)) {
+          expect(ports.map(p => p.port.portId)).toEqual(['p', 'n', 'controlP', 'controlN']);
+          expect(ports.every(p => p.role === 'terminal')).toBe(true);
+        }
+        if (kind === 'control' && type === 'StateSpace') expect(ports.map(p => p.role)).toEqual(['signal', 'signal']);
         expect(html).toMatch(new RegExp(`data-testid="library-${type}"[^>]*draggable="true"[^>]*><svg`));
         expect(html).toContain(componentLabel(type));
       }

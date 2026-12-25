@@ -25,12 +25,18 @@
   width: 100%; display: flex; align-items: stretch; padding: 5px 10px; gap: 10px;
   border-bottom: 1px solid #c4d1dc; overflow-x: auto; scrollbar-width: thin;
 }
+/* 接线时诊断的出现会触发水平滚动条。为它预留空间，避免画布重新居中。 */
+.studio-ribbon { box-sizing: border-box; height: 74px; flex-shrink: 0; }
 .studio-ribbon > *, .scope-ribbon > .toolbar-group, .tool-group {
   display: flex; flex: none; align-items: center; flex-wrap: nowrap; gap: 2px; white-space: nowrap;
 }
 .tool-group { padding-right: 10px; border-right: 1px solid #d9e2eb; }
 .drive-status { display: grid; justify-items: start; gap: 3px; font-size: 12px; }
-.drive-status span { max-width: 280px; white-space: normal; }
+.drive-status span { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio-ribbon .drive-status { max-height: 48px; align-self: center; }
+.circuit-review { display: grid; gap: 8px; padding: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
+.circuit-review summary { cursor: pointer; color: var(--accent); padding: 4px 0; }
+.circuit-review .btn { margin: 2px; white-space: normal; text-align: left; }
 .studio-tool, .library-heading button, .studio-dialog > header button {
   display: inline-flex; border: 1px solid transparent; background: transparent; border-radius: 4px;
   align-items: center; justify-content: center; cursor: pointer; color: inherit;

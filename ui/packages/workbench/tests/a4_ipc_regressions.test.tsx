@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { OPEN_LOOP_REPLAY_LABEL } from '@ddea/scope';
 import { BatchPanel } from '../src/components/BatchPanel.js';
 import { ModelL2Panel } from '../src/components/ModelL2Panel.js';
-import { createDemoCircuitDocument } from '../src/workbenchState.js';
+import { createDemoCircuitDocument } from './exampleDocuments.js';
 import type { BatchSummary, L2ShortWindowResult } from '../src/bridge.js';
 
 describe('Stage A4 host<->UI IPC error & null-field regressions', () => {

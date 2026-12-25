@@ -6,10 +6,10 @@ import {
   type CanvasCommand, type SchematicDocument,
 } from '@ddea/canvas';
 import fixture from '../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec?raw';
-import { instrumentCommand, instrumentDiagram, localInstrumentSignals } from '../src/measurements.js';
+import { incompleteWiring, instrumentCommand, instrumentDiagram, localInstrumentSignals, resolveCircuitDocument } from '../src/measurements.js';
 import { changeResistance, loadError } from '../src/resistance.js';
 import { circuitAnalysis } from '../src/circuitAnalysis.js';
-import { driveError, projectDrive } from '../src/buckDrive.js';
+import { driveError, projectDrive } from '../src/controllerWiring.js';
 import { editSegment, wireGraph } from '../../canvas/src/wireSegments.js';
 
 function setup(legacy = false) {
@@ -40,8 +40,8 @@ describe('按实际阻值输入驱动电气支路', () => {
     connect('R_7', first, 'n', 'p');
     expect(part(first).p).toBe(part('R_7').n);
     expect(part(first).p).not.toBe(part(second).p);
-    expect(driveError(raw())).toBeTruthy();
-    expect(projectDrive(instrumentDiagram(raw())).connections?.some(c => c.id === 'buck:gate')).toBe(true);
+    expect(incompleteWiring(raw())).toContain('R_7');
+    expect(projectDrive(instrumentDiagram(raw())).connections?.some(c => c.from.instanceId === 'PWM_1' && c.to.portId === 'drive')).toBe(true);
     history.undo();
     expect(raw()).toEqual(cut);
     history.redo();
@@ -62,7 +62,8 @@ describe('按实际阻值输入驱动电气支路', () => {
     connect(first, 'R_7', 'p', 'n');
     expect(stripView(raw())).toEqual(stripView(done));
     edit(createRemoveComponentCommand('R_7'));
-    expect(driveError(raw())).toBeTruthy();
+    expect(part('Vin').p).not.toBe(part('Q1').p);
+    expect(raw().view?.splitNodes).toBeDefined();
     connect('Q1', 'Vin', 'p', 'p');
     expect(part('Vin').p).toBe(part('Q1').p);
     expect(driveError(raw())).toBeUndefined();
@@ -99,7 +100,7 @@ describe('按实际阻值输入驱动电气支路', () => {
     expect(loadError(raw())).toContain('0 Ω');
     edit(createUpdateComponentPropsCommand('X', { initialValue: 0.4 }));
     expect(loadError(raw())).toBeUndefined();
-    connect('X', 'BuckPWM', 'out', 'in');
+    connect('X', 'PWM_1', 'out', 'in');
     edit(createAddComponentCommand({ id: 'S', type: 'Scope' }));
     connect('X', 'S', 'out', 'in1');
     edit(createUpdateComponentPropsCommand('X', { slope: 8 }));
@@ -185,7 +186,7 @@ describe('按实际阻值输入驱动电气支路', () => {
     expect(loadError(raw())).toBeTruthy();
   });
 
-  it('拒绝非法阻值和无法对齐的时刻，允许零时刻和停止时间后阶跃', () => {
+  it('仅旧版记录时基校验对齐，允许零时刻和停止时间后阶跃', () => {
     const { raw, edit } = setup(true);
     for (const patch of [{ stepTime: 1.5e-7 }, { initialValue: 0 }, { finalValue: -1 }]) {
       expect(() => edit(createUpdateComponentPropsCommand('Step_load', patch))).toThrow(/100 ns|0 Ω/);
@@ -194,5 +195,28 @@ describe('按实际阻值输入驱动电气支路', () => {
     expect(circuitAnalysis(raw()).request?.plant).toMatchObject({ rLoad: 6 });
     edit(createUpdateComponentPropsCommand('Step_load', { stepTime: 2 }));
     expect(circuitAnalysis(raw()).request?.plant).toMatchObject({ rLoad: 12 });
+  });
+
+  it('通用电路允许非整拍阻值阶跃，旧阶跃与其它可变电阻独立共存', () => {
+    const model = JSON.parse(fixture);
+    model.components.push({ id: 'R2', type: 'VariableResistor', p: 'sw', n: '0', resistanceSource: 'Step_2' });
+    const source = { id: 'Step_2', type: 'Step', initialValue: 11, finalValue: 12, stepTime: 1.5e-7 };
+    model.experiment.signals = [source];
+    const doc = resolveCircuitDocument(model);
+    const diagram = instrumentDiagram(doc);
+    expect(diagram.connections?.filter(w => w.to.portId === 'resistance')).toHaveLength(2);
+    expect(loadError(doc)).toBeUndefined();
+    const other = instrumentCommand(doc, createAddComponentCommand({ id: 'S', type: 'Scope' })).apply(doc);
+    expect(other.experiment?.step).toEqual(model.experiment.step);
+    expect(other.experiment?.signals).toEqual([source]);
+    const update = (stepTime: number) => instrumentCommand(other,
+      createUpdateComponentPropsCommand('Step_load', { stepTime })).apply(other);
+    const edited = update(3.125e-7);
+    expect(edited.experiment?.step).toBeUndefined();
+    expect(edited.experiment?.signals).toEqual(expect.arrayContaining([source, expect.objectContaining({
+      id: 'Step_load', stepTime: 3.125e-7,
+    })]));
+    expect(loadError(edited)).toBeUndefined();
+    expect(() => update(-0.0001)).toThrow(/不能为负/);
   });
 });

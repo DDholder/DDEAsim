@@ -23,7 +23,10 @@ fn each<'a>(doc: &'a Value, key: &str) -> impl Iterator<Item = &'a Value> {
     doc[key].as_array().into_iter().flatten()
 }
 
-fn tree_fields(doc: &Value) -> Result<()> {
+pub(super) fn tree_fields(doc: &Value, physical: bool) -> Result<()> {
+    if !physical && doc.get("netBindings").is_some() {
+        return Err(deny("/netBindings", "当前目标不支持物理端口绑定。"));
+    }
     fields(
         doc,
         "",
@@ -46,6 +49,7 @@ fn tree_fields(doc: &Value) -> Result<()> {
             "parameters",
             "experiment",
             "templates",
+            "netBindings",
         ],
     )?;
     interfaces(doc)?;
@@ -77,7 +81,7 @@ fn tree_fields(doc: &Value) -> Result<()> {
 }
 
 fn check_template(doc: &Value, root: bool, clock: &Value) -> Result<()> {
-    tree_fields(doc)?;
+    tree_fields(doc, false)?;
     if !doc["clocks"]
         .as_array()
         .is_some_and(|a| a.len() == 1 && a[0] == *clock)
@@ -180,7 +184,7 @@ fn bindings(doc: &Value) -> Result<()> {
 }
 
 fn buck_fields(doc: &Value, circuit: bool) -> Result<()> {
-    tree_fields(doc)?;
+    tree_fields(doc, false)?;
     super::components(doc, circuit)?;
     if circuit {
         super::experiment(doc)?;
@@ -206,7 +210,7 @@ pub fn authorize_coupled_buck(snapshot: &Value) -> Result<ddea_project::CoupledB
     Ok(compiled)
 }
 
-fn in_template(error: anyhow::Error, source: &str) -> anyhow::Error {
+pub(super) fn in_template(error: anyhow::Error, source: &str) -> anyhow::Error {
     let mut diagnostics = match error.downcast::<ddea_project::Diagnostics>() {
         Ok(diagnostics) => diagnostics,
         Err(error) => return error,

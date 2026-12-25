@@ -42,7 +42,11 @@ if (-not $SkipBuild) {
     Invoke-Checked 'cargo' @('build', '--release', '--workspace', '--locked')
 }
 
-$Release = Join-Path $RepoRoot 'target\release'
+$Target = if ($env:CARGO_TARGET_DIR) {
+    if ([IO.Path]::IsPathRooted($env:CARGO_TARGET_DIR)) { $env:CARGO_TARGET_DIR }
+    else { Join-Path $RepoRoot $env:CARGO_TARGET_DIR }
+} else { Join-Path $RepoRoot 'target' }
+$Release = Join-Path $Target 'release'
 $Ui = Join-Path $RepoRoot 'ui\packages\workbench\dist'
 $Fixtures = Join-Path $RepoRoot 'tests\app\fixtures'
 $Tools = @(
@@ -84,7 +88,7 @@ if ($HasLoader) {
 }
 Copy-Item -LiteralPath $Ui -Destination (Join-Path $Bundle 'ui') -Recurse
 Copy-Item -LiteralPath $Fixtures -Destination (Join-Path $Bundle 'fixtures') -Recurse
-# 保留原验收工况的独立副本。工作台默认打开普通电阻，不携带隐藏的负载阶跃。
+# 保留原验收工况的独立副本。工作台从空白电路启动，以下工况仅供手动打开。
 $Example = Join-Path $Bundle 'fixtures\a3\v06_buck_coupled'
 $Initial = Join-Path $Example 'buck_coupled.ddec'
 $Circuit = Get-Content -LiteralPath $Initial -Encoding UTF8 -Raw | ConvertFrom-Json

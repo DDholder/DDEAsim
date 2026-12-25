@@ -512,6 +512,33 @@ impl Host {
             FileAction::Open,
         )
     }
+    pub fn pick_new_circuit(&self, template: bool) -> Result<Option<PathBuf>> {
+        let path = self.run_file_dialog(
+            if template {
+                w!("另存电路模板（请选择新文件）")
+            } else {
+                w!("保存通用 L1 电路（请选择新文件）")
+            },
+            if template {
+                w!("DDEAsim 电路模板\0*.ddec\0")
+            } else {
+                w!("DDEAsim 电路工程\0*.ddec\0")
+            },
+            w!("ddec"),
+            if template {
+                "电路模板.ddec"
+            } else {
+                "电路.ddec"
+            },
+            FileAction::CreateNew,
+        );
+        if path.is_none() {
+            let code = unsafe { CommDlgExtendedError() }.0;
+            ensure!(code == 0, "无法打开电路文件对话框（错误码 {code}）。");
+        }
+        Ok(path)
+    }
+
     pub fn pick_editor_draft(&self, save: bool) -> Result<Option<PathBuf>> {
         let title = if save {
             w!("另存独立草稿（请选择新文件）")

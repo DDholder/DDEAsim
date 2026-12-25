@@ -59,6 +59,7 @@ export {
   SIGNAL_SOURCE_TYPES,
   getComponentSize,
   getComponentTypeDescriptor,
+  hasControlVoltage,
   getDefaultL2Pins,
   getInstanceSize,
   getProjectPortSize,
@@ -116,6 +117,7 @@ export {
 export { derivedWireKey, resolveCustomPath } from './circuitScene.js';
 export { validateCircuitDomain } from './circuitValidation.js';
 export { buckStage } from './buckView.js';
+export { legacyControllerId, legacyControllerInterface } from './instanceInterface.js';
 export {
   deriveClockBadges,
   formatClockFrequency,

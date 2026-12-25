@@ -5,7 +5,7 @@ import { WorkbenchBridge, type L2ShortWindowResult } from '../src/bridge.js';
 import { DeviceControls } from '../src/components/DeviceControls.js';
 import { DeviceResult, ModelL2Panel } from '../src/components/ModelL2Panel.js';
 import { defaultDevice } from '../src/simulation.js';
-import { createDemoCircuitDocument } from '../src/workbenchState.js';
+import { createDemoCircuitDocument } from './exampleDocuments.js';
 
 function receive(overrides: Record<string, unknown> = {}): L2ShortWindowResult {
   const onL2Result = vi.fn();

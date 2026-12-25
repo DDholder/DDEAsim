@@ -69,6 +69,7 @@ name = "ddea-app"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ddea-compiler",
  "ddea-control",
  "ddea-project",
  "ddea-record",
@@ -83,6 +84,7 @@ name = "ddea-cli"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "ddea-compiler",
  "ddea-control",
  "ddea-g1",
  "ddea-kernel",
@@ -97,6 +99,19 @@ dependencies = [
  "tempfile",
  "uuid",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "ddea-compiler"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "ddea-control",
+ "ddea-kernel",
+ "ddea-project",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

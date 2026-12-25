@@ -48,10 +48,10 @@ describe('画布选区复制', () => {
     expect(() => planPaste({...base,projectId:'other'},copied,offset)).toThrow('原工程');
   });
 
-  it('拒绝投影器件以及不完整的断口选区', () => {
+  it('按普通 PWM 复制旧标识的调制器，拒绝不完整的断口选区', () => {
     const base = createEmptyDocument('circuit');
     base.components = [{ id:'BuckPWM', type:'PWM' }, { id:'r', type:'R' }];
-    expect(() => copySelection(base,['BuckPWM'])).toThrow('内置 PWM');
+    expect(planPaste(base, copySelection(base, ['BuckPWM']), offset).ids).toEqual(['BuckPWM_1']);
     base.view!.openNets = [{netId:'out',pins:[{key:'term:r.p',point:{x:0,y:0}}],segments:[],removed:[]}];
     expect(() => copySelection(base,['r'])).toThrow('断口');
   });

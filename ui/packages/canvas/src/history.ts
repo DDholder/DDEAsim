@@ -386,16 +386,18 @@ export function createRemoveComponentCommand(componentId: string): CanvasCommand
 
 /** 在原数组上统一解析选区，避免先删一条无 ID 边后其余边的下标漂移。 */
 export function createRemoveSelectionCommand(
-  components: readonly string[], connections: readonly string[], label = '删除所选对象',
+  nodes: readonly string[], connections: readonly string[], label = '删除所选对象',
 ): CanvasCommand {
-  const ids = new Set(components);
+  const selected = new Set(nodes);
   const lines = new Set(connections);
   let before: SchematicDocument | undefined;
   return {
     label, category: 'model',
     apply(doc) {
       before = doc;
-      const parts = doc.components?.filter(c => !ids.has(c.id));
+      const ids = new Set(doc.components?.filter(c => selected.has(c.id)).map(c => c.id));
+      const instances = new Set(doc.instances?.filter(i => selected.has(i.instanceId)).map(i => i.instanceId));
+      for (const id of instances) ids.add(id);
       const kept: ConnectionDecl[] = [];
       const wires = { ...doc.view?.wires };
       for (const [index, wire] of (doc.connections ?? []).entries()) {
@@ -411,12 +413,19 @@ export function createRemoveSelectionCommand(
         }
         kept.push(wire);
       }
-      if (parts?.length === doc.components?.length && kept.length === (doc.connections?.length ?? 0)) return doc;
+      if (!ids.size && kept.length === (doc.connections?.length ?? 0)) return doc;
       const next = { ...doc };
-      if (parts) next.components = parts;
+      if (doc.components) next.components = doc.components.filter(c => !ids.has(c.id));
+      if (instances.size) {
+        next.instances = doc.instances!.filter(i => !instances.has(i.instanceId));
+        if (doc.pathOverrides) next.pathOverrides = doc.pathOverrides.filter(p => !instances.has(p.path.split('/')[0]));
+      }
       if (doc.connections) next.connections = kept;
       return withUpdatedView(next, view => {
-        for (const id of ids) delete view.components[id];
+        for (const id of ids) {
+          if (instances.has(id)) delete view.instances[id];
+          else delete view.components[id];
+        }
         return { ...view, wires };
       });
     },

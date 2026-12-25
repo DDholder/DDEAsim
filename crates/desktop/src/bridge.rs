@@ -1,5 +1,7 @@
 #[path = "a4_ops.rs"]
 pub mod a4_ops;
+#[path = "circuit.rs"]
+mod circuit;
 #[path = "editor_draft.rs"]
 mod editor_draft;
 #[path = "job_runner.rs"]
@@ -36,6 +38,9 @@ pub struct Bridge {
     generation: u64,
     project_ops: ProjectOps,
     job_runner: JobRunner,
+    reviews: circuit::Reviews,
+    verified_circuit: Option<PathBuf>,
+    circuit_origin: Option<(Option<PathBuf>, String)>,
     devices: DeviceRunner,
     a4_state: A4State,
 }
@@ -123,6 +128,22 @@ impl Bridge {
     pub fn poll_jobs(&mut self, host: &mut Host, report: &mut Report) -> Result<()> {
         while let Some(ev) = self.job_runner.try_recv_event() {
             match ev {
+                JobEvent::CircuitReview {
+                    generation,
+                    reply,
+                    receipt,
+                } => {
+                    if self
+                        .reviews
+                        .finish(&mut self.project_ops, generation, receipt)
+                    {
+                        host.send("circuit.compiled.v1", reply)?;
+                    }
+                    self.reviews.start(
+                        &self.project_ops,
+                        self.job_runner.notifier(Some(host.hwnd())),
+                    )?;
+                }
                 JobEvent::DeviceTerminal(result) => {
                     self.devices.finish();
                     host.send("l2.result", result)?;
@@ -217,27 +238,53 @@ impl Bridge {
                     )?;
                 }
                 JobEvent::Terminal {
+                    circuit,
                     run_id,
                     out_dir,
                     prepared,
-                    status,
+                    mut status,
                     s,
                     d,
                     time_s,
                     frozen_revision,
-                    is_complete,
-                    error,
+                    mut is_complete,
+                    mut error,
                 } => {
+                    let mut verified = false;
                     if out_dir.join("manifest.json").is_file() {
                         let result = match prepared {
                             Some(result) => *result,
                             None => load_run_directory(&out_dir),
                         };
-                        if is_complete && status == "completed" {
+                        verified =
+                            is_complete && status == "completed" && result.ok && result.is_complete;
+                        if verified {
                             self.devices.completed(&run_id, &result);
+                            if circuit {
+                                self.job_runner.retain_verified_circuit(&run_id);
+                                self.verified_circuit = Some(out_dir.clone());
+                            } else {
+                                self.verified_circuit = None;
+                            }
                         }
-                        if result.ok {
+                        if result.ok && (!circuit || verified) {
                             self.apply_run_result(host, report, &out_dir, result)?;
+                        }
+                    }
+                    if circuit && !verified {
+                        if status == "completed" {
+                            status = "failed".into();
+                            is_complete = false;
+                            error = "电路运行记录未通过完整性检查，无法发布为成功结果。".into();
+                        }
+                        // 预览已占用波形窗口时，仅恢复同一工程最近一次完整且仍可校验的记录。
+                        if self.run_id.as_deref() == Some(&run_id)
+                            && let Some(path) = self.verified_circuit.clone()
+                        {
+                            let old = load_run_directory(&path);
+                            if old.ok && old.is_complete {
+                                self.apply_run_result(host, report, &path, old)?;
+                            }
                         }
                     }
                     self.job_runner.clear_if_finished(&run_id);
@@ -533,6 +580,8 @@ impl Bridge {
         } else {
             let opened = self.project_ops.open_path(path);
             if !opened.2 {
+                self.reviews.cancel(None);
+                self.verified_circuit = None;
                 self.devices.reset_source();
             }
             opened
@@ -693,6 +742,66 @@ impl Bridge {
                         .send(host, config, report);
                 };
                 return self.open_project_path(host, config, report, Path::new(path));
+            }
+            "circuit.compile.v1" => {
+                self.reviews.submit(&mut self.project_ops, p);
+                self.reviews.start(
+                    &self.project_ops,
+                    self.job_runner.notifier(Some(host.hwnd())),
+                )?;
+                return Ok(false);
+            }
+            "circuit.cancel.v1" => {
+                if let Some(id) = field(p, "requestId") {
+                    self.reviews.cancel(Some(id));
+                }
+                return Ok(false);
+            }
+            "circuit.step.v1" => {
+                if let Some(id) = field(p, "runId") {
+                    self.job_runner.step_circuit(id);
+                }
+                return Ok(false);
+            }
+            "circuit.saveAs.v1" | "circuit.exportTemplate.v1" => {
+                let busy = self.job_runner.is_active()
+                    || self.devices.is_active()
+                    || self.a4_state.batch_coordinator.is_active();
+                let mut reply = json!({"requestId":p["requestId"]});
+                let template = kind == "circuit.exportTemplate.v1";
+                match circuit::save_as(&self.project_ops, p, template, busy, || {
+                    if config.smoke {
+                        let key = if template {
+                            "DDEA_SMOKE_SAVE_TEMPLATE"
+                        } else {
+                            "DDEA_SMOKE_SAVE_CIRCUIT"
+                        };
+                        circuit::smoke_target(
+                            config.project.as_deref(),
+                            std::env::var(key).ok().as_deref(),
+                        )
+                    } else {
+                        host.pick_new_circuit(template)
+                    }
+                }) {
+                    Ok(Some(path)) => {
+                        reply["path"] = json!(path);
+                        if !template {
+                            self.open_project_path(host, config, report, &path)?;
+                        }
+                    }
+                    Ok(None) => reply["cancelled"] = json!(true),
+                    Err(error) => reply["error"] = json!(error.to_string()),
+                }
+                host.send(
+                    if template {
+                        "circuit.templateExported.v1"
+                    } else {
+                        "circuit.saved.v1"
+                    },
+                    reply,
+                )?;
+                return Ok(false);
             }
             "editorDraft.save.v1" | "editorDraft.open.v1" => {
                 let mut reply = serde_json::Map::new();
@@ -857,6 +966,22 @@ impl Bridge {
                 let outcome =
                     self.job_runner
                         .start_job(&mut self.project_ops, Some(host.hwnd()), p);
+                if outcome.initial_job_status["status"] == "accepted" {
+                    let origin = (p["frozenDocument"]["experiment"]["workload"]["kind"]
+                        == "circuit-l1")
+                        .then(|| {
+                            (
+                                field(p, "sourcePath").map(PathBuf::from),
+                                field(&p["frozenDocument"], "projectId")
+                                    .unwrap_or_default()
+                                    .to_owned(),
+                            )
+                        });
+                    if self.circuit_origin != origin {
+                        self.verified_circuit = None;
+                        self.circuit_origin = origin;
+                    }
+                }
                 self.devices
                     .track(&self.project_ops, p, &outcome.initial_job_status);
                 if let Some(diff) = outcome.external_diff {

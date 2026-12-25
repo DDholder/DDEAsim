@@ -109,13 +109,8 @@ impl Launch {
                 }
             }
         }
-        // 只加载程序包内的默认示例。不要从工作目录或其上级自动打开同名文件。
+        // 无显式输入时由工作台新建空白模型，安装包中的示例仅供手动打开。
         let has_data = self.fixture.is_some() || self.run.is_some() || self.shm.is_some();
-        if !has_data && self.project.is_none() && self.mode == "circuit" {
-            self.project = exe_dir
-                .map(|dir| dir.join("fixtures/a3/v06_buck_coupled/buck_coupled.ddec"))
-                .filter(|path| path.is_file());
-        }
         if let Some(project) = &mut self.project {
             *project = absolute(&*project)?;
             if !self.mode_explicit {
@@ -437,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn launch_uses_bundled_buck_only_without_explicit_input() -> Result<()> {
+    fn launch_starts_blank_even_with_bundled_examples() -> Result<()> {
         let tmp = tempfile::tempdir()?;
         let package = tmp.path();
         let ui = package.join("ui");
@@ -458,9 +453,16 @@ mod tests {
         fs::write(&sample, "{}")?;
         for flags in ["", "--smoke", "--mode circuit"] {
             let cfg = resolve(flags)?;
-            assert_eq!(cfg.project.as_ref(), Some(&sample));
-            assert!(!cfg.url.contains("surface="));
+            assert!(cfg.project.is_none());
+            assert!(cfg.url.ends_with("?mode=circuit&surface=circuit"));
         }
+        let mut explicit =
+            Launch::parse(["--project".into(), sample.to_string_lossy().into_owned()].into_iter())?;
+        explicit.ui = Some(ui.clone());
+        explicit.profile = package.join("profile");
+        explicit.resolve_with_bundle_dir(Some(package))?;
+        assert_eq!(explicit.project, Some(sample));
+        assert!(!explicit.url.contains("surface="));
         let control = resolve("--mode control")?;
         assert!(control.project.is_none());
         assert!(control.url.ends_with("?mode=control&surface=control"));

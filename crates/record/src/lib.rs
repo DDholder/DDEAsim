@@ -1,5 +1,6 @@
 //! P2 run evidence, verified replay and contiguous prefix recovery.
 mod block;
+mod circuit;
 mod recorder;
 mod trust;
 
@@ -8,6 +9,7 @@ use ddea_project::{BuckGateDrive, BuckPlant, BuckTiming, Diagnostics, canonical_
 use serde_json::{Value, json};
 use std::path::Path;
 
+pub use circuit::{CircuitTrace, circuit_worker, is_circuit_l1};
 pub use recorder::Recorder;
 pub use trust::authorize_builtin;
 pub use trust::profile::{InstanceSamples, Operation, authorize_coupled_buck};
@@ -30,12 +32,22 @@ fn is_buck(snapshot: &Value) -> bool {
     snapshot["model"]["experiment"]["workload"]["kind"] == "buck-g1"
 }
 
-fn engine(buck: bool) -> &'static str {
-    if buck { "buck-g1/1" } else { "sample-worker/1" }
+fn engine(snapshot: &Value) -> &'static str {
+    if is_circuit_l1(snapshot) {
+        "circuit-l1/1"
+    } else if is_buck(snapshot) {
+        "buck-g1/1"
+    } else {
+        "sample-worker/1"
+    }
 }
 
 // Derive the execution profile from frozen input, never from manifest flags.
 fn matches_worker(snapshot: &Value, info: &Value, count: u64) -> bool {
+    if is_circuit_l1(snapshot) {
+        // 通道和时钟由 CircuitTrace::new 从冻结计划逐项比对。
+        return info["steps"].as_u64() == Some(count);
+    }
     let model = &snapshot["model"];
     let work = &model["experiment"]["workload"];
     if info["workload"] != work["kind"]
@@ -87,10 +99,11 @@ struct Summary {
     gate_drive: Option<BuckGateDrive>,
     valid_trace: bool,
     observations: Option<ddea_project::VoltageObservations>,
+    circuit: Option<CircuitTrace>,
 }
 
 impl Summary {
-    fn new(snapshot: &Value, worker: &Value) -> Self {
+    fn new(snapshot: &Value, worker: &Value) -> Result<Self> {
         let timing = if is_buck(snapshot) {
             BuckTiming::from_model(&snapshot["model"]).ok()
         } else {
@@ -99,7 +112,7 @@ impl Summary {
         let request = worker.get("voltageObservations");
         let observations = request
             .and_then(|r| ddea_project::VoltageObservations::parse(r, &snapshot["model"]).ok());
-        Self {
+        Ok(Self {
             count: 0,
             events: 0,
             last_time: Value::Null,
@@ -109,7 +122,10 @@ impl Summary {
                 .and_then(|_| BuckPlant::from_model(&snapshot["model"]).ok()?.gate_drive),
             valid_trace: request.is_none() || observations.is_some(),
             observations,
-        }
+            circuit: is_circuit_l1(snapshot)
+                .then(|| CircuitTrace::new(snapshot, worker))
+                .transpose()?,
+        })
     }
 
     // 记录格式由冻结电路决定，不依赖工作进程自行声明的字段或列数。
@@ -140,6 +156,9 @@ impl Summary {
         self.count += 1;
         self.events += frame["events"].as_array().unwrap().len();
         self.last_time = frame["time"].clone();
+        if let Some(circuit) = &mut self.circuit {
+            self.valid_trace &= circuit.observe(frame).is_ok();
+        }
         if let Some(timing) = self.timing {
             let expected_plan = self
                 .observations
@@ -172,10 +191,10 @@ impl Summary {
                 .is_some_and(|rms| rms.is_finite() && rms >= 0.0)
     }
 
-    fn metrics(&self, simulated: bool) -> Value {
+    fn metrics(&self, completed_buck: bool) -> Value {
         let mut value =
             json!({"samples": self.count, "events": self.events, "lastTime": self.last_time});
-        if simulated {
+        if completed_buck {
             value["onlineVoutRms"] = self.rms.clone();
         }
         value
@@ -193,17 +212,26 @@ pub fn publish_record(
     started: &Value,
     transitions: &[String],
 ) -> Result<Value> {
-    let mut summary = Summary::new(snapshot, started);
+    let completed = result.status == "completed";
+    // 启动前中止没有进程元数据，仍可发布空的失败记录。
+    let fallback;
+    let worker = if !completed && started.is_null() && is_circuit_l1(snapshot) {
+        fallback = circuit_worker(snapshot)?;
+        &fallback
+    } else {
+        started
+    };
+    let mut summary = Summary::new(snapshot, worker)?;
     for frame in Recorder::verified_frames(dir) {
         summary.observe(&frame);
     }
     let buck = is_buck(snapshot);
-    let completed = result.status == "completed";
-    let simulated = buck && completed;
+    let simulated = (buck || is_circuit_l1(snapshot)) && completed;
     ensure!(
         !result.status.is_empty()
             && result.durable <= result.last_seen
             && summary.count == result.durable
+            && (!is_circuit_l1(snapshot) || summary.valid_trace)
             && (!completed
                 || (result.complete
                     && result.final_commit_known
@@ -211,10 +239,10 @@ pub fn publish_record(
                     && result.last_seen == result.durable
                     && matches_worker(snapshot, started, result.last_seen)
                     && (!buck || summary.complete_buck()))),
-        "Cannot publish inconsistent terminal state"
+        "记录帧数、计划或终止状态不一致，无法发布记录。"
     );
     let mut manifest = json!({
-        "format": FORMAT, "engine": engine(buck), "executor": "worker", "platform": "windows",
+        "format": FORMAT, "engine": engine(snapshot), "executor": "worker", "platform": "windows",
         "authorization": "builtin-only", "runId": id, "projectRoot": root, "digest": snapshot["digest"],
         "status": result.status, "recordComplete": result.complete,
         "S": result.final_commit_known.then_some(result.last_seen), "lastSeen": result.last_seen,
@@ -231,7 +259,7 @@ pub fn publish_record(
         );
         diagnostic.push('\n');
     }
-    let metrics = canonical_json(&summary.metrics(simulated)) + "\n";
+    let metrics = canonical_json(&summary.metrics(buck && completed)) + "\n";
     block::write_new(&dir.join("metrics.json"), metrics.as_bytes())?;
     block::write_new(&dir.join("diagnostics.jsonl"), diagnostic.as_bytes())?;
     let manifest_text = serde_json::to_string_pretty(&manifest)? + "\n";
@@ -256,12 +284,12 @@ pub fn verify_record_with<T>(
     let buck = is_buck(snapshot);
     let count = manifest["S"].as_u64().unwrap_or(0);
     if manifest["format"] != FORMAT
-        || manifest["engine"] != engine(buck)
+        || manifest["engine"] != engine(snapshot)
         || manifest["executor"] != "worker"
         || manifest["authorization"] != "builtin-only"
         || manifest["platform"] != "windows"
         || manifest["status"] != "completed"
-        || manifest["simulated"] != buck
+        || manifest["simulated"] != (buck || is_circuit_l1(snapshot))
         || manifest["recordComplete"] != true
         || manifest["digest"] != snapshot["digest"]
         || count == 0
@@ -269,22 +297,30 @@ pub fn verify_record_with<T>(
         || manifest["D"] != count
         || !matches_worker(snapshot, &manifest["worker"], count)
     {
-        return Err(
-            Diagnostics::one("record.invalid", "", "Expected a complete P2 worker record").into(),
-        );
+        return Err(Diagnostics::one(
+            "record.invalid",
+            "",
+            "需要完整且与输入一致的 P2 工作进程记录。",
+        )
+        .into());
     }
-    let mut summary = Summary::new(snapshot, &manifest["worker"]);
+    let mut summary = Summary::new(snapshot, &manifest["worker"])?;
     let decoded = {
         let mut frames = Recorder::verified_frames(dir).inspect(|frame| summary.observe(frame));
         let decoded = decode(&mut frames);
         frames.for_each(drop);
         decoded
     };
+    if is_circuit_l1(snapshot) && !summary.valid_trace {
+        return Err(
+            Diagnostics::one("record.invalid", "/waves", "电路样本与冻结计划不一致。").into(),
+        );
+    }
     if summary.count != count {
         return Err(Diagnostics::one(
             "record.incomplete",
             "/D",
-            format!("Verified prefix ends at {}", summary.count),
+            format!("仅前 {} 帧通过校验。", summary.count),
         )
         .into());
     }
@@ -301,11 +337,7 @@ pub fn verify_record_with<T>(
         Ok(_) => Diagnostics::default(),
         Err(error) => error.downcast::<Diagnostics>()?,
     };
-    issues.push(
-        "record.metrics",
-        "",
-        "Metrics do not match the verified frames",
-    );
+    issues.push("record.metrics", "", "指标与已校验的帧不一致。");
     Err(issues.into())
 }
 

@@ -20,12 +20,106 @@ fn require(condition: bool, msg: &str) -> Result<()> {
     if condition { Ok(()) } else { Err(bad(msg)) }
 }
 
+/// 暂停前缀和最终重放按冻结的通道目录解码。末次采样可早于下一个整周期。
+fn decode_circuit(
+    frames: impl Iterator<Item = Value>,
+    info: &RunManifestInfo,
+    snapshot: &Value,
+) -> Result<WaveformDataset> {
+    let worker = ddea_record::circuit_worker(snapshot).map_err(project_error)?;
+    let mut trace = ddea_record::CircuitTrace::new(snapshot, &worker).map_err(project_error)?;
+    let period = number(&worker["samplePeriod"])?;
+    let mut ds = WaveformDataset {
+        fixture_id: info.run_id.clone(),
+        timescale: Timescale {
+            tick_seconds: period,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut sides = Vec::new();
+    for channel in worker["channels"]
+        .as_array()
+        .ok_or_else(|| bad("缺少电路通道目录。"))?
+    {
+        let id = text(&channel["id"])?;
+        let unit = text(&channel["unit"])?;
+        let (quantity, kind) = match unit {
+            "V" => (SignalQuantity::Voltage, "analog"),
+            "A" => (SignalQuantity::Current, "analog"),
+            "1" if channel["kind"] == "gate" => (SignalQuantity::Logic, "discrete"),
+            "1" => (SignalQuantity::Dimensionless, "discrete"),
+            _ => return Err(bad("电路通道的物理单位无效。")),
+        };
+        sides.push(match text(&channel["side"])? {
+            "left" => SampleSide::Left,
+            "right" => SampleSide::Right,
+            "continuous" => SampleSide::Continuous,
+            _ => return Err(bad("电路通道的采样侧无效。")),
+        });
+        ds.signals.push(SignalSeries {
+            descriptor: SignalDescriptor {
+                id: id.into(),
+                name: channel["name"].as_str().unwrap_or(id).into(),
+                quantity,
+                kind: kind.into(),
+                unit: unit.into(),
+            },
+            samples: Vec::new(),
+        });
+    }
+    let mut last_time = 0.;
+    for (tick, frame) in frames.enumerate() {
+        trace.observe(&frame).map_err(project_error)?;
+        let time = number(&frame["time"])?;
+        for (signal, &side) in ds.signals.iter_mut().zip(&sides) {
+            signal.samples.push(WaveformSample {
+                time,
+                value: number(&frame["values"][&signal.descriptor.id])?,
+                side,
+            });
+        }
+        for event in frame["events"].as_array().into_iter().flatten() {
+            let source = text(&event["source"])?;
+            // 记录层已校验区间和顺序，只消除整周期边界上的浮点舍入误差。
+            let time_s = number(&event["eventTime"])?.clamp(last_time, time);
+            last_time = time_s;
+            let priority = ds
+                .events
+                .last()
+                .filter(|e| e.key.time_s == time_s)
+                .map_or(0, |e| e.key.priority + 1);
+            ds.events.push(DiscreteEventRecord {
+                key: EventKey {
+                    time_s,
+                    tick: tick as u64,
+                    microstep: 0,
+                    priority,
+                    stable_id: source.into(),
+                    sequence: ds.events.len() as u64,
+                },
+                source: source.into(),
+                state_changes: BTreeMap::from([
+                    ("left".into(), event["left"].clone()),
+                    ("right".into(), event["right"].clone()),
+                ]),
+                ..Default::default()
+            });
+        }
+        last_time = time;
+    }
+    Ok(ds)
+}
+
 /// 初始帧只有一个采样，随后每帧一个开关周期，末帧允许截断。按帧记录的信号不插值。
 pub(crate) fn decode(
     frames: impl Iterator<Item = Value>,
     info: &RunManifestInfo,
     snapshot: &Value,
 ) -> Result<WaveformDataset> {
+    if info.workload == "circuit-l1" {
+        return decode_circuit(frames, info, snapshot);
+    }
     let buck = info.workload == "buck-g1";
     let pi = info.workload == "pi-samples";
     let instances = info.workload == "instance-samples";
@@ -406,6 +500,7 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
     let work = &snapshot["model"]["experiment"]["workload"];
     let kind = text(&work["kind"])?;
     let buck = kind == "buck-g1";
+    let circuit = kind == "circuit-l1";
     out.manifest.workload = kind.into();
     out.manifest.engine_version = text(&m["engine"])?.into();
     let published = seq(&m["D"])?;
@@ -448,14 +543,23 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
             }
         },
         "failed" | "cancelled" => {
+            if circuit && (seen != 0 || !m["worker"].is_null()) {
+                ddea_record::CircuitTrace::new(snapshot, &m["worker"]).map_err(project_error)?;
+            }
             require(
                 !out.simulated
                     && matches!(
                         kind,
-                        "buck-g1" | "stimulus" | "pi-samples" | "instance-samples"
+                        "buck-g1" | "stimulus" | "pi-samples" | "instance-samples" | "circuit-l1"
                     )
                     && out.manifest.engine_version
-                        == if buck { "buck-g1/1" } else { "sample-worker/1" }
+                        == if circuit {
+                            "circuit-l1/1"
+                        } else if buck {
+                            "buck-g1/1"
+                        } else {
+                            "sample-worker/1"
+                        }
                     && m["platform"] == "windows"
                     && m["executor"] == "worker"
                     && m["authorization"] == "builtin-only"
@@ -520,7 +624,7 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
             ..Default::default()
         });
     }
-    if !buck {
+    if !buck && !circuit {
         out.push(
             "info",
             "run.not_simulated",

@@ -1,20 +1,21 @@
-import { getComponentTypeDescriptor, type ComponentDecl, type ConnectionDecl, type SchematicDocument } from '@ddea/canvas';
+import { getComponentTypeDescriptor, hasControlVoltage, type ComponentDecl, type ConnectionDecl, type LegacyControllerInterface, type SchematicDocument } from '@ddea/canvas';
 import type { EnvelopeSignalTrace, SignalSeries } from '@ddea/scope';
 import { endpointId } from './signals.js';
 
 const polarity = (pin: string) => pin === 'p' || pin === 'n';
 
 /** 探针只引用被测端子，不缓存节点名。改线、删件或重开后按当前端子重新解析。 */
-function nodeAt(part: ComponentDecl | undefined, pin: string): string | undefined {
+export function nodeAt(part: ComponentDecl | undefined, pin: string): string | undefined {
   if (part?.type === 'Ground' && pin === 'gnd') return '0';
-  if (!part || !polarity(pin) || !getComponentTypeDescriptor(part.type)?.ports.some(p => p.portId === pin && p.kind === 'physical')) return;
+  if (!part || !(hasControlVoltage(part) && ['p', 'n', 'controlP', 'controlN'].includes(pin)) &&
+      (!polarity(pin) || !getComponentTypeDescriptor(part.type)?.ports.some(p => p.portId === pin && p.kind === 'physical'))) return;
   const node = part[pin];
   return typeof node === 'string' && node ? node : undefined;
 }
 
 /** 在原生驱动和电气支路编译之前拆出探针边，避免任一方向的接线改变被测网络。 */
 export function splitProbeWires(
-  parts: readonly ComponentDecl[], wires: readonly ConnectionDecl[], nativeIds: Set<string>, importing = false,
+  parts: readonly ComponentDecl[], wires: readonly ConnectionDecl[], nativeIds: Set<string>, importing = false, controller?: LegacyControllerInterface,
 ) {
   const probes = new Set(parts.filter(c => c.type === 'MeasurementProbe' && !nativeIds.has(c.id)).map(c => c.id));
   const remaining: ConnectionDecl[] = [], observations: ConnectionDecl[] = [];
@@ -27,7 +28,8 @@ export function splitProbeWires(
       continue;
     }
     if (probes.has(a) && wire.from.portId === 'out' && !nativeIds.has(b) &&
-        byId.get(b)?.type === 'Scope' && /^in[1-4]$/.test(wire.to.portId)) {
+        ((byId.get(b)?.type === 'Scope' && /^in[1-4]$/.test(wire.to.portId)) ||
+          (controller && b === controller.id && wire.to.portId === controller.input))) {
       observations.push(wire);
       continue;
     }
@@ -38,7 +40,7 @@ export function splitProbeWires(
     const key = `${probe}.${to.portId}`;
     if (!polarity(to.portId) || !nativeIds.has(target) || !nodeAt(byId.get(target), from.portId)) {
       if (importing) continue;
-      throw new Error(`电压表 ${probe} 的正负端只能接已有电气节点，输出只能接示波器输入。`);
+      throw new Error(`电压表 ${probe} 的正负端只能接已有电气节点，输出只能接示波器或控制器的电压输入。`);
     }
     if (occupied.has(key)) {
       // 外部文件同一端子绑定多个节点时，整组失效，不能按数组顺序猜测。
