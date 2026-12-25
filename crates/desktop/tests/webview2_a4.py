@@ -203,12 +203,44 @@ DRIVER_JS = r"""
     await click('job-run-btn');
     ev.l1Job = await reply('job.status', cur, (p) => p.status === 'completed');
     ev.l1RunLoaded = await reply('run.loaded', cur, (p) => p.isComplete === true);
+    const committed = (m, source) => m.events.filter(
+      e => e.source === source && e.time >= 0.00001 && e.time <= 0.00003);
+    ev.l1Edges = committed(ev.l1RunLoaded, 'gate.duty');
+    await click('tab-l2');
+    const migratedGate = await until(() => testEl('l2-gate-signal-input'), '通用 L1 门极信号');
+    setInput(migratedGate, 'G["duty"]');
+    setInput(testEl('l2-window-start-input'), '0.00001');
+    setInput(testEl('l2-window-end-input'), '0.00003');
+    await until(() => migratedGate.value === 'G["duty"]', '迁移后的已提交门极');
+    cur = replies.length;
+    await click('l2-preview-window-btn');
+    ev.migratedPreview = await reply('l2.shortWindowPreview', cur);
+    if (!ev.migratedPreview.gateTransitions.length) {
+      throw new Error('通用 L1 门极沿未恢复 ' + JSON.stringify(ev.migratedPreview));
+    }
+    cur = replies.length;
+    await click('l2-run-window-btn');
+    const migrated = await reply('l2.result', cur);
+    if (migrated.status !== 'completed') throw new Error(JSON.stringify(migrated.diagnostics));
+    ev.migrated = {metrics: migrated.metrics, openLoopReplay: migrated.openLoopReplay, label: migrated.openLoopLabel};
+    await until(() => testEl('l2-replay-result-card'), '通用 L1 短窗结果');
+
+    // 正常打开并执行后编辑器已将模型转换为通用 L1。另加载原工程生成的 G1 提交记录，
+    // 验证旧的 gate 通道、时钟和边沿左右极限仍可原样重放。
+    cur = replies.length;
+    sendIpc('project.openPath', {path: cfg.runnableFixture});
+    await reply('project.loaded', cur);
+    cur = replies.length;
+    sendIpc('run.loadPath', {path: cfg.g1Record});
+    const legacy = await reply('run.loaded', cur, p => p.runId === cfg.g1Id);
+    ev.legacy = {engine: legacy.engine, complete: legacy.isComplete, edges: committed(legacy, 'gate')};
 
     await click('tab-l2');
     await until(() => testEl('l2-short-window-section'), 'short-window section');
 
-    // Configure short-window on committed L1 gate signal (10us..30us)
+    // 与通用 L1 记录选择相同时间范围（10 µs～30 µs）。
     const gateInput = testEl('l2-gate-signal-input');
+    await until(() => legacy.signals.some(s => (s.descriptor ?? s).id === gateInput.value), '已加载 G1 通道');
     setInput(gateInput, 'gate');
     setInput(testEl('l2-window-start-input'), '0.00001');
     setInput(testEl('l2-window-end-input'), '0.00003');
@@ -216,6 +248,11 @@ DRIVER_JS = r"""
     cur = replies.length;
     await click('l2-preview-window-btn');
     ev.shortPreview = await reply('l2.shortWindowPreview', cur);
+    if (!ev.shortPreview.gateTransitions.length || ev.shortPreview.gateTransitions[0].side !== 'right') {
+      throw new Error('缺少已提交的右侧门极沿 ' + JSON.stringify({
+        engine: legacy.engine, gate: gateInput.value, preview: ev.shortPreview,
+      }));
+    }
     await until(() => testEl('l2-window-preview-card'), 'short-window preview card');
     ev.previewText = testEl('l2-window-preview-card').innerText;
 
@@ -767,6 +804,10 @@ class WebView2A4(unittest.TestCase):
             shutil.copy2(v09_dir / 'sic_mosfet_1200v.json', coupled_dir / 'sic_mosfet_1200v.json')
             shutil.copy2(v09_dir / 'sic_mosfet_1200v.lib', coupled_dir / 'sic_mosfet_1200v.lib')
             coupled_path = coupled_dir / 'buck_coupled.ddec'
+            # 通过真实的 CLI 和工作进程保存迁移前的原始 G1 记录，不人工构造开关沿。
+            legacy_path = Path(work) / 'legacy-g1'
+            legacy = run_cli('run', coupled_path, '--out', legacy_path)
+            self.assertTrue(legacy['ok'] and legacy['simulated'], legacy)
             coupled_doc = json.loads(coupled_path.read_text(encoding='utf-8'))
             coupled_doc['components'][1]['l2Model'] = 'sic_mosfet_1200v.json'
             coupled_doc['components'][1]['l2Config'] = {
@@ -780,7 +821,11 @@ class WebView2A4(unittest.TestCase):
                 'tempC': 125.0,
                 'parasiticPolicy': 'keep',
             }
-            coupled_doc['resources'].append({'relativePath': 'sic_mosfet_1200v.lib'})
+            # 与生产模型卡保持一致，L2 描述文件和其实际引用的子电路共同登记。
+            coupled_doc['resources'].extend([
+                {'relativePath': 'sic_mosfet_1200v.json', 'restricted': False},
+                {'relativePath': 'sic_mosfet_1200v.lib', 'restricted': False},
+            ])
             coupled_path.write_text(json.dumps(coupled_doc, indent=2), encoding='utf-8')
 
             valid_path = v09_dir / 'buck_l2_valid.ddec'
@@ -790,6 +835,8 @@ class WebView2A4(unittest.TestCase):
                     'scenario': 'v09',
                     'validFixture': str(valid_path),
                     'runnableFixture': str(coupled_path),
+                    'g1Record': str(legacy_path),
+                    'g1Id': legacy['runId'],
                     'errorFixtures': {
                         'pin_mismatch': str(v09_dir / 'buck_l2_pin_mismatch.ddec'),
                         'missing_driver': str(v09_dir / 'buck_l2_missing_driver.ddec'),
@@ -830,15 +877,41 @@ class WebView2A4(unittest.TestCase):
             self.assertGreater(dpt['metrics']['eOffJ'], 0.0)
             self.assertIn('485.00 V', ev['dptMetricsText'])
 
-            # L1 execution on L2-annotated .ddec
+            def assert_committed_edges(preview, events):
+                self.assertEqual(len(preview['gateTransitions']), len(events))
+                for actual, committed in zip(preview['gateTransitions'], events):
+                    self.assertEqual(actual['time'], committed['time'])
+                    self.assertEqual(actual['leftValue'], committed['stateChanges']['left'])
+                    self.assertEqual(actual['rightValue'], committed['stateChanges']['right'])
+                    self.assertTrue(actual['sidePreserved'])
+                    self.assertEqual(actual['side'], 'right')
+
+            # 在带有 L2 器件模型的工程上运行通用 L1，检查实际提交的开关沿和初态。
             self.assertEqual(ev['l1Job']['status'], 'completed')
             self.assertTrue(ev['l1RunLoaded']['isComplete'])
+            self.assertEqual(ev['l1RunLoaded']['engine'], 'circuit-l1/1')
+            self.assertGreater(len(ev['l1Edges']), 0)
+            migrated = ev['migratedPreview']
+            self.assertTrue(migrated['openLoopReplay'])
+            self.assertEqual(migrated['initialBusVoltageV'], 24.0)
+            self.assertGreater(migrated['initialCurrentA'], 0.0)
+            self.assertLess(migrated['initialCurrentA'], 2.0)
+            assert_committed_edges(migrated, ev['l1Edges'])
+            self.assertTrue(ev['migrated']['openLoopReplay'])
+            self.assertEqual(ev['migrated']['label'], '开环重放（不向 L1 反馈）')
+            measures = ev['migrated']['metrics']
+            self.assertGreater(measures['vdsPeakV'], migrated['initialBusVoltageV'])
+            for key in ('dvDtVPerNs', 'diDtAPerNs', 'eOnJ', 'eOffJ'):
+                self.assertGreater(measures[key], 0.0)
+            self.assertEqual(ev['legacy']['engine'], 'buck-g1/1')
+            self.assertTrue(ev['legacy']['complete'])
 
             # Short-window L2 preview & open-loop replay
             preview = ev['shortPreview']
             self.assertTrue(preview['openLoopReplay'])
             self.assertGreater(len(preview['gateTransitions']), 0)
             self.assertEqual(preview['gateTransitions'][0]['side'], 'right')
+            assert_committed_edges(preview, ev['legacy']['edges'])
 
             l2 = ev['shortL2']
             self.assertTrue(l2['openLoopReplay'])

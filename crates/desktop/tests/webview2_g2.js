@@ -491,7 +491,8 @@
     const { canvas, frame, pin, point, options, press, returnBus } = await driveCanvas();
     const added = () => JSON.parse(canvas.dataset.ports).find(p => p.instanceId.startsWith('R_'))?.instanceId;
     if (added()) {
-      if (canvas.dataset.electricalTaps !== '2' || test('job-run-btn').disabled) throw Error('重开并联电阻时接点或接线异常');
+      await until(() => canvas.dataset.electricalTaps === '2' && canvas.dataset.wireErrors === '0' &&
+        canvas.dataset.wireGaps === '0' && !test('job-run-btn').disabled, '重开并联电阻并等待接线预检通过');
       return send('/result', { id: added() });
     }
     // 回流线在 D1、C1 处有两个分支，PWM 穿越处没有接点，不能按整网或拐角删除。
@@ -513,7 +514,12 @@
       const [r,g,b] = canvas.getContext('2d').getImageData(Math.round(p.x * scale), Math.round(p.y * scale), 1, 1).data;
       return b > 160 && b > g + 70 && r < 90;
     };
-    if (!blue(middle) || blue(span('Vin','D1')) || blue(span('C1','load')) || blue(stub)) throw Error('高亮越过分支结点');
+    // 中点为白底拖动手柄，分别检查它两侧的选中笔画和三条未选中分支。
+    const quarter = (junction('C1').x - junction('D1').x) / 4;
+    if (![middle.x - quarter, middle.x + quarter].every(x => blue({ x, y: middle.y }))) {
+      throw Error('选中线段未完整高亮');
+    }
+    if (blue(span('Vin','D1')) || blue(span('C1','load')) || blue(stub)) throw Error('高亮越过分支结点');
     await diagram('segment-selected');
     document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key:'Delete', bubbles:true, cancelable:true }));
     await until(() => canvas.dataset.wireGaps === '1' && test('job-run-btn').disabled, '删除单段后断路保护');

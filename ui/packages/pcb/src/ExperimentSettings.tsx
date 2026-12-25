@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { defaultMap, replayLabel, type WindowMap } from './experiment.js';
 import type { EmiSettings, Experiment, Parameters, PdnSettings, Pulse, ThermalSettings } from './experiment.js';
 import type { Lab } from './lab.js';
 import { fmt, type Point } from './model.js';
@@ -54,6 +55,10 @@ function ThermalSettingsForm({value:s,set,lab}:Form<ThermalSettings>&{lab:Lab}) 
           {n('startS','开始 s')}{n('endS','结束 s')}{n('loadA','负载 A')}{n('ambientC','环境 ℃')}
         </details>;
       })}
+      <label className="pcb-check"><input data-testid="pcb-lab-checkpoint" type="checkbox" checked={s.continuation?.stopS!=null}
+        onChange={e=>set({...s,continuation:e.target.checked?{stopS:60}:undefined})}/>在指定时刻保存检查点</label>
+      {s.continuation?.stopS!=null&&<Scalar label="停止时刻 s" test="lab-stopS" value={s.continuation.stopS}
+        onChange={stopS=>set({...s,continuation:{stopS}})}/>}
       <small>归档时刻 · {t.frameTimesS.map(t=>fmt(t)).join('、')||'无'} s</small>
     </>}
     <div className="pcb-heading">网格与热物性</div>
@@ -121,7 +126,7 @@ function PulseForm({value:p,set}:Form<Pulse>) {
   </>;
 }
 
-function EmiForm({value:s,set}:Form<EmiSettings>) {
+function EmiForm({value:s,set,lab}:Form<EmiSettings>&{lab:Lab}) {
   const r=s.receiver;
   const setReceiver=(v:typeof r)=>set({...s,receiver:v});
   const n=fields({value:r,set:setReceiver},'');
@@ -129,6 +134,17 @@ function EmiForm({value:s,set}:Form<EmiSettings>) {
   const filter=s.filter?fields({value:s.filter,set:v=>set({...s,filter:v})},''):undefined;
   const buck=s.excitation.type==='buck'?fields({value:s.excitation,set:v=>set({...s,excitation:v})},''):undefined;
   return <>
+    <div className="pcb-heading">双线激励来源</div>
+    {s.excitation.type==='buck'?<>
+      <select value={lab.state.emiSource??''} data-testid="pcb-emi-source" aria-label="同步激励来源" className="pcb-emi-source"
+        onChange={e=>lab.patch({emiSource:e.target.value||undefined,preview:undefined})}>
+        <option value="">本页的双相激励参数</option>
+        {lab.drives.map(r=><option key={r.runId} value={r.runId}>{r.record.title} · {r.runId.slice(0,8)}</option>)}
+      </select>
+      <small>{lab.state.emiSource?'使用 24 V、每相 1 A 的理想双相记录，两线共用原采样时钟。':
+        '默认预设总电流为 8 A。可在双相联算页先运行开环工况，切换为已提交的激励。'}</small>
+    </>:<small>{s.excitation.type==='currents'?'已冻结的双线电流':'已冻结的同步测量电压'} · 保持原采样频率。若需更换激励，请重新应用预设。</small>}
+    <small>仅在采样率允许的频段内读取，不外推到奈奎斯特频率以上。</small>
     <div className="pcb-heading">扫频接收机</div>
     <label className="pcb-line"><span>检波器</span><select data-testid="pcb-lab-detector" value={r.detector}
       onChange={e=>setReceiver({...r,detector:e.target.value as typeof r.detector})}>
@@ -147,9 +163,11 @@ function EmiForm({value:s,set}:Form<EmiSettings>) {
     </details>
     <div className="pcb-heading">激励与人工电源网络</div>
     <small>{s.source}</small>
+    <fieldset disabled={!!lab.state.emiSource||s.excitation.type!=='buck'}>
     {fields({value:s,set},'')('sampleHz','采样率 MHz',1e-6)}
     {buck&&<>{buck('frequencyHz','开关频率 kHz',1e-3)}{buck('duty','占空比 %',100)}{buck('edgeS','边沿 ns',1e9)}
       {buck('ripplePpA','纹波峰峰值 A')}{buck('samples','样本数')}</>}
+    </fieldset>
     <details><summary>{s.fixture.name}</summary><small>{s.fixture.pads.join(' / ')} · {s.fixture.calibrationPlane}</small>
       {f('feedH','馈电电感 µH',1e6)}{f('couplingF','耦合电容 nF',1e9)}{f('terminationOhm','终端 Ω')}
       {f('cableLengthM','线缆长度 m')}{f('returnOhm','回流电阻 Ω')}{f('returnH','回流电感 nH',1e9)}
@@ -181,19 +199,64 @@ function PdnForm({value:p,set}:Form<PdnSettings>) {
 type Extraction=Extract<Experiment,{kind:'parasitics'}>['settings'];
 function ExtractionForm({value:x,set}:Form<Extraction>) {
   return <>
-    {x.c103OffsetM?<><div className="pcb-heading">C103 派生布局</div>
+    {x.c103OffsetM?<fieldset disabled={!!x.frozenModel}><div className="pcb-heading">C103 派生布局</div>
       <Pair label={['X 偏移 mm','Y 偏移 mm']} value={x.c103OffsetM} scale={1e3} test="offset" set={v=>set({...x,c103OffsetM:v})}/>
-      <small>仅修改本次求解的布局副本。点击焊盘时定位到原版图。</small></>:<Info name="C103 位置">原始版图</Info>}
-    <ParametersForm value={x.parameters} set={p=>set({...x,parameters:p})}/>
+      <small>仅修改本次求解的布局副本。点击焊盘时定位到原版图。</small></fieldset>:<Info name="C103 位置">原始版图</Info>}
+    {x.frozenModel&&<><small>已锁定三档提取结果。修改提取参数前，请切换到完整版工况。</small><code>{x.frozenModel}</code></>}
+    <fieldset disabled={!!x.frozenModel}><ParametersForm value={x.parameters} set={p=>set({...x,parameters:p})}/></fieldset>
   </>;
 }
 
 export function Settings({lab}:{lab:Lab}) {
   const e=lab.state.edit;
+  if (lab.group==='replay') {
+    const c=e?.kind==='replay'?e.settings.committed:undefined;
+    const map=lab.state.mapping??c?.mapping??defaultMap;
+    const update=(mapping:WindowMap)=>lab.patch({mapping,edit:undefined,preview:undefined});
+    const fieldsList=['highDrive','lowDrive','busNode','switchNode','outputNode','referenceNode','loadInductor'] as const;
+    const n=fields({value:map,set:update},'');
+    return <>
+      <p>{replayLabel}</p>
+      <div className="pcb-heading">L1 通道映射<button onClick={()=>update(defaultMap)}>恢复示例</button></div>
+      <small>起止为已提交的帧序号，包含两端。调整映射后重新选择 L1 运行目录。</small>
+      {n('startCommit','起始提交')}{n('endCommit','结束提交')}
+      {fieldsList.map((k,i)=><label className="pcb-line" key={k}>
+        <span>{['高侧驱动','低侧驱动','母线节点','开关节点','输出节点','参考节点','负载电感'][i]}</span>
+        <input value={map[k]} data-testid={'pcb-map-'+k} onChange={event=>update({...map,[k]:event.target.value})}/>
+      </label>)}
+      {c&&<><div className="pcb-heading">已提交的 L1 窗口</div>
+        <Info name="电感">{fmt(c.loadH*1e6)} µH</Info>
+        <Info name="输入">{fmt(c.window.initial.busV)} V</Info>
+        <Info name="初始电流">{fmt(c.window.initial.loadA)} A</Info>
+        <small>来源运行编号</small><code>{c.runId}</code>
+        <small>窗口摘要</small><code>{c.windowDigest}</code>
+      </>}
+    </>;
+  }
   if (!e) return null;
   switch(e.kind) {
+    case 'buck':{
+      const {settings:s}=e;
+      const n=fields({value:s,set:settings=>lab.setEdit({...e,settings})},'');
+      return <>
+        <div className="pcb-heading">{s.closedLoop?'闭环采样与调制':'双相开环'}</div>
+        <small>24 V 输入 · 6 Ω 负载 · 双相交错 180°</small>
+        {n('cycles','完整周期数')}
+        {s.closedLoop&&<>{n('groundOffsetV','地偏移 mV',1e3)}{n('maxOrder','最大阶次')}</>}
+        <small>{s.closedLoop?'闭环使用输出低频降阶模型。地偏移范围为 ±100 mV。':'分流回路按理想短路处理，电感电流以开关节点流向输出为正。'}</small>
+        <div className="pcb-heading">原始版图定位</div>
+        <div className="pcb-row">{['Q101','Q102','Q201','Q202','L101','L201','J4'].map(id=>
+          <button key={id} data-testid={'pcb-buck-locate-'+id} onClick={()=>lab.c.locate(id)}>{id}</button>)}</div>
+      </>;
+    }
+    case 'load':return <>
+      <div className="pcb-heading">冻结的整机实测表</div>
+      <p>仅使用 18 个工作点辨识静态模型，预留第 12、21、23 行独立核对。</p>
+      <small>空载只核对输入功率。整机负载数据无法单独验证局部铜损、温升和高频开关应力。</small>
+      <small>CSV 摘要</small><code>{e.settings.csvDigest}</code>
+    </>;
     case 'thermal':return <ThermalSettingsForm lab={lab} value={e.settings} set={settings=>lab.setEdit({...e,settings})}/>;
-    case 'emi':return <EmiForm value={e.settings} set={settings=>lab.setEdit({...e,settings})}/>;
+    case 'emi':return <EmiForm lab={lab} value={e.settings} set={settings=>lab.setEdit({...e,settings})}/>;
     case 'parasitics':return <ExtractionForm value={e.settings} set={settings=>lab.setEdit({...e,settings})}/>;
     case 'dpt':return <>
       <PulseForm value={e.settings.pulse} set={pulse=>lab.setEdit({...e,settings:{...e.settings,pulse}})}/>
@@ -201,10 +264,28 @@ export function Settings({lab}:{lab:Lab}) {
     </>;
     case 'output':return <>
       <div className="pcb-heading">输出去耦</div>
+      <label className="pcb-line"><span>工作温度</span>
+        <select value={lab.state.temperature??e.settings.temperature?.runId??''} data-testid="pcb-pdn-temperature"
+          onChange={event=>{
+            const {temperature:_,...settings}=e.settings;
+            lab.patch({temperature:event.target.value||undefined,edit:{...e,settings},preview:undefined});
+          }}>
+          <option value="">冷态 · 20 ℃</option>
+          {lab.sources.map(r=><option key={r.runId} value={r.runId}>{r.record.title} · {r.runId.slice(0,8)}</option>)}
+          {e.settings.temperature&&!lab.sources.some(r=>r.runId===e.settings.temperature!.runId)&&
+            <option value={e.settings.temperature.runId}>已冻结 · {fmt(e.settings.temperature.meanC)} ℃</option>}
+        </select>
+      </label>
+      {e.settings.temperature?<><Info name="整板等效铜温">{fmt(e.settings.temperature.meanC)} ℃</Info>
+        <Info name="来源时刻">{e.settings.temperature.timeS==null?'稳态':fmt(e.settings.temperature.timeS)+' s'}</Info></>:
+        <small>可选用同一基础配置下已完成的热场。按铜面积加权全板均温，忽略局部温差。</small>}
       <label className="pcb-check"><input type="checkbox" data-testid="pcb-lab-c106" checked={e.settings.includeC106}
         onChange={event=>lab.setEdit({...e,settings:{...e.settings,includeC106:event.target.checked}})}/>安装 C106</label>
       <small>以版图提取的输出路径和安装参数计算负载端阻抗与阶跃响应。</small>
-      <ParametersForm value={e.settings.parameters} set={parameters=>lab.setEdit({...e,settings:{...e.settings,parameters}})}/>
+      {e.settings.frozenModel&&<><small>已锁定三档提取结果，可修改 C106 安装状态。</small><code>{e.settings.frozenModel}</code></>}
+      <fieldset disabled={!!e.settings.frozenModel}>
+        <ParametersForm value={e.settings.parameters} set={parameters=>lab.setEdit({...e,settings:{...e.settings,parameters}})}/>
+      </fieldset>
     </>;
     case 'pdn':return <PdnForm value={e.settings} set={settings=>lab.setEdit({...e,settings})}/>;
   }

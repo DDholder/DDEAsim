@@ -86,6 +86,213 @@ pub struct L2ShortWindowResult {
     pub diagnostics: Vec<Diagnostic>,
 }
 
+/// 来自已验证通用电路计划的物理通道映射，仅供本机分析，不写回记录或 IPC。
+#[derive(Clone, Debug)]
+pub struct CircuitGate {
+    pub signal: String,
+    pub component: Option<String>,
+    pub bus: Option<String>,
+    pub inductor: Option<String>,
+}
+
+/// 只对唯一的母线电压源、单一高侧开关及从开关节点流出的唯一电感自动绑定。
+/// 有并联器件、多参考或缺少物理通道时，调用方必须显式指定初态通道。
+pub(crate) fn circuit_gates(
+    plan: &Value,
+) -> std::collections::BTreeMap<String, std::sync::Arc<CircuitGate>> {
+    let mut gates = std::collections::BTreeMap::new();
+    let Some(parts) = plan["components"].as_array() else {
+        return gates;
+    };
+    let Some(channels) = plan["channels"].as_array() else {
+        return gates;
+    };
+    for g in channels
+        .iter()
+        .filter(|c| c["kind"] == "gate" && c["unit"] == "1" && c["side"] == "right")
+    {
+        let (Some(drive), Some(signal)) = (g["drive"].as_str(), g["id"].as_str()) else {
+            continue;
+        };
+        let mut binding = CircuitGate {
+            signal: signal.into(),
+            component: None,
+            bus: None,
+            inductor: None,
+        };
+        let mut switches = parts.iter().filter(|p| {
+            p["drive"] == drive && matches!(p["type"].as_str(), Some("Switch" | "Mosfet" | "IGBT"))
+        });
+        if let Some(switch) = switches.next()
+            && switches.next().is_none()
+        {
+            binding.component = switch["id"].as_str().map(str::to_owned);
+            let mut supplies = parts.iter().filter(|p| {
+                p["type"] == "Voltage" && p["p"] == switch["p"] && p["n"] != switch["n"]
+            });
+            let mut coils = parts
+                .iter()
+                .filter(|p| p["type"] == "L" && p["p"] == switch["n"]);
+            if let Some(v) = supplies.next()
+                && supplies.next().is_none()
+                && let Some(l) = coils.next()
+                && coils.next().is_none()
+            {
+                let signal = |kind: &str, unit: &str, p: &Value| {
+                    channels
+                        .iter()
+                        .find(|c| {
+                            c["kind"] == kind
+                                && c["unit"] == unit
+                                && c["side"] == "right"
+                                && c["p"] == p["p"]
+                                && c["n"] == p["n"]
+                                && (kind != "current" || c["component"] == p["id"])
+                        })
+                        .and_then(|c| c["id"].as_str())
+                        .map(str::to_owned)
+                };
+                binding.bus = signal("voltage", "V", v);
+                binding.inductor = signal("current", "A", l);
+            }
+        }
+        gates.insert(format!("gate.{drive}"), std::sync::Arc::new(binding));
+    }
+    gates
+}
+
+fn circuit_preview(
+    ds: &WaveformDataset,
+    spec: &ShortWindowSpec,
+    gate: &SignalSeries,
+    drive: &str,
+) -> Result<ShortWindowPreview> {
+    let source = format!("gate.{drive}");
+    let error = |reason: &str| {
+        Diagnostic::new("short_window.signal_missing", reason).signal(&spec.gate_signal_id)
+    };
+    let mut records = ds.events.iter().filter(|e| e.source == source);
+    let binding = records
+        .clone()
+        .next()
+        .and_then(|e| e.circuit_gate.as_deref())
+        .filter(|b| b.signal == spec.gate_signal_id)
+        .ok_or_else(|| error("门极没有冻结的通用 L1 边沿与通道绑定，无法确认初态"))?;
+    if let Some(component) = &spec.model_id
+        && binding.component.as_ref() != Some(component)
+    {
+        return Err(error("所选器件与冻结的门极驱动未唯一对应"));
+    }
+    let sample = |id: Option<&String>, unit: &str| -> Result<f64> {
+        let signal = id
+            .and_then(|id| ds.find_signal(id))
+            .filter(|s| s.descriptor.unit == unit)
+            .ok_or_else(|| {
+                error("无法唯一确定母线电压与电感电流，请核对冻结拓扑或明确指定初态通道")
+            })?;
+        if signal
+            .samples
+            .first()
+            .is_none_or(|v| v.time > spec.start_time)
+            || signal
+                .samples
+                .last()
+                .is_none_or(|v| v.time < spec.start_time)
+        {
+            return Err(error("指定初态超出通道的有效时间范围"));
+        }
+        let value = eval_signal_at(signal, spec.start_time, true);
+        if !value.is_finite() {
+            return Err(error("指定通道的初值无效"));
+        }
+        Ok(value)
+    };
+    let initial_bus_voltage_v = sample(
+        spec.bus_voltage_signal_id.as_ref().or(binding.bus.as_ref()),
+        "V",
+    )?;
+    let initial_current_a = sample(
+        spec.inductor_current_signal_id
+            .as_ref()
+            .or(binding.inductor.as_ref()),
+        "A",
+    )?;
+    if initial_bus_voltage_v <= 0.
+        || spec.start_time < gate.samples[0].time
+        || spec.end_time > gate.samples.last().unwrap().time
+    {
+        return Err(error("母线电压须为正，门极时序须完整覆盖观察窗"));
+    }
+    // 采样可与 PWM 同周期。使用实际提交事件而非相邻样点重建边沿，逐帧核对右极限。
+    let mut edges = vec![];
+    let mut previous_time = None;
+    let mut state = 0_u8;
+    let mut initial = 0_u8;
+    let mut next = records.next();
+    for sample in &gate.samples {
+        while let Some(e) = next
+            && e.key.time_s <= sample.time
+        {
+            let level = |key: &str| match e.state_changes.get(key).and_then(Value::as_f64) {
+                Some(0.) => Ok(0_u8),
+                Some(1.) => Ok(1_u8),
+                _ => Err(error("门极边沿缺少有效左右极限")),
+            };
+            let from_level = level("left")?;
+            let to_level = level("right")?;
+            let time = e.key.time_s;
+            if !time.is_finite()
+                || previous_time.is_some_and(|t| time <= t)
+                || state != from_level
+                || from_level == to_level
+            {
+                return Err(error("门极事件顺序、初始状态或左右极限不连续"));
+            }
+            previous_time = Some(time);
+            state = to_level;
+            if time < spec.start_time {
+                initial = state;
+            } else if time <= spec.end_time {
+                edges.push(GateEdge {
+                    time,
+                    from_level,
+                    to_level,
+                    left_value: f64::from(from_level),
+                    right_value: f64::from(to_level),
+                    side_preserved: true,
+                });
+            }
+            next = records.next();
+        }
+        if sample.side != SampleSide::Right || sample.value != f64::from(state) {
+            return Err(error("门极事件与已提交的右极限波形不一致"));
+        }
+    }
+    if next.is_some() {
+        return Err(error("门极事件超出已提交的时间范围"));
+    }
+    let diagnostics = if edges.is_empty() {
+        vec![Diagnostic::new(
+            "short_window.no_edges",
+            "所选窗口内没有已提交的门极边沿",
+        )]
+    } else {
+        vec![]
+    };
+    Ok(ShortWindowPreview {
+        start_time: spec.start_time,
+        end_time: spec.end_time,
+        duration_s: spec.end_time - spec.start_time,
+        initial_gate_level: initial,
+        gate_transitions: edges,
+        initial_bus_voltage_v,
+        initial_current_a,
+        pre_run_s: spec.pre_run_s,
+        open_loop_replay: true,
+        diagnostics,
+    })
+}
+
 fn gate_level(v: f64) -> u8 {
     u8::from(v >= 0.5)
 }
@@ -246,6 +453,11 @@ pub fn preview_short_window(
         .at("/startTime"));
     }
 
+    if let Some(id) = spec.gate_signal_id.strip_prefix('G')
+        && let Ok([drive]) = serde_json::from_str::<[String; 1]>(id)
+    {
+        return circuit_preview(ds, spec, gate, &drive);
+    }
     let mut gate_transitions = Vec::new();
     for pair in gate.samples.windows(2) {
         let (a, b) = (pair[0], pair[1]);

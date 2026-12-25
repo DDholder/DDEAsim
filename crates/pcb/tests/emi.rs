@@ -46,7 +46,11 @@ fn v57_calibration_missing_return_and_invalid_boundaries() {
             .iter()
             .all(|v| v.channel == Channel::Differential)
     );
-    assert!(data.spectrum.iter().all(|v| v.common_v.is_none()));
+    assert!(
+        data.spectrum
+            .iter()
+            .all(|v| v.common_v.is_none() && v.plus_v.is_none() && v.minus_v.is_none())
+    );
     s.fixture.termination_ohm = 75.;
     assert!(s.validate().is_err());
     s.fixture.termination_ohm = 50.;

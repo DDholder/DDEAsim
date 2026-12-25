@@ -1,0 +1,27 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "eka-buck-phase1-window",
+  "kind": "circuit",
+  "ports": [
+    {"portId":"hi","name":"第一相高侧","direction":"input","kind":"signal","dtype":"double","width":1,"unit":"1","clockId":"continuous"},
+    {"portId":"lo","name":"第一相低侧","direction":"input","kind":"signal","dtype":"double","width":1,"unit":"1","clockId":"continuous"}
+  ],
+  "components": [
+    {"id":"Vin","type":"Voltage","p":"in","n":"0","value":24},
+    {"id":"Vout","type":"Voltage","p":"out","n":"0","value":12},
+    {"id":"Q101","type":"Switch","p":"in","n":"sw","drive":"hi"},
+    {"id":"Q102","type":"Mosfet","p":"sw","n":"0","drive":"lo"},
+    {"id":"L1","type":"L","p":"sw","n":"out","value":0.000022,"initialCurrent":4}
+  ],
+  "experiment": {
+    "workload": {"kind":"circuit-l1"},
+    "endTime": 0.0000045,
+    "maxStep": 0.00000005,
+    "samplePeriod": 0.00000045,
+    "drives": [
+      {"id":"hi","frequency":250000,"duty":0.5},
+      {"id":"lo","frequency":250000,"duty":0.5,"inverted":true}
+    ]
+  }
+}

@@ -15,9 +15,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::Path, sync::atomic::AtomicBool, time::Instant};
 use uuid::Uuid;
+mod buck;
+mod load;
+pub use buck::BuckStudy;
+pub use load::LoadStudy;
+mod comparison;
+pub use comparison::{Comparison, compare};
+mod window;
+pub use window::{CommittedWindow, WindowMap, from_l1};
+mod replay;
+pub use replay::{ReplayStudy, replay_from_l1};
+mod driven;
+mod temperature;
+pub use driven::set_source;
+pub use temperature::{Temperature, set_temperature};
 mod report;
 mod storage;
-pub use storage::{read_output, read_part, verify};
+pub use storage::{read_output, read_part, read_stride, verify};
 const FORMAT: &str = "ddea.pcb.experiment/1";
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -28,6 +42,9 @@ const FORMAT: &str = "ddea.pcb.experiment/1";
     deny_unknown_fields
 )]
 pub enum Experiment {
+    Buck(Box<BuckStudy>),
+    Load(LoadStudy),
+    Replay(Box<ReplayStudy>),
     Thermal(Box<ThermalStudy>),
     Parasitics(Box<Extraction>),
     Pdn(Box<PdnStudy>),
@@ -39,6 +56,8 @@ pub enum Experiment {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Extraction {
     pub parameters: ParasiticStudy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen_model: Option<String>,
     pub c103_offset_m: Option<[f64; 2]>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -51,6 +70,10 @@ pub struct DoublePulse {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OutputStudy {
     pub parameters: ParasiticStudy,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub frozen_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<Temperature>,
     pub include_c106: bool,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -119,7 +142,39 @@ pub fn preset(base: &Frozen, id: &str) -> Result<Experiment> {
             "内置演示仅适用于冻结的 EKA 原版，其他板须提供独立分析配置",
         ));
     }
+    if let Some(name) = id.strip_suffix("-quick") {
+        let mut study = match name {
+            "parasitics" | "relocated" | "pdn" | "pdn-removed" | "dpt" | "dpt-relocated" => {
+                preset(base, name)?
+            }
+            _ => return Err(problem("preset", "快速预设只能使用配套提取结果")),
+        };
+        let set = |p: &mut Extraction| -> Result<()> {
+            let moved = derived(board, p)?;
+            let key = if moved.is_some() {
+                "relocated"
+            } else {
+                "original"
+            };
+            p.frozen_model =
+                Some(reference(key, moved.as_ref().unwrap_or(board), &p.parameters)?.model_digest);
+            Ok(())
+        };
+        match &mut study {
+            Experiment::Parasitics(p) => set(p)?,
+            Experiment::Dpt(p) => set(&mut p.extraction)?,
+            Experiment::Output(p) => {
+                p.frozen_model = Some(reference("output", board, &p.parameters)?.model_digest)
+            }
+            _ => unreachable!(),
+        }
+        return Ok(study);
+    }
     match id {
+        "load" => Ok(Experiment::Load(LoadStudy::eka())),
+        "buck" | "closed-loop" => Ok(Experiment::Buck(Box::new(BuckStudy::eka(
+            id == "closed-loop",
+        )))),
         "thermal" | "transient" | "feedback" => Ok(Experiment::Thermal(Box::new(
             ThermalStudy::eka(id != "thermal", id == "feedback"),
         ))),
@@ -131,6 +186,7 @@ pub fn preset(base: &Frozen, id: &str) -> Result<Experiment> {
             let parameters = parasitics::eka_study(changed.as_ref().unwrap_or(board))?;
             Ok(Experiment::Parasitics(Box::new(Extraction {
                 parameters,
+                frozen_model: None,
                 c103_offset_m,
             })))
         }
@@ -154,6 +210,8 @@ pub fn preset(base: &Frozen, id: &str) -> Result<Experiment> {
         )?))),
         "pdn" | "pdn-removed" => Ok(Experiment::Output(Box::new(OutputStudy {
             parameters: pi::eka_output(board)?,
+            frozen_model: None,
+            temperature: None,
             include_c106: id == "pdn",
         }))),
         _ => Err(problem("preset", "未识别的演示工况")),
@@ -163,6 +221,15 @@ pub fn preset(base: &Frozen, id: &str) -> Result<Experiment> {
 impl Experiment {
     pub fn kind(&self) -> &'static str {
         match self {
+            Self::Buck(s) => {
+                if s.closed_loop {
+                    "closed-loop"
+                } else {
+                    "buck"
+                }
+            }
+            Self::Load(_) => "load",
+            Self::Replay(_) => "replay",
             Self::Thermal(t) => match &t.transient {
                 None => "thermal",
                 Some(p) if p.feedback => "feedback",
@@ -176,6 +243,10 @@ impl Experiment {
     }
     pub fn title(&self) -> &'static str {
         match self.kind() {
+            "load" => "整机负载实测对照",
+            "replay" => switching::REPLAY_LABEL,
+            "buck" => "双相理想电路",
+            "closed-loop" => "双相采样闭环",
             "thermal" => "稳态温升",
             "feedback" => "双向电热",
             "transient" => "瞬态热",
@@ -197,6 +268,19 @@ impl Experiment {
         check_cancel(cancel)?;
         let board = base.board();
         let estimate = match self {
+            Self::Buck(s) => {
+                s.validate(board)?;
+                json!({"cycles":s.cycles,"samples":400*s.cycles,"tickS":1e-8})
+            }
+            Self::Load(s) => {
+                s.validate(board)?;
+                json!({"rows":21,"heldOut":[12,21,23]})
+            }
+            Self::Replay(r) => {
+                r.validate(board)?;
+                let w = &r.committed.window;
+                json!({"startS":w.start_s,"endS":w.end_s,"samples":((w.end_s-w.start_s)/r.pulse.step_s).ceil() as usize+w.events.len(),"sourceRunId":r.committed.run_id,"events":w.events.len()})
+            }
             Self::Thermal(t) => json!(thermal::estimate(board, t)?),
             Self::Parasitics(p) => {
                 let changed = derived(board, p)?;
@@ -249,6 +333,9 @@ fn check_emi(board: &Board, p: &emi::EmiStudy) -> Result<()> {
     Ok(())
 }
 fn check_output(board: &Board, p: &OutputStudy) -> Result<()> {
+    if let Some(t) = &p.temperature {
+        t.validate(board)?;
+    }
     let template = pi::eka_output(board)?;
     if board.sha256 != super::demo::BOARD_SHA256
         || hash(&template.conductors)? != hash(&p.parameters.conductors)?
@@ -270,12 +357,53 @@ type Notify<'a> = dyn FnMut(&'static str, Option<usize>, Option<usize>) + 'a;
 fn extract(
     board: &Board,
     study: &ParasiticStudy,
+    key: &str,
+    frozen: &Option<String>,
     cancel: &AtomicBool,
     notify: &mut Notify<'_>,
 ) -> Result<ParasiticResult> {
+    check_cancel(cancel)?;
+    if let Some(expected) = frozen {
+        notify("reference", None, None);
+        let mut result = reference(key, board, study)?;
+        if result.model_digest != *expected {
+            return Err(problem(
+                "frozenModel",
+                "寄生模型摘要不符，无法使用冻结的提取结果",
+            ));
+        }
+        result.diagnostics.push(
+            problem(
+                "frozenModel",
+                "已复用同一版图和参数的三档提取记录。重新划分网格时应选择完整提取工况",
+            )
+            .warning(),
+        );
+        return Ok(result);
+    }
     parasitics::extract_with_progress(board, study, cancel, |i, n, _| {
         notify("extraction", Some(i), Some(n))
     })
+}
+
+fn reference(key: &str, board: &Board, study: &ParasiticStudy) -> Result<ParasiticResult> {
+    // 仅接受编译时冻结样本。修改材料、网格、端序或派生位移后必须重新提取。
+    let bytes: &[u8] = match key {
+        "output" => include_bytes!("../../../../tests/pcb/parasitics/eka-output.json"),
+        "original" => include_bytes!("../../../../tests/pcb/parasitics/eka-original.json"),
+        "relocated" => include_bytes!("../../../../tests/pcb/parasitics/eka-relocated.json"),
+        _ => return Err(problem("model", "未识别的寄生网络")),
+    };
+    let value: ParasiticResult =
+        serde_json::from_slice(bytes).map_err(|_| problem("model", "内置寄生结果读取失败"))?;
+    if value.board_sha256 != board.sha256 || value.input_digest != study.input_digest()? {
+        return Err(problem(
+            "model",
+            "寄生参考与版图或分析参数不匹配，请重新提取",
+        ));
+    }
+    value.check_for_use()?;
+    Ok(value)
 }
 
 fn evaluate(
@@ -287,6 +415,12 @@ fn evaluate(
 ) -> Result<Outcome> {
     let board = base.board();
     match exp {
+        Experiment::Buck(s) => buck::run(board, s, cancel, notify),
+        Experiment::Load(s) => load::run(board, s),
+        Experiment::Replay(r) => {
+            notify("replay", None, None);
+            r.evaluate(board, cancel)
+        }
         Experiment::Thermal(settings) => {
             let mut fields = vec![];
             if let Some((dir, parent)) = upstream {
@@ -335,6 +469,12 @@ fn evaluate(
             let r = extract(
                 moved.as_ref().unwrap_or(board),
                 &p.parameters,
+                if moved.is_some() {
+                    "relocated"
+                } else {
+                    "original"
+                },
+                &p.frozen_model,
                 cancel,
                 notify,
             )?;
@@ -355,6 +495,12 @@ fn evaluate(
             let net = extract(
                 moved.as_ref().unwrap_or(board),
                 &p.extraction.parameters,
+                if moved.is_some() {
+                    "relocated"
+                } else {
+                    "original"
+                },
+                &p.extraction.frozen_model,
                 cancel,
                 notify,
             )?;
@@ -364,14 +510,27 @@ fn evaluate(
         }
         Experiment::Output(p) => {
             check_output(board, p)?;
-            let network = extract(board, &p.parameters, cancel, notify)?;
+            let network = extract(
+                board,
+                &p.parameters,
+                "output",
+                &p.frozen_model,
+                cancel,
+                notify,
+            )?;
             network.check_for_use()?;
-            let link = pi::Interconnect {
+            let mut link = pi::Interconnect {
                 source_digest: network.model_digest.clone(),
                 network: network.model.clone(),
                 temperature_c: p.parameters.material.temperature_c,
                 nodes: vec![[1, 2], [3, 0]],
             };
+            if let Some(t) = &p.temperature {
+                if t.study_digest != base.digest() {
+                    return Err(problem("temperature", "温度来源的基础配置已改变"));
+                }
+                t.apply(&mut link)?;
+            }
             let pdn = pi::eka_pdn(link, p.include_c106);
             notify("impedance", None, None);
             let mut result = report::pdn(&pdn, pi::analyze(&pdn, cancel)?)?;
@@ -381,6 +540,31 @@ fn evaluate(
             result
                 .files
                 .insert("network.cir".into(), network.spice.clone());
+            if let Some(t) = &p.temperature {
+                let model = &pdn.interconnect.as_ref().unwrap().network;
+                let hz = &p.parameters.frequencies_hz;
+                let z = model.sweep(hz, network.reference_ohm, cancel)?;
+                let (reduced, quality) = model.reduce(hz, network.reference_ohm, cancel)?;
+                if !quality.positive_real {
+                    return Err(problem("temperature", "热态模型未通过无源性检查"));
+                }
+                result.files.insert(
+                    "network.s2p".into(),
+                    parasitics::touchstone(&z, network.reference_ohm)?,
+                );
+                result
+                    .files
+                    .insert("network.cir".into(), reduced.to_spice()?);
+                result.output["temperature"] = json!(t);
+                result.output["thermalQuality"] = json!(quality);
+                result.metrics.push(report::metric(
+                    "meanC",
+                    "铜面积加权等效工作温度",
+                    "℃",
+                    t.mean_c,
+                ));
+                result.diagnostics.push(problem("temperature","使用全板等效铜温和假设温度系数修正电阻、集肤极点及电容 ESR，未解析局部温度梯度").warning());
+            }
             result.diagnostics.extend(network.diagnostics.clone());
             result.output["extraction"] = json!(network);
             Ok(result)
@@ -401,6 +585,63 @@ fn bind(base: &Frozen, dir: &Path) -> Result<Parent> {
         input_digest: record.input_digest,
         manifest_hash,
     })
+}
+
+/// 验证断点及其来源。新记录完整保存检查点，可在原目录移走后复算。
+pub fn continue_at(
+    base: &Frozen,
+    exp: &mut Experiment,
+    prior: Option<&Path>,
+    copper: Option<&Path>,
+    stop: Option<f64>,
+) -> Result<()> {
+    if prior.is_none() && stop.is_none() {
+        return Ok(());
+    }
+    let Experiment::Thermal(t) = exp else {
+        return Err(problem("continuation", "只有瞬态热或双向电热作业允许续算"));
+    };
+    if t.transient.is_none() || stop.is_some_and(|v| !v.is_finite() || v <= 0.) {
+        return Err(problem("stopS", "请指定有效的瞬态热工况和正的暂停时刻"));
+    }
+    let mut resume = t.continuation.as_ref().and_then(|c| c.resume.clone());
+    if let Some(dir) = prior {
+        let prior = verify(dir)?;
+        let Experiment::Thermal(mut initial) = archive::read::<Experiment>(dir, "experiment.json")?
+        else {
+            return Err(problem("resume", "来源不是热分析"));
+        };
+        initial.continuation = None;
+        let mut next = t.clone();
+        next.continuation = None;
+        if initial != next
+            || prior.study_digest != base.digest()
+            || prior.parent != copper.map(|dir| bind(base, dir)).transpose()?
+        {
+            return Err(problem(
+                "resume",
+                "版图、损耗输入、热表、驱动或反馈配置已改变，不能沿用检查点",
+            ));
+        }
+        let mut result = read_output(dir, &prior.run_id, &prior.input_digest)?;
+        if result["transient"]["finished"] != false {
+            return Err(problem("resume", "来源缺少未完成的瞬态计算"));
+        }
+        resume = Some(
+            serde_json::from_value(result["transient"]["checkpoint"].take())
+                .map_err(|_| problem("resume", "温度或已提交控制状态缺失"))?,
+        );
+    }
+    if let (Some(c), Some(t)) = (&resume, stop)
+        && t <= c.time_s
+    {
+        return Err(problem("stopS", "下一暂停点须晚于已提交时间"));
+    }
+    t.continuation = Some(thermal::Continuation {
+        stop_s: stop,
+        resume,
+    });
+    Ok(())
 }
 
 pub fn run(
@@ -465,7 +706,7 @@ pub fn run(
             Ok(record)
         })();
         if let Err(d) = &result {
-            archive.failure(&id, d);
+            archive.failure_for(FORMAT, &id, d);
         }
         result
     })();

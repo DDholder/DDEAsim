@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[3]
 HOST = Path(os.getenv('DDEA_DESKTOP_HOST', ROOT / 'target/release/desktop_host.exe'))
+CLI = HOST.parent / 'runtime/ddea.exe' if HOST.name.lower() == 'ddeasim.exe' else HOST.with_name('ddea.exe')
 UI = ROOT / 'ui/packages/workbench/dist'
 CASE = ROOT / 'tests/app/fixtures/a3/v06_buck_coupled'
 
@@ -26,7 +27,7 @@ def read(path):
 
 
 def cli(*args):
-    proc = subprocess.run([HOST.with_name('ddea.exe'), *args], capture_output=True, timeout=45)
+    proc = subprocess.run([CLI, *args], capture_output=True, timeout=45)
     if proc.returncode:
         raise AssertionError((proc.returncode, proc.stdout, proc.stderr))
     return json.loads(proc.stdout)

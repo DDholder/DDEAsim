@@ -57,6 +57,8 @@ describe('桌面 L2 求解请求', () => {
     expect(request(constant, { id: 'b', type: 'Ramp', initialValue: 12, startTime: 0, slope: 1 })).toContain('L2 短窗');
     expect(request(constant, { ...step, type: 'Sine' })).toContain('R1');
     expect(request(constant, { ...step, stepTime: 1.5e-7 })).toContain('100 ns');
+    expect(request(constant, { ...step, stepTime: 2e-7 })).toHaveProperty('endTick', 30100);
+    expect(request(constant, { ...step, stepTime: 0.01500005 })).toContain('100 ns');
   });
 
   it('只接受本次已收敛且来源匹配的开环记录', () => {

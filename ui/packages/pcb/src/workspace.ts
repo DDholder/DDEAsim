@@ -12,7 +12,7 @@ export const demoCases=[
 ] as const;
 
 export const sameStudy = (s:Study, b:Study) => JSON.stringify(s)===JSON.stringify(b);
-export function validNumbers(study: Study) {
+export function validNumbers(study: unknown) {
   const valid=(v:unknown):boolean=>typeof v==='number'?Number.isFinite(v)
     :v===null||typeof v!=='object'||Object.values(v).every(valid);
   return valid(study);

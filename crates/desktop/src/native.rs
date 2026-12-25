@@ -505,7 +505,7 @@ impl Host {
     }
     pub fn pick_pcb(&self, action: &str) -> Option<PathBuf> {
         match action {
-            "history" | "experimentHistory" => self.pick_folder(),
+            "history" | "experimentHistory" | "experimentWindow" => self.pick_folder(),
             "open" => self.run_file_dialog(
                 w!("只读打开 KiCad 版图、PCB 分析配置或试片"),
                 w!("PCB 分析\0*.kicad_pcb;*.json\0KiCad 版图\0*.kicad_pcb\0分析配置与试片\0*.json\0"),
@@ -515,6 +515,11 @@ impl Host {
                 w!("另存 PCB 分析配置（请选择新文件）"),
                 w!("PCB 分析配置\0*.json\0"),
                 w!("json"), "PCB 分析配置.json", FileAction::CreateNew,
+            ),
+            "experimentExport" => self.run_file_dialog(
+                w!("导出 PCB 多物理对照报告（请选择新文件）"),
+                w!("Markdown 报告\0*.md\0"),
+                w!("md"), "PCB 多物理对照.md", FileAction::CreateNew,
             ),
             "export" => self.run_file_dialog(
                 w!("导出 PCB 布局对照报告（请选择新文件）"),

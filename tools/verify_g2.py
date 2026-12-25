@@ -231,8 +231,16 @@ class Gate:
             "window::tests::verified_pi_record_and_inconsistent_sides",
         }
         skipped_names = set(re.findall(r"^test (\S+) \.\.\. ignored\b", text, re.MULTILINE))
-        check(ignored == len(external) and skipped_names == external,
-              f"跳过的测试与外部依赖清单不符：{ignored} 项，差异 {sorted(skipped_names ^ external)}")
+        # PCB 专项另跑真实板大网格、外部求解器和重放。样例刷新会写源文件，禁止在常规门禁中执行。
+        pcb_special = {
+            "v15_large_strip", "v15_running_cancel", "t04_eka",
+            "t15_eka", "t15_eka_moved", "t23_eka_output", "rebuild_eka_examples",
+            "v36_p4_export", "v37_p4_export", "pcb::experiment::window::tests::v37_real_run",
+        }
+        expected = external | pcb_special
+        check(ignored == len(expected) and skipped_names == expected,
+              f"跳过的测试与外部依赖及 PCB 专项清单不符，{ignored} 项，差异 {sorted(skipped_names ^ expected)}")
+        self.report["pcbSeparateTests"] = sorted(pcb_special)
         cases = [json.loads(line.removeprefix("V07 ")) for line in text.splitlines() if line.startswith("V07 {")]
         required = {"first_order", "algebraic", "buck_pid", "tr_bdf2_rc_pi"}
         check(required <= {c["case"] for c in cases} and

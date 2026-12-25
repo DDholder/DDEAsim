@@ -62,9 +62,9 @@ export function ExtractionView({lab,other}:{lab:Lab;other?:ParasiticOutput}) {
   return <div data-testid="pcb-parasitic-output">
     <div className="pcb-plot-title"><strong>多端口响应 · {fmt(out.referenceOhm)} Ω 参考阻抗</strong><span>{m.frequencyHz.map(v=>fmt(v)).join('～')} Hz</span></div>
     <PortPair names={m.portNames} i={i} j={j} select={(x,y)=>select([x,y])}/>
-    <Plot title="阻抗幅值" unit="mΩ" xLabel="Hz" test="parasitic-magnitude" log data={curves.amplitude} onIndex={cursor}/>
-    <Plot title="阻抗相位" unit="°" xLabel="Hz" test="parasitic-phase" log data={curves.angle} onIndex={cursor}/>
-    <Plot title="散射参数幅值" unit="无量纲" xLabel="Hz" test="scattering" log data={curves.scattering} onIndex={cursor}/>
+    <Plot title="阻抗幅值" unit="mΩ" xLabel="Hz" test="parasitic-magnitude" log data={curves.amplitude} onIndex={cursor} activeIndex={at}/>
+    <Plot title="阻抗相位" unit="°" xLabel="Hz" test="parasitic-phase" log data={curves.angle} onIndex={cursor} activeIndex={at}/>
+    <Plot title="散射参数幅值" unit="无量纲" xLabel="Hz" test="scattering" log data={curves.scattering} onIndex={cursor} activeIndex={at}/>
     {row && <div className="pcb-values">
       <Info name="原始频点">{fmt(row.frequencyHz)} Hz</Info>
       <Info name="阻抗实部">{fmt(row.zOhm[i][j][0]*1e3)} mΩ</Info>
@@ -119,9 +119,26 @@ export function ImpedanceView({lab,other}:{lab:Lab;other?:PdnOutput}) {
   const p=b.points[cursor];
   return <div data-testid="pcb-pdn-output">
     <div className="pcb-plot-title"><b>{m.rail} · {m.referencePlane}</b><span>{m.loopState} · {m.temperatureC} ℃</span></div>
+    {out.temperature&&<div className="pcb-values" data-testid="pcb-pdn-hot-state">
+      <strong>热态 · 整板等效铜温</strong>
+      <Info name="热运行编号">{out.temperature.runId}</Info>
+      <Info name="冻结时刻">{out.temperature.timeS==null?'稳态':fmt(out.temperature.timeS)+' s'}</Info>
+      <Info name="铜面积加权均温">{fmt(out.temperature.meanC)} ℃</Info>
+      <Info name="温度系数">{fmt(out.temperature.coefficientPerK,7)} /K</Info>
+      {out.thermalQuality&&<Info name="热态正实性">{out.thermalQuality.positiveReal?'通过':'未通过'}</Info>}
+      <small>按同一温度修正电阻、集肤极点和电容 ESR，未分辨局部温度差异。</small>
+    </div>}
+    <div className="pcb-plot-controls"><span>原板端口</span>
+      {b.ports.flatMap((p,k)=>p.pads.map((pad,l)=>{
+        const split=pad.lastIndexOf('.');
+        return <button key={k+'-'+l} data-testid="pcb-pdn-pad" data-pad={pad}
+          disabled={lab.w.busy||split<1||lab.w.board?.sha256!==lab.selected?.board.sha256}
+          onClick={()=>lab.c.locate(pad.slice(0,split),pad.slice(split+1))}>{pad}{l===1?' · 回流':''}</button>;
+      }))}
+    </div>
     <PortPair names={b.ports.map(p=>p.name)} i={i} j={j} select={(x,y)=>select([x,y])}/>
-    <Plot title="阻抗幅值" unit="mΩ" xLabel="Hz" data={curves.amplitude} log test="pdn-magnitude" onIndex={hover}/>
-    <Plot title="阻抗相位" unit="°" xLabel="Hz" data={curves.angle} log test="pdn-phase" onIndex={hover}/>
+    <Plot title="阻抗幅值" unit="mΩ" xLabel="Hz" data={curves.amplitude} log test="pdn-magnitude" onIndex={hover} activeIndex={cursor}/>
+    <Plot title="阻抗相位" unit="°" xLabel="Hz" data={curves.angle} log test="pdn-phase" onIndex={hover} activeIndex={cursor}/>
     {p && <div className="pcb-values">
       <Info name="频点">{fmt(p.frequencyHz)} Hz</Info>
       <Info name="条件数">{fmt(p.condition)}</Info>

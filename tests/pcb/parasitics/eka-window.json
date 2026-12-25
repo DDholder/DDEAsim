@@ -1,0 +1,11 @@
+{
+  "startCommit": 1,
+  "endCommit": 11,
+  "highDrive": "hi",
+  "lowDrive": "lo",
+  "busNode": "in",
+  "switchNode": "sw",
+  "outputNode": "out",
+  "referenceNode": "0",
+  "loadInductor": "L1"
+}

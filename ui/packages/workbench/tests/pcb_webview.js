@@ -26,7 +26,7 @@
   window.addEventListener('unhandledrejection', event => {uncaught=String(event.reason);});
   function assert(value, reason) { if (!value) throw Error(reason); }
   async function wait(fn, name) {
-    const end=performance.now()+18000;
+    const end=performance.now()+(mode==='pcb-schematic'?6000:52000);
     while (!fn()) {
       if (uncaught || performance.now()>end) throw Error(name+'失败。'+(uncaught||test('pcb-error')?.textContent||document.body.innerText.slice(0,550)));
       await new Promise(resolve=>setTimeout(resolve,20));
@@ -162,10 +162,229 @@
     assert(stopped.length===1 && stopped[0].diagnostic?.code==='pcb.cancelled','取消终态异常');
     return {first,second,instance,variable,cancelMs:performance.now()-cancel};
   }
+  function checkPlot(id) {
+    const el=test('pcb-plot-'+id);
+    assert(el&&el.querySelector('svg path[fill=none]'),'缺少曲线 '+id);
+    const d=el.querySelector('svg path[fill=none]').getAttribute('d');
+    assert(d.length>15&&!d.includes('NaN')&&!d.includes('Infinity'),'无效曲线 '+id);
+    return (d.match(/[ML]/g)||[]).length;
+  }
+  async function lab(group) {
+    const preset=group==='resume'?'feedback':group;
+    const resume=group==='resume';
+    if (resume||group==='feedback') group='thermal';
+    if (group==='closed-loop') group='buck';
+    if (group.endsWith('-quick')) group=group.slice(0,-6);
+    await click('pcb-page-'+group);
+    if (test('pcb-lab-preset').value!==preset) await change('pcb-lab-preset',preset);
+    const plan=await request('pcb-lab-demo',group==='replay'?'experimentWindow':'experimentPlan');
+    assert(test('pcb-lab-preview'),'预检结果未显示');
+    if (resume) {
+      await click('pcb-lab-checkpoint');
+      await change('pcb-lab-stopS','60');
+    }
+    const run=(['parasitics','pdn','dpt'].includes(group)&&!preset.endsWith('-quick')||preset==='feedback'&&!resume)?
+      await request('pcb-lab-open','experimentHistory'):await request('pcb-lab-run','experimentRun');
+    assert(test('pcb-lab-record').dataset.id===run.runId,'当前记录未绑定');
+    const metrics={};
+    for (const el of document.querySelectorAll('[data-metric]')) {
+      metrics[el.dataset.metric]=parseFloat(el.querySelector('b').textContent);
+    }
+    assert(Object.keys(metrics).length>0,'缺少指标');
+    const counts={};
+    let selected,second;
+    if (resume) {
+      assert(test('pcb-lab-paused'),'未显示暂停状态');
+      second=await request('pcb-lab-resume','experimentRun');
+      assert(!test('pcb-lab-paused'),'未继续到终点');
+      counts.time=checkPlot('thermal-time');
+    } else if (group==='load') {
+      counts.voltage=checkPlot('load-voltage');
+      counts.efficiency=checkPlot('load-efficiency');
+      await click('pcb-load-held');
+      counts.held=checkPlot('load-voltage');
+      selected=Array.from(document.querySelectorAll('[data-testid="pcb-load-row"]'),row=>+row.dataset.row);
+    } else if (group==='replay') {
+      assert(test('pcb-replay-label').textContent==='开环重放（不向 L1 反馈）','缺少固定重放提示');
+      selected=test('pcb-replay-source').textContent;
+      await request('pcb-replay-read','experimentPart');
+      counts.wave=checkPlot('replay');
+    } else if (group==='buck') {
+      counts.means=checkPlot('buck-means');
+      if (preset==='closed-loop') assert(test('pcb-buck-line'),'缺少闭环线路模型');
+      await request('pcb-buck-read','experimentPart');
+      counts.cycle=checkPlot('buck-currents');
+      await change('pcb-buck-cycle','0');
+      await change('pcb-buck-phase','1');
+      counts.all=checkPlot('buck-active');
+      counts.adc=document.querySelectorAll('[data-testid="pcb-buck-adc"]').length;
+    } else if (group==='thermal') {
+      await request('pcb-heat-read','experimentPart');
+      await change('pcb-heat-layer','1');
+      await click('pcb-heat-peak');
+      selected=parseFloat(test('pcb-heat-value').textContent);
+      await change('pcb-heat-limit','30');
+      const area=parseFloat(test('pcb-hot-area').textContent);
+      assert(area>0,'超温面积未更新');
+      await change('pcb-heat-layer','0');
+      await shot('eka-'+preset,test('pcb-heat-map'));
+      if (preset==='feedback') {
+        counts.time=checkPlot('thermal-time');
+        counts.power=checkPlot('power-time');
+        const peak=test('pcb-thermal-time-peak').textContent,intervals=test('pcb-thermal-ranges').textContent;
+        await click('pcb-thermal-zoom-peak');
+        assert(checkPlot('thermal-time')<counts.time&&test('pcb-thermal-time-peak').textContent===peak,'放大后窄峰或时刻改变');
+        assert(test('pcb-thermal-ranges').textContent===intervals,'缩放改变了越限区间');
+        await click('pcb-thermal-zoom-all');
+        await change('pcb-heat-frame','1');
+        await request('pcb-heat-frame-read','experimentPart');
+        await click('pcb-heat-peak');
+        assert(test('pcb-heat-quantity').disabled&&test('pcb-heat-value'),'瞬态帧未切换');
+      }
+      await click('pcb-heat-device');
+      await click('pcb-heat-locate');
+      assert(test('pcb-object-pad').textContent.startsWith('Q101.'),'热源无法定位原焊盘');
+      await click('pcb-page-thermal');
+      await change('pcb-lab-ambientC','26');
+      assert(test('pcb-lab-stale'),'工况修改未标记过期');
+      await request('pcb-lab-plan','experimentPlan');
+    } else if (group==='parasitics') {
+      counts.magnitude=checkPlot('parasitic-magnitude');
+      counts.phase=checkPlot('parasitic-phase');
+      counts.s=checkPlot('scattering');
+      await change('pcb-response-port','1');
+      await click('pcb-reduced');
+      assert(test('pcb-quality').textContent.includes('通过'),'缺少质量数据');
+      await click('pcb-port-map');
+      assert(test('pcb-object-pad'),'提取端口未定位');
+    } else if (group==='pdn') {
+      counts.magnitude=checkPlot('pdn-magnitude');counts.step=checkPlot('pdn-step');counts.load=checkPlot('pdn-load');
+      await change('pcb-drive-port','1');
+      await click('pcb-lab-c106');
+      assert(test('pcb-lab-stale'),'未标记去耦设置修改');
+    } else if (group==='emi') {
+      await click('pcb-channel-differential');
+      counts.receiver=checkPlot('readings');
+      await request('pcb-read-spectrum','experimentPart');
+      counts.spectrum=checkPlot('spectrum');
+      await request('pcb-read-source','experimentPart');
+      counts.source=checkPlot('source');
+      await change('pcb-lab-preset','emi-filtered');
+      await request('pcb-lab-load','experimentPlan');
+      second=await request('pcb-lab-run','experimentRun');
+      assert(test('pcb-lab-matched')&&!test('pcb-lab-stale'),'两版传导工况未对齐');
+      assert(test('pcb-plot-readings').querySelectorAll('svg path[fill=none]').length>=3,'接收机对照未叠加');
+      await request('pcb-lab-check-pair','experimentCompare');
+      assert(test('pcb-lab-verdict').dataset.comparable==='true','宿主未判定为有效对照');
+      await request('pcb-lab-export','experimentExport');
+      await change('pcb-lab-current',run.runId);
+      assert(test('pcb-lab-record').dataset.id===run.runId,'未切换回原始记录');
+    } else if (group==='dpt') {
+      assert(test('pcb-dpt-measured').textContent==='待验证','实测状态不符');
+      await request('pcb-read-waves','experimentPart');
+      counts.overview=checkPlot('dpt');
+      await request('pcb-dpt-detail','experimentPart');
+      counts.on=checkPlot('dpt');
+      assert(counts.on>counts.overview,'双脉冲原始点未还原');
+      await click('pcb-dpt-linked');
+      assert(checkPlot('dpt-gate')===counts.on&&checkPlot('dpt-channel')===counts.on,'门极时序与沟道波形未对齐');
+      await click('pcb-dpt-off');await change('pcb-dpt-channel','idsA');
+      counts.off=checkPlot('dpt');
+      assert(test('pcb-plot-dpt').querySelectorAll('svg path[fill=none]').length===3,'双脉冲分组不全');
+    }
+    return {group,preset,plan,run,metrics,counts,selected,second};
+  }
+  async function driven() {
+    await click('pcb-page-buck');
+    await request('pcb-lab-demo','experimentPlan');
+    const upstream=await request('pcb-lab-run','experimentRun');
+    await click('pcb-page-emi');
+    await request('pcb-lab-load','experimentPlan');
+    await change('pcb-emi-source',upstream.runId);
+    await request('pcb-lab-plan','experimentPlan');
+    const run=await request('pcb-lab-run','experimentRun');
+    assert(test('pcb-lab-metric-frequencyStepHz'),'未显示接收机分辨率');
+    await request('pcb-read-source','experimentPart');
+    const samples=checkPlot('source');
+    await click('pcb-emi-pad-0');
+    assert(test('pcb-object-pad').textContent==='J1.1','激励端无法返回原焊盘');
+    return {upstream,run,samples};
+  }
+  async function hot() {
+    await click('pcb-page-thermal');
+    await request('pcb-lab-demo','experimentPlan');
+    const source=await request('pcb-lab-run','experimentRun');
+    await click('pcb-page-pdn');
+    assert(test('pcb-lab-preset').value==='pdn-quick','默认未选择输出快速工况');
+    await request('pcb-lab-load','experimentPlan');
+    const cold=await request('pcb-lab-run','experimentRun');
+    await change('pcb-pdn-temperature',source.runId);
+    assert(test('pcb-lab-stale'),'切换温度未标记数据过期');
+    await request('pcb-lab-plan','experimentPlan');
+    const warm=await request('pcb-lab-run','experimentRun');
+    assert(test('pcb-pdn-hot-state').textContent.includes(source.runId),'热态未标记运行来源');
+    await request('pcb-lab-check-pair','experimentCompare');
+    assert(test('pcb-lab-verdict').dataset.comparable==='true','相同装配冷热状态未对照');
+    const mean=parseFloat(test('pcb-lab-metric-meanC').textContent);
+    await click('pcb-pdn-pad');
+    assert(test('pcb-object-pad').textContent.startsWith('J4.'),'输出端无法返回原板焊盘');
+    return {source,cold,warm,mean};
+  }
+  async function history() {
+    await click('pcb-page-thermal');
+    const opened=await request('pcb-lab-open','experimentHistory');
+    const peak=parseFloat(test('pcb-lab-metric-maxC').textContent);
+    assert(test('pcb-lab-record').dataset.id===opened.runId,'未匹配归档编号');
+    await request('pcb-heat-read','experimentPart');
+    await click('pcb-heat-peak');
+    assert(parseFloat(test('pcb-heat-value').textContent)>25,'历史温度场未读取');
+    return {opened,peak};
+  }
+  async function schematic() {
+    const first=await request('pcb-demo','demo');
+    const refs=['Q101','Q102','Q201','Q202','L101','L201','C106','C10','C206','C103','C203','R103','R203','J1','J4'];
+    const checks=[];
+    for (const [i,source] of refs.entries()) {
+      await change('pcb-pad-filter',source+'.');
+      const pad=await wait(()=>document.querySelector('[data-ref="'+source+'"][data-pin]'),'查找 '+source);
+      pad.click();await paint();
+      const path=test('pcb-object-instance')?.textContent;
+      assert(path&&path!=='未提供',source+' 缺少原理图路径');
+      await click('pcb-to-schematic');
+      const selected=()=>test('inspector-component')?.querySelector('strong')?.textContent;
+      await click('dock-tab-inspector');
+      await wait(()=>selected()===source,'原理图选中 '+source);
+      await click('dialog-close');
+      // 从画布选择不同元件再返回，以排除选中状态未改变的假阳性。
+      const target=refs[(i+1)%refs.length];
+      const canvas=await wait(()=>test('schematic-canvas')?.dataset.ports&&test('schematic-canvas'),'电路端口');
+      const pins=JSON.parse(canvas.dataset.ports).filter(p=>p.instanceId===target&&['p','n'].includes(p.portId));
+      assert(pins.length===2,target+' 端口缺失');
+      const rect=canvas.getBoundingClientRect();
+      const pos={bubbles:true,pointerId:1,
+        clientX:rect.left+(pins[0].x+pins[1].x)/2,clientY:rect.top+(pins[0].y+pins[1].y)/2};
+      canvas.dispatchEvent(new PointerEvent('pointerdown',pos));
+      canvas.dispatchEvent(new PointerEvent('pointerup',pos));
+      await click('dock-tab-inspector');
+      await wait(()=>selected()===target,'画布选择 '+target);
+      await click('dialog-close');
+      await click('mode-btn-pcb');
+      await wait(()=>test('pcb-from-schematic')?.textContent.includes(target),'返回电路选择 '+target);
+      await click('pcb-from-schematic');
+      const back=test('pcb-object-pad')?.textContent;
+      assert(back?.startsWith(target+'.'),target+' 未定位至原始焊盘');
+      checks.push({source,path,target,back});
+    }
+    return {first,checks};
+  }
   async function run() {
     await wait(()=>rendered,'电路工作台启动');
+    if (mode==='pcb-schematic') {
+      await click('canvas-fit');
+      await shot('eka-schematic',test('schematic-canvas'));
+    }
     await click('mode-btn-pcb');
-    const data=mode==='pcb-eka'?await demo():mode==='pcb-compare'?await compare():await maps();
+    const data=mode==='pcb-schematic'?await schematic():mode==='pcb-driven'?await driven():mode==='pcb-hot'?await hot():mode==='pcb-history'?await history():mode.startsWith('pcb-lab-')?await lab(mode.slice(8)):mode==='pcb-eka'?await demo():mode==='pcb-compare'?await compare():await maps();
     await idle();
     return {data,progress,results,shots};
   }

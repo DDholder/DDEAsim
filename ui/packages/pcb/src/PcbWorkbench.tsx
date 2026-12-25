@@ -6,6 +6,7 @@ import { layerColor } from './geometry.js';
 import { Changes, Notes, Observation, ResultTable, ViaTable, runLabel, type Panel } from './Results.js';
 import { Setup } from './Setup.js';
 import { demoCases, useWorkspace } from './workspace.js';
+import { useExperiments } from './lab.js';
 import { useScene, type Workspace, type SceneController } from './scene.js';
 import type { PcbWorkbenchProps } from './extension.js';
 
@@ -186,6 +187,7 @@ function Viewport({w,scene:c}:Page) {
 export function PcbWorkbench(props:PcbWorkbenchProps) {
   const w=useWorkspace(props.client);
   const scene=useScene(w);
+  const lab=useExperiments(props.client,w,scene);
   if (!props.active) return null;
   const page={props,w,scene};
   const selected=props.selected.find(id=>props.references.includes(id));
@@ -194,11 +196,11 @@ export function PcbWorkbench(props:PcbWorkbenchProps) {
   return <section className="pcb-root" data-testid="pcb-workbench" data-busy={w.busy}
     onKeyDown={e=>{if(e.key==='Escape') scene.stop();}}>
     {!!props.extensions?.length && <nav aria-label="PCB 分析类型" className="pcb-strip pcb-modes">
-      <button type="button" data-testid="pcb-page-dc" aria-pressed={!extension} onClick={()=>scene.navigate('dc')}>直流分析</button>
+      <button type="button" data-testid="pcb-page-dc" disabled={w.busy} aria-pressed={!extension} onClick={()=>scene.navigate('dc')}>直流分析</button>
       {props.extensions.map(item=><button key={item.id} data-testid={'pcb-page-'+item.id} aria-pressed={scene.page===item.id}
         disabled={w.busy} onClick={()=>scene.navigate(item.id)}>{item.title}</button>)}
     </nav>}
-    {extension?extension.render({client:props.client,available:props.available,document:w.doc,study:w.study,
+    {extension?extension.render({lab,client:props.client,available:props.available,document:w.doc,study:w.study,
       activeRun:w.activeRun,selected:props.selected,locate:scene.locate}):<>
       <Toolbar {...page}/>
       {w.frozen && <div className="pcb-banner" data-testid="pcb-frozen">

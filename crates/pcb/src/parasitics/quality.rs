@@ -58,7 +58,7 @@ pub(super) fn compare(
 }
 
 // 固定规则留出至少 20% 的点。局部极值和首末点一并留出，降阶时不访问这些点。
-fn hold_out(points: &[FrequencyPoint]) -> BTreeSet<usize> {
+pub(super) fn hold_out(points: &[FrequencyPoint]) -> BTreeSet<usize> {
     let mut out: BTreeSet<_> = (0..points.len()).step_by(5).collect();
     out.insert(points.len() - 1);
     for (idx, w) in points.windows(3).enumerate() {

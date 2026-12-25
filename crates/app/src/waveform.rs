@@ -138,6 +138,9 @@ pub struct EventKey {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscreteEventRecord {
+    /// 仅关联内存中的已校验通用 L1 计划，不修改原始事件或传输字段。
+    #[serde(skip)]
+    pub circuit_gate: Option<std::sync::Arc<crate::CircuitGate>>,
     #[serde(flatten)]
     pub key: EventKey,
     #[serde(default, skip_serializing_if = "String::is_empty")]

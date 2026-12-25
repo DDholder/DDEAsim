@@ -102,35 +102,9 @@ function Copy-BundleFixtures([string]$SourceDir, [string]$DestDir) {
     }
 }
 Copy-BundleFixtures $Fixtures (Join-Path $Bundle 'fixtures')
-# 自编试片保留分析配置引用的相对目录与原始字节。
+# 按冻结清单核对源板、主图、工作簿及许可，只复制特定演示资料。
 $PcbFixtures = Join-Path $Bundle 'fixtures\pcb'
-foreach ($item in @(
-    'analytical\strip_50mm.json', 'studies\t01.json', 'studies\neck.json', 'studies\v07.json',
-    'coupons\v02_window.kicad_pcb', 'studies\v02.json', 'coupons\v05_thermal.kicad_pcb', 'studies\v05.json',
-    'coupons\v09_four_layer.kicad_pcb', 'studies\v09.json', 'coupons\v10_loop.kicad_pcb', 'studies\v10.json'
-)) {
-    $destination = Join-Path $PcbFixtures $item
-    [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $RepoRoot "tests\pcb\$item") -Destination $destination
-}
-# EKA 的独立源工程及原许可同目录提供，按清单逐件核对，排除其他第三方研究资料。
-$PcbRoot = Join-Path $RepoRoot 'tests\pcb'
-foreach ($entry in Get-Content -LiteralPath (Join-Path $PcbRoot 'SHA256SUMS') -Encoding UTF8) {
-    if ($entry -notmatch '^([0-9a-f]{64})  (EKA-Buck-ab8d1e7/(?:KiCad/.+|LICENSE|README.md)|Buck负载实测.csv)$') { continue }
-    $expected = $Matches[1]
-    $relative = $Matches[2]
-    $source = Join-Path $PcbRoot $relative
-    if ((Get-FileHash -LiteralPath $source).Hash -ne $expected) { throw "EKA 演示原件校验失败 $relative" }
-    $destination = Join-Path $PcbFixtures $relative
-    [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
-    Copy-Item -LiteralPath $source -Destination $destination
-}
-foreach ($section in 'gnd', 'l101', 'l201') {
-    foreach ($variant in 'a', 'b') {
-        $relative = "studies\t04-$section-$variant.json"
-        Copy-Item -LiteralPath (Join-Path $PcbRoot $relative) -Destination (Join-Path $PcbFixtures $relative)
-    }
-}
+Invoke-Checked 'python' @('-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'pcb_assets.py'), $PcbFixtures)
 # 保留原验收工况的独立副本。工作台从空白电路启动，以下工况仅供手动打开。
 $Example = Join-Path $Bundle 'fixtures\a3\v06_buck_coupled'
 $Initial = Join-Path $Example 'buck_coupled.ddec'
@@ -202,6 +176,7 @@ $GenArgs = @(
 if ($HasLoader) { $GenArgs += '--webview2-loader-bundled' }
 if ($Bundled) { $GenArgs += '--llvm-mingw-bundled' }
 Invoke-Checked 'python' $GenArgs
+Invoke-Checked 'python' @('-B', '-X', 'utf8', (Join-Path $PcbFixtures 'offline_demo.py'), '--check')
 
 # 递归复制的界面、示例或可选工具链也不得夹带本机求解库或原厂模型。
 foreach ($file in Get-ChildItem -LiteralPath $Bundle -File -Force -Recurse) {

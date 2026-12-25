@@ -2,38 +2,72 @@ use ddea_pcb::{parasitics::*, *};
 use std::{f64::consts::TAU, fs, path::Path, sync::atomic::AtomicBool};
 static RUN: AtomicBool = AtomicBool::new(false);
 
-
 #[test]
-fn t12_return_plane(){
-    let (mut board,mut study)=plate();
-    let mil=25.4e-6;
-    let mm=|x:f64| x*mil;
-    let rect=|x0:f64,y0:f64,x1:f64,y1:f64| vec![[mm(x0),mm(y0)],[mm(x1),mm(y0)],[mm(x1),mm(y1)],[mm(x0),mm(y1)]];
-    board.layers[0].thickness_m=Some(mil);
-    board.layers[1].thickness_m=Some(1.2*mil);
-    board.layers[1].z_m=Some(1.5*mil);
-    board.outline=vec![rect(-10.,-10.,1010.,1010.)];
-    board.copper[0].polygon=[[0.,196.],[804.,196.],[804.,800.],[796.,800.],[796.,204.],[0.,204.]].map(|p|p.map(mm)).to_vec();
-    board.copper[3].polygon=rect(0.,0.,1000.,1000.);
+fn t12_return_plane() {
+    let (mut board, mut study) = plate();
+    let mil = 25.4e-6;
+    let mm = |x: f64| x * mil;
+    let rect = |x0: f64, y0: f64, x1: f64, y1: f64| {
+        vec![
+            [mm(x0), mm(y0)],
+            [mm(x1), mm(y0)],
+            [mm(x1), mm(y1)],
+            [mm(x0), mm(y1)],
+        ]
+    };
+    board.layers[0].thickness_m = Some(mil);
+    board.layers[1].thickness_m = Some(1.2 * mil);
+    board.layers[1].z_m = Some(1.5 * mil);
+    board.outline = vec![rect(-10., -10., 1010., 1010.)];
+    board.copper[0].polygon = [
+        [0., 196.],
+        [804., 196.],
+        [804., 800.],
+        [796., 800.],
+        [796., 204.],
+        [0., 204.],
+    ]
+    .map(|p| p.map(mm))
+    .to_vec();
+    board.copper[3].polygon = rect(0., 0., 1000., 1000.);
     // 原始线端与网格节点用同中心的有限电极表示，底面接点取参考平面网格间距的一半。
-    for (i,poly) in [(1,rect(0.,196.,0.1,204.)),(2,rect(796.,799.9,804.,800.)),
-                     (4,rect(0.,187.5,12.5,212.5)),(5,rect(787.5,787.5,812.5,812.5))]{
-        board.copper[i].pad.as_mut().unwrap().center=[0,1].map(|k|(poly[0][k]+poly[2][k])/2.);
-        board.copper[i].polygon=poly;
+    for (i, poly) in [
+        (1, rect(0., 196., 0.1, 204.)),
+        (2, rect(796., 799.9, 804., 800.)),
+        (4, rect(0., 187.5, 12.5, 212.5)),
+        (5, rect(787.5, 787.5, 812.5, 812.5)),
+    ] {
+        board.copper[i].pad.as_mut().unwrap().center =
+            [0, 1].map(|k| (poly[0][k] + poly[2][k]) / 2.);
+        board.copper[i].polygon = poly;
     }
-    study.material.resistivity_ohm_m=1./5.8e7;
-    study.mesh.edge_m=1.5e-3;
-    study.frequencies_hz=vec![0.,0.1,1e3,1e4,1e5,1e6];
-    study.skin_effect=false;
-    let result=extract(&board,&study,&RUN).unwrap();
-    let fh=serde_json::from_str::<serde_json::Value>(include_str!("../../../tests/pcb/parasitics/fasthenry.json")).unwrap();
-    let reference=&fh["plane"][0];
-    let f=reference[0].as_f64().unwrap();
-    let actual:Complex=result.model.impedance(f).unwrap().into_iter().flatten().sum();
-    let target_l=reference[2].as_f64().unwrap()/(TAU*f);
-    println!("带平面试件 R={} Ω L={} nH，参考 {} nH",actual.re,actual.im/(TAU*f)*1e9,target_l*1e9);
-    assert!((actual.re/reference[1].as_f64().unwrap()-1.).abs()<=0.05);
-    assert!((actual.im/(TAU*f)/target_l-1.).abs()<=0.05);
+    study.material.resistivity_ohm_m = 1. / 5.8e7;
+    study.mesh.edge_m = 1.5e-3;
+    study.frequencies_hz = vec![0., 0.1, 1e3, 1e4, 1e5, 1e6];
+    study.skin_effect = false;
+    let result = extract(&board, &study, &RUN).unwrap();
+    let fh = serde_json::from_str::<serde_json::Value>(include_str!(
+        "../../../tests/pcb/parasitics/fasthenry.json"
+    ))
+    .unwrap();
+    let reference = &fh["plane"][0];
+    let f = reference[0].as_f64().unwrap();
+    let actual: Complex = result
+        .model
+        .impedance(f)
+        .unwrap()
+        .into_iter()
+        .flatten()
+        .sum();
+    let target_l = reference[2].as_f64().unwrap() / (TAU * f);
+    println!(
+        "带平面试件 R={} Ω L={} nH，参考 {} nH",
+        actual.re,
+        actual.im / (TAU * f) * 1e9,
+        target_l * 1e9
+    );
+    assert!((actual.re / reference[1].as_f64().unwrap() - 1.).abs() <= 0.05);
+    assert!((actual.im / (TAU * f) / target_l - 1.).abs() <= 0.05);
     assert!(result.model.impedance(1e19).is_err());
 }
 
@@ -425,44 +459,57 @@ fn v34_proof_and_out_of_sample() {
 #[test]
 fn v33_ieee370_known_fixture() {
     #[derive(serde::Deserialize)]
-    #[serde(rename_all="camelCase")]
+    #[serde(rename_all = "camelCase")]
     struct Reference {
-        hz:f64,
-        dut:ComplexMatrix,
-        fixture_left:ComplexMatrix,
-        fixture_right:ComplexMatrix,
-        cascade:ComplexMatrix,
-        two_x_thru:ComplexMatrix,
+        hz: f64,
+        dut: ComplexMatrix,
+        fixture_left: ComplexMatrix,
+        fixture_right: ComplexMatrix,
+        cascade: ComplexMatrix,
+        two_x_thru: ComplexMatrix,
     }
-    let reference:Vec<Reference>=serde_json::from_str(include_str!("../../../tests/pcb/parasitics/beatty.json")).unwrap();
-    assert_eq!(reference.len(),10);
+    let reference: Vec<Reference> =
+        serde_json::from_str(include_str!("../../../tests/pcb/parasitics/beatty.json")).unwrap();
+    assert_eq!(reference.len(), 10);
     for p in reference {
-        let restored=deembed(&p.cascade,&p.fixture_left,&p.fixture_right).unwrap();
-        let measured=cascade(&cascade(&p.fixture_left,&p.dut).unwrap(),&p.fixture_right).unwrap();
-        assert!(worst(&restored,&p.dut)<0.01,"{} Hz 去嵌未通过",p.hz);
-        assert!(worst(&measured,&p.cascade)<0.01);
-        let fixture=cascade(&p.fixture_left,&p.fixture_right).unwrap();
-        assert!(worst(&fixture,&p.two_x_thru)>0.001);
+        let restored = deembed(&p.cascade, &p.fixture_left, &p.fixture_right).unwrap();
+        let measured =
+            cascade(&cascade(&p.fixture_left, &p.dut).unwrap(), &p.fixture_right).unwrap();
+        assert!(worst(&restored, &p.dut) < 0.01, "{} Hz 去嵌未通过", p.hz);
+        assert!(worst(&measured, &p.cascade) < 0.01);
+        let fixture = cascade(&p.fixture_left, &p.fixture_right).unwrap();
+        assert!(worst(&fixture, &p.two_x_thru) > 0.001);
     }
 }
 
 #[test]
-fn v36_analytic_edge_and_window(){
+fn v36_analytic_edge_and_window() {
     use switching::*;
-    for (henry,drop) in [(20e-9,100.),(5e-9,25.)]{
-        let calc=inductive_voltage(henry,0.,5.,1e-9).unwrap();
-        let reverse=inductive_voltage(henry,5.,0.,1e-9).unwrap();
-        assert!((calc/drop-1.).abs()<0.01);
-        assert_eq!(calc,-reverse);
+    for (henry, drop) in [(20e-9, 100.), (5e-9, 25.)] {
+        let calc = inductive_voltage(henry, 0., 5., 1e-9).unwrap();
+        let reverse = inductive_voltage(henry, 5., 0., 1e-9).unwrap();
+        assert!((calc / drop - 1.).abs() < 0.01);
+        assert_eq!(calc, -reverse);
     }
-    let t=[0.,40e-9,120e-9,200e-9];
-    let energy1=energy(&t,&[10.;4],&[2.;4],[25e-9,125e-9]).unwrap();
-    assert!((energy1/2e-6-1.).abs()<0.01);
-    assert_eq!(energy(&t,&[10.;4],&[-2.;4],[25e-9,125e-9]).unwrap(),-energy1);
-    assert!(energy(&t,&[10.;4],&[2.;4],[25e-9,201e-9]).is_err());
-    assert!(energy(&t,&[10.;4],&[2.;2],[25e-9,125e-9]).is_err());
-    assert!(energy(&[0.,40e-9,40e-9,150e-9],&[10.;4],&[2.;4],[25e-9,125e-9]).is_err());
-    let mut c=eka_dpt();
-    c.gap_s=c.after_s;
+    let t = [0., 40e-9, 120e-9, 200e-9];
+    let energy1 = energy(&t, &[10.; 4], &[2.; 4], [25e-9, 125e-9]).unwrap();
+    assert!((energy1 / 2e-6 - 1.).abs() < 0.01);
+    assert_eq!(
+        energy(&t, &[10.; 4], &[-2.; 4], [25e-9, 125e-9]).unwrap(),
+        -energy1
+    );
+    assert!(energy(&t, &[10.; 4], &[2.; 4], [25e-9, 201e-9]).is_err());
+    assert!(energy(&t, &[10.; 4], &[2.; 2], [25e-9, 125e-9]).is_err());
+    assert!(
+        energy(
+            &[0., 40e-9, 40e-9, 150e-9],
+            &[10.; 4],
+            &[2.; 4],
+            [25e-9, 125e-9]
+        )
+        .is_err()
+    );
+    let mut c = eka_dpt();
+    c.gap_s = c.after_s;
     assert!(c.validate().is_err());
 }

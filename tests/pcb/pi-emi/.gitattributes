@@ -1,0 +1,2 @@
+# 保留仪器导出的原始 CRLF 与摘要。
+L4RI.S1P -text whitespace=cr-at-eol

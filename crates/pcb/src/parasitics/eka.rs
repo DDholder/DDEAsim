@@ -5,9 +5,25 @@ use std::collections::BTreeMap;
 
 /// 同时保留第一相的高侧、开关节点、共源和回流段。四段按回路方向串联。
 pub fn eka_study(board: &Board) -> Result<ParasiticStudy> {
-    let group = |name: &str, pins: &[&str]| -> Result<Vec<Port>> {
+    eka_phase_study(board, 1)
+}
+
+/// 按原理图分图实例绑定整相端口，另核对 L101 / L201 的两个电气端点。
+/// 两相分别提取，共用参考铜面不能重复累加。
+pub fn eka_phase_study(board: &Board, phase: usize) -> Result<ParasiticStudy> {
+    if !(1..=2).contains(&phase) {
+        return Err(problem("phase", "EKA 只有第一相与第二相"));
+    }
+    let switch_net = format!("/Buck Stage {phase}/HS");
+    let source_net = format!("Net-(NT{phase}01-Pad1)");
+    let high = format!("Q{phase}01");
+    let low = format!("Q{phase}02");
+    let cap = format!("C{phase}03");
+    let shunt = format!("R{phase}03");
+    let coil = format!("L{phase}01");
+    let mut instance = None;
+    let mut group = |name: &str, pins: &[&str]| -> Result<Vec<Port>> {
         let mut ports = vec![];
-        let mut instance = None;
         for pin in pins {
             let mut found = false;
             for c in board.copper.iter().filter(|c| c.layer == 0) {
@@ -37,7 +53,7 @@ pub fn eka_study(board: &Board) -> Result<ParasiticStudy> {
                 }
             }
             if !found {
-                return Err(problem(name, "EKA 第一相缺少指定引脚"));
+                return Err(problem(name, "EKA 所选相缺少指定引脚"));
             }
         }
         ports.sort_by(|a, b| a.pin.cmp(&b.pin).then(a.id.cmp(&b.id)));
@@ -50,34 +66,49 @@ pub fn eka_study(board: &Board) -> Result<ParasiticStudy> {
         inlet,
         outlet,
     };
+    let terminals = group(&coil, &["1", "2"])?;
+    for port in terminals {
+        let expected = if port.pin == "1" {
+            switch_net.as_str()
+        } else {
+            "/Buck Stage 1/OUT"
+        };
+        if !board
+            .copper
+            .iter()
+            .any(|c| Some(c.id.as_str()) == port.id.as_deref() && c.net == expected)
+        {
+            return Err(problem(&coil, "所选相的电感与换流节点或公共输出映射不符"));
+        }
+    }
     let conductors = vec![
         path(
             "输入旁路",
             "positive",
             "VIN",
-            group("C103", &["1"])?,
-            group("Q101", &["5"])?,
+            group(&cap, &["1"])?,
+            group(&high, &["5"])?,
         ),
         path(
             "开关铜面",
             "switch",
-            "/Buck Stage 1/HS",
-            group("Q101", &["1", "2", "3"])?,
-            group("Q102", &["5"])?,
+            &switch_net,
+            group(&high, &["1", "2", "3"])?,
+            group(&low, &["5"])?,
         ),
         path(
             "共源采样",
             "source",
-            "Net-(NT101-Pad1)",
-            group("Q102", &["1", "2", "3"])?,
-            group("R103", &["1"])?,
+            &source_net,
+            group(&low, &["1", "2", "3"])?,
+            group(&shunt, &["1"])?,
         ),
         path(
             "旁路回流",
             "return",
             "GND",
-            group("R103", &["2"])?,
-            group("C103", &["2"])?,
+            group(&shunt, &["2"])?,
+            group(&cap, &["2"])?,
         ),
     ];
     let mut frequencies_hz = vec![0.];

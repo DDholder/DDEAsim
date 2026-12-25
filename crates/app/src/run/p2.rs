@@ -28,6 +28,8 @@ fn decode_circuit(
 ) -> Result<WaveformDataset> {
     let worker = ddea_record::circuit_worker(snapshot).map_err(project_error)?;
     let mut trace = ddea_record::CircuitTrace::new(snapshot, &worker).map_err(project_error)?;
+    let plan = ddea_project::circuit_plan(snapshot).map_err(project_error)?;
+    let gates = crate::short_window::circuit_gates(&plan);
     let period = number(&worker["samplePeriod"])?;
     let mut ds = WaveformDataset {
         fixture_id: info.run_id.clone(),
@@ -92,6 +94,7 @@ fn decode_circuit(
                 .filter(|e| e.key.time_s == time_s)
                 .map_or(0, |e| e.key.priority + 1);
             ds.events.push(DiscreteEventRecord {
+                circuit_gate: gates.get(source).cloned(),
                 key: EventKey {
                     time_s,
                     tick: tick as u64,
@@ -634,4 +637,90 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod circuit_window_tests {
+    use super::*;
+    use crate::{ShortWindowSpec, preview_short_window, run_short_window_l2};
+    use serde_json::json;
+
+    fn source() -> (WaveformDataset, Value, ShortWindowSpec) {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pcb/parasitics");
+        let (_, snapshot) = ddea_project::prepare_entry(base.join("eka-l1.ddec")).unwrap();
+        let frames: Vec<Value> = ddea_project::read_json(base.join("eka-commits.json"))
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .clone();
+        let ds =
+            decode_circuit(frames.into_iter(), &RunManifestInfo::default(), &snapshot).unwrap();
+        let plan = ddea_project::circuit_plan(&snapshot).unwrap();
+        let spec = serde_json::from_value(
+            json!({"gateSignalId":"G[\"hi\"]","modelId":"Q101","startTime":0.,"endTime":4.5e-6}),
+        )
+        .unwrap();
+        (ds, plan, spec)
+    }
+
+    #[test]
+    fn circuit_window_uses_committed_edges_and_frozen_terminals() {
+        let (mut ds, _, mut spec) = source();
+        let baseline = preview_short_window(&ds, &spec).unwrap();
+        assert_eq!(
+            (baseline.initial_bus_voltage_v, baseline.initial_current_a),
+            (24., 4.)
+        );
+        assert_eq!(baseline.initial_gate_level, 0);
+        assert!(baseline.gate_transitions.iter().all(|g| g.side_preserved));
+        assert_eq!(
+            baseline
+                .gate_transitions
+                .iter()
+                .map(|g| g.time)
+                .collect::<Vec<_>>(),
+            [0., 2e-6, 4e-6]
+        );
+        let serialized = serde_json::to_value(&ds).unwrap();
+        assert!(serialized["events"][0].get("circuitGate").is_none());
+        let result = run_short_window_l2(&ds, &spec, None, None).unwrap();
+        assert!(
+            result.open_loop_replay && result.metrics.e_on_j > 0. && result.metrics.e_off_j > 0.
+        );
+        assert_eq!(serialized, serde_json::to_value(&ds).unwrap());
+        // 两个采样点门极均为 1，期间两次跳变必须保留，不能从采样点推算。
+        for s in &mut ds.signals {
+            let end = s.samples.last().unwrap().time;
+            s.samples.retain(|v| v.time == 0. || v.time == end);
+        }
+        assert_eq!(preview_short_window(&ds, &spec).unwrap(), baseline);
+        spec.start_time = 2e-6;
+        let start = preview_short_window(&ds, &spec).unwrap();
+        assert_eq!(start.initial_gate_level, 1);
+        assert_eq!(start.gate_transitions[0].time, 2e-6);
+        assert_eq!(start.gate_transitions[0].from_level, 1);
+        assert_eq!(start.gate_transitions[0].to_level, 0);
+    }
+
+    #[test]
+    fn circuit_window_refuses_ambiguous_topology_or_unverified_history() {
+        let (mut ds, mut plan, mut spec) = source();
+        spec.model_id = Some("Q102".into());
+        assert!(preview_short_window(&ds, &spec).is_err());
+        spec.model_id = Some("Q101".into());
+        plan["components"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"L2","type":"L","p":"sw","n":"other"}));
+        let bindings = crate::short_window::circuit_gates(&plan);
+        for event in &mut ds.events {
+            event.circuit_gate = bindings.get(&event.source).cloned();
+        }
+        assert!(preview_short_window(&ds, &spec).is_err());
+        spec.bus_voltage_signal_id = Some("V[\"in\",\"0\"]".into());
+        spec.inductor_current_signal_id = Some("I[\"L1\"]".into());
+        assert!(preview_short_window(&ds, &spec).is_ok());
+        ds.events[0].state_changes.insert("left".into(), json!(1));
+        assert!(preview_short_window(&ds, &spec).is_err());
+    }
 }

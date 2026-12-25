@@ -13,6 +13,7 @@ fn compact(output: &Value) -> Value {
     if let Some(data) = output.as_object() {
         for (name, value) in data {
             match name.as_str(){
+                "buckSamples"=>summary["sampleCount"]=json!(value.as_array().map_or(0,Vec::len)),
                 "cells"=>summary["cellCount"]=json!(value.as_array().map_or(0,Vec::len)),
                 "mappings"=>summary["mappings"]=Value::Array(value.as_array().into_iter().flatten()
                     .map(|m|json!({"source":m["source"],"inputW":m["inputW"],"projectedW":m["projectedW"]})).collect()),
@@ -20,7 +21,7 @@ fn compact(output: &Value) -> Value {
                     let mut transient=json!({});
                     for (k,v) in value.as_object().unwrap(){
                         match k.as_str(){
-                            "checkpoint"=>{},
+                            "checkpoint"=>transient["checkpointTimeS"]=v["timeS"].clone(),
                             "frames"=>transient[k]=Value::Array(v.as_array().into_iter().flatten().map(|f|json!({"timeS":f["timeS"]})).collect()),
                             _=>transient[k]=v.clone(),
                         }
@@ -66,6 +67,10 @@ impl Experiments {
         }
         let data = experiment::read_output(dir, &r.run_id, &r.input_digest)?;
         let output = compact(&data);
+        let mut experiment = experiment.clone();
+        if let Experiment::Thermal(t) = &mut experiment {
+            t.continuation = None;
+        }
         self.runs
             .insert(r.run_id.clone(), (dir.to_owned(), r.input_digest.clone()));
         self.cached = Some((r.run_id.clone(), data));
@@ -88,12 +93,17 @@ impl Experiments {
         } else {
             0
         };
-        Ok(experiment::read_part(
+        Ok(experiment::read_stride(
             data,
             key,
             frame,
             index(p, "offset")?,
             index(p, "limit")?,
+            if p.get("stride").is_some() {
+                index(p, "stride")?
+            } else {
+                1
+            },
         )?)
     }
 }
@@ -108,6 +118,27 @@ impl Session {
         notify: &JobNotify,
     ) -> Result<Value> {
         let action = p["action"].as_str().ok_or_else(invalid)?;
+        if matches!(action, "experimentCompare" | "experimentExport") {
+            let lookup = |id: &Value| -> Result<PathBuf> {
+                let key = id.as_str().ok_or_else(invalid)?;
+                let (dir, hash) = self.experiments.runs.get(key).ok_or_else(invalid)?;
+                let r = experiment::verify(dir)?;
+                if r.run_id != key || r.input_digest != *hash {
+                    return Err(error("pcb.record.changed", "多物理对照的上游记录已被替换"));
+                }
+                Ok(dir.clone())
+            };
+            let out = if action == "experimentExport" {
+                Some(chosen.ok_or_else(|| Box::new(Diagnostic::cancelled()))?)
+            } else {
+                None
+            };
+            return Ok(json!(experiment::compare(
+                &lookup(&p["a"])?,
+                &lookup(&p["b"])?,
+                out
+            )?));
+        }
         if action == "experimentPart" {
             return self.experiments.part(p);
         }
@@ -133,12 +164,39 @@ impl Session {
         let study: Study = serde_json::from_value(p["study"].clone())
             .map_err(|_| error("pcb.study.schema", "分析配置缺失或无效"))?;
         let frozen = pcb::freeze(study.clone(), &doc.checked_bytes(&study)?)?;
-        let exp = match (p.get("preset"), p.get("experiment")) {
+        if action == "experimentWindow" {
+            let map = match p.get("mapping") {
+                None => experiment::WindowMap::eka(),
+                Some(v) => serde_json::from_value(v.clone()).map_err(|_| invalid())?,
+            };
+            let run = chosen.ok_or_else(|| Box::new(Diagnostic::cancelled()))?;
+            let exp = experiment::replay_from_l1(&frozen, run, &map)?;
+            return Ok(json!({"preview":exp.preview(&frozen,cancel)?,"experiment":exp}));
+        }
+        let mut exp = match (p.get("preset"), p.get("experiment")) {
             (Some(key), None) => experiment::preset(&frozen, key.as_str().ok_or_else(invalid)?)?,
             (None, Some(value)) => serde_json::from_value::<Experiment>(value.clone())
                 .map_err(|_| error("pcb.experiment.invalid", "分析设置字段、单位或类型无效"))?,
             _ => return Err(invalid()),
         };
+        if let Some(id) = p.get("temperatureRunId").filter(|id| !id.is_null()) {
+            let key = id.as_str().ok_or_else(invalid)?;
+            let (dir, hash) = self.experiments.runs.get(key).ok_or_else(invalid)?;
+            let prior = experiment::verify(dir)?;
+            if prior.run_id != key || prior.input_digest != *hash {
+                return Err(error("pcb.record.changed", "热态记录已被替换"));
+            }
+            experiment::set_temperature(&frozen, &mut exp, dir)?;
+        }
+        if let Some(id) = p.get("sourceRunId").filter(|id| !id.is_null()) {
+            let key = id.as_str().ok_or_else(invalid)?;
+            let (dir, hash) = self.experiments.runs.get(key).ok_or_else(invalid)?;
+            let prior = experiment::verify(dir)?;
+            if prior.run_id != key || prior.input_digest != *hash {
+                return Err(error("pcb.record.changed", "双相上游记录已被替换"));
+            }
+            experiment::set_source(&frozen, &mut exp, dir)?;
+        }
         if action == "experimentPlan" {
             return Ok(json!({"preview":exp.preview(&frozen,cancel)?,"experiment":exp}));
         }
@@ -162,6 +220,28 @@ impl Session {
                 Some(dir.clone())
             }
         };
+        let prior = match p.get("resumeRunId") {
+            None | Some(Value::Null) => None,
+            Some(key) => {
+                let id = key.as_str().ok_or_else(invalid)?;
+                let (dir, hash) = self.experiments.runs.get(id).ok_or_else(invalid)?;
+                let r = experiment::verify(dir)?;
+                if r.run_id != id || r.input_digest != *hash {
+                    return Err(error("pcb.record.changed", "所选续算记录已更换"));
+                }
+                Some(dir.as_path())
+            }
+        };
+        experiment::continue_at(
+            &frozen,
+            &mut exp,
+            prior,
+            parent.as_deref(),
+            p.get("stopS")
+                .filter(|v| !v.is_null())
+                .map(|v| v.as_f64().ok_or_else(invalid))
+                .transpose()?,
+        )?;
         self.cache = None;
         self.experiments.cached = None;
         if !ddea_project::local_root(runs) || fs::create_dir_all(runs).is_err() {

@@ -14,9 +14,9 @@ const USAGE: &str = concat!(
     "用法为 ddea pcb inspect <板文件> | preview <配置> | run <配置> --out <新目录>",
     " [--cancel-file <取消标记文件>] [--progress] | verify <记录目录>",
     " | compare <目录A> <目录B> [--out <新报告.md>]",
-    " | analyze <配置或 eka> (--preset <工况> | --settings <参数文件>) --out <新目录>",
-    " [--copper <直流记录目录>] [--cancel-file <取消标记文件>] [--progress]",
-    " | plan <配置或 eka> (--preset <工况> | --settings <参数文件>)"
+    " | analyze <配置或 eka> (--preset <工况> | --settings <参数文件> | --l1 <已提交记录目录> [--window <通道映射>]) --out <新目录>",
+    " [--copper <直流记录目录>] [--temperature-from <热记录目录>] [--source-from <双相电路记录目录>] [--resume <瞬态运行目录>] [--stop-s <暂停秒数>] [--cancel-file <取消标记文件>] [--progress]",
+    " | plan <配置或 eka> (--preset <工况> | --settings <参数文件> | --l1 <已提交记录目录> [--window <通道映射>])"
 );
 static CANCEL: AtomicBool = AtomicBool::new(false);
 
@@ -83,7 +83,12 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
         (Some(kind @ ("run" | "analyze" | "plan")), mut extra) => {
             let mut path = None;
             let mut setting = None;
+            let mut mapping = None;
+            let mut temperature = None;
+            let mut source = None;
             let mut copper = None;
+            let mut prior = None;
+            let mut stop = None;
             let mut marker = None;
             let mut progress = false;
             while !extra.is_empty() {
@@ -95,12 +100,47 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
                         extra = tail;
                     }
                     [k, v, tail @ ..]
-                        if (k == "--settings" || k == "--preset")
+                        if (k == "--settings" || k == "--preset" || k == "--l1")
                             && !v.is_empty()
                             && setting.is_none()
                             && kind != "run" =>
                     {
                         setting = Some((k, v));
+                        extra = tail;
+                    }
+                    [k, v, tail @ ..]
+                        if k == "--source-from"
+                            && !v.is_empty()
+                            && source.is_none()
+                            && kind != "run" =>
+                    {
+                        source = Some(Path::new(v));
+                        extra = tail;
+                    }
+                    [k, v, tail @ ..]
+                        if k == "--temperature-from"
+                            && !v.is_empty()
+                            && temperature.is_none()
+                            && kind != "run" =>
+                    {
+                        temperature = Some(Path::new(v));
+                        extra = tail;
+                    }
+                    [k, v, tail @ ..]
+                        if k == "--resume"
+                            && !v.is_empty()
+                            && prior.is_none()
+                            && kind == "analyze" =>
+                    {
+                        prior = Some(Path::new(v));
+                        extra = tail;
+                    }
+                    [k, v, tail @ ..] if k == "--stop-s" && stop.is_none() && kind == "analyze" => {
+                        stop = Some(
+                            v.to_str()
+                                .and_then(|s| s.parse::<f64>().ok())
+                                .ok_or_else(usage)?,
+                        );
                         extra = tail;
                     }
                     [k, v, tail @ ..]
@@ -110,6 +150,15 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
                             && kind == "analyze" =>
                     {
                         copper = Some(Path::new(v));
+                        extra = tail;
+                    }
+                    [k, v, tail @ ..]
+                        if k == "--window"
+                            && !v.is_empty()
+                            && mapping.is_none()
+                            && kind != "run" =>
+                    {
+                        mapping = Some(Path::new(v));
                         extra = tail;
                     }
                     [k, v, tail @ ..]
@@ -130,7 +179,21 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
                 }
             }
             let frozen = load()?;
-            let spec = match setting {
+            if mapping.is_some() && setting.is_none_or(|(k, _)| k != "--l1") {
+                return Err(usage());
+            }
+            let mut spec = match setting {
+                Some((k, v)) if k == "--l1" => {
+                    let map = if let Some(path) = mapping {
+                        pcb::experiment::WindowMap::from_file(path).map_err(err)?
+                    } else {
+                        pcb::experiment::WindowMap::eka()
+                    };
+                    Some(
+                        pcb::experiment::replay_from_l1(&frozen, Path::new(v), &map)
+                            .map_err(err)?,
+                    )
+                }
                 Some((k, v)) if k == "--preset" => Some(
                     pcb::experiment::preset(&frozen, v.to_str().ok_or_else(usage)?).map_err(err)?,
                 ),
@@ -140,6 +203,12 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
                 None if kind == "run" => None,
                 _ => return Err(usage()),
             };
+            if let (Some(s), Some(path)) = (&mut spec, temperature) {
+                pcb::experiment::set_temperature(&frozen, s, path).map_err(err)?;
+            }
+            if let (Some(s), Some(path)) = (&mut spec, source) {
+                pcb::experiment::set_source(&frozen, s, path).map_err(err)?;
+            }
             if kind == "plan" {
                 let exp = spec.ok_or_else(usage)?;
                 if marker.is_some() || progress {
@@ -149,6 +218,9 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
                 let preview = exp.preview(&frozen, &CANCEL);
                 cancel_handler(false);
                 return Ok(json!({"ok":true,"experiment":exp,"preview":preview.map_err(err)?}));
+            }
+            if let Some(s) = &mut spec {
+                pcb::experiment::continue_at(&frozen, s, prior, copper, stop).map_err(err)?;
             }
             let path = path.ok_or_else(usage)?;
             cancel_handler(true);
@@ -194,6 +266,12 @@ pub(super) fn dispatch(args: &[OsString]) -> Reply {
                 [flag, path] if flag == "--out" && !path.is_empty() => Some(Path::new(path)),
                 _ => return Err(usage()),
             };
+            if input.join("experiment.json").is_file()
+                || Path::new(other).join("experiment.json").is_file()
+            {
+                let result = pcb::experiment::compare(input, Path::new(other), out).map_err(err)?;
+                return Ok(json!({"ok":true,"comparison":result}));
+            }
             let a = verify()?;
             let b =
                 pcb::verify_record(Path::new(other)).map_err(|d| failure(Path::new(other), d))?;

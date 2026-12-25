@@ -52,10 +52,16 @@ fn permitted(name: &str) -> bool {
             | "experiment.json"
             | "result.json"
             | "report.md"
+            | "buck.csv"
+            | "replay.cir"
+            | "replay.csv"
+            | "load.csv"
             | "temperatures.csv"
             | "history.csv"
             | "network.cir"
             | "impedance.csv"
+            | "branches.csv"
+            | "spectrum.csv"
             | "step.csv"
             | "receiver.csv"
             | "ideal.csv"
@@ -139,7 +145,18 @@ pub fn read_part(
     offset: usize,
     limit: usize,
 ) -> Result<Value> {
+    read_stride(data, key, frame, offset, limit, 1)
+}
+pub fn read_stride(
+    data: &Value,
+    key: &str,
+    frame: usize,
+    offset: usize,
+    limit: usize,
+    stride: usize,
+) -> Result<Value> {
     let row = match key {
+        "buckSamples" => &data["buckSamples"],
         "cells" => &data["cells"],
         "temperatures" => &data["transient"]["frames"][frame]["temperatureC"],
         "history" => &data["transient"]["history"],
@@ -153,10 +170,10 @@ pub fn read_part(
     let items = row
         .as_array()
         .ok_or_else(|| problem("key", "该运行没有对应的数据分块"))?;
-    if limit == 0 || limit > 4096 || offset > items.len() {
+    if limit == 0 || limit > 4096 || offset > items.len() || !(1..=1_000_000).contains(&stride) {
         return Err(problem("limit", "分块范围无效，每次可读 1～4096 项"));
     }
     Ok(
-        json!({"offset":offset,"total":items.len(),"items":&items[offset..(offset+limit).min(items.len())]}),
+        json!({"offset":offset,"total":items.len(),"items":items[offset..].iter().step_by(stride).take(limit).collect::<Vec<_>>()}),
     )
 }

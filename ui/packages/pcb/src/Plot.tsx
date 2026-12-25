@@ -27,10 +27,11 @@ function compact(x:number) {
   return Number(x.toPrecision(4)).toString();
 }
 
-export function Plot({title,unit,xLabel,data,log=false,test,onIndex}:{
-  title:string;unit:string;xLabel:string;data:Series[];log?:boolean;test:string;onIndex?:(index:number)=>void;
+export function Plot({title,unit,xLabel,data,log=false,test,onIndex,activeIndex}:{
+  title:string;unit:string;xLabel:string;data:Series[];log?:boolean;test:string;onIndex?:(index:number)=>void;activeIndex?:number;
 }) {
-  const [ix,setIx]=useState<number>();
+  const [localIndex,setIx]=useState<number>();
+  const ix=activeIndex??localIndex;
   const scales=useMemo(()=>chartScales(data,log),[data,log]);
   const paths=useMemo(()=>{
     if (!scales) return [];
@@ -39,6 +40,7 @@ export function Plot({title,unit,xLabel,data,log=false,test,onIndex}:{
       for (const [x,y] of values) {
         if (!Number.isFinite(x)||!Number.isFinite(y)||(log&&x<=0)) {next='M';continue;}
         path+=next+scales.px(x).toFixed(2)+','+scales.py(y).toFixed(2);
+        if (next==='M') path+='h0';
         next='L';
       }
       return path;
@@ -82,7 +84,7 @@ export function Plot({title,unit,xLabel,data,log=false,test,onIndex}:{
           <text x={px(x)} y={239} textAnchor="middle">{compact(x)}</text>
         </g>;
       })}
-      {paths.map((d,i)=><path key={i} d={d} fill="none" stroke={data[i].color??palette[i%palette.length]} strokeWidth={1.7} vectorEffect="non-scaling-stroke"/>)}
+      {paths.map((d,i)=><path key={i} d={d} fill="none" stroke={data[i].color??palette[i%palette.length]} strokeWidth={1.7} strokeLinecap="round" vectorEffect="non-scaling-stroke"/>)}
       {sample && (!log||sample[0]>0) && <path stroke="#e4f4fb" strokeDasharray="4 3" d={'M'+px(sample[0])+' 23V216'}/>}
     </svg>
     <small>{!sample?'在曲线上移动指针或用左右方向键查看原始读数':

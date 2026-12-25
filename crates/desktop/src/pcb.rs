@@ -151,7 +151,8 @@ impl Session {
         }
         let selected = || chosen.ok_or_else(|| Box::new(Diagnostic::cancelled()));
         match p["action"].as_str().unwrap_or_default() {
-            "experimentPlan" | "experimentRun" | "experimentPart" | "experimentHistory" => {
+            "experimentPlan" | "experimentRun" | "experimentPart" | "experimentHistory"
+            | "experimentCompare" | "experimentExport" | "experimentWindow" => {
                 self.experiment_request(p, chosen, runs, cancel, notify)
             }
             "open" => Ok(self.bind(Document::open(selected()?)?)),
@@ -377,7 +378,13 @@ impl Runner {
         } else {
             let selected = if matches!(
                 action,
-                "open" | "save" | "history" | "export" | "experimentHistory"
+                "open"
+                    | "save"
+                    | "history"
+                    | "export"
+                    | "experimentHistory"
+                    | "experimentExport"
+                    | "experimentWindow"
             ) {
                 let path = if config.smoke {
                     smoke_path(config, action)

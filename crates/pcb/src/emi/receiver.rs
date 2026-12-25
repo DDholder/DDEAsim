@@ -95,8 +95,8 @@ impl Receiver {
 #[serde(rename_all = "camelCase")]
 pub struct Spectrum {
     pub frequency_hz: f64,
-    pub plus_v: C,
-    pub minus_v: C,
+    pub plus_v: Option<C>,
+    pub minus_v: Option<C>,
     pub common_v: Option<C>,
     pub differential_v: C,
 }
@@ -152,8 +152,8 @@ pub(super) fn spectrum(
     let [cm, dm] = modes(a, b);
     Spectrum {
         frequency_hz: k as f64 * df,
-        plus_v: a,
-        minus_v: b,
+        plus_v: common.then_some(a),
+        minus_v: common.then_some(b),
         common_v: common.then_some(cm),
         differential_v: dm,
     }

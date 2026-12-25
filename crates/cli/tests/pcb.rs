@@ -104,6 +104,211 @@ fn experiment_roundtrip_and_failures() {
 }
 
 #[test]
+fn v61_eka_analyses_export_and_reject_mixed_definitions() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    let run = |args: &[&str], code| invoke(path, args, code);
+    let go = |name: &str| run(&["analyze", "eka", "--preset", name, "--out", name], 0);
+    for name in [
+        "buck",
+        "closed-loop",
+        "load",
+        "parasitics-quick",
+        "relocated-quick",
+        "pdn-quick",
+        "pdn-removed-quick",
+    ] {
+        let result = go(name);
+        assert_eq!(result["record"]["converged"], true);
+        assert_eq!(result["record"], run(&["verify", name], 0)["record"]);
+    }
+    let get = |name: &str| std::fs::read_to_string(path.join(name)).unwrap();
+    assert_eq!(get("load/load.csv").lines().count(), 22);
+    assert_eq!(get("buck/buck.csv").lines().count(), 8001);
+    assert!(get("pdn-quick/branches.csv").contains("电流实部"));
+    assert!(get("pdn-quick/impedance.csv").contains("展开相位"));
+    let pair = run(
+        &[
+            "compare",
+            "parasitics-quick",
+            "relocated-quick",
+            "--out",
+            "对照.md",
+        ],
+        0,
+    );
+    assert_eq!(pair["comparison"]["comparable"], true);
+    assert_eq!(pair["comparison"]["rows"][0]["verdict"], "增大");
+    assert!(get("对照.md").contains("两版末档"));
+    run(
+        &[
+            "compare",
+            "parasitics-quick",
+            "relocated-quick",
+            "--out",
+            "对照.md",
+        ],
+        4,
+    );
+    let again = run(&["compare", "parasitics-quick", "parasitics-quick"], 0);
+    assert_eq!(
+        again["comparison"]["rows"][0]["verdict"],
+        "当前分辨率下差异未分辨"
+    );
+    assert_eq!(
+        run(&["compare", "buck", "load"], 0)["comparison"]["comparable"],
+        false
+    );
+    for name in ["emi", "emi-filtered"] {
+        let v = run(
+            &[
+                "analyze",
+                "eka",
+                "--preset",
+                name,
+                "--source-from",
+                "buck",
+                "--out",
+                name,
+            ],
+            0,
+        );
+        assert_eq!(v["record"], run(&["verify", name], 0)["record"]);
+    }
+    let ab = run(&["compare", "emi", "emi-filtered", "--out", "接收机.md"], 0);
+    assert_eq!(ab["comparison"]["comparable"], true);
+    assert_eq!(ab["comparison"]["bands"].as_array().unwrap().len(), 12);
+    assert!(get("接收机.md").contains("同频衰减"));
+    assert!(get("emi/spectrum.csv").contains("差模实部"));
+    let mut changed: Value = serde_json::from_str(&get("emi/experiment.json")).unwrap();
+    changed["settings"]["receiver"]["rbwHz"] = serde_json::json!(40000.);
+    std::fs::write(
+        path.join("接收机.json"),
+        serde_json::to_vec(&changed).unwrap(),
+    )
+    .unwrap();
+    run(
+        &[
+            "analyze",
+            "eka",
+            "--settings",
+            "接收机.json",
+            "--out",
+            "不同带宽",
+        ],
+        0,
+    );
+    assert_eq!(
+        run(&["compare", "emi", "不同带宽"], 0)["comparison"]["comparable"],
+        false
+    );
+    run(
+        &[
+            "analyze",
+            "eka",
+            "--preset",
+            "emi",
+            "--source-from",
+            "load",
+            "--out",
+            "错误来源",
+        ],
+        2,
+    );
+    run(
+        &[
+            "plan",
+            "eka",
+            "--preset",
+            "pdn-quick",
+            "--temperature-from",
+            "buck",
+        ],
+        2,
+    );
+}
+#[test]
+fn v27_convection_and_hot_reference() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path();
+    let run = |args: &[&str], code| invoke(path, args, code);
+    run(
+        &["analyze", "eka", "--preset", "thermal", "--out", "基准"],
+        0,
+    );
+    let mut t = run(&["plan", "eka", "--preset", "thermal"], 0)["experiment"].clone();
+    let old = t["settings"]["topHWpm2k"].as_f64().unwrap();
+    t["settings"]["topHWpm2k"] = serde_json::json!(old * 2.);
+    let alt = path.join("参数.json");
+    std::fs::write(&alt, serde_json::to_vec(&t).unwrap()).unwrap();
+    run(
+        &["analyze", "eka", "--settings", "参数.json", "--out", "对流"],
+        0,
+    );
+    let pair = run(&["compare", "基准", "对流"], 0);
+    assert_eq!(pair["comparison"]["comparable"], true);
+    assert!(pair["comparison"]["rows"][0]["delta"].as_f64().unwrap() < 0.);
+    t["settings"]["ambientC"] = serde_json::json!(40.);
+    std::fs::write(&alt, serde_json::to_vec(&t).unwrap()).unwrap();
+    run(
+        &[
+            "analyze",
+            "eka",
+            "--settings",
+            "参数.json",
+            "--out",
+            "改变环境",
+        ],
+        0,
+    );
+    assert_eq!(
+        run(&["compare", "基准", "改变环境"], 0)["comparison"]["comparable"],
+        false
+    );
+    let hot = run(
+        &[
+            "analyze",
+            "eka",
+            "--preset",
+            "pdn-quick",
+            "--temperature-from",
+            "基准",
+            "--out",
+            "热态",
+        ],
+        0,
+    );
+    let warm = run(
+        &[
+            "analyze",
+            "热态/study.json",
+            "--settings",
+            "热态/experiment.json",
+            "--out",
+            "异地复算",
+        ],
+        0,
+    );
+    assert_eq!(hot["record"]["metrics"], warm["record"]["metrics"]);
+    assert_eq!(hot["record"]["inputDigest"], warm["record"]["inputDigest"]);
+    let mut p = run(
+        &[
+            "plan",
+            "eka",
+            "--preset",
+            "pdn-quick",
+            "--temperature-from",
+            "基准",
+        ],
+        0,
+    )["experiment"]
+        .clone();
+    p["settings"]["temperature"]["meanC"] = serde_json::json!(60.);
+    std::fs::write(&alt, serde_json::to_vec(&p).unwrap()).unwrap();
+    run(&["plan", "eka", "--settings", "参数.json"], 2);
+}
+
+#[test]
 fn command_roundtrip_and_cancel() {
     let temp = tempfile::tempdir().unwrap();
     let dir = temp.path();

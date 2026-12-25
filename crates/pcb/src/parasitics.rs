@@ -84,7 +84,7 @@ fn problem(field: &str, message: &str) -> Diagnostic {
 mod eka;
 mod magnetic;
 mod ports;
-pub use eka::{eka_study, move_eka_c103};
+pub use eka::{eka_phase_study, eka_study, move_eka_c103};
 pub use magnetic::{RectangularBar, uniform_bars};
 pub use ports::{Contact, PortMap, Preflight, dc_limit, preflight};
 mod electric;

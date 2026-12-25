@@ -418,7 +418,7 @@ fn save_migration(ops: &ProjectOps, request: &Value) -> Result<PathBuf> {
         .as_deref()
         .context("未打开需要另存的原工程。")?;
     let original = ops
-        .root_document
+        .saved_root_document
         .as_ref()
         .context("未找到旧工程的根文档。")?;
     let doc = &request["document"];
@@ -699,6 +699,10 @@ mod tests {
         let original = fs::read(&root)?;
         let migration = json!({"requestId":"save","sourcePath":root,"document":doc});
         assert!(ops.save(Some(&root), &doc, false).is_err());
+        // 控制入口整定后会校验通用 L1 草稿。它只能另存，不能覆盖旧格式根文件。
+        ops.validate_tree(Some(&root), &doc);
+        assert_eq!(ops.root_document.as_ref(), Some(&doc));
+        assert!(ops.save(Some(&root), &doc, false).is_err());
         let copy = save_as(&ops, &migration, false, false, || unreachable!())?.unwrap();
         let second = save_as(&ops, &migration, false, false, || unreachable!())?.unwrap();
         assert_eq!(copy, root.with_file_name("buck_coupled.circuit-l1.ddec"));
@@ -712,6 +716,11 @@ mod tests {
         invalid["sourcePath"] = json!(copy);
         assert!(save_as(&ops, &invalid, false, false, || unreachable!()).is_err());
         assert_eq!(ops.root_path.as_ref(), Some(&root));
+        let mut external = ddea_project::read_json(&root)?;
+        external["view"] = json!({"zoom":2});
+        fs::write(&root, external.to_string())?;
+        assert!(save_as(&ops, &migration, false, false, || unreachable!()).is_err());
+        fs::write(&root, &original)?;
         let mut restored = ProjectOps::default();
         let (loaded, trust, bad) = restored.open_path(&copy);
         assert!(!bad);

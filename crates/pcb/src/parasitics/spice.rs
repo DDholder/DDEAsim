@@ -2,10 +2,21 @@ use super::*;
 use std::fmt::Write;
 
 impl Network {
-    /// 显式端序 p1 n1 p2 n2 ... ref。端口电流流入 p。集中电容接于流入端，
+    /// 显式端序 p0 n0 p1 n1 ... ref。端口电流流入 p。集中电容接于流入端，
     /// 与扫频一致。SPICE 计算传输矩阵时须把所有 n 端与 ref 相连。
     pub fn to_spice(&self) -> Result<String> {
+        self.spice_with_initial(None)
+    }
+
+    pub(super) fn spice_with_initial(&self, initial: Option<(&[f64], &[f64])>) -> Result<String> {
         self.validate()?;
+        if initial.is_some_and(|(u, i)| {
+            u.len() != self.port_names.len()
+                || i.len() != self.port_names.len()
+                || u.iter().chain(i.iter()).any(|q| !q.is_finite())
+        }) {
+            return Err(problem("initial", "初始端口电压或电流缺失"));
+        }
         let mut netlist = String::from(".subckt DDEA_PCB");
         for i in 0..self.port_names.len() {
             write!(netlist, " p{i} n{i}").unwrap();
@@ -21,18 +32,21 @@ impl Network {
             }
             writeln!(netlist, "Rdc{i} p{i} a{i} {:.16e}", row[i]).unwrap();
             let mut node = format!("a{i}");
+            let ic = initial.map_or_else(String::new, |(_, currents)| {
+                format!(" IC={:.16e}", currents[i])
+            });
             for (k, t) in self.skin.iter().enumerate().filter(|(_, t)| t.port == i) {
                 let next = format!("f{k}");
                 writeln!(netlist, "Rskin{k} {node} {next} {:.16e}", t.delta_ohm).unwrap();
                 writeln!(
                     netlist,
-                    "Lskin{k} {node} {next} {:.16e}",
+                    "Lskin{k} {node} {next} {:.16e}{ic}",
                     t.delta_ohm / t.pole_rad_s
                 )
                 .unwrap();
                 node = next;
             }
-            writeln!(netlist, "Lext{i} {node} n{i} {:.16e}", l[i][i]).unwrap();
+            writeln!(netlist, "Lext{i} {node} n{i} {:.16e}{ic}", l[i][i]).unwrap();
             for j in 0..i {
                 if l[i][j] != 0. {
                     writeln!(
@@ -56,7 +70,11 @@ impl Network {
                 if c <= 0. || (i == j && c <= 1e-14 * row[i]) {
                     continue;
                 }
-                writeln!(netlist, "Cinf{i}_{j} p{i} {end} {:.16e}", c * fraction).unwrap();
+                let ic = initial.map_or_else(String::new, |(voltages, _)| {
+                    let voltage = voltages[i] - if i == j { 0. } else { voltages[j] };
+                    format!(" IC={voltage:.16e}")
+                });
+                writeln!(netlist, "Cinf{i}_{j} p{i} {end} {:.16e}{ic}", c * fraction).unwrap();
                 for (k, &(pole, w)) in modes.iter().enumerate() {
                     let key = format!("{i}_{j}_{k}");
                     writeln!(
@@ -65,7 +83,7 @@ impl Network {
                         1. / (pole * w * c)
                     )
                     .unwrap();
-                    writeln!(netlist, "Cdie{key} d{key} {end} {:.16e}", w * c).unwrap();
+                    writeln!(netlist, "Cdie{key} d{key} {end} {:.16e}{ic}", w * c).unwrap();
                 }
             }
         }
@@ -133,7 +151,8 @@ impl ParasiticResult {
             || !self.converged
             || !self.quality.positive_real
             || self.levels.len() != 3
-            || self.quality.relative_asymmetry > 1e-6
+            || self.sweep.len() < 5
+            || !(0.0..=1e-6).contains(&self.quality.relative_asymmetry)
             || (self.quality.reduced
                 && (self.quality.max_magnitude_error > 0.03
                     || self.quality.max_phase_error_deg > 3.))
@@ -163,6 +182,11 @@ impl ParasiticResult {
         self.model.validate()?;
         self.reduced_model.validate()?;
         if self.model.port_names.len() != self.ports.len()
+            || self
+                .ports
+                .iter()
+                .zip(&self.model.port_names)
+                .any(|(p, n)| p.name != *n || p.inlet.is_empty() || p.outlet.is_empty())
             || self.model.port_names != self.reduced_model.port_names
             || self.model.frequency_hz != self.reduced_model.frequency_hz
             || self.model_digest != frozen(&(&self.model, &self.reduced_model))?
@@ -171,6 +195,51 @@ impl ParasiticResult {
             return Err(problem(
                 "modelDigest",
                 "端口、模型摘要、频带或子电路内容已变更",
+            ));
+        }
+        self.audit_sweep()
+    }
+
+    fn audit_sweep(&self) -> Result<()> {
+        let hz: Vec<_> = self.sweep.iter().map(|p| p.frequency_hz).collect();
+        let cancel = AtomicBool::new(false);
+        let full = self.model.sweep(&hz, self.reference_ohm, &cancel)?;
+        let reduced = self.reduced_model.sweep(&hz, self.reference_ohm, &cancel)?;
+        // 跨平台浮点误差按数值容差核对。比较复数本身，不能遗漏相位或互感方向。
+        let matches = |a: &ComplexMatrix, b: &ComplexMatrix| {
+            a.len() == b.len()
+                && a.iter().zip(b).all(|(r, s)| {
+                    r.len() == s.len()
+                        && r.iter()
+                            .zip(s)
+                            .all(|(x, y)| (*x - *y).norm() <= 1e-12 + 1e-9 * y.norm())
+                })
+        };
+        let raw = self
+            .sweep
+            .iter()
+            .zip(&full)
+            .all(|(p, q)| matches(&p.z_ohm, &q.z_ohm) && matches(&p.s, &q.s));
+        let held = quality::hold_out(&full);
+        let score = quality::compare(&full, &reduced, |_| true);
+        let n = self.model.port_names.len();
+        if !raw
+            || [hz[0], hz[hz.len() - 1]] != self.model.frequency_hz
+            || held
+                .iter()
+                .map(|&i| hz[i])
+                .ne(self.quality.held_out_hz.iter().copied())
+            || self.quality.full_order != n + self.model.skin.len()
+            || self.quality.reduced_order != n + self.reduced_model.skin.len()
+            || self.quality.reduced != (self.quality.full_order > self.quality.reduced_order)
+            || (!self.quality.reduced && frozen(&self.model)? != frozen(&self.reduced_model)?)
+            || score.max_magnitude_change > 0.03
+            || score.max_phase_change_deg > 3.
+            || self.touchstone != touchstone(&self.sweep, self.reference_ohm)?
+        {
+            return Err(problem(
+                "sweep",
+                "频点、留出集合、复数响应、降阶阶次或 Touchstone 与模型复算不符",
             ));
         }
         Ok(())
@@ -327,6 +396,56 @@ pub fn eka_merge_plan(result: &ParasiticResult) -> Result<MergePlan> {
             "ports",
             "EKA 换流需要按输入、开关、共源和回流顺序提供四段铜面",
         ));
+    }
+    let expected = [
+        ("C103", "1"),
+        ("Q101", "55555"),
+        ("Q101", "123"),
+        ("Q102", "55555"),
+        ("Q102", "123"),
+        ("R103", "1"),
+        ("R103", "2"),
+        ("C103", "2"),
+    ];
+    let mut contacts = BTreeSet::new();
+    let mut sheet = None;
+    for (pads, (reference, pins)) in result
+        .ports
+        .iter()
+        .flat_map(|p| [&p.inlet, &p.outlet])
+        .zip(expected)
+    {
+        let mut actual = String::new();
+        for pad in pads {
+            let port = &pad.port;
+            let path = pad
+                .schematic_path
+                .as_deref()
+                .and_then(|s| s.rsplit_once('/'))
+                .map(|s| s.0)
+                .filter(|s| !s.is_empty())
+                .ok_or_else(|| problem(reference, "缺少 EKA 层次原理图路径"))?;
+            if sheet.replace(path).is_some_and(|prev| prev != path)
+                || port.reference != reference
+                || port.layer != "F.Cu"
+                || port.pin.len() != 1
+                || port
+                    .id
+                    .as_deref()
+                    .is_none_or(|id| id.is_empty() || !contacts.insert(id))
+            {
+                return Err(problem(
+                    reference,
+                    "EKA 端口缺少唯一焊盘或器件实例、铜面不匹配",
+                ));
+            }
+            actual.push_str(&port.pin);
+        }
+        let mut actual = actual.into_bytes();
+        actual.sort_unstable();
+        if actual != pins.as_bytes() {
+            return Err(problem(reference, "EKA 第一相端口引脚或并联接触数不匹配"));
+        }
     }
     let node = |a: &str, b: &str| [a.to_string(), b.to_string()];
     let ends = [

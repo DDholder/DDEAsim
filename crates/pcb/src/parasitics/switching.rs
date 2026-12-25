@@ -66,6 +66,8 @@ pub struct DptSample {
     pub load_a: f64,
     pub gate_v: f64,
     pub high_vgs_v: f64,
+    #[serde(default)]
+    pub high_gate_v: f64,
     pub channel_a: f64,
     pub source_v: f64,
 }
@@ -97,6 +99,10 @@ pub struct DptCase {
 #[serde(rename_all = "camelCase")]
 pub struct DptReport {
     pub schema_version: u32,
+    #[serde(default)]
+    pub fixture_digest: String,
+    #[serde(default)]
+    pub gate_edges_s: [f64; 4],
     pub input_digest: String,
     pub board_sha256: String,
     pub model_digest: String,
@@ -113,6 +119,12 @@ pub struct DptReport {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct MeasuredShot {
+    /// 试验前按器件、Rg、封装、驱动、时序、温度、回路和积分窗冻结的试验配置。
+    #[serde(default)]
+    pub fixture_digest: String,
+    /// 与 Vds、Vgs、Ids 同一时间基准上的两次上升沿与两次下降沿起点。
+    #[serde(default)]
+    pub gate_edges_s: [f64; 4],
     pub board_sha256: String,
     pub board_serial: String,
     pub setup: String,
@@ -185,7 +197,7 @@ pub fn eka_dpt() -> DptStudy {
         tail_s: 300e-9,
         rise_s: 20e-9,
         fall_s: 20e-9,
-        step_s: 0.4e-9,
+        step_s: 0.1e-9,
         before_s: 40e-9,
         after_s: 250e-9,
         manual_loop_h: 20e-9,
@@ -200,7 +212,34 @@ fn positive(x: f64) -> bool {
 }
 
 impl DptStudy {
-    fn edges(&self) -> [f64; 4] {
+    pub fn fixture_digest(&self) -> Result<String> {
+        // 分组冻结所有物理假设。求解步长不属于仪器工况。
+        frozen(&(
+            (
+                self.schema_version,
+                self.temperature_c,
+                self.bus_v,
+                self.gate_v,
+                &self.gate_reference,
+            ),
+            (
+                self.load_h,
+                self.load_ohm,
+                self.shunt_ohm,
+                &self.high_side,
+                &self.low_side,
+            ),
+            (
+                self.edges(),
+                self.rise_s,
+                self.fall_s,
+                self.before_s,
+                self.after_s,
+            ),
+            (self.manual_loop_h, self.manual_loop_ohm, self.manual_pad_f),
+        ))
+    }
+    pub fn edges(&self) -> [f64; 4] {
         let t = self.delay_s;
         [
             t,
@@ -304,7 +343,8 @@ impl DptStudy {
 
 // 0 为地，1 为母线。2～7 是板上接触端，8～13 为器件内部节点。
 // 14～17 是四个板段的电流，正向一律从其入口流入。
-const SIZE: usize = 18;
+// 18 为开环重放的输出端母线，用于 Buck 电感支路。
+const SIZE: usize = 19;
 type State = [f64; SIZE];
 type System = [State; SIZE];
 type Pair = [usize; 2];
@@ -373,6 +413,10 @@ struct Memory {
     current: f64,
 }
 impl Memory {
+    fn initialize(&mut self, x: &State, current: f64) {
+        self.current = current;
+        self.history = self.decay * current + self.feed * v(x, self.input);
+    }
     fn accept(&mut self, x: &State) {
         let voltage = v(x, self.input);
         self.current = self.gain * voltage + self.history;
@@ -482,12 +526,26 @@ struct Circuit<'a> {
     measured_drain: usize,
     load: usize,
     currents: [f64; 2],
+    last: State,
 }
 impl<'a> Circuit<'a> {
     fn new(study: &'a DptStudy, variant: &Variant<'_>, step: f64) -> Result<Self> {
+        Self::start(study, variant, step, None)
+    }
+
+    fn start(
+        study: &'a DptStudy,
+        variant: &Variant<'_>,
+        step: f64,
+        replay: Option<&ReplayWindow>,
+    ) -> Result<Self> {
         let mut initial = [0.; SIZE];
-        for i in [1, 2, 3, 4, 8, 9, 10, 11] {
-            initial[i] = study.bus_v;
+        if let Some(window) = replay {
+            initial = window.state(study);
+        } else {
+            for i in [1, 2, 3, 4, 8, 9, 10, 11] {
+                initial[i] = study.bus_v;
+            }
         }
         let mut sys = Builder {
             a: [[0.; SIZE]; SIZE],
@@ -515,7 +573,14 @@ impl<'a> Circuit<'a> {
             sys.capacitor([4, 5], study.manual_pad_f);
         }
         sys.static_branch([6, 7], 1. / study.shunt_ohm);
-        let load = sys.rl([1, 3], study.load_ohm, study.load_h);
+        let load = sys.rl(
+            if replay.is_some() { [3, 18] } else { [1, 3] },
+            study.load_ohm,
+            study.load_h,
+        );
+        if let Some(window) = replay {
+            sys.states[load].initialize(&initial, window.initial.load_a);
+        }
         let mut measured_drain = 0;
         let driver = [
             12,
@@ -535,7 +600,12 @@ impl<'a> Circuit<'a> {
             if i == 1 {
                 measured_drain = idx;
             }
-            sys.rl([s, p + 1], device.lead_ohm, device.source_h);
+            let source = sys.rl([s, p + 1], device.lead_ohm, device.source_h);
+            if replay.is_some() {
+                let current = initial[14 + i];
+                sys.states[idx].initialize(&initial, current);
+                sys.states[source].initialize(&initial, current);
+            }
             sys.capacitor([g, s], device.cgs_f);
             sys.capacitor([g, d], device.cgd_f);
             sys.capacitor([d, s], device.cds_f);
@@ -548,6 +618,8 @@ impl<'a> Circuit<'a> {
         sys.a[0][0] = 1.;
         sys.a[1] = [0.; SIZE];
         sys.a[1][1] = 1.;
+        sys.a[18] = [0.; SIZE];
+        sys.a[18][18] = 1.;
         let inv = inverse(sys.a)?;
         let nonlinear = DIE.map(|[d, _, s]| std::array::from_fn(|i| inv[i][d] - inv[i][s]));
         Ok(Self {
@@ -559,7 +631,26 @@ impl<'a> Circuit<'a> {
             measured_drain,
             load,
             currents: [0.; 2],
+            last: initial,
         })
+    }
+
+    fn sample(&self, t: f64, high_gate: f64, gate: f64) -> DptSample {
+        let x = &self.last;
+        let cfg = self.study;
+        DptSample {
+            time_s: t,
+            vds_v: x[11] - x[13],
+            vgs_v: x[12] - x[13],
+            ids_a: self.states[self.measured_drain].current,
+            vsw_v: x[3],
+            load_a: self.states[self.load].current,
+            gate_v: gate,
+            high_gate_v: high_gate,
+            high_vgs_v: x[9] - x[10],
+            channel_a: cfg.low_side.current(x[12] - x[13], x[11] - x[13]).3,
+            source_v: x[13],
+        }
     }
 
     fn residual(&self, open: &State, guess: [f64; 2]) -> (State, [f64; 2], [[f64; 2]; 2]) {
@@ -584,15 +675,20 @@ impl<'a> Circuit<'a> {
     }
 
     fn solve(&mut self, t: f64) -> Result<DptSample> {
+        self.drive(t, 0., self.study.gate(t))
+    }
+
+    fn drive(&mut self, t: f64, high_gate: f64, gate: f64) -> Result<DptSample> {
         let cfg = self.study;
-        let gate = cfg.gate(t);
         let mut rhs = [0.; SIZE];
         for m in &self.states {
             add(&mut rhs, m.output, -m.history);
         }
+        add(&mut rhs, [9, 3], high_gate / cfg.high_side.gate_ohm);
         add(&mut rhs, self.driver, gate / cfg.low_side.gate_ohm);
         rhs[0] = 0.;
-        rhs[1] = cfg.bus_v;
+        rhs[1] = self.last[1];
+        rhs[18] = self.last[18];
         let open = self
             .inv
             .map(|r| r.iter().zip(&rhs).map(|(z, b)| z * b).sum());
@@ -602,21 +698,11 @@ impl<'a> Circuit<'a> {
             let (x, f, j) = self.residual(&open, next);
             if norm(f) < 1e-9 && x.iter().all(|z| z.is_finite() && z.abs() < 1e8) {
                 self.currents = next;
+                self.last = x;
                 for m in &mut self.states {
                     m.accept(&x);
                 }
-                return Ok(DptSample {
-                    time_s: t,
-                    vds_v: x[11] - x[13],
-                    vgs_v: x[12] - x[13],
-                    ids_a: self.states[self.measured_drain].current,
-                    vsw_v: x[3],
-                    load_a: self.states[self.load].current,
-                    gate_v: gate,
-                    high_vgs_v: x[9] - x[10],
-                    channel_a: cfg.low_side.current(x[12] - x[13], x[11] - x[13]).3,
-                    source_v: x[13],
-                });
+                return Ok(self.sample(t, high_gate, gate));
             }
             let det = j[0][0] * j[1][1] - j[0][1] * j[1][0];
             if det.abs() < 1e-16 || !det.is_finite() {
@@ -873,6 +959,16 @@ fn compare_shot(
     band: f64,
 ) -> Result<Vec<Comparison>> {
     if shot.board_sha256 != b.board_sha256
+        || shot.fixture_digest != study.fixture_digest()?
+        || shot.deskew_s.iter().any(|d| !d.is_finite())
+        || shot
+            .gate_edges_s
+            .into_iter()
+            .zip(study.edges())
+            .any(|(actual, expected)| {
+                !actual.is_finite()
+                    || (actual - expected).abs() > 0.05 * study.rise_s.min(study.fall_s)
+            })
         || shot.board_serial.trim().is_empty()
         || shot.setup.trim().is_empty()
         || shot.temperature_c != study.temperature_c
@@ -884,7 +980,7 @@ fn compare_shot(
     {
         return Err(problem(
             "measurement",
-            "待比较实物的板号、温度、工况、带宽或探头参考不一致",
+            "待比较实物的试验配置、板号、温度、边沿时刻、带宽或探头参考不一致",
         ));
     }
     let t = &shot.time_s;
@@ -939,6 +1035,7 @@ fn compare_shot(
         }
         let error = measured[i].zip(expected[i]).map(|(x, y)| (x - y).abs());
         let status = match (error, limits[i], u[i]) {
+            _ if i >= 3 && measured[i].is_some_and(|x| x <= 0.) => "失败",
             (Some(e), Some(l), Some(err)) if case.converged && e + err <= l => "通过",
             (Some(e), Some(l), Some(err)) if case.converged && e - err > l => "失败",
             _ => "待验证",
@@ -956,45 +1053,75 @@ fn compare_shot(
     Ok(values)
 }
 
-fn spice(study: &DptStudy, variant: &Variant<'_>, model: &str) -> String {
-    let mut s = String::from("DDEAsim DPT\n");
+fn spice(
+    study: &DptStudy,
+    variant: &Variant<'_>,
+    model: &str,
+    replay: Option<&ReplayWindow>,
+) -> String {
+    let mut s = String::from(if replay.is_some() {
+        "DDEAsim L1-L2 开环重放（不向 L1 反馈）\n"
+    } else {
+        "DDEAsim DPT\n"
+    });
     writeln!(s, "Vbus bus 0 {:.16e}", study.bus_v).unwrap();
     writeln!(s, "R103 sense sense_ret {:.16e}", study.shunt_ohm).unwrap();
-    writeln!(
-        s,
-        "Rload bus load {:.16e}\nLload load sh {:.16e}",
-        study.load_ohm, study.load_h
-    )
-    .unwrap();
+    if let Some(window) = replay {
+        writeln!(s,"* t0={:.16e} s\nVout out 0 {:.16e}\nRload sh load {:.16e}\nLload load out {:.16e} IC={:.16e}", window.start_s,window.initial.output_v,study.load_ohm,study.load_h,window.initial.load_a).unwrap();
+    } else {
+        writeln!(
+            s,
+            "Rload bus load {:.16e}\nLload load sh {:.16e}",
+            study.load_ohm, study.load_h
+        )
+        .unwrap();
+    }
     let reference = if study.gate_reference == "localSource" {
         "sl"
     } else {
         "0"
     };
-    write!(s, "Vcommand drv {reference} PWL(0 0").unwrap();
-    for (i, t) in study.edges().into_iter().enumerate() {
-        let (a, b, end) = if i % 2 == 0 {
-            (0., study.gate_v, t + study.rise_s)
-        } else {
-            (study.gate_v, 0., t + study.fall_s)
-        };
-        write!(s, " {t:.16e} {a:.16e} {end:.16e} {b:.16e}").unwrap();
+    if let Some(window) = replay {
+        window.write_drivers(study, &mut s, reference);
+    } else {
+        write!(s, "Vcommand drv {reference} PWL(0 0").unwrap();
+        for (i, t) in study.edges().into_iter().enumerate() {
+            let (a, b, end) = if i % 2 == 0 {
+                (0., study.gate_v, t + study.rise_s)
+            } else {
+                (study.gate_v, 0., t + study.fall_s)
+            };
+            write!(s, " {t:.16e} {a:.16e} {end:.16e} {b:.16e}").unwrap();
+        }
+        s.push_str(")\n");
     }
-    s.push_str(")\n");
-    for (key, d, driver) in [("h", &study.high_side, "sh"), ("l", &study.low_side, "drv")] {
+    let high = if replay.is_some() { "drv_h" } else { "sh" };
+    for (key, d, driver) in [("h", &study.high_side, high), ("l", &study.low_side, "drv")] {
+        let ic = replay.map_or_else(String::new, |window| {
+            let initial = window.state(study);
+            let i = if key == "h" { 14 } else { 15 };
+            format!(" IC={:.16e}", initial[i])
+        });
         let drain = format!("d{key}i");
+        // 与 P4 一致，Vsense 正端朝封装导线、负端朝芯片，测量注入漏极的总电流。
+        let terminal = if key == "l" {
+            s.push_str("Vsense dls dli 0\n");
+            "dls"
+        } else {
+            &drain
+        };
         let source = format!("s{key}i");
         let gate = format!("g{key}i");
         let g = 1. / ((10. - d.threshold_v) * d.on_ohm);
         writeln!(
             s,
-            "Rd{key} d{key} d{key}x {:.16e}\nLd{key} d{key}x {drain} {:.16e}",
+            "Rd{key} d{key} d{key}x {:.16e}\nLd{key} d{key}x {terminal} {:.16e}{ic}",
             d.lead_ohm, d.drain_h
         )
         .unwrap();
         writeln!(
             s,
-            "Rs{key} s{key}x s{key} {:.16e}\nLs{key} {source} s{key}x {:.16e}",
+            "Rs{key} s{key}x s{key} {:.16e}\nLs{key} {source} s{key}x {:.16e}{ic}",
             d.lead_ohm, d.source_h
         )
         .unwrap();
@@ -1028,23 +1155,47 @@ fn spice(study: &DptStudy, variant: &Variant<'_>, model: &str) -> String {
         } else {
             s.push_str("Vlead bus dh 0\n");
         }
-        s.push_str("Vsw sh dl 0\nVsense sl sense 0\nVret sense_ret 0 0\n");
+        s.push_str("Vsw sh dl 0\nVsrc sl sense 0\nVret sense_ret 0 0\n");
     }
     writeln!(
         s,
-        "Evds vds 0 dli sli 1\nEvgs vgs 0 gli sli 1\n.temp {:.16e}",
+        "Evds vds 0 dli sli 1\nEvgs vgs 0 gli sli 1\nEsw sw 0 sh 0 1\n.temp {:.16e}",
         study.temperature_c
     )
     .unwrap();
-    writeln!(
-        s,
-        ".tran {:.16e} {:.16e} 0 {:.16e}",
-        study.step_s * 0.25,
-        study.end(),
-        study.step_s * 0.25
-    )
-    .unwrap();
-    s.push_str(".save v(vds) v(vgs) i(Ldl) v(sh) i(Lload)\n.end\n");
+    let (step, stop, uic) = if let Some(window) = replay {
+        let x = window.state(study);
+        s.push_str(".ic");
+        for (n, i) in [
+            ("bus", 1),
+            ("dh", 2),
+            ("sh", 3),
+            ("dl", 4),
+            ("sl", 5),
+            ("sense", 6),
+            ("sense_ret", 7),
+            ("dhi", 8),
+            ("ghi", 9),
+            ("shi", 10),
+            ("dli", 11),
+            ("gli", 12),
+            ("sli", 13),
+            ("out", 18),
+        ] {
+            write!(s, " V({n})={:.16e}", x[i]).unwrap();
+        }
+        s.push('\n');
+        (study.step_s, window.end_s - window.start_s, " uic")
+    } else {
+        (study.step_s * 0.25, study.end(), "")
+    };
+    writeln!(s, ".tran {step:.16e} {stop:.16e} 0 {step:.16e}{uic}").unwrap();
+    let signals = if replay.is_some() {
+        " i(lload) v(out)"
+    } else {
+        ""
+    };
+    writeln!(s, ".save v(vds) i(vsense) v(vgs){signals} v(sw)\n.end").unwrap();
     s
 }
 
@@ -1076,7 +1227,7 @@ fn simulate(
         max_relative_change: change,
         converged: change <= 0.02,
         waveform: trace_fine,
-        spice: spice(study, &variant, netlist),
+        spice: spice(study, &variant, netlist, None),
     })
 }
 
@@ -1164,6 +1315,8 @@ pub fn run_dpt(
     };
     Ok(DptReport {
         schema_version: 1,
+        fixture_digest: study.fixture_digest()?,
+        gate_edges_s: study.edges(),
         input_digest: frozen(&(&result.input_digest, &result.model_digest, study))?,
         board_sha256: result.board_sha256.clone(),
         model_digest: result.model_digest.clone(),
@@ -1177,6 +1330,10 @@ pub fn run_dpt(
         hardware_status: status.into(),
     })
 }
+
+#[path = "replay.rs"]
+mod replay;
+pub use replay::*;
 
 #[cfg(test)]
 mod tests {

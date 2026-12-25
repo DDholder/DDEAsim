@@ -6,6 +6,7 @@ import argparse
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import os
 from pathlib import Path, PureWindowsPath
 import shutil
 import subprocess
@@ -229,7 +230,7 @@ class VerifyBundle(unittest.TestCase):
                 self.assertTrue((b / tc[name]).is_file())
         self.assertGreater((b / 'THIRD_PARTY_LICENSES.md').stat().st_size, 200)
         licenses = read_json(b / 'licenses.json')
-        for section in ('rust', 'npm', 'runtime'):
+        for section in ('rust', 'npm', 'runtime', 'designs'):
             self.assertGreater(len(licenses[section]), 0)
             self.assertEqual(len(licenses[section]), licenses['summary'][section + 'Count'])
             for item in licenses[section]:
@@ -318,6 +319,19 @@ class VerifyBundle(unittest.TestCase):
         self.assertFalse(any(root.rglob('*.zip')))
         eka = root / 'EKA-Buck-ab8d1e7'
         self.assertTrue((eka / 'LICENSE').is_file())
+        verifier = root / 'offline_demo.py'
+        proc = subprocess.run([sys.executable, '-B', '-X', 'utf8', verifier, '--check'],
+                              cwd=self.work, timeout=60, capture_output=True, encoding='utf-8')
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        frozen = read_json(root / '资源摘要.json')
+        actual = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+        self.assertEqual(set(frozen['files']) | {'资源摘要.json'}, actual)
+        for name in ('离线演示.md', 'measurements/verify.py', 'thermal/t11.json', 'thermal/t19.json',
+                     'studies/eka-buck.ddec', 'studies/eka-buck.md',
+                     'parasitics/eka-l1.ddec', 'parasitics/eka-window.json'):
+            self.assertIn(name, actual)
+        self.assertIn('EKA-PiF-MCU_PSU',
+                      (self.bundle / 'THIRD_PARTY_LICENSES.md').read_text(encoding='utf-8'))
         self.assertTrue((eka / 'KiCad/MCU_PSU/buck_stage.kicad_sch').is_file())
         for section in ('l101', 'l201', 'gnd'):
             for variant in ('a', 'b'):
@@ -345,6 +359,38 @@ class VerifyBundle(unittest.TestCase):
                 self.assertEqual([v['layers'] for v in vias], [[0, 1], [1, 3]])
                 self.assertAlmostEqual(vias[0]['currentA'], 10, delta=1e-5)
                 self.assertAlmostEqual(vias[1]['currentA'], 0, delta=1e-6)
+
+    def test_pcb_desktop(self):
+        """在解压副本复核原理图、版图和五版工作台，不能回退到本地开发产物。"""
+        path = ROOT / 'crates/desktop/tests/webview2_pcb.py'
+        env = {k: v for k, v in os.environ.items() if not k.startswith('DDEA_PCB_')}
+        env['DDEA_DESKTOP_HOST'] = str(self.bundle / HOST)
+        cases = ['schematic', 'eka', 'buck', 'thermal', 'extract_quick', 'resume', 'pdn_quick', 'emi']
+        proc = subprocess.run([sys.executable, '-B', '-X', 'utf8', path, '-v',
+                               *['WebView2Pcb.test_' + name for name in cases]],
+                              env=env, cwd=self.work, timeout=800, capture_output=True, encoding='utf-8')
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertIn(f'Ran {len(cases)} tests', proc.stderr)
+        self.assertTrue(proc.stderr.strip().endswith('OK'), proc.stderr)
+
+    def test_pcb_five_stages(self):
+        """仅使用解压包内的 CLI 和原件，逐版重算并导出 A/B 和异地重开记录。"""
+        demo = self.bundle / 'fixtures/pcb/offline_demo.py'
+        destination = self.work / 'EKA 五版离线复算'
+        for args in (['--out', destination], ['--open', destination / '复算']):
+            proc = subprocess.run([sys.executable, '-B', '-X', 'utf8', demo, *args],
+                                  cwd=self.work, timeout=3600, capture_output=True, encoding='utf-8')
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertTrue((destination / '演示报告.md').is_file())
+        for step in ('首次', '复算'):
+            root = destination / step
+            index = read_json(root / '运行索引.json')
+            self.assertEqual(len(index['工况']), 20)
+            self.assertTrue(all(r['同板实测'] == '待验证' for r in index['工况'].values()))
+            self.assertTrue((root / '比较/emi.md').is_file())
+            self.assertTrue((root / '比较/pdn-quick.md').is_file())
+            self.assertTrue((root / '比较/rbwHz.md').is_file())
+            self.assertTrue((root / '比较/calibrationPlane.md').is_file())
 
     def test_examples(self):
         """从真实解压目录运行双入口闭环和独立控制样例，确认工作进程与模型可定位。"""

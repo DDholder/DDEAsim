@@ -1,7 +1,7 @@
 use super::*;
 use std::fmt::Write;
 
-fn metric(key: &str, title: &str, unit: &str, value: f64) -> Metric {
+pub(super) fn metric(key: &str, title: &str, unit: &str, value: f64) -> Metric {
     Metric {
         key: key.into(),
         title: title.into(),
@@ -82,7 +82,7 @@ pub(super) fn thermal(mut t: thermal::ThermalResult, has_copper: bool) -> Result
         files.insert("history.csv".into(), history);
     }
     Ok(Outcome {
-        converged: t.converged,
+        converged: t.converged && t.transient.as_ref().is_none_or(|s| s.finished),
         diagnostics: t.diagnostics.clone(),
         metrics,
         output: json!(t),
@@ -154,14 +154,32 @@ pub(super) fn extraction(r: ParasiticResult) -> Result<Outcome> {
 pub(super) fn pdn(p: &PdnStudy, r: pi::PdnResult) -> Result<Outcome> {
     let mut files = BTreeMap::new();
     let mut rows = String::from(
-        "频率_Hz,响应端序号,注入端序号,实部_Ω,虚部_Ω,幅值_Ω,相位_deg,主端口目标_Ω,主端口裕量_dB,条件数\n",
+        "频率_Hz,响应端序号,注入端序号,实部_Ω,虚部_Ω,幅值_Ω,相位_deg,展开相位_deg,主端口目标_Ω,主端口裕量_dB,条件数\n",
     );
+    let mut phase = vec![vec![None::<f64>; r.ports.len()]; r.ports.len()];
+    let mut currents = String::from("频率_Hz,支路序号,电流实部_A,电流虚部_A,幅值_A,相位_deg\n");
     for pt in &r.points {
+        for (index, i) in pt.currents_a.iter().enumerate() {
+            writeln!(
+                currents,
+                "{},{index},{},{},{},{}",
+                pt.frequency_hz,
+                i.re,
+                i.im,
+                i.norm(),
+                i.arg().to_degrees()
+            )
+            .unwrap();
+        }
         for (i, row) in pt.z_ohm.iter().enumerate() {
             for (j, z) in row.iter().enumerate() {
+                let raw = z.arg().to_degrees();
+                let unwrapped =
+                    phase[i][j].map_or(raw, |old| raw + 360. * ((old - raw) / 360.).round());
+                phase[i][j] = (z.norm() > 1e-15).then_some(unwrapped);
                 writeln!(
                     rows,
-                    "{},{i},{j},{},{},{},{},{},{},{}",
+                    "{},{i},{j},{},{},{},{},{unwrapped},{},{},{}",
                     pt.frequency_hz,
                     z.re,
                     z.im,
@@ -176,6 +194,7 @@ pub(super) fn pdn(p: &PdnStudy, r: pi::PdnResult) -> Result<Outcome> {
         }
     }
     files.insert("impedance.csv".into(), rows);
+    files.insert("branches.csv".into(), currents);
     let worst = r
         .candidates
         .first()
@@ -235,6 +254,26 @@ pub(super) fn emi(r: ddea_pcb::emi::EmiResult) -> Result<Outcome> {
         .unwrap();
     }
     files.insert("receiver.csv".into(), rows);
+    let mut fft = String::from(
+        "频率_Hz,正线实部_V,正线虚部_V,负线实部_V,负线虚部_V,共模实部_V,共模虚部_V,差模实部_V,差模虚部_V\n",
+    );
+    for point in &r.spectrum {
+        write!(fft, "{}", point.frequency_hz).unwrap();
+        for pair in [
+            point.plus_v,
+            point.minus_v,
+            point.common_v,
+            Some(point.differential_v),
+        ] {
+            if let Some(z) = pair {
+                write!(fft, ",{},{}", z.re, z.im).unwrap();
+            } else {
+                fft.push_str(",,");
+            }
+        }
+        fft.push('\n');
+    }
+    files.insert("spectrum.csv".into(), fft);
     for (i, p) in r.maxima.iter().enumerate() {
         if !p.below_floor
             && let Some(level) = p.dbuv
@@ -345,7 +384,9 @@ pub(super) fn markdown(
     output: &Value,
     files: &BTreeMap<String, String>,
 ) -> String {
-    let note = if r.converged {
+    let note = if output["transient"]["finished"] == false {
+        "已到暂停时刻，保留检查点，当前结果不能代替完整周期"
+    } else if r.converged {
         "本次计算满足相应数值判据"
     } else {
         "未通过全部数值判据，禁用优劣排序"
@@ -359,6 +400,16 @@ pub(super) fn markdown(
             md,
             "使用直流记录 `{}` 最细档的铜损，上游清单摘要为 `{}`。\n",
             parent.run_id, parent.manifest_hash
+        )
+        .unwrap();
+    }
+    if let Some(temp) = output.get("temperature") {
+        writeln!(
+            md,
+            "等效铜温为 {} ℃，来自热记录 `{}`。按铜面积加权，热记录清单摘要为 `{}`。\n",
+            temp["meanC"],
+            temp["runId"].as_str().unwrap_or_default(),
+            temp["manifestHash"].as_str().unwrap_or_default()
         )
         .unwrap();
     }

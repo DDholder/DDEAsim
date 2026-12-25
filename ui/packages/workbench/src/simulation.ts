@@ -29,8 +29,14 @@ function windowProblem(model: ReplayModel, origin: number, end: number): string 
     if (!['Constant', 'Step'].includes(source.type)) return `负载 ${id} 由连续或周期信号控制，L2 短窗只支持恒定阻值或窗口外的阶跃。`;
     const error = resistanceError(source);
     if (error) return `负载 ${id}：${error}`;
-    if (source.type !== 'Step' || source.initialValue === source.finalValue) return;
-    const tick = Math.round(Number(source.stepTime) * 1e7);
+    if (source.type !== 'Step') return;
+    // G1 与宿主 BuckTiming::ticks 采用同一时间量化规则，包括短窗外的阶跃。
+    const position = Number(source.stepTime) / 1e-7;
+    const tick = Math.round(position);
+    if (!Number.isSafeInteger(tick) || position < 0 || Math.abs(position - tick) > 1e-8) {
+      return `负载 ${id} 的阶跃时间须为非负的 100 ns 整数倍。`;
+    }
+    if (source.initialValue === source.finalValue) return;
     if (origin < tick && tick <= end) {
       return `短窗及预运行不能跨越负载 ${id} 在 ${tick / 10} µs 的阶跃。`;
     }

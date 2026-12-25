@@ -1,0 +1,61 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "eka-buck-2phase",
+  "kind": "circuit",
+  "ports": [],
+  "components": [
+    {"id":"J1","type":"Voltage","p":"VIN","n":"0","value":24},
+    {"id":"C103","type":"C","p":"VIN","n":"0","value":0.00003,"initialVoltage":24,"modelLevel":"engineering","esr":0.005},
+    {"id":"Q101","type":"MOSFET","p":"VIN","n":"HS1","drive":"hi1"},
+    {"id":"Q102","type":"MOSFET","p":"HS1","n":"SENSE1","drive":"lo1"},
+    {"id":"R103","type":"R","p":"SENSE1","n":"0","value":0.01,"powerRole":"loss"},
+    {"id":"L101","type":"L","p":"HS1","n":"OUT","value":0.000022,"initialCurrent":0.45454545454545453},
+    {"id":"Q201","type":"MOSFET","p":"VIN","n":"HS2","drive":"hi2"},
+    {"id":"Q202","type":"MOSFET","p":"HS2","n":"SENSE2","drive":"lo2"},
+    {"id":"R203","type":"R","p":"SENSE2","n":"0","value":0.01,"powerRole":"loss"},
+    {"id":"L201","type":"L","p":"HS2","n":"OUT","value":0.000022,"initialCurrent":1.5454545454545454},
+    {"id":"C203","type":"C","p":"VIN","n":"0","value":0.00003,"initialVoltage":24,"modelLevel":"engineering","esr":0.005},
+    {"id":"C106","type":"C","p":"OUT","n":"0","value":0.000066,"initialVoltage":12,"modelLevel":"engineering","esr":0.003},
+    {"id":"C10","type":"C","p":"OUT","n":"0","value":0.0001,"initialVoltage":12,"modelLevel":"engineering","esr":0.01},
+    {"id":"C206","type":"C","p":"OUT","n":"0","value":0.000066,"initialVoltage":12,"modelLevel":"engineering","esr":0.003},
+    {"id":"J4","type":"R","p":"OUT","n":"0","value":6,"powerRole":"load"}
+  ],
+  "experiment": {
+    "workload": {"kind":"circuit-l1"},
+    "endTime": 0.00008,
+    "maxStep": 5e-8,
+    "samplePeriod": 1e-7,
+    "drives": [
+      {"id":"hi1","frequency":250000,"duty":0.5,"phase":0},
+      {"id":"lo1","frequency":250000,"duty":0.5,"phase":0,"inverted":true},
+      {"id":"hi2","frequency":250000,"duty":0.5,"phase":0.5},
+      {"id":"lo2","frequency":250000,"duty":0.5,"phase":0.5,"inverted":true}
+    ]
+  },
+  "view": {
+    "viewport": {"panX":10,"panY":0,"zoom":0.65},
+    "components": {
+      "J1": {"x":100,"y":320},
+      "C103": {"x":220,"y":320},
+      "Q101": {"x":370,"y":180,"rotation":90},
+      "Q102": {"x":370,"y":420,"rotation":90},
+      "R103": {"x":370,"y":560,"rotation":90},
+      "L101": {"x":490,"y":300},
+      "Q201": {"x":1120,"y":180,"rotation":90},
+      "Q202": {"x":1120,"y":420,"rotation":90},
+      "R203": {"x":1120,"y":560,"rotation":90},
+      "L201": {"x":1000,"y":300,"rotation":180},
+      "C203": {"x":1260,"y":320},
+      "C106": {"x":565,"y":470},
+      "C10": {"x":685,"y":470},
+      "C206": {"x":805,"y":470},
+      "J4": {"x":925,"y":470,"rotation":90}
+    },
+    "instances": {},
+    "ports": {},
+    "wires": {},
+    "gridSize": 10,
+    "snapToGrid": true
+  }
+}

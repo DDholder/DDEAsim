@@ -11,11 +11,11 @@ DDEAsim · Windows x64 便携版
    若要修改示例，请连同引用的工程和模型一起复制到工作目录。
 
 PCB 直流分析
-· 在工作台切换到 PCB 直流，打开 fixtures\pcb\studies\v09.json，可检查四层板的孔筒分流。该试片的第三铜层对孔避空。
+· 在工作台切换到 PCB，打开 fixtures\pcb\studies\v09.json，可检查四层板的孔筒分流。该试片的第三铜层对孔避空。
 · t01.json 是均匀铜条，10 A 时压降约 49.143 mV。v07.json 将中段收窄至 2 mm，使用同一端口定义进行对照。
 · 运行时请使用新的记录目录。每档都须满足电流和功率守恒，末两档收敛后才可比较。report.md 和 CSV 明细保存在记录目录。
 · 在解压目录中也可执行 runtime\ddea.exe pcb run fixtures\pcb\studies\v10.json --out pcb-run，供回两段压降合计约 98.286 mV。
-· 只计算固定温度下的铜损。未经同板实测校准。不能据此判断温升、允许载流量或开关过冲。原始板和已有电路工程均不改写。
+· 直流工况只计算固定温度下的铜损。未经同板实测校准。不能据此判断温升、允许载流量或开关过冲。原始板和已有电路工程均不改写。
 
 搭建和运行电路
 · 从元件库拖入电源、电阻和地。以 12 V 电源为例，正端经 1 kΩ 和 2 kΩ 两只串联电阻接回负端，负端接地。
@@ -82,11 +82,19 @@ ngspice-46_dll_64.7z，解压后保留 Spice64_dll\dll-vs 下的两个 DLL，不
    .\runtime\ddea.exe g3-pfc .\fixtures\pfc\warm.json > warm-result.json
 将 warm.json 改成 cold.json 或 fault.json 可检查零态启动或跨零封波。
 
+· 在电路页打开 fixtures\pcb\studies\eka-buck.ddec，再进入 PCB 仿真并点击「打开 EKA」。
+  可在等效原理图与板上按位号双向定位，操作和建模假设见 fixtures\pcb\studies\eka-buck.md。
 PCB 工作台的 EKA 演示使用同一套双相 Buck 原理图与四层板。六组直流工况位于
 fixtures/pcb/studies/t04-*.json。单侧孔铜为假设值，整机实测表不能用作铜段压降。
 原作者工程、许可和使用说明在 fixtures/pcb/EKA-Buck-ab8d1e7 下。数据取自
 https://github.com/Blaze-Pascal/EKA-PiF-MCU_PSU 提交 ab8d1e7。
-请保留原件，派生分析另存到可写目录。
+请保留原件，派生分析另存到可写目录。原许可、提交与提取说明见 THIRD_PARTY_LICENSES.md。
+· 五版离线演示包括双相电路、直流、稳态热、寄生与双脉冲、热循环、电源阻抗及传导频谱。
+· 在解压目录执行 runtime\ddea.exe pcb analyze eka --preset emi --out pcb-emi 可运行传导估算。
+· 运行 runtime\ddea.exe pcb verify pcb-emi 可核对记录。异地复算和对比详见 fixtures\pcb\离线演示.md。
+· 工作台和命令行求解无需 Python、KiCad 或外部 SPICE。自动核验脚本另需 Python 3.10 或更新版本。
+· 带 quick 后缀的工况使用已冻结的寄生提取参考，完整提取和热循环耗时较长。请勿将示例结果用于安规或认证。
+· 同板测量按 fixtures\pcb\measurements\README.md 填写空白方案并冻结误差预算。缺少同板数据时保持待验证。
 
 runtime 目录中的程序是命令行和内部工作进程，不是独立桌面应用。
 C-Block 编译和调试需可用的本机或随附工具链。

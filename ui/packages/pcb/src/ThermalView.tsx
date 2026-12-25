@@ -30,6 +30,25 @@ export function heatValues(cells:ThermalCell[],layer:number,measure:Measure,thre
   return {min,max,peak,area:area*1e6,data};
 }
 
+// 与热求解器一致，在相邻已提交温度之间用线性插值确定阈值交点。
+export function overThreshold(samples:Point[],limit:number) {
+  const ranges:Point[]=[];
+  let peak=-1;
+  for (let i=0;i<samples.length;i++) {
+    const [time,v]=samples[i];
+    if (peak<0||v>samples[peak][1]) peak=i;
+    if (!i) continue;
+    const [prev,u]=samples[i-1];
+    if (!(time>prev)||!(v>limit||u>limit)) continue;
+    const crossing=()=>prev+(time-prev)*(limit-u)/(v-u);
+    const a=u>limit?prev:crossing(),b=v>limit?time:crossing();
+    const old=ranges.at(-1);
+    if (old&&old[1]===a&&u>limit) old[1]=b;
+    else ranges.push([a,b]);
+  }
+  return {ranges,peak,duration:ranges.reduce((acc,[a,b])=>acc+b-a,0)};
+}
+
 function HeatCanvas({board,layer,grid,cells,values,choose,selected,devices,showCopper}:{
   board:Board;layer:number;grid:Point;cells:ThermalCell[];values:ReturnType<typeof heatValues>;
   choose(i:number):void;selected:number;devices:ThermalOutput['levels'][number]['devices'];showCopper:boolean;
@@ -98,24 +117,70 @@ function HeatCanvas({board,layer,grid,cells,values,choose,selected,devices,showC
     }}/>;
 }
 
-function TimeCurves({history,other,reference}:{history:HeatHistory[];other?:HeatHistory[];reference:string}) {
+function TimeCurves({history,other,reference,threshold,initial,frameTime}:{
+  history:HeatHistory[];other?:HeatHistory[];reference:string;threshold:number;initial?:number;frameTime?:number;
+}) {
   const [ix,move]=useState(0);
+  const [[start,end],setRange]=useState<Point>([0,history.length-1]);
+  useEffect(()=>{
+    if (frameTime===undefined) return;
+    const at=history.findIndex(v=>v.timeS===frameTime);
+    if (at>=0) {move(at);setRange([0,history.length-1]);}
+  },[frameTime,history]);
   const sample=history[ix]??history[0];
   if (!sample) return null;
-  const data=(fn:(h:HeatHistory)=>number,list=history):Point[]=>list.map(h=>[h.timeS,fn(h)]);
+  const {ranges,duration,peak}=overThreshold(history.map(v=>[v.timeS,v.maxC]),threshold);
+  const visible=history.slice(start,end+1);
+  const data=(fn:(h:HeatHistory)=>number,list=visible):Point[]=>list.map(h=>[h.timeS,fn(h)]);
+  const at=(i:number)=>move(start+i);
+  const otherRows=other?.filter(v=>v.timeS>=visible[0].timeS&&v.timeS<=visible.at(-1)!.timeS);
+  const first=history[0];
+  const leading=initial===undefined||first.timeS===0?[]:overThreshold([[0,initial],[first.timeS,first.maxC]],threshold).ranges;
+  if (leading.length&&ranges.length&&leading[0][1]===ranges[0][0]&&first.maxC>threshold) ranges[0][0]=leading[0][0];
+  else ranges.unshift(...leading);
+  const total=duration+leading.reduce((a,[x,y])=>a+y-x,0);
   return <>
-    <Plot test="thermal-time" title="热循环" unit="℃" xLabel="s" onIndex={move}
+    <div className="pcb-plot-title"><strong>已提交热循环 · {history.length} 步</strong><span>拒步不计入曲线</span></div>
+    <div className="pcb-plot-controls">
+      <button onClick={()=>{move(peak);setRange([Math.max(0,peak-10),Math.min(history.length-1,peak+10)]);}}
+        data-testid="pcb-thermal-zoom-peak">放大峰值</button>
+      <button onClick={()=>setRange([0,history.length-1])} data-testid="pcb-thermal-zoom-all">全部时刻</button>
+      <span>第 {start+1} ～ {end+1} 步</span>
+    </div>
+    {Number.isFinite(threshold)&&<details className="pcb-values">
+      <summary data-testid="pcb-thermal-ranges">超过 {fmt(threshold)} ℃ · {ranges.length} 段 · {fmt(total)} s</summary>
+      {ranges.map(([a,b],i)=><button key={i} onClick={()=>{
+        const lo=Math.max(0,history.findIndex(v=>v.timeS>=a)-1);
+        const hi=history.findIndex(v=>v.timeS>=b);
+        setRange([lo,hi===-1?history.length-1:hi]);move(lo);
+      }}>{fmt(a)} ～ {fmt(b)} s</button>)}
+      <small>按当前归档的已提交区间线性插值。恢复后的记录仅显示本次续算区间。</small>
+    </details>}
+    <Plot test="thermal-time" title="热循环" unit="℃" xLabel="s" onIndex={at} activeIndex={ix-start}
       data={[{name:'最高温',values:data(h=>h.maxC)},{name:'最低温',values:data(h=>h.minC)},
-        ...(other?[{name:'A 版最高温',values:data(h=>h.maxC,other)}]:[])]}/>
-    <Plot test="device-time" title={reference+' 温度'} unit="℃" xLabel="s" onIndex={move}
+        ...(otherRows?[{name:'A 版最高温',values:data(h=>h.maxC,otherRows)}]:[]),
+        ...(Number.isFinite(threshold)?[{name:'超温阈值',values:data(()=>threshold),color:'#ff8a83'}]:[])]}/>
+    <Plot test="device-time" title={reference+' 温度'} unit="℃" xLabel="s" onIndex={at} activeIndex={ix-start}
       data={['board','case','junction'].map((k,i)=>({name:['板面','外壳','结温'][i],values:data(h=>h.deviceC[reference+'.'+k])}))
         .filter(item=>item.values.some(p=>Number.isFinite(p[1])))}/>
-    <Plot test="power-time" title="热源功率" unit="W" xLabel="s" onIndex={move}
+    <Plot test="power-time" title="热源功率" unit="W" xLabel="s" onIndex={at} activeIndex={ix-start}
       data={[{name:'合计',values:data(h=>h.sourceW)},{name:reference,values:data(h=>h.deviceW[reference])}]}/>
-    <Plot test="load-time" title="负载电流" unit="A" xLabel="s" onIndex={move}
+    <Plot test="load-time" title="负载电流" unit="A" xLabel="s" onIndex={at} activeIndex={ix-start}
       data={[{name:'负载',values:data(h=>h.loadA)}]}/>
+    {history.some(v=>v.electrical?.phaseCurrentA)&&<>
+      <Plot test="thermal-current" title="双相分流" unit="A" xLabel="s" onIndex={at} activeIndex={ix-start}
+        data={[0,1].map(i=>({name:i?'第二相':'第一相',values:data(v=>v.electrical?.phaseCurrentA?.[i]??NaN)}))}/>
+      <Plot test="thermal-resistance" title="热态通路电阻" unit="mΩ" xLabel="s" onIndex={at} activeIndex={ix-start}
+        data={[0,1].map(i=>({name:i?'第二相':'第一相',values:data(v=>(v.electrical?.phaseResistanceOhm?.[i]??NaN)*1e3)}))}/>
+    </>}
     <div className="pcb-values">
+      <Info name="已提交峰值" test="pcb-thermal-time-peak">{fmt(history[peak].maxC)} ℃ · {fmt(history[peak].timeS)} s</Info>
       <Info name="选中时刻">{fmt(sample.timeS)} s</Info>
+      {sample.electrical&&<>
+        <Info name="累计开关周期">{sample.electrical.cycles}</Info>
+        {sample.electrical.phaseRmsA&&<Info name="双相有效值">{sample.electrical.phaseRmsA.map(v=>fmt(v)).join(' / ')} A</Info>}
+        {Object.entries(sample.electrical.voltageDropV).map(([k,v])=><Info name={k+' 压降'} key={k}>{fmt(v*1e3)} mV</Info>)}
+      </>}
       <Info name="窗口输入">{fmt(sample.energyJ)} J</Info>
       <Info name="储热变化">{fmt(sample.storedJ)} J</Info>
       <Info name="向外散热">{fmt(sample.outJ)} J</Info>
@@ -134,10 +199,19 @@ export function ThermalView({lab,other}:{lab:Lab;other?:ThermalOutput}) {
   const [threshold,setThreshold]=useState(settings.thresholdC);
   const [quantity,measure]=useState<Measure>('temperatureC');
   const [wire,showCopper]=useState(true);
-  const [frame,setFrame]=useState(0);
+  const [frame,setFrame]=useState(heat?.frame??0);
   const view=heat?.temperature?'temperatureC':quantity;
   const values=useMemo(()=>heat&&heatValues(heat.cells,layer,view,threshold,heat.temperature),[heat,layer,threshold,view]);
   const cell=heat?.cells[ix];
+  function inspect(i:number) {
+    select(i);
+    const cell=heat?.cells[i];
+    if (!cell) return;
+    const near=level.devices.filter(d=>d.layer===cell.layer).map(d=>({
+      d,distance:Math.hypot(d.centerM[0]-cell.centerM[0],d.centerM[1]-cell.centerM[1]),
+    })).sort((a,b)=>a.distance-b.distance)[0];
+    if (near) choose(near.d.reference);
+  }
   const selectedDevice=level.devices.find(d=>d.reference===reference);
   return <div data-testid="pcb-thermal-output">
     <div className="pcb-plot-title"><b>{heat?.frame===undefined?'稳态热场':'瞬态热场 · '+fmt(transient!.frames[heat.frame].timeS)+' s'}</b>
@@ -150,7 +224,7 @@ export function ThermalView({lab,other}:{lab:Lab;other?:ThermalOutput}) {
         {(Object.keys(measures) as Measure[]).map(k=><option key={k} value={k}>{measures[k][0]}</option>)}
       </select>
       <label className="pcb-check"><input type="checkbox" checked={wire} onChange={e=>showCopper(e.target.checked)}/>铜轮廓</label>
-      {values && values.peak>=0 && <button data-testid="pcb-heat-peak" onClick={()=>select(values.peak)}>定位峰值</button>}
+      {values && values.peak>=0 && <button data-testid="pcb-heat-peak" onClick={()=>inspect(values.peak)}>定位峰值</button>}
     </div>
     {transient && transient.frames.length>0 && <div className="pcb-plot-controls">
       <label>瞬态帧 <select value={frame} data-testid="pcb-heat-frame" onChange={e=>setFrame(+e.target.value)}>
@@ -159,13 +233,16 @@ export function ThermalView({lab,other}:{lab:Lab;other?:ThermalOutput}) {
       <button data-testid="pcb-heat-frame-read" disabled={w.busy} onClick={()=>void lab.readHeat(frame)}>切换时刻</button>
     </div>}
     {values && heat && values.peak>=0?<><HeatCanvas board={selected!.board} cells={heat.cells} values={values}
-      layer={layer} grid={level.cellSizeM} choose={select} selected={ix} devices={level.devices} showCopper={wire}/>
+      layer={layer} grid={level.cellSizeM} choose={inspect} selected={ix} devices={level.devices} showCopper={wire}/>
       <div className="pcb-legend"><span>{measures[view].join(' · ')}</span><span>{fmt(values.min)}</span>
         <div style={{background:'linear-gradient(to right,'+colorStops.join(',')+')'}}/><span>{fmt(values.max)}</span></div>
       <div className="pcb-values">
         <Scalar label="温度阈值 ℃" test="heat-limit" value={threshold} onChange={setThreshold}/>
         <Info name="超温面积" test="pcb-hot-area">{Number.isFinite(threshold)?fmt(values.area)+' mm²':'—'}</Info>
         {cell?.layer===layer && <>
+          <Info name="命中图层">{out.layers[layer]}</Info>
+          {selectedDevice?.layer===layer&&<Info name="最近热源">{selectedDevice.reference} · {fmt(Math.hypot(
+            selectedDevice.centerM[0]-cell.centerM[0],selectedDevice.centerM[1]-cell.centerM[1])*1e3,3)} mm</Info>}
           <Info name="热单元中心">{mm(cell.centerM)}</Info>
           <Info name={measures[view][0]} test="pcb-heat-value">{fmt(values.data[ix],7)} {measures[view][1]}</Info>
           <Info name="铜面积">{fmt(cell.copperAreaM2*1e6)} mm²</Info>
@@ -184,9 +261,13 @@ export function ThermalView({lab,other}:{lab:Lab;other?:ThermalOutput}) {
         <td>{d.junctionC===null?'—':fmt(d.junctionC,3)}</td><td>{fmt(d.lossW)}</td></tr>)}</tbody>
     </table></div>
     {selectedDevice && <div className="pcb-plot-controls"><span>{mm(selectedDevice.centerM)}</span>
+      {selectedDevice.caseC===null&&<span>缺少封装热路，未估算壳温</span>}
+      {selectedDevice.junctionC===null&&<span>缺少结壳热路，未估算结温</span>}
       <button data-testid="pcb-heat-locate" disabled={w.busy||selected!.board.sha256!==w.board?.sha256}
         onClick={()=>c.locate(reference)}>返回版图定位 {reference}</button></div>}
-    {transient && <TimeCurves history={transient.history} reference={reference} other={other?.transient?.history}/>}
+    {transient && <TimeCurves history={transient.history} reference={reference} other={other?.transient?.history} threshold={threshold}
+      frameTime={heat?.frame===undefined?undefined:transient.frames[heat.frame].timeS}
+      initial={settings.continuation&&settings.continuation.stopS==null?undefined:settings.transient?.initialC}/>}
     <div className="pcb-values">
       <div><div className="pcb-heading">逐档热平衡</div>{out.levels.map((v,i)=><div key={i} className="pcb-stack">
         <strong>第 {i+1} 档 · {v.nodes} 节点</strong>

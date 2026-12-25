@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { PcbClient, PcbWorkbench } from '@ddea/pcb';
+import { PcbClient, PcbWorkbench, pcbExtensions } from '@ddea/pcb';
 import '../../pcb/src/pcb.css';
 import {
   OPEN_LOOP_REPLAY_LABEL,
@@ -376,6 +376,8 @@ export const App: React.FC = () => {
   const jobActive = isJobActive(wb.job.status);
   const deviceBusy = devicePhase !== 'idle';
   const busy = jobActive || deviceBusy || !!wb.batchSummary?.running;
+  const saveAsCopy = hostAvailable && generic && (!wb.sourcePath || wb.requiresSaveAs);
+  const saveBlocked = deviceBusy || (saveAsCopy && (busy || navigating || !!wb.draftOrigin));
   const modelLocked = navigating || deviceBusy || !!wb.batchSummary?.running ||
     (jobActive && !(generic && wb.job.frozenDocument && isCircuitL1(wb.job.frozenDocument)));
   const draftState = { doc, busy, navigating, digest: wb.savedDigest, isolated: !!wb.draftOrigin };
@@ -1169,8 +1171,8 @@ export const App: React.FC = () => {
       setErrorBanner({ source: '保存工程', message: driveProblem || loadProblem || '驱动接线及参数可能已修改，请使用工具栏的「保存」一并保存模型与视图。', diagnostics: [] });
       return;
     }
-    if (hostAvailable && generic && (!wb.sourcePath || wb.requiresSaveAs)) {
-      if (busy || navigating || wb.draftOrigin) return;
+    if (saveBlocked) return;
+    if (saveAsCopy) {
       setNavigating(true);
       bridgeRef.current!.saveCircuitAs(doc, wb.sourcePath).catch(e => {
         setErrorBanner({ source: '另存电路', message: e instanceof Error ? e.message : String(e), diagnostics: [] });
@@ -2080,7 +2082,7 @@ export const App: React.FC = () => {
             ))}
           </div>
           <button type="button" className="btn" data-testid="mode-btn-pcb" aria-pressed={pcbActive}
-            disabled={navigating} onClick={() => { closePanel(); setPcbActive(true); }}>PCB 直流</button>
+            disabled={navigating} onClick={() => { closePanel(); setPcbActive(true); }}>PCB 仿真</button>
           <button type="button" className="btn btn-secondary" data-testid="mode-btn-scope"
             aria-pressed={!!popup.target || (!pcbActive && wb.surfaceMode === 'scope')} onClick={() => handleSwitchSurfaceMode('scope')}>
             示波器 ↗
@@ -2121,7 +2123,7 @@ export const App: React.FC = () => {
           <div className="tool-group">
             <Tool icon="new" data-testid="new-model-btn" disabled={busy || navigating} onClick={() => setPanel('new')}>新建</Tool>
             <Tool icon="open" data-testid="open-project-btn" disabled={busy || navigating} onClick={handleOpenProjectClick}>打开</Tool>
-            <Tool icon="save" data-testid="save-project-btn" disabled={deviceBusy} onClick={() => handleSaveProject(false)}
+            <Tool icon="save" data-testid="save-project-btn" disabled={saveBlocked} onClick={() => handleSaveProject(false)}
               title={generic && wb.requiresSaveAs ? '另存电路副本，保留原工程' : hostAvailable && wb.sourcePath ? '保存当前工程' : hostAvailable && generic ? '另存电路工程' : '下载工程副本'}>
               {generic && wb.requiresSaveAs ? '另存副本' : '保存'}</Tool>
             <Tool icon="undo" data-testid="canvas-undo" disabled={deviceBusy || !wb.history.undoStack.length} onClick={() => setWb(undoWorkbench)}>撤销</Tool>
@@ -2495,7 +2497,7 @@ export const App: React.FC = () => {
 
       {!popup.target && runDiagnostics}
 
-      <PcbWorkbench client={pcbClient} active={pcbActive} available={hostAvailable}
+      <PcbWorkbench client={pcbClient} extensions={pcbExtensions} active={pcbActive} available={hostAvailable}
         references={diagram.kind === 'circuit' ? (diagram.components ?? []).map(c => c.id) : []}
         selected={wb.selectedIds}
         onLocate={id => { setPcbActive(false); focusDiagnostic([id]); }} />

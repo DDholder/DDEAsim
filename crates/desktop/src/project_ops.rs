@@ -81,6 +81,8 @@ pub struct ProjectOps {
     pub redirected_from_entry: bool,
     pub current_document: Option<Value>,
     pub root_document: Option<Value>,
+    /// 仅成功打开或保存时更新。内存校验会改写 root_document，不能据此允许覆盖旧工程。
+    pub(super) saved_root_document: Option<Value>,
     pub entry_digest: Option<String>,
     pub known_digests: BTreeMap<String, String>,
     pub saved_revision: u64,
@@ -720,6 +722,7 @@ impl ProjectOps {
         } else {
             Some(report.document.clone())
         };
+        self.saved_root_document.clone_from(&self.root_document);
         self.known_digests = report.known_digests.clone();
         self.saved_revision = 1;
         self.trust.revoke("只读检视模式（未授予原生信任）");
@@ -763,7 +766,7 @@ impl ProjectOps {
                 path.is_some()
                     && path == self.root_path.as_deref()
                     && self
-                        .root_document
+                        .saved_root_document
                         .as_ref()
                         .is_some_and(|root| root["projectId"] == document["projectId"]
                             && root["experiment"]["workload"]["kind"] == "circuit-l1"),
@@ -829,6 +832,7 @@ impl ProjectOps {
         if is_root_file {
             self.known_digests.insert(String::new(), digest.clone());
             self.root_document = Some(doc_to_write.clone());
+            self.saved_root_document.clone_from(&self.root_document);
             if !self.redirected_from_entry {
                 self.current_document = Some(doc_to_write.clone());
                 self.entry_digest = Some(digest.clone());

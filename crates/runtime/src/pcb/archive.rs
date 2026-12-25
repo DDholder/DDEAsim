@@ -205,12 +205,15 @@ impl<'a> Archive<'a> {
     }
 
     pub fn failure(&self, run_id: &str, error: &Diagnostic) {
+        self.failure_for(FORMAT, run_id, error);
+    }
+    pub(super) fn failure_for(&self, format: &str, run_id: &str, error: &Diagnostic) {
         let status = if error.code == "pcb.cancelled" {
             "cancelled"
         } else {
             "failed"
         };
-        let value = json!({"format":FORMAT,"status":status,"runId":run_id,"diagnostics":[error]});
+        let value = json!({"format":format,"status":status,"runId":run_id,"diagnostics":[error]});
         // 仅作故障取证，写盘失败不覆盖原始诊断，也不发布成功清单。
         if let Ok(file) = File::create_new(self.dir.join("failure.json")) {
             let _ = serde_json::to_writer(file, &value);

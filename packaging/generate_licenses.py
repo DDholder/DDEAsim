@@ -14,6 +14,7 @@ Emits:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import pathlib
 import re
@@ -331,6 +332,23 @@ def collect_runtime_entries(
     return entries
 
 
+def collect_design_entries(repo_root: pathlib.Path) -> list[dict[str, Any]]:
+    """原设计、许可和数据来源独立于程序运行时及软件包。"""
+    original = "EKA-Buck-ab8d1e7/LICENSE"
+    license_path = repo_root / "tests" / "pcb" / original
+    return [{
+        "name": "EKA-PiF-MCU_PSU",
+        "version": "ab8d1e7eaecc3c129894ebfddc4d5dfca6c89705",
+        "repository": "https://github.com/Blaze-Pascal/EKA-PiF-MCU_PSU",
+        "license": "GPL-3.0",
+        "licensePath": "fixtures/pcb/" + original,
+        "licenseSha256": hashlib.sha256(license_path.read_bytes()).hexdigest(),
+        "notes": "Blaze-Pascal 上游 KiCad 设计、工程说明与原始工作簿按原字节提供，"
+                 "Buck负载实测.csv 为第 3 至 23 行的提取及复算表。原表 C2 按 V 解读。"
+                 "PCB 工况与模型由项目另行建立，随附数据摘要见 fixtures/pcb/资源摘要.json。",
+    }]
+
+
 def render_markdown(payload: dict[str, Any]) -> str:
     lines: list[str] = [
         "# 第三方许可与声明",
@@ -342,6 +360,7 @@ def render_markdown(payload: dict[str, Any]) -> str:
         f"- Rust 依赖（`Cargo.lock`）：{payload['summary']['rustCount']}",
         f"- JavaScript / TypeScript 依赖（`pnpm-lock.yaml`，win32-x64）：{payload['summary']['npmCount']}",
         f"- 运行时及工具链：{payload['summary']['runtimeCount']}",
+        f"- 第三方硬件设计与资料共 {payload['summary']['designsCount']} 项",
         "",
         "## 1. 运行时及工具链",
         "",
@@ -385,7 +404,15 @@ def render_markdown(payload: dict[str, Any]) -> str:
             f"| {item['name']} | {item['version']} | {scope} | {item['license']} | {repo} |"
         )
 
-    lines.append("")
+    lines.extend(["", "## 4. 第三方硬件设计与资料", ""])
+    for item in payload["designs"]:
+        link = item["repository"] + "/tree/" + item["version"]
+        lines.extend([
+            f"- [{item['name']}]({link})，提交 `{item['version']}`，"
+            f"随附 [{item['license']} 原许可]({item['licensePath']})。",
+            f"  {item['notes']}",
+            "",
+        ])
     return "\n".join(lines)
 
 
@@ -439,14 +466,17 @@ def main(argv: list[str] | None = None) -> int:
         toolchain_info=toolchain_info,
     )
 
+    design_entries = collect_design_entries(repo_root)
     payload: dict[str, Any] = {
         "schemaVersion": "1.0",
         "summary": {
             "rustCount": len(rust_entries),
             "npmCount": len(npm_entries),
             "runtimeCount": len(runtime_entries),
+            "designsCount": len(design_entries),
         },
         "runtime": runtime_entries,
+        "designs": design_entries,
         "rust": rust_entries,
         "npm": npm_entries,
     }
