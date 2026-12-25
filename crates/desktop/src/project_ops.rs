@@ -706,8 +706,7 @@ impl ProjectOps {
         };
         self.known_digests = report.known_digests.clone();
         self.saved_revision = 1;
-        self.trust
-            .revoke("Read-only inspection mode (native trust not granted)");
+        self.trust.revoke("只读检视模式（未授予原生信任）");
 
         let loaded = json!({
             "sourcePath": report.source_path,
@@ -739,7 +738,7 @@ impl ProjectOps {
         } else if let Some(p) = &self.entry_path {
             p.clone()
         } else {
-            bail!("No project path specified for save");
+            bail!("保存工程时未指定目标路径");
         };
 
         let doc_to_write = if view_only && target.is_file() {
@@ -823,8 +822,7 @@ impl ProjectOps {
             let still_matches = compute_closure_digest(eff_path, &doc_to_write)
                 .is_ok_and(|(_, d)| self.trust.pinned_digest.as_deref() == Some(d.as_str()));
             if !still_matches {
-                self.trust
-                    .revoke("Model saved with non-view changes; native trust invalidated");
+                self.trust.revoke("保存了非视图模型变更，原生信任已失效");
                 Some(self.trust.to_status_payload())
             } else {
                 None
@@ -873,7 +871,7 @@ impl ProjectOps {
             let still_matches = compute_closure_digest(check_path, document)
                 .is_ok_and(|(_, d)| self.trust.pinned_digest.as_deref() == Some(d.as_str()));
             if !still_matches {
-                self.trust.revoke("Model edited; native trust invalidated");
+                self.trust.revoke("模型已编辑，原生信任已失效");
                 Some(self.trust.to_status_payload())
             } else {
                 None
@@ -967,7 +965,7 @@ impl ProjectOps {
                 change_type: "advisory".into(),
                 breaking: false,
                 code: "reference.changed".into(),
-                message: format!("Entry alias file {file_name} changed on disk"),
+                message: format!("入口别名文件 {file_name} 在磁盘上已变更"),
                 migratable: true,
                 affected_connections: Vec::new(),
             });
@@ -995,7 +993,7 @@ impl ProjectOps {
                 change_type: "advisory".into(),
                 breaking: false,
                 code: "reference.changed".into(),
-                message: format!("Root project file {file_name} changed on disk"),
+                message: format!("根工程文件 {file_name} 在磁盘上已变更"),
                 migratable: true,
                 affected_connections: Vec::new(),
             });
@@ -1038,10 +1036,7 @@ impl ProjectOps {
                                 (
                                     true,
                                     "reference.port_breaking".to_owned(),
-                                    format!(
-                                        "Breaking change in nested template {rel}: {}",
-                                        d.message
-                                    ),
+                                    format!("嵌套模板 {rel} 存在破坏性变更：{}", d.message),
                                     "port_breaking".to_owned(),
                                 )
                             } else {
@@ -1049,7 +1044,7 @@ impl ProjectOps {
                                     false,
                                     "reference.changed".to_owned(),
                                     format!(
-                                        "Referenced nested template {rel} changed on disk (non-breaking / migratable)"
+                                        "引用的嵌套模板 {rel} 在磁盘上已变更（非破坏性 / 可迁移）"
                                     ),
                                     "advisory".to_owned(),
                                 )
@@ -1080,7 +1075,7 @@ impl ProjectOps {
                             change_type: "missing_or_invalid".into(),
                             breaking: true,
                             code: "reference.read".into(),
-                            message: format!("Failed to read nested template {rel}: {e}"),
+                            message: format!("读取嵌套模板 {rel} 失败：{e}"),
                             migratable: false,
                             affected_connections: Vec::new(),
                         });
@@ -1091,8 +1086,7 @@ impl ProjectOps {
 
         let has_changes = report.has_changes;
         let trust_update = if has_changes && self.trust.granted {
-            self.trust
-                .revoke("External dependency changed on disk; native trust invalidated");
+            self.trust.revoke("外部依赖在磁盘上已变更，原生信任已失效");
             Some(self.trust.to_status_payload())
         } else {
             None
@@ -1106,15 +1100,14 @@ impl ProjectOps {
     /// trusting any client-supplied digest.
     pub fn grant_trust(&mut self, scope: &str) -> Value {
         if scope != "native" {
-            self.trust.revoke(format!(
-                "Unsupported trust scope '{scope}'; expected 'native'"
-            ));
+            self.trust
+                .revoke(format!("不支持的信任范围 '{scope}'，预期 'native'"));
             return self.trust.to_status_payload();
         }
         let (Some(entry_or_root), Some(doc)) =
             (self.root_path.as_ref(), self.root_document.as_ref())
         else {
-            self.trust.revoke("No project is open");
+            self.trust.revoke("当前未打开工程");
             return self.trust.to_status_payload();
         };
 
@@ -1130,8 +1123,7 @@ impl ProjectOps {
         let (project_root, pinned_digest) = match compute_closure_digest(entry_or_root, doc) {
             Ok(pair) => pair,
             Err(e) => {
-                self.trust
-                    .revoke(format!("Cannot freeze project for trust pinning: {e}"));
+                self.trust.revoke(format!("无法冻结工程以锁定信任：{e}"));
                 return self.trust.to_status_payload();
             }
         };
@@ -1144,8 +1136,7 @@ impl ProjectOps {
         ) {
             Ok(p) => p,
             Err(e) => {
-                self.trust
-                    .revoke(format!("Cannot verify native build inputs: {e}"));
+                self.trust.revoke(format!("无法校验原生构建输入：{e}"));
                 return self.trust.to_status_payload();
             }
         };
@@ -1165,7 +1156,7 @@ impl ProjectOps {
     }
 
     pub fn revoke_trust(&mut self) -> Value {
-        self.trust.revoke("Native trust revoked");
+        self.trust.revoke("已撤销原生信任");
         self.trust.to_status_payload()
     }
 
@@ -1189,22 +1180,17 @@ impl ProjectOps {
 
         let check = || -> std::result::Result<(), String> {
             if !self.trust.granted {
-                return Err(
-                    "Native or C-Block execution requires explicit host-pinned trust grant".into(),
-                );
+                return Err("原生代码或 C-Block 执行需要显式授予宿主锁定的原生信任".into());
             }
 
             let (project_root, frozen_digest) = compute_closure_digest(source_path, frozen_doc)
-                .map_err(|e| format!("Cannot verify frozen project digest: {e}"))?;
+                .map_err(|e| format!("无法校验冻结工程摘要：{e}"))?;
 
             if self.trust.project_root.as_ref() != Some(&project_root) {
-                return Err("Frozen project root does not match pinned trust root".into());
+                return Err("冻结工程根目录与已锁定信任根目录不匹配".into());
             }
             if self.trust.pinned_digest.as_deref() != Some(frozen_digest.as_str()) {
-                return Err(
-                    "Frozen snapshot digest does not match host-pinned trust digest; fresh grant required"
-                        .into(),
-                );
+                return Err("冻结快照摘要与宿主锁定的信任摘要不匹配，请重新授予信任".into());
             }
 
             let current_inputs = extract_tree_build_inputs(frozen_doc, templates.as_ref());
@@ -1215,11 +1201,11 @@ impl ProjectOps {
                 current_inputs.as_ref(),
                 current_cblock.as_ref(),
             )
-            .map_err(|e| format!("Native build inputs verification failed: {e}"))?;
+            .map_err(|e| format!("原生构建输入校验失败：{e}"))?;
             if self.trust.build_cache_key.as_deref() != Some(pin.cache_key.as_str())
                 || self.trust.closure_digest.as_deref() != Some(pin.closure_digest.as_str())
             {
-                return Err("Native build inputs changed since trust was granted".into());
+                return Err("自上次授予信任后原生构建输入已变更".into());
             }
 
             if let (Some(gate), Some(inputs)) = (&self.trust.runtime_gate, &pin.build_inputs) {
@@ -1229,7 +1215,7 @@ impl ProjectOps {
                     NativeAction::Load,
                     NativeBoundary::FixtureWorker,
                 )
-                .map_err(|e| format!("TrustGate authorization failed: {e}"))?;
+                .map_err(|e| format!("TrustGate 授权校验失败：{e}"))?;
             }
 
             Ok(())
@@ -1260,7 +1246,7 @@ impl ProjectOps {
                 payload::diag_item(
                     "error",
                     "trust.denied",
-                    "C-Block compilation and execution require explicit native trust grant",
+                    "C-Block 编译与执行需要显式授予原生信任",
                     "",
                 ),
             ));
@@ -1272,13 +1258,13 @@ impl ProjectOps {
             .or_else(|| self.entry_path.clone());
         let Some(eff_path) = eff_source else {
             self.trust
-                .revoke("C-Block project must be saved or opened from disk before native build");
+                .revoke("执行原生构建前必须先将 C-Block 工程保存或从磁盘打开");
             return Err((
                 Some(self.trust.to_status_payload()),
                 payload::diag_item(
                     "error",
                     "trust.denied",
-                    "C-Block project has no pinned project root on disk",
+                    "C-Block 工程缺少磁盘上的已锁定根目录",
                     "",
                 ),
             ));
@@ -1287,7 +1273,7 @@ impl ProjectOps {
         let (project_root, doc_digest) = match compute_closure_digest(&eff_path, doc) {
             Ok(pair) => pair,
             Err(e) => {
-                let msg = format!("Cannot verify C-Block project closure: {e}");
+                let msg = format!("无法校验 C-Block 工程闭包：{e}");
                 self.trust.revoke(msg.clone());
                 return Err((
                     Some(self.trust.to_status_payload()),
@@ -1300,13 +1286,13 @@ impl ProjectOps {
             || self.trust.pinned_digest.as_deref() != Some(doc_digest.as_str())
         {
             self.trust
-                .revoke("Project root or document changed since native trust was granted");
+                .revoke("自上次授予原生信任后工程根目录或文档已变更");
             return Err((
                 Some(self.trust.to_status_payload()),
                 payload::diag_item(
                     "error",
                     "trust.denied",
-                    "C-Block document changed since native trust grant; fresh grant required",
+                    "自上次授予原生信任后 C-Block 文档已变更，请重新授予信任",
                     "",
                 ),
             ));
@@ -1331,14 +1317,13 @@ impl ProjectOps {
         };
 
         let Some(pinned) = self.trust.pinned_cblock_config.as_ref() else {
-            self.trust
-                .revoke("C-Block build inputs were not pinned during trust grant");
+            self.trust.revoke("授予信任时未锁定 C-Block 构建输入");
             return Err((
                 Some(self.trust.to_status_payload()),
                 payload::diag_item(
                     "error",
                     "trust.denied",
-                    "C-Block build config was not pinned when native trust was granted",
+                    "授予原生信任时未锁定 C-Block 构建配置",
                     "",
                 ),
             ));
@@ -1365,15 +1350,14 @@ impl ProjectOps {
             .all(|f| pinned.file_hashes.get(&f.relative_path) == Some(&f.sha256));
 
         if !config_matches || !files_match {
-            self.trust.revoke(
-                "C-Block build config or transitive source/header closure changed since trust was granted",
-            );
+            self.trust
+                .revoke("自上次授予信任后 C-Block 构建配置或传递依赖源码/头文件已变更");
             return Err((
                 Some(self.trust.to_status_payload()),
                 payload::diag_item(
                     "error",
                     "trust.denied",
-                    "C-Block config or transitive source/header files changed since trust grant",
+                    "自上次授予信任后 C-Block 配置或传递依赖源文件/头文件已变更",
                     "",
                 ),
             ));

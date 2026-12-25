@@ -153,7 +153,7 @@ DRIVER_JS = r"""
     await click('l2-preview-diff-btn');
     ev.validDiff = await reply('model.diffResult', cur);
     await until(
-      () => testEl('l2-diff-status-badge')?.textContent.includes('L1/L2 DIFF OK'),
+      () => testEl('l2-diff-status-badge')?.textContent.includes('L1/L2 差异校验通过'),
       'valid diff badge',
     );
     ev.validBadge = testEl('l2-diff-status-badge').textContent;
@@ -169,7 +169,7 @@ DRIVER_JS = r"""
       await click('l2-preview-diff-btn');
       const diff = await reply('model.diffResult', cur);
       await until(
-        () => testEl('l2-diff-status-badge')?.textContent.includes('DIFF ERRORS'),
+        () => testEl('l2-diff-status-badge')?.textContent.includes('L1/L2 差异错误'),
         `error badge for ${key}`,
       );
       ev.diffErrors[key] = {
@@ -205,11 +205,7 @@ DRIVER_JS = r"""
     await until(() => testEl('l2-short-window-section'), 'short-window section');
 
     // Configure short-window on committed L1 gate signal (10us..30us)
-    const swSection = testEl('l2-short-window-section');
-    const gateLabel = [...swSection.querySelectorAll('label')].find((l) =>
-      l.textContent.includes('Gate Signal'),
-    );
-    const gateInput = gateLabel.querySelector('input');
+    const gateInput = testEl('l2-gate-signal-input');
     setInput(gateInput, 'gate');
     setInput(testEl('l2-window-start-input'), '0.00001');
     setInput(testEl('l2-window-end-input'), '0.00003');
@@ -459,7 +455,7 @@ DRIVER_JS = r"""
     await click('cblock-compile-btn');
     ev.debugCompile = await reply('cblock.buildResult', cur);
     await until(
-      () => testEl('cblock-build-result')?.innerText.includes('DEBUG SYMBOLS'),
+      () => testEl('cblock-build-result')?.innerText.includes('含调试符号'),
       'debug build result',
     );
     ev.debugBuildText = testEl('cblock-build-result').innerText;
@@ -719,7 +715,7 @@ class WebView2A4(unittest.TestCase):
 
             # Valid V09 diff
             self.assertTrue(ev['validDiff']['ok'], ev['validDiff'])
-            self.assertIn('L1/L2 DIFF OK', ev['validBadge'])
+            self.assertIn('L1/L2 差异校验通过', ev['validBadge'])
             self.assertIn('Q1', ev['validTableText'])
             self.assertIn('D1', ev['validTableText'])
             self.assertIn('SIC_MOS_1200V', ev['validTableText'])
@@ -734,7 +730,7 @@ class WebView2A4(unittest.TestCase):
             for key, code in expected_codes.items():
                 entry = ev['diffErrors'][key]
                 self.assertFalse(entry['diff']['ok'], entry)
-                self.assertIn('DIFF ERRORS', entry['badge'])
+                self.assertIn('L1/L2 差异错误', entry['badge'])
                 self.assertIn(code, entry['diagText'])
 
             # DPT metrics
@@ -819,9 +815,9 @@ class WebView2A4(unittest.TestCase):
             # Non-green incomplete/failed overall guard
             self.assertEqual(ev['guardAllPassedAttr'], 'false')
             self.assertNotIn('preservation-banner', ev['guardClassName'])
-            self.assertIn('NOT ALL PASSED', ev['guardText'])
-            self.assertIn('MEDIAN ELAPSED', ev['resourceStatsText'].upper())
-            self.assertIn('P95 ELAPSED', ev['resourceStatsText'].upper())
+            self.assertIn('未全部通过', ev['guardText'])
+            self.assertIn('中位耗时', ev['resourceStatsText'])
+            self.assertIn('P95 耗时', ev['resourceStatsText'])
 
             # Status filter
             self.assertEqual(ev['failedFilteredIds'], ['case_03_fault'])
@@ -916,10 +912,9 @@ class WebView2A4(unittest.TestCase):
             self.assertEqual(len(ev['overlayAll']['curves']), 4)
 
             # Provenance badges in table
-            curves_upper = ev['curvesTableText'].upper()
-            self.assertIn('L0 ANALYTICAL', curves_upper)
-            self.assertIn('L1 INJECTION', curves_upper)
-            self.assertIn('PROTOTYPE MEASURED', curves_upper)
+            self.assertIn('L0 解析', ev['curvesTableText'])
+            self.assertIn('L1 注入', ev['curvesTableText'])
+            self.assertIn('样机实测', ev['curvesTableText'])
 
             # Hz <-> rad/s unit toggle accuracy
             self.assertEqual(ev['overlayRadS']['displayFreqUnit'], 'rad/s')
@@ -1045,7 +1040,7 @@ class WebView2A4(unittest.TestCase):
             self.assertTrue(dbg['hasDebugSymbols'])
             self.assertTrue(Path(dbg['dllPath']).is_file())
             self.assertTrue(Path(dbg['symbolPath']).is_file())
-            self.assertIn('DEBUG SYMBOLS', ev['debugBuildText'])
+            self.assertIn('含调试符号', ev['debugBuildText'])
 
             # Symbolic debugRun -> workerPid reported -> survives >10s pause -> resume to BP=5 -> Force Stop
             self.assertTrue(ev['debugRunBuild']['ok'])

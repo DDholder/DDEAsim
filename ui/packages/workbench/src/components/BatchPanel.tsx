@@ -48,6 +48,19 @@ function statusBadgeClass(status: BatchCaseStatus): string {
   }
 }
 
+function formatBatchStatus(status: BatchCaseStatus): string {
+  switch (status) {
+    case 'completed':
+      return '已完成';
+    case 'failed':
+      return '失败';
+    case 'cancelled':
+      return '已取消';
+    case 'not_executed':
+      return '未执行';
+  }
+}
+
 function extractThdEntries(metrics: RunLoadedMetadata['metrics'] | undefined): Array<[string, ThdResultData]> {
   if (!metrics?.thd) return [];
   const raw = metrics.thd as Record<string, unknown>;
@@ -105,7 +118,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
     try {
       const parsed = JSON.parse(suiteJsonText) as BatchSuiteSpec;
       if (!parsed || !Array.isArray(parsed.cases)) {
-        setSuiteError('Suite JSON must contain a "cases" array.');
+        setSuiteError('套件 JSON 必须包含 "cases" 数组。');
         return;
       }
       setSuiteError(null);
@@ -124,7 +137,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             type="text"
             className="a3-input a3-input-sm"
             style={{ width: 220 }}
-            placeholder="Batch manifest/summary path (optional)"
+            placeholder="批量清单/摘要路径（可选）"
             value={manifestPath}
             onChange={(e) => setManifestPath(e.target.value)}
             data-testid="batch-path-input"
@@ -135,7 +148,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             onClick={() => onLoadBatch(manifestPath.trim() || undefined)}
             data-testid="batch-load-btn"
           >
-            Load Batch…
+            加载批量结果…
           </button>
           {normalized?.running && normalized.batchId && (
             <button
@@ -144,25 +157,25 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
               onClick={() => onCancelBatch(normalized.batchId!)}
               data-testid="batch-cancel-btn"
             >
-              Cancel Batch
+              取消批量任务
             </button>
           )}
         </div>
 
         <div className="toolbar-group">
           <label className="tuning-ctl" style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-            <span>Filter</span>
+            <span>筛选</span>
             <select
               className="a3-input a3-input-sm"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as StatusFilter)}
               data-testid="batch-status-filter"
             >
-              <option value="all">All ({normalized?.totalCases ?? 0})</option>
-              <option value="completed">Completed ({normalized?.completedCount ?? 0})</option>
-              <option value="failed">Failed ({normalized?.failedCount ?? 0})</option>
-              <option value="cancelled">Cancelled ({normalized?.cancelledCount ?? 0})</option>
-              <option value="not_executed">Not Executed ({normalized?.notExecutedCount ?? 0})</option>
+              <option value="all">全部 ({normalized?.totalCases ?? 0})</option>
+              <option value="completed">已完成 ({normalized?.completedCount ?? 0})</option>
+              <option value="failed">失败 ({normalized?.failedCount ?? 0})</option>
+              <option value="cancelled">已取消 ({normalized?.cancelledCount ?? 0})</option>
+              <option value="not_executed">未执行 ({normalized?.notExecutedCount ?? 0})</option>
             </select>
           </label>
           <button
@@ -172,7 +185,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             onClick={() => onExportReport('json')}
             data-testid="batch-export-json-btn"
           >
-            Export JSON
+            导出 JSON
           </button>
           <button
             type="button"
@@ -181,7 +194,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             onClick={() => onExportReport('markdown')}
             data-testid="batch-export-md-btn"
           >
-            Export MD
+            导出 MD
           </button>
           <button
             type="button"
@@ -190,7 +203,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             onClick={() => onExportReport('html')}
             data-testid="batch-export-html-btn"
           >
-            Export HTML
+            导出 HTML
           </button>
         </div>
       </div>
@@ -205,19 +218,19 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
           <div className="incomplete-banner-main">
             <span className="incomplete-banner-title">
               {normalized.allPassed
-                ? `BATCH PASSED (${normalized.completedCount}/${normalized.totalCases} completed)`
-                : `BATCH INCOMPLETE / ATTENTION REQUIRED`}
+                ? `批量全部通过（${normalized.completedCount}/${normalized.totalCases} 已完成）`
+                : '批量未完成 / 需关注'}
             </span>
             <span className="incomplete-banner-meta">
-              completed={normalized.completedCount} · failed={normalized.failedCount} · cancelled=
-              {normalized.cancelledCount} · not_executed={normalized.notExecutedCount}
-              {normalized.running ? ' · RUNNING' : ''}
+              已完成={normalized.completedCount} · 失败={normalized.failedCount} · 已取消=
+              {normalized.cancelledCount} · 未执行={normalized.notExecutedCount}
+              {normalized.running ? ' · 运行中' : ''}
             </span>
           </div>
           <span
             className={`badge ${normalized.allPassed ? 'badge-complete' : 'badge-error'}`}
           >
-            {normalized.allPassed ? 'ALL PASSED' : 'NOT ALL PASSED'}
+            {normalized.allPassed ? '全部通过' : '未全部通过'}
           </span>
         </div>
       )}
@@ -232,7 +245,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
       {normalized && (
         <div className="a4-metrics-grid" data-testid="batch-resource-stats">
           <div className="a3-card">
-            <div className="panel-title">Median Elapsed</div>
+            <div className="panel-title">中位耗时</div>
             <code>
               {isFiniteNum(normalized.medianElapsedMs)
                 ? `${normalized.medianElapsedMs.toFixed(1)} ms`
@@ -240,7 +253,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             </code>
           </div>
           <div className="a3-card">
-            <div className="panel-title">P95 Elapsed</div>
+            <div className="panel-title">P95 耗时</div>
             <code>
               {isFiniteNum(normalized.p95ElapsedMs)
                 ? `${normalized.p95ElapsedMs.toFixed(1)} ms`
@@ -248,11 +261,11 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             </code>
           </div>
           <div className="a3-card">
-            <div className="panel-title">Max Peak Memory</div>
+            <div className="panel-title">最大峰值内存</div>
             <code>{formatBytes(normalized.maxPeakMemoryBytes)}</code>
           </div>
           <div className="a3-card">
-            <div className="panel-title">Total Disk Output</div>
+            <div className="panel-title">总磁盘输出</div>
             <code>{formatBytes(normalized.totalOutputBytes)}</code>
           </div>
         </div>
@@ -261,25 +274,24 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
       {/* Case Table (strictly sorted by caseId) */}
       <div className="a4-section">
         <div className="panel-title">
-          Batch Cases (Sorted by <code>caseId</code>)
+          批量用例（按 <code>caseId</code> 排序）
         </div>
         {!normalized ? (
           <div className="empty-hint">
-            Load a batch summary/suite manifest or submit a BatchSuiteSpec JSON below to run
-            asynchronous sweep cases.
+            请加载批量摘要/套件清单，或在下方提交 BatchSuiteSpec JSON 以运行异步批量用例。
           </div>
         ) : (
           <table className="data-table" data-testid="batch-cases-table">
             <thead>
               <tr>
-                <th>caseId</th>
-                <th>Status</th>
-                <th>Parameters</th>
-                <th>Key Metrics</th>
-                <th>Elapsed</th>
-                <th>Peak Mem</th>
-                <th>Output</th>
-                <th>Drill-Down</th>
+                <th>用例 ID (caseId)</th>
+                <th>状态</th>
+                <th>参数</th>
+                <th>关键指标</th>
+                <th>耗时</th>
+                <th>峰值内存</th>
+                <th>输出大小</th>
+                <th>下钻</th>
               </tr>
             </thead>
             <tbody>
@@ -288,16 +300,18 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
                   <td>
                     <code>{c.caseId}</code>
                     {c.seed !== undefined && (
-                      <div className="empty-hint">seed={c.seed}</div>
+                      <div className="empty-hint">种子={c.seed}</div>
                     )}
                   </td>
                   <td>
-                    <span className={`badge ${statusBadgeClass(c.status)}`}>{c.status}</span>
+                    <span className={`badge ${statusBadgeClass(c.status)}`}>
+                      {formatBatchStatus(c.status)}
+                    </span>
                     {c.notExecutedReason && (
                       <div className="empty-hint">{c.notExecutedReason}</div>
                     )}
                     {c.dependsOnCaseId && (
-                      <div className="empty-hint">dep: {c.dependsOnCaseId}</div>
+                      <div className="empty-hint">依赖：{c.dependsOnCaseId}</div>
                     )}
                   </td>
                   <td className="reg-cell">
@@ -338,10 +352,10 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
                       data-testid={`batch-drill-btn-${c.caseId}`}
                     >
                       {c.runDir
-                        ? 'Open Run'
+                        ? '打开运行'
                         : c.l2Result
-                          ? 'Inspect L2'
-                          : `Diagnostics (${c.diagnostics.length})`}
+                          ? '查看 L2'
+                          : `查看诊断 (${c.diagnostics.length})`}
                     </button>
                   </td>
                 </tr>
@@ -354,7 +368,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
       {/* Custom BatchSuiteSpec Runner */}
       <details className="a3-card">
         <summary className="panel-title" style={{ cursor: 'pointer' }}>
-          Run Batch Suite JSON (Async Worker Pool)
+          运行自定义批量套件 JSON（异步工作池）
         </summary>
         <div className="inline-add-col">
           <textarea
@@ -374,7 +388,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
               onClick={handleRunCustomSuite}
               data-testid="batch-run-btn"
             >
-              Run Batch Suite
+              启动批量套件
             </button>
           </div>
         </div>
@@ -382,12 +396,11 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
 
       {/* THD & Energy Breakdown Viewer Panel */}
       <div className="a4-section" data-testid="thd-energy-panel">
-        <div className="panel-title">THD &amp; Energy Breakdown Viewer</div>
+        <div className="panel-title">THD 与能量分解视图</div>
         {thdEntries.length === 0 && !energyBreakdown ? (
           <div className="empty-hint">
-            Load or drill down into a run containing <code>compute_thd</code> or{' '}
-            <code>compute_energy_breakdown</code> metrics to inspect harmonic spectrum and piecewise
-            energy balance.
+            请加载或下钻至包含 <code>compute_thd</code> 或{' '}
+            <code>compute_energy_breakdown</code> 指标的运行记录，以查看谐波频谱与分段能量平衡。
           </div>
         ) : (
           <div className="a4-two-col">
@@ -398,31 +411,31 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
               return (
                 <div key={sigId} className="a3-card" data-testid={`thd-card-${sigId}`}>
                   <div className="panel-title">
-                    THD Analysis · {sigId} (
-                    {isFiniteNum(thd.thdPercent) ? `${thd.thdPercent.toFixed(3)}%` : '—'})
+                    THD 谐波分析 · {sigId}（
+                    {isFiniteNum(thd.thdPercent) ? `${thd.thdPercent.toFixed(3)}%` : '—'}）
                   </div>
                   <div className="a4-metrics-grid">
                     <div className="inspector-kv">
-                      <span>Fundamental</span>
+                      <span>基波</span>
                       <code>
                         {isFiniteNum(thd.fundamentalHz) ? `${thd.fundamentalHz.toFixed(2)} Hz` : '—'}{' '}
                         · {isFiniteNum(thd.fundamentalRms) ? `${thd.fundamentalRms.toFixed(4)} RMS` : '—'}
                       </code>
                     </div>
                     <div className="inspector-kv">
-                      <span>DC Offset</span>
+                      <span>直流偏置</span>
                       <code>{isFiniteNum(thd.dcOffset) ? thd.dcOffset.toFixed(5) : '—'}</code>
                     </div>
                     <div className="inspector-kv">
-                      <span>Window / Cycles</span>
+                      <span>窗口 / 周期数</span>
                       <code>
                         [{isFiniteNum(thd.windowStart) ? formatSIValue(thd.windowStart, 's') : '—'},{' '}
                         {isFiniteNum(thd.windowEnd) ? formatSIValue(thd.windowEnd, 's') : '—'}] ·{' '}
-                        {thd.cycleCount ?? '—'} cyc
+                        {thd.cycleCount ?? '—'} 周期
                       </code>
                     </div>
                     <div className="inspector-kv">
-                      <span>Strategy / Rate</span>
+                      <span>重采样策略 / 采样率</span>
                       <code>
                         {thd.antialiasStrategy || '—'} ·{' '}
                         {isFiniteNum(thd.resampleRateHz)
@@ -435,9 +448,9 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
                     <table className="data-table">
                       <thead>
                         <tr>
-                          <th>Harmonic</th>
+                          <th>谐波阶次</th>
                           <th>RMS</th>
-                          <th>% of Fund</th>
+                          <th>占基波比例</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -462,28 +475,28 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
             {energyBreakdown && (
               <div className="a3-card" data-testid="energy-breakdown-card">
                 <div className="panel-title">
-                  Piecewise Energy Balance (η ={' '}
+                  分段能量平衡（η ={' '}
                   {isFiniteNum(energyBreakdown.efficiency)
                     ? `${(energyBreakdown.efficiency * 100).toFixed(2)}%`
                     : '—'}
-                  )
+                  ）
                 </div>
                 <table className="data-table">
                   <tbody>
                     <tr>
-                      <td>Input Energy (Pin)</td>
+                      <td>输入能量 (Pin)</td>
                       <td>{formatSIValue(energyBreakdown.inputEnergyJ, 'J')}</td>
                     </tr>
                     <tr>
-                      <td>Output Energy (Pout)</td>
+                      <td>输出能量 (Pout)</td>
                       <td>{formatSIValue(energyBreakdown.outputEnergyJ, 'J')}</td>
                     </tr>
                     <tr>
-                      <td>Explicit Losses</td>
+                      <td>显式损耗能量</td>
                       <td>{formatSIValue(energyBreakdown.explicitLossEnergyJ, 'J')}</td>
                     </tr>
                     <tr>
-                      <td>Stored Energy (Start → End)</td>
+                      <td>储能变化（初值 → 末值）</td>
                       <td>
                         {formatSIValue(energyBreakdown.storedEnergyStartJ, 'J')} →{' '}
                         {formatSIValue(energyBreakdown.storedEnergyEndJ, 'J')} (Δ=
@@ -491,13 +504,13 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
                       </td>
                     </tr>
                     <tr>
-                      <td>Balance Residual</td>
+                      <td>能量平衡残差</td>
                       <td>
                         <code>{formatSIValue(energyBreakdown.balanceResidualJ, 'J')}</code>
                       </td>
                     </tr>
                     <tr>
-                      <td>Window</td>
+                      <td>统计窗口</td>
                       <td>
                         [{formatSIValue(energyBreakdown.windowStart, 's')},{' '}
                         {formatSIValue(energyBreakdown.windowEnd, 's')}]

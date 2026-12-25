@@ -125,7 +125,7 @@ function computeDatasetBounds(
 }
 
 function formatProbeCell(probe: SampleProbeResult, unit: string): string {
-  if (!probe.inRange || probe.value === null) return 'out of range';
+  if (!probe.inRange || probe.value === null) return '超出范围';
   if (
     probe.atDiscontinuity &&
     probe.leftValue !== undefined &&
@@ -137,7 +137,7 @@ function formatProbeCell(probe: SampleProbeResult, unit: string): string {
 }
 
 function formatEnvelopeProbeCell(probe: EnvelopeProbeResult, unit: string): string {
-  if (!probe.inRange || probe.vMin === null || probe.vMax === null) return 'out of range';
+  if (!probe.inRange || probe.vMin === null || probe.vMax === null) return '超出范围';
   if (
     probe.atDiscontinuity &&
     probe.leftValue !== undefined &&
@@ -150,6 +150,76 @@ function formatEnvelopeProbeCell(probe: EnvelopeProbeResult, unit: string): stri
   }
   return `[${formatSIValue(probe.vMin, unit)}, ${formatSIValue(probe.vMax, unit)}]`;
 }
+
+function formatSurfaceMode(mode: SurfaceMode | AppMode): string {
+  switch (mode) {
+    case 'scope':
+      return '示波器';
+    case 'circuit':
+      return '电路';
+    case 'control':
+      return '控制';
+  }
+}
+
+function formatJobStatus(status: WorkbenchState['job']['status'] | string): string {
+  switch (status) {
+    case 'idle':
+      return '空闲';
+    case 'accepted':
+      return '已受理';
+    case 'running':
+      return '运行中';
+    case 'paused':
+      return '已暂停';
+    case 'completed':
+      return '已完成';
+    case 'failed':
+      return '失败';
+    case 'cancelled':
+      return '已取消';
+    default:
+      return status;
+  }
+}
+
+function formatSeverity(severity?: string): string {
+  switch (severity?.toLowerCase()) {
+    case 'fatal':
+      return '致命';
+    case 'error':
+      return '错误';
+    case 'warning':
+      return '警告';
+    case 'info':
+      return '信息';
+    default:
+      return severity ?? '信息';
+  }
+}
+
+const PALETTE_LABELS: Record<string, string> = {
+  R: '电阻 (R)',
+  L: '电感 (L)',
+  C: '电容 (C)',
+  Voltage: '电压源 (Voltage)',
+  Current: '电流源 (Current)',
+  Switch: '开关 (Switch)',
+  Diode: '二极管 (Diode)',
+  Ground: '接地 (Ground)',
+  VCVS: '压控电压源 (VCVS)',
+  VCCS: '压控电流源 (VCCS)',
+  MeasurementProbe: '测量探针 (MeasurementProbe)',
+  PI: 'PI 控制器 (PI)',
+  PID: 'PID 控制器 (PID)',
+  Gain: '增益 (Gain)',
+  Sum: '求和器 (Sum)',
+  TransferFn: '传递函数 (TransferFn)',
+  UnitDelay: '单位延迟 (UnitDelay)',
+  Hold: '零阶保持 (Hold)',
+  BuckAveragePlant: 'Buck 平均模型 (BuckAveragePlant)',
+  CBlock: 'C-Block 自定义块 (CBlock)',
+};
 
 export function buildIncompleteBannerText(meta: RunLoadedMetadata | null): string {
   if (!meta || meta.isComplete) return '';
@@ -237,7 +307,7 @@ export const App: React.FC = () => {
   const [activeCursor, setActiveCursor] = useState<1 | 2>(1);
   const [displayMode, setDisplayMode] = useState<SignalDisplayMode>('stacked');
   const [selectedEvent, setSelectedEvent] = useState<DiscreteEventRecord | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string>('Ready');
+  const [statusMessage, setStatusMessage] = useState<string>('就绪');
   const [errorBanner, setErrorBanner] = useState<HostFixtureErrorPayload | null>(null);
   const [lastStats, setLastStats] = useState<ScopeRenderStats | null>(null);
 
@@ -278,7 +348,7 @@ export const App: React.FC = () => {
     setSelectedEvent(loaded.events[0] ?? null);
     setErrorBanner(null);
     setStatusMessage(
-      `Loaded ${loaded.fixtureId} (${loaded.signals.length} signals, ${loaded.events.length} events)`,
+      `已加载 ${loaded.fixtureId}（${loaded.signals.length} 个信号，${loaded.events.length} 个事件）`,
     );
     setWb((prev) =>
       prev.surfaceMode !== 'scope'
@@ -294,7 +364,7 @@ export const App: React.FC = () => {
       },
       onFixtureError: (err) => {
         setErrorBanner(err);
-        setStatusMessage(`Load failed (${err.source ?? 'fixture'})`);
+        setStatusMessage(`加载失败（${err.source ?? '夹具'}）`);
       },
       onRunLoaded: (loaded, meta) => {
         const b = computeDatasetBounds(loaded, meta.timeBounds);
@@ -312,7 +382,7 @@ export const App: React.FC = () => {
         setSelectedEvent(loaded.events[0] ?? null);
         setErrorBanner(null);
         setStatusMessage(
-          `Loaded run ${meta.runId} [${meta.status}] · D=${meta.verifiedPrefixD} · S=${meta.lastCommitS ?? '未知'}`,
+          `已加载运行 ${meta.runId} [${formatJobStatus(meta.status)}] · D=${meta.verifiedPrefixD} · S=${meta.lastCommitS ?? '未知'}`,
         );
 
         // Ensure embedded scope drawer opens when a live/paused run arrives in A3 mode
@@ -330,7 +400,7 @@ export const App: React.FC = () => {
       },
       onRunError: (err) => {
         setErrorBanner(err);
-        setStatusMessage(`Run error (${err.source ?? 'run'})`);
+        setStatusMessage(`运行错误（${err.source ?? '运行'}）`);
       },
       onShmStatus: (st) => {
         setShmStatus(st);
@@ -378,13 +448,13 @@ export const App: React.FC = () => {
           };
         });
         setStatusMessage(
-          `DDEAENV1 frame #${meta.generation ?? 1} (${byteLen} B, ${env.signals.length} signals, D=${env.verifiedPrefixD})`,
+          `DDEAENV1 帧 #${meta.generation ?? 1}（${byteLen} B，${env.signals.length} 个信号，D=${env.verifiedPrefixD}）`,
         );
       },
       onExportCompleted: (info: HostExportCompletedPayload) => {
         setErrorBanner(null);
         setStatusMessage(
-          info.message ?? `Exported ${info.format.toUpperCase()} to ${info.outputPath ?? 'output'}`,
+          info.message ?? `已导出 ${info.format.toUpperCase()} 至 ${info.outputPath ?? '输出目录'}`,
         );
       },
       onExportError: (err: HostExportErrorPayload) => {
@@ -393,7 +463,7 @@ export const App: React.FC = () => {
           message: err.message,
           diagnostics: err.diagnostics,
         });
-        setStatusMessage(`Export error: ${err.message}`);
+        setStatusMessage(`导出错误：${err.message}`);
       },
       // A3 handlers
       onProjectLoaded: (payload) => {
@@ -401,32 +471,32 @@ export const App: React.FC = () => {
         if (!payload.document) {
           const msg =
             payload.diagnostics?.[0]?.message ??
-            `Failed to load project ${payload.sourcePath || ''}`.trim();
+            `加载工程失败：${payload.sourcePath || ''}`.trim();
           setErrorBanner({
             source: payload.sourcePath || 'project.loaded',
             message: msg,
             diagnostics: payload.diagnostics,
           });
-          setStatusMessage(`Project load failed: ${msg}`);
+          setStatusMessage(`工程加载失败：${msg}`);
           return;
         }
         setErrorBanner(null);
         setStatusMessage(
-          `Loaded project ${payload.document.projectId} (${payload.document.kind}) · ${payload.trustGranted ? 'Trusted' : 'Read-Only'}`,
+          `已加载工程 ${payload.document.projectId}（${formatSurfaceMode(payload.document.kind)}）· ${payload.trustGranted ? '已授信' : '只读'}`,
         );
       },
       onProjectSaved: (payload) => {
         setWb((prev) => applyProjectSaved(prev, payload));
         setStatusMessage(
-          `Saved ${payload.sourcePath} (digest ${payload.digest.slice(0, 8)}…)`,
+          `已保存 ${payload.sourcePath}（摘要 ${payload.digest.slice(0, 8)}…）`,
         );
       },
       onProjectTreeValidated: (payload) => {
         setWb((prev) => applyProjectTreeValidated(prev, payload));
         setStatusMessage(
           payload.valid
-            ? `Tree valid (${payload.tree?.instances.length ?? 0} instances)`
-            : `Tree validation reported ${payload.diagnostics.length} diagnostic(s)`,
+            ? `工程树校验通过（${payload.tree?.instances.length ?? 0} 个实例）`
+            : `工程树校验发现 ${payload.diagnostics.length} 项诊断`,
         );
       },
       onExternalDiff: (payload) => {
@@ -434,11 +504,11 @@ export const App: React.FC = () => {
         if (payload.hasChanges) {
           setStatusMessage(
             payload.breaking
-              ? `External breaking port diff detected (${payload.affectedConnections.length} affected)`
-              : `External template changes detected (${payload.items.length})`,
+              ? `检测到外部破坏性端口变更（影响 ${payload.affectedConnections.length} 条连接）`
+              : `检测到外部模板变更（${payload.items.length} 项）`,
           );
         } else {
-          setStatusMessage('No external template changes detected');
+          setStatusMessage('未检测到外部模板变更');
         }
       },
       onCBlockHeaderGenerated: (payload) => {
@@ -459,39 +529,41 @@ export const App: React.FC = () => {
         setWb((prev) => ({ ...prev, tuningResult: payload }));
         setStatusMessage(
           payload.diagnostics.length > 0
-            ? `Tuning analysis: ${payload.diagnostics[0].message}`
-            : 'Tuning Bode analysis updated',
+            ? `整定分析：${payload.diagnostics[0].message}`
+            : '波特图整定分析已更新',
         );
       },
       onTrustStatus: (payload) => {
         setWb((prev) => applyTrustStatus(prev, payload));
         setStatusMessage(
           payload.trustGranted
-            ? `Native trust granted (${payload.pinnedDigest?.slice(0, 8) ?? 'pinned'})`
-            : `Native trust revoked (${payload.readOnlyReason ?? 'read-only'})`,
+            ? `已授予原生信任（${payload.pinnedDigest?.slice(0, 8) ?? '已锁定'}）`
+            : `已撤销原生信任（${payload.readOnlyReason ?? '只读'}）`,
         );
       },
       onJobStatus: (payload) => {
         setWb((prev) => applyJobStatus(prev, payload));
         setStatusMessage(
-          `Job ${payload.runId} [${payload.status}] · S=${payload.S} · D=${payload.D} · t=${formatSIValue(payload.timeS, 's')}`,
+          `作业 ${payload.runId} [${formatJobStatus(payload.status)}] · S=${payload.S} · D=${payload.D} · t=${formatSIValue(payload.timeS, 's')}`,
         );
       },
       onPeerOpened: (payload) => {
         setWb((prev) => applyPeerOpened(prev, payload.targetPath, payload.targetKind));
-        setStatusMessage(`Opened ${payload.targetKind} peer editor: ${payload.targetPath}`);
+        setStatusMessage(
+          `已打开${formatSurfaceMode(payload.targetKind)}关联编辑器：${payload.targetPath}`,
+        );
       },
       onPeerUnavailable: (payload) => {
         setWb((prev) => applyPeerUnavailable(prev, payload));
-        setStatusMessage(`Peer editor unavailable (${payload.targetPath}): ${payload.reason}`);
+        setStatusMessage(`关联编辑器不可用（${payload.targetPath}）：${payload.reason}`);
       },
       // A4 handlers
       onModelDiffResult: (payload) => {
         setWb((prev) => ({ ...prev, modelDiffReport: payload }));
         setStatusMessage(
           payload.ok
-            ? `Model L1/L2 diff OK (${payload.items.length} device(s))`
-            : `Model L1/L2 diff found ${payload.diagnostics.length} issue(s)`,
+            ? `L1/L2 模型差异校验通过（${payload.items.length} 个器件）`
+            : `L1/L2 模型差异发现 ${payload.diagnostics.length} 项问题`,
         );
       },
       onL2ShortWindowPreview: (payload) => {
@@ -502,7 +574,7 @@ export const App: React.FC = () => {
             ? `${payload.initialBusVoltageV.toFixed(1)}V`
             : '—';
         setStatusMessage(
-          `Short-window preview: ${(payload.gateTransitions ?? []).length} gate edge(s), Vbus=${vbusStr}`,
+          `短窗预览：${(payload.gateTransitions ?? []).length} 个门极跳变沿，Vbus=${vbusStr}`,
         );
       },
       onL2Result: (payload) => {
@@ -520,15 +592,15 @@ export const App: React.FC = () => {
           setWb((prev) => ({ ...prev, doublePulseResult: payload }));
           setStatusMessage(
             firstDiag
-              ? `Double-Pulse Test (${runId}): ${firstDiag}`
-              : `Loaded Double-Pulse Test (${runId}): VdsPk=${vdsStr}`,
+              ? `双脉冲测试 (${runId})：${firstDiag}`
+              : `已加载双脉冲测试 (${runId})：VdsPk=${vdsStr}`,
           );
         } else {
           setWb((prev) => ({ ...prev, l2ShortWindowResult: payload }));
           setL2OverlayActive(Boolean(payload.dataset?.signals?.length));
           setStatusMessage(
             firstDiag
-              ? `${payload.openLoopLabel || OPEN_LOOP_REPLAY_LABEL} (${runId}): ${firstDiag}`
+              ? `${payload.openLoopLabel || OPEN_LOOP_REPLAY_LABEL} (${runId})：${firstDiag}`
               : `${payload.openLoopLabel || OPEN_LOOP_REPLAY_LABEL} · VdsPk=${vdsStr}`,
           );
         }
@@ -549,19 +621,19 @@ export const App: React.FC = () => {
         });
         if (payload.curve) {
           setStatusMessage(
-            `Imported sweep curve "${payload.curve.label}" (${payload.curve.sourceKind})`,
+            `已导入扫频曲线 "${payload.curve.label}"（${payload.curve.sourceKind}）`,
           );
         }
       },
       onSweepOverlayResult: (payload) => {
         setWb((prev) => ({ ...prev, sweepOverlayResult: payload }));
-        setStatusMessage(`Sweep overlay analyzed (${payload.curves.length} curve(s))`);
+        setStatusMessage(`已完成扫频叠加分析（${payload.curves.length} 条曲线）`);
       },
       onBatchUpdated: (payload) => {
         const normalized = normalizeBatchSummary(payload);
         setWb((prev) => ({ ...prev, batchSummary: normalized }));
         setStatusMessage(
-          `Batch ${normalized.batchId ?? ''}: ${normalized.completedCount}/${normalized.totalCases} completed`,
+          `批量任务 ${normalized.batchId ?? ''}：已完成 ${normalized.completedCount}/${normalized.totalCases}`,
         );
       },
       onReportExported: (payload) => {
@@ -571,17 +643,17 @@ export const App: React.FC = () => {
             ok: true,
             format: payload.format,
             outputPath: payload.outputPath,
-            message: payload.message ?? `Exported comparison report (${payload.format})`,
+            message: payload.message ?? `已导出对比报告（${payload.format}）`,
           },
         }));
-        setStatusMessage(payload.message ?? `Exported ${payload.format} report`);
+        setStatusMessage(payload.message ?? `已导出 ${payload.format} 报告`);
       },
       onReportError: (err) => {
         setWb((prev) => ({
           ...prev,
           reportExportStatus: { ok: false, message: err.message },
         }));
-        setStatusMessage(`Report export failed: ${err.message}`);
+        setStatusMessage(`报告导出失败：${err.message}`);
       },
       onCBlockBuildResult: (payload) => {
         const denied = payload.diagnostics.some((d) => d.code === 'trust.denied');
@@ -595,15 +667,15 @@ export const App: React.FC = () => {
                   pinnedDigest: null,
                   readOnlyReason:
                     payload.diagnostics.find((d) => d.code === 'trust.denied')?.message ??
-                    'Native trust required for C-Block build.',
+                    'C-Block 构建需要授予原生信任。',
                 },
               }
             : {}),
         }));
         setStatusMessage(
           payload.ok
-            ? `C-Block ${payload.profile} build succeeded (${payload.toolchain})`
-            : `C-Block build failed (${payload.diagnostics[0]?.code ?? 'error'})`,
+            ? `C-Block ${payload.profile} 构建成功（${payload.toolchain}）`
+            : `C-Block 构建失败（${payload.diagnostics[0]?.code ?? '错误'}）`,
         );
       },
     });
@@ -790,7 +862,7 @@ export const App: React.FC = () => {
           savedRevision: prev.history.modelRevision,
         }),
       );
-      setStatusMessage(`Saved locally (digest ${digest.slice(0, 8)}…)`);
+      setStatusMessage(`已在本地保存（摘要 ${digest.slice(0, 8)}…）`);
     }
   };
 
@@ -814,7 +886,7 @@ export const App: React.FC = () => {
         breakpoints,
       });
     } else {
-      setStatusMessage(`Frozen revision #${frozenRevision} for simulation (browser fallback)`);
+      setStatusMessage(`已冻结修订 #${frozenRevision} 用于仿真（浏览器回退模式）`);
     }
   };
 
@@ -939,7 +1011,7 @@ export const App: React.FC = () => {
         applyPeerUnavailable(prev, {
           targetPath: inst.relativePath,
           targetKind,
-          reason: 'Browser fallback mode: peer desktop editor is not attached.',
+          reason: '浏览器回退模式：未连接关联桌面编辑器。',
           targetSummary: `${inst.instanceId} -> ${inst.targetProjectId}`,
         }),
       );
@@ -952,7 +1024,7 @@ export const App: React.FC = () => {
     } else {
       const localRes = computeLocalTuningFallback(request);
       setWb((prev) => ({ ...prev, tuningResult: localRes }));
-      setStatusMessage('Computed local Bode / discretization preview (browser fallback)');
+      setStatusMessage('已计算本地波特图与离散化预览（浏览器回退模式）');
     }
   };
 
@@ -962,7 +1034,7 @@ export const App: React.FC = () => {
     if (hostAvailable) {
       bridgeRef.current?.previewModelDiff({ path: wb.sourcePath, document: doc });
     } else {
-      setStatusMessage('Model L1/L2 diff preview requested (host required for SPICE files)');
+      setStatusMessage('已请求 L1/L2 模型差异预览（解析 SPICE 文件需连接桌面宿主）');
     }
     setWb((prev) =>
       prev.surfaceMode !== 'scope'
@@ -975,7 +1047,7 @@ export const App: React.FC = () => {
     setScopeSelectionMode('pan');
     setWb((prev) => ({ ...prev, shortWindowSelection: range }));
     setStatusMessage(
-      `Box-selected L2 short window [${formatSIValue(range.startTime, 's')}, ${formatSIValue(range.endTime, 's')}]`,
+      `已框选 L2 短窗 [${formatSIValue(range.startTime, 's')}, ${formatSIValue(range.endTime, 's')}]`,
     );
     if (hostAvailable) {
       bridgeRef.current?.previewShortWindow({
@@ -1033,7 +1105,7 @@ export const App: React.FC = () => {
         })),
       };
       setWb((prev) => ({ ...prev, sweepOverlayResult: fallbackResult }));
-      setStatusMessage(`Analyzed ${fallbackResult.curves.length} sweep curve(s) (browser preview)`);
+      setStatusMessage(`已分析 ${fallbackResult.curves.length} 条扫频曲线（浏览器预览）`);
     }
   };
 
@@ -1052,7 +1124,7 @@ export const App: React.FC = () => {
         bridgeRef.current?.loadRunPath(caseResult.runDir);
       }
       setWb((prev) => applyDockLayoutChange(prev, { centerTab: 'scope', bottomOpen: true }));
-      setStatusMessage(`Drilled down into batch case ${caseResult.caseId} (${caseResult.runDir})`);
+      setStatusMessage(`已下钻至批量用例 ${caseResult.caseId}（${caseResult.runDir}）`);
       return;
     }
     if (caseResult.l2Result) {
@@ -1061,7 +1133,7 @@ export const App: React.FC = () => {
         l2ShortWindowResult: caseResult.l2Result!,
       }));
       setL2OverlayActive(true);
-      setStatusMessage(`Drilled down into L2 batch case ${caseResult.caseId}`);
+      setStatusMessage(`已下钻至 L2 批量用例 ${caseResult.caseId}`);
       return;
     }
     const caseDiags: DiagnosticItem[] =
@@ -1074,14 +1146,14 @@ export const App: React.FC = () => {
               pointer: caseResult.caseId,
               message:
                 caseResult.notExecutedReason ??
-                `Batch case ${caseResult.caseId} ended with status "${caseResult.status}".`,
+                `批量用例 ${caseResult.caseId} 终态为 "${caseResult.status}"。`,
             },
           ];
     setWb((prev) => ({
       ...applyDockLayoutChange(prev, { rightTab: 'diagnostics', rightOpen: true }),
       projectDiagnostics: caseDiags,
     }));
-    setStatusMessage(`Opened diagnostics for batch case ${caseResult.caseId}`);
+    setStatusMessage(`已打开批量用例 ${caseResult.caseId} 的诊断信息`);
   };
 
   const deltaT = cursor1 !== null && cursor2 !== null ? cursor2 - cursor1 : null;
@@ -1109,8 +1181,8 @@ export const App: React.FC = () => {
   const renderScopeExperience = (embedded = false) => (
     <div className={`workspace-main ${embedded ? 'workspace-embedded' : ''}`}>
       <aside className="sidebar">
-        <div className="panel-title">Signals</div>
-        {!dataset && <div className="empty-hint">Waiting for fixture or run directory…</div>}
+        <div className="panel-title">信号列表</div>
+        {!dataset && <div className="empty-hint">等待加载夹具或运行目录…</div>}
         {dataset && (
           <div className="signal-list">
             {dataset.signals.map((sig) => {
@@ -1119,12 +1191,12 @@ export const App: React.FC = () => {
               const envSig = envelopeSignalById.get(sig.descriptor.id);
               const pointLabel =
                 sig.samples.length > 0
-                  ? `${sig.samples.length} pts`
+                  ? `${sig.samples.length} 点`
                   : sig.rawSampleCount !== undefined
-                    ? `${sig.rawSampleCount} raw`
+                    ? `${sig.rawSampleCount} 原始点`
                     : envSig
-                      ? `${envSig.bucketCount} bkt`
-                      : '0 pts';
+                      ? `${envSig.bucketCount} 桶`
+                      : '0 点';
               return (
                 <div key={sig.descriptor.id} className="signal-card">
                   <label className="signal-header">
@@ -1148,8 +1220,8 @@ export const App: React.FC = () => {
                   </div>
                   {metrics && (
                     <div className="signal-stats">
-                      <span>mean: {formatSIValue(metrics.mean, sig.descriptor.unit)}</span>
-                      <span>rms: {formatSIValue(metrics.rms, sig.descriptor.unit)}</span>
+                      <span>均值：{formatSIValue(metrics.mean, sig.descriptor.unit)}</span>
+                      <span>RMS：{formatSIValue(metrics.rms, sig.descriptor.unit)}</span>
                     </div>
                   )}
                 </div>
@@ -1160,20 +1232,20 @@ export const App: React.FC = () => {
 
         {dataset?.analyticalReference && (
           <div className="analytical-box">
-            <div className="panel-title">Analytical Reference</div>
+            <div className="panel-title">解析参考</div>
             <div className="analytical-row">
-              <span>Curve:</span>
+              <span>曲线：</span>
               <span>{dataset.analyticalReference.curveType}</span>
             </div>
             {Object.entries(dataset.analyticalReference.expectedMean).map(([sigId, val]) => (
               <div key={sigId} className="analytical-row">
-                <span>{sigId} mean:</span>
+                <span>{sigId} 均值：</span>
                 <span>{val.toPrecision(7)}</span>
               </div>
             ))}
             {Object.entries(dataset.analyticalReference.expectedRms).map(([sigId, val]) => (
               <div key={sigId} className="analytical-row">
-                <span>{sigId} rms:</span>
+                <span>{sigId} RMS：</span>
                 <span>{val.toPrecision(7)}</span>
               </div>
             ))}
@@ -1223,8 +1295,7 @@ export const App: React.FC = () => {
             />
           ) : (
             <div className="canvas-placeholder">
-              Load a built-in fixture (`B0 Buck`, `V01 RC`, `V01 RL`), open a JSON waveform file,
-              open a Run Directory, or run the active project.
+              请加载内置夹具（`B0 Buck`、`V01 RC`、`V01 RL`）、打开 JSON 波形文件、打开运行目录，或运行当前工程。
             </div>
           )}
         </div>
@@ -1232,7 +1303,7 @@ export const App: React.FC = () => {
         <div className="bottom-panels">
           <div className="cursor-panel">
             <div className="panel-title-row">
-              <span className="panel-title">Dual-Cursor &amp; Window Readout</span>
+              <span className="panel-title">双游标与窗口读数</span>
               <span className="cursor-times">
                 <span className="c1-text">
                   C1: {cursor1 !== null ? formatSIValue(cursor1, 's') : '—'}
@@ -1248,11 +1319,11 @@ export const App: React.FC = () => {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Signal</th>
+                    <th>信号</th>
                     <th>C1</th>
                     <th>C2</th>
-                    <th>Win Mean</th>
-                    <th>Win RMS</th>
+                    <th>窗口均值</th>
+                    <th>窗口 RMS</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1310,7 +1381,7 @@ export const App: React.FC = () => {
           <div className="events-panel">
             <div className="panel-title-row">
               <span className="panel-title">
-                Discrete Events ({dataset?.events.length ?? 0})
+                离散事件 ({dataset?.events.length ?? 0})
               </span>
               {selectedEvent && (
                 <span className="selected-ev-tag">
@@ -1322,12 +1393,12 @@ export const App: React.FC = () => {
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Seq</th>
-                    <th>Tick</th>
-                    <th>μ</th>
-                    <th>Pri</th>
-                    <th>Stable ID</th>
-                    <th>Registers</th>
+                    <th>序号</th>
+                    <th>拍数</th>
+                    <th>微步</th>
+                    <th>优先级</th>
+                    <th>稳定标识</th>
+                    <th>寄存器</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1363,8 +1434,8 @@ export const App: React.FC = () => {
     <div className="workbench-shell">
       <header className="toolbar">
         <div className="toolbar-group">
-          <span className="brand-title">DDEAsim Workbench</span>
-          <div className="mode-switcher" role="group" aria-label="Workbench Mode">
+          <span className="brand-title">DDEAsim 工作台</span>
+          <div className="mode-switcher" role="group" aria-label="工作台模式">
             {(['scope', 'circuit', 'control'] as SurfaceMode[]).map((m) => (
               <button
                 key={m}
@@ -1373,26 +1444,26 @@ export const App: React.FC = () => {
                 onClick={() => handleSwitchSurfaceMode(m)}
                 data-testid={`mode-btn-${m}`}
               >
-                {m}
+                {formatSurfaceMode(m)}
               </button>
             ))}
           </div>
-          <span className="badge badge-mode">{mode}</span>
+          <span className="badge badge-mode">{formatSurfaceMode(mode)}</span>
           <span className={`badge ${hostAvailable ? 'badge-host' : 'badge-browser'}`}>
-            {hostAvailable ? 'WebView2 Host' : 'Browser Fallback'}
+            {hostAvailable ? 'WebView2 宿主' : '浏览器回退模式'}
           </span>
           {runMeta && (
             <span
               className={`badge ${runMeta.isComplete ? 'badge-complete' : 'badge-incomplete'}`}
             >
               {runMeta.isComplete
-                ? `COMPLETE · D=S=${runMeta.verifiedPrefixD}`
-                : `${runMeta.status.toUpperCase()} · D=${runMeta.verifiedPrefixD}`}
+                ? `已完成 · D=S=${runMeta.verifiedPrefixD}`
+                : `${formatJobStatus(runMeta.status)} · D=${runMeta.verifiedPrefixD}`}
             </span>
           )}
           {shmStatus?.connected && (
             <span className="badge badge-shm">
-              SHM · D={shmStatus.verifiedPrefixD}/S={shmStatus.lastCommitS} · skip=
+              SHM · D={shmStatus.verifiedPrefixD}/S={shmStatus.lastCommitS} · 跳帧=
               {shmStatus.previewSkippedFrames}
             </span>
           )}
@@ -1402,7 +1473,7 @@ export const App: React.FC = () => {
         {wb.surfaceMode !== 'scope' && (
           <div className="toolbar-group">
             <button type="button" className="btn" onClick={handleOpenProjectClick}>
-              Open Project…
+              打开工程…
             </button>
             <button
               type="button"
@@ -1410,7 +1481,7 @@ export const App: React.FC = () => {
               disabled={wb.history.undoStack.length === 0}
               onClick={() => setWb((prev) => undoWorkbench(prev))}
             >
-              Undo
+              撤销
             </button>
             <button
               type="button"
@@ -1418,24 +1489,24 @@ export const App: React.FC = () => {
               disabled={wb.history.redoStack.length === 0}
               onClick={() => setWb((prev) => redoWorkbench(prev))}
             >
-              Redo
+              重做
             </button>
             <button
               type="button"
               className={`btn ${dirty ? 'btn-primary' : ''}`}
               onClick={() => handleSaveProject(false)}
               data-testid="save-project-btn"
-              title="Saves current draft (safe during running/paused without unfreezing active run)"
+              title="保存当前草稿（运行或暂停期间保存不会解冻活动作业）"
             >
-              Save{dirty ? '*' : ''} (r{wb.history.modelRevision}/s{wb.savedRevision})
+              保存{dirty ? '*' : ''} (r{wb.history.modelRevision}/s{wb.savedRevision})
             </button>
             <button
               type="button"
               className="btn"
               onClick={() => handleSaveProject(true)}
-              title="Save view/dock layout metadata only without altering model digest"
+              title="仅保存视图与停靠区布局元数据，不改变模型摘要"
             >
-              Save View
+              仅保存视图
             </button>
             <button
               type="button"
@@ -1444,7 +1515,7 @@ export const App: React.FC = () => {
                 bridgeRef.current?.validateProjectTree({ path: wb.sourcePath, document: doc })
               }
             >
-              Validate
+              校验工程树
             </button>
             <button
               type="button"
@@ -1453,7 +1524,7 @@ export const App: React.FC = () => {
                 bridgeRef.current?.checkExternalDiff({ path: wb.sourcePath, document: doc })
               }
             >
-              Check Diff
+              检查外部差异
             </button>
           </div>
         )}
@@ -1464,7 +1535,7 @@ export const App: React.FC = () => {
               className={`badge ${wb.trust.trustGranted ? 'badge-complete' : 'badge-incomplete'}`}
               data-testid="trust-badge"
             >
-              {wb.trust.trustGranted ? 'TRUSTED (NATIVE)' : 'READ-ONLY (UNTRUSTED)'}
+              {wb.trust.trustGranted ? '已授信（原生）' : '只读（未授信）'}
             </span>
             {!wb.trust.trustGranted ? (
               <button
@@ -1473,7 +1544,7 @@ export const App: React.FC = () => {
                 onClick={() => bridgeRef.current?.grantTrust('native')}
                 data-testid="grant-trust-btn"
               >
-                Grant Native Trust
+                授予原生信任
               </button>
             ) : (
               <button
@@ -1482,15 +1553,16 @@ export const App: React.FC = () => {
                 onClick={() => bridgeRef.current?.revokeTrust()}
                 data-testid="revoke-trust-btn"
               >
-                Revoke
+                撤销信任
               </button>
             )}
 
             <input
               type="number"
               className="a3-input a3-input-xs"
-              placeholder="BP tick"
-              title="Breakpoint commit / tick"
+              placeholder="断点拍数"
+              title="断点提交序号 / 节拍"
+              data-testid="job-breakpoint-input"
               value={breakpointInput}
               onChange={(e) => setBreakpointInput(e.target.value)}
             />
@@ -1500,13 +1572,13 @@ export const App: React.FC = () => {
               disabled={!runReadiness.allowed}
               title={
                 runReadiness.allowed
-                  ? 'Freeze snapshot & run simulation'
-                  : runReadiness.reasons.join('; ')
+                  ? '冻结当前快照并运行仿真'
+                  : runReadiness.reasons.join('；')
               }
               onClick={handleRunJob}
               data-testid="job-run-btn"
             >
-              Run
+              运行
             </button>
             {wb.job.status === 'running' && (
               <button
@@ -1516,7 +1588,7 @@ export const App: React.FC = () => {
                 onClick={() => wb.job.runId && bridgeRef.current?.pauseJob(wb.job.runId)}
                 data-testid="job-pause-btn"
               >
-                Pause
+                暂停
               </button>
             )}
             {wb.job.status === 'paused' && (
@@ -1527,7 +1599,7 @@ export const App: React.FC = () => {
                 onClick={() => wb.job.runId && bridgeRef.current?.resumeJob(wb.job.runId)}
                 data-testid="job-resume-btn"
               >
-                Resume
+                继续
               </button>
             )}
             {jobActive && (
@@ -1539,7 +1611,7 @@ export const App: React.FC = () => {
                   onClick={() => wb.job.runId && bridgeRef.current?.cancelJob(wb.job.runId, false)}
                   data-testid="job-cancel-btn"
                 >
-                  Cancel
+                  取消
                 </button>
                 <button
                   type="button"
@@ -1548,15 +1620,15 @@ export const App: React.FC = () => {
                   onClick={() => wb.job.runId && bridgeRef.current?.cancelJob(wb.job.runId, true)}
                   data-testid="job-force-cancel-btn"
                 >
-                  Force Stop
+                  强制停止
                 </button>
               </>
             )}
             {wb.job.status !== 'idle' && (
               <span className="badge badge-shm" data-testid="job-status-badge">
-                {wb.job.status.toUpperCase()} · S={wb.job.S} · D={wb.job.D} ·{' '}
+                {formatJobStatus(wb.job.status)} · S={wb.job.S} · D={wb.job.D} ·{' '}
                 {formatSIValue(wb.job.timeS, 's')}
-                {wb.job.frozenRevision !== null ? ` · frozen#r${wb.job.frozenRevision}` : ''}
+                {wb.job.frozenRevision !== null ? ` · 冻结#r${wb.job.frozenRevision}` : ''}
               </span>
             )}
           </div>
@@ -1573,11 +1645,11 @@ export const App: React.FC = () => {
             V01 RL
           </button>
           <button type="button" className="btn btn-secondary" onClick={handleOpenFileClick}>
-            Open JSON…
+            打开 JSON…
           </button>
           {hostAvailable && (
             <button type="button" className="btn btn-secondary" onClick={handleOpenRunDirClick}>
-              Open Run Dir…
+              打开运行目录…
             </button>
           )}
           <input
@@ -1596,11 +1668,11 @@ export const App: React.FC = () => {
               className="shm-input"
               value={shmMappingInput}
               onChange={(e) => setShmMappingInput(e.target.value)}
-              placeholder="SHM mapping name"
-              aria-label="Shared memory mapping name"
+              placeholder="SHM 映射名称"
+              aria-label="共享内存映射名称"
             />
             <button type="button" className="btn" onClick={handleToggleShm}>
-              {shmStatus?.connected ? 'Detach SHM' : 'Attach SHM'}
+              {shmStatus?.connected ? '断开 SHM' : '连接 SHM'}
             </button>
           </div>
         )}
@@ -1611,7 +1683,7 @@ export const App: React.FC = () => {
             className="btn"
             onClick={() => setDisplayMode((m) => (m === 'stacked' ? 'overlay' : 'stacked'))}
           >
-            View: {displayMode === 'stacked' ? 'Stacked' : 'Overlay'}
+            视图：{displayMode === 'stacked' ? '分轨' : '叠加'}
           </button>
           <button
             type="button"
@@ -1620,9 +1692,9 @@ export const App: React.FC = () => {
               setScopeSelectionMode((m) => (m === 'window' ? 'pan' : 'window'))
             }
             data-testid="scope-box-select-btn"
-            title="Toggle box-select mode to select an L1 gate short window for L2 open-loop replay"
+            title="切换框选模式以选取 L1 门极短窗并执行 L2 开环重放"
           >
-            {scopeSelectionMode === 'window' ? 'Box-Select: ON' : 'Box-Select L2 Window'}
+            {scopeSelectionMode === 'window' ? '框选：开启' : '框选 L2 短窗'}
           </button>
           {l2OverlayActive && wb.l2ShortWindowResult && (
             <button
@@ -1631,19 +1703,19 @@ export const App: React.FC = () => {
               onClick={() => setL2OverlayActive(false)}
               data-testid="scope-clear-l2-overlay-btn"
             >
-              Hide L2 Overlay
+              隐藏 L2 叠加
             </button>
           )}
           <button type="button" className="btn" onClick={handleResetView}>
-            Reset Zoom
+            重置缩放
           </button>
           <button
             type="button"
             className={`btn ${activeCursor === 1 ? 'btn-c1' : 'btn-c2'}`}
             onClick={() => setActiveCursor((c) => (c === 1 ? 2 : 1))}
-            title="Left-click on canvas places the active cursor; drag handles to move either cursor"
+            title="在画布左键点击放置当前游标；拖动游标手柄可移动任意游标"
           >
-            Active: C{activeCursor}
+            当前游标：C{activeCursor}
           </button>
           {runMeta && (
             <button
@@ -1651,7 +1723,7 @@ export const App: React.FC = () => {
               className={`btn ${diagnosticsOpen ? 'btn-primary' : ''}`}
               onClick={() => setDiagnosticsOpen((v) => !v)}
             >
-              Diagnostics ({runMeta.diagnostics.length})
+              诊断 ({runMeta.diagnostics.length})
             </button>
           )}
           <button
@@ -1660,7 +1732,7 @@ export const App: React.FC = () => {
             disabled={!dataset}
             onClick={() => handleExport('json')}
           >
-            Export Raw JSON
+            导出原始 JSON
           </button>
           <button
             type="button"
@@ -1668,7 +1740,7 @@ export const App: React.FC = () => {
             disabled={!dataset}
             onClick={() => handleExport('csv')}
           >
-            Export Raw CSV
+            导出原始 CSV
           </button>
         </div>
       </header>
@@ -1677,16 +1749,16 @@ export const App: React.FC = () => {
       {wb.surfaceMode !== 'scope' && !wb.trust.trustGranted && (
         <div className="trust-banner" data-testid="trust-gate-banner">
           <span>
-            <strong>Read-Only Inspection Mode:</strong>{' '}
+            <strong>只读检视模式：</strong>
             {wb.trust.readOnlyReason ??
-              'Projects open untrusted by default. Native C-Block compilation or execution requires explicit Trust Grant.'}
+              '工程默认以未授信只读状态打开。原生 C-Block 编译或执行需要显式授予信任。'}
           </span>
           <button
             type="button"
             className="btn btn-xs btn-primary"
             onClick={() => bridgeRef.current?.grantTrust('native')}
           >
-            Grant Native Trust
+            授予原生信任
           </button>
         </div>
       )}
@@ -1696,10 +1768,10 @@ export const App: React.FC = () => {
         <div className="incomplete-banner" role="status" data-testid="peer-unavailable-banner">
           <div className="incomplete-banner-main">
             <span className="incomplete-banner-title">
-              Peer {wb.peerFallback.targetKind.toUpperCase()} Editor Unavailable
+              关联{formatSurfaceMode(wb.peerFallback.targetKind)}编辑器不可用
             </span>
             <span className="incomplete-banner-meta">
-              target={wb.peerFallback.targetPath} · {wb.peerFallback.reason}
+              目标={wb.peerFallback.targetPath} · {wb.peerFallback.reason}
               {wb.peerFallback.targetSummary ? ` · ${wb.peerFallback.targetSummary}` : ''}
             </span>
           </div>
@@ -1708,7 +1780,7 @@ export const App: React.FC = () => {
             className="btn btn-xs"
             onClick={() => setWb((prev) => ({ ...prev, peerFallback: null }))}
           >
-            Dismiss
+            忽略
           </button>
         </div>
       )}
@@ -1718,11 +1790,11 @@ export const App: React.FC = () => {
           <div className="incomplete-banner-main">
             <span className="incomplete-banner-title">{incompleteBannerText}</span>
             <span className="incomplete-banner-meta">
-              status={runMeta.status}
-              {runMeta.terminationReason ? ` · reason=${runMeta.terminationReason}` : ''}
+              状态={formatJobStatus(runMeta.status)}
+              {runMeta.terminationReason ? ` · 原因=${runMeta.terminationReason}` : ''}
               {` · S=${runMeta.lastCommitS ?? '未知'}`}
-              {runMeta.hasGap ? ` · gap@${runMeta.firstGapBlockSeq ?? '?'}` : ''}
-              {runMeta.inferredCrash ? ' · inferredCrash' : ''}
+              {runMeta.hasGap ? ` · 断块@${runMeta.firstGapBlockSeq ?? '?'}` : ''}
+              {runMeta.inferredCrash ? ' · 推断崩溃' : ''}
             </span>
           </div>
           <button
@@ -1731,24 +1803,24 @@ export const App: React.FC = () => {
             onClick={() => setDiagnosticsOpen((v) => !v)}
           >
             {diagnosticsOpen
-              ? '隐藏诊断 (Hide Diagnostics)'
-              : `查看诊断 (Diagnostics: ${runMeta.diagnostics.length})`}
+              ? '隐藏诊断'
+              : `查看诊断 (${runMeta.diagnostics.length})`}
           </button>
         </div>
       )}
 
       {errorBanner && (
         <div className="error-banner" role="alert">
-          <strong>{errorBanner.source ? `[${errorBanner.source}] ` : ''}Error:</strong>{' '}
+          <strong>{errorBanner.source ? `[${errorBanner.source}] ` : ''}错误：</strong>
           {errorBanner.message ?? ''}
           {errorBanner.diagnostics && errorBanner.diagnostics.length > 0 && (
             <ul className="diag-list">
               {errorBanner.diagnostics.map((d, i) => (
                 <li key={i}>
                   <code>{d.code ?? 'diag'}</code>
-                  {d.pointer ? ` at ${d.pointer}` : ''}
-                  {d.line ? ` (line ${d.line})` : ''}
-                  {d.signalId || d.signal_id ? ` [${d.signalId ?? d.signal_id}]` : ''}:{' '}
+                  {d.pointer ? ` 位于 ${d.pointer}` : ''}
+                  {d.line ? `（第 ${d.line} 行）` : ''}
+                  {d.signalId || d.signal_id ? ` [${d.signalId ?? d.signal_id}]` : ''}：
                   {d.message}
                 </li>
               ))}
@@ -1758,42 +1830,42 @@ export const App: React.FC = () => {
       )}
 
       {diagnosticsOpen && runMeta && (
-        <section className="diagnostics-drawer" aria-label="Run Diagnostics">
+        <section className="diagnostics-drawer" aria-label="运行诊断">
           <div className="diagnostics-header">
             <div className="diagnostics-summary">
-              <strong>Run Diagnostics</strong>
-              <span>runId: {runMeta.runId}</span>
-              <span>format: {runMeta.format}</span>
-              <span>status: {runMeta.status}</span>
-              <span>reason: {runMeta.terminationReason ?? '—'}</span>
-              <span>S: {runMeta.lastCommitS ?? '未知'}</span>
-              <span>D: {runMeta.verifiedPrefixD}</span>
-              <span>firstGapBlockSeq: {runMeta.firstGapBlockSeq ?? '—'}</span>
-              {runMeta.diagnosticsPath && <span>path: {runMeta.diagnosticsPath}</span>}
+              <strong>运行诊断</strong>
+              <span>运行 ID：{runMeta.runId}</span>
+              <span>格式：{runMeta.format}</span>
+              <span>状态：{formatJobStatus(runMeta.status)}</span>
+              <span>终止原因：{runMeta.terminationReason ?? '—'}</span>
+              <span>S：{runMeta.lastCommitS ?? '未知'}</span>
+              <span>D：{runMeta.verifiedPrefixD}</span>
+              <span>首个缺块序号：{runMeta.firstGapBlockSeq ?? '—'}</span>
+              {runMeta.diagnosticsPath && <span>路径：{runMeta.diagnosticsPath}</span>}
             </div>
             <button type="button" className="btn" onClick={() => setDiagnosticsOpen(false)}>
-              Close
+              关闭
             </button>
           </div>
           <div className="diagnostics-table-wrap">
             {runMeta.diagnostics.length === 0 ? (
-              <div className="empty-hint">No diagnostic entries recorded.</div>
+              <div className="empty-hint">暂无诊断记录。</div>
             ) : (
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Severity</th>
-                    <th>Code</th>
-                    <th>Instance / Pointer</th>
-                    <th>Time</th>
-                    <th>Message</th>
-                    <th>Suggestion</th>
+                    <th>级别</th>
+                    <th>诊断码</th>
+                    <th>实例 / 指针</th>
+                    <th>时间</th>
+                    <th>说明</th>
+                    <th>建议</th>
                   </tr>
                 </thead>
                 <tbody>
                   {runMeta.diagnostics.map((d, idx) => (
                     <tr key={idx}>
-                      <td className={`sev-${d.severity ?? 'info'}`}>{d.severity ?? 'info'}</td>
+                      <td className={`sev-${d.severity ?? 'info'}`}>{formatSeverity(d.severity)}</td>
                       <td>
                         <code>{d.code ?? 'diag'}</code>
                       </td>
@@ -1820,24 +1892,24 @@ export const App: React.FC = () => {
           diagnosticCount={combinedDiagnostics.length}
           leftProjectContent={
             <div className="project-dock-panel">
-              <div className="panel-title">Composite Project Tree</div>
+              <div className="panel-title">组合工程树</div>
               <div className="inspector-kv">
-                <span>Project</span>
+                <span>工程</span>
                 <code>{doc.projectId}</code>
               </div>
               <div className="inspector-kv">
-                <span>Digest</span>
+                <span>摘要</span>
                 <code>{computeModelDigest(doc).slice(0, 12)}…</code>
               </div>
               {wb.entryProjectId && (
-                <div className="empty-hint">Entry: {wb.entryProjectId} · Editing and saving {wb.sourcePath}</div>
+                <div className="empty-hint">入口：{wb.entryProjectId} · 正在编辑与保存 {wb.sourcePath}</div>
               )}
 
               <div className="panel-title" style={{ marginTop: 8 }}>
-                Instances ({(doc.instances ?? []).length})
+                子工程实例 ({(doc.instances ?? []).length})
               </div>
               {(doc.instances ?? []).length === 0 ? (
-                <div className="empty-hint">No sub-project instances.</div>
+                <div className="empty-hint">暂无子工程实例。</div>
               ) : (
                 (doc.instances ?? []).map((inst) => (
                   <div
@@ -1860,7 +1932,7 @@ export const App: React.FC = () => {
               )}
 
               <div className="panel-title" style={{ marginTop: 8 }}>
-                Components ({(doc.components ?? []).length})
+                器件 ({(doc.components ?? []).length})
               </div>
               <div className="comp-chip-list">
                 {(doc.components ?? []).map((c) => (
@@ -1893,7 +1965,7 @@ export const App: React.FC = () => {
                     prev,
                     createAddProbeCommand({
                       probeId: `p_${idx}`,
-                      name: `Probe ${idx}`,
+                      name: `探针 ${idx}`,
                       unit: 'V',
                       dtype: 'double',
                       policy: 'commit',
@@ -1907,10 +1979,10 @@ export const App: React.FC = () => {
           leftLibraryContent={
             <div className="library-dock-panel">
               <div className="panel-title">
-                {doc.kind === 'circuit' ? 'DDEACircuit Elements' : 'DDEAControl Blocks'}
+                {doc.kind === 'circuit' ? 'DDEACircuit 元件库' : 'DDEAControl 控制块'}
               </div>
               <div className="empty-hint">
-                Click a block type, then click on the canvas to place it.
+                点击元件类型后，在画布上点击即可放置。
               </div>
               <div className="library-grid">
                 {(doc.kind === 'circuit' ? CIRCUIT_PALETTE : CONTROL_PALETTE).map((typeName) => (
@@ -1926,7 +1998,7 @@ export const App: React.FC = () => {
                       }))
                     }
                   >
-                    {typeName}
+                    {PALETTE_LABELS[typeName] ?? typeName}
                   </button>
                 ))}
               </div>
@@ -1968,7 +2040,7 @@ export const App: React.FC = () => {
                 const next = applyBuckTuning(wb, pi);
                 setWb(next);
                 bridgeRef.current?.validateProjectTree({ path: next.sourcePath, document: next.history.present });
-                setStatusMessage(`Applied L1 PI to ctrl_pi · kp=${pi.kp}, ki=${pi.ki}, bias=${pi.bias}`);
+                setStatusMessage(`已将 L1 PI 应用至 ctrl_pi · kp=${pi.kp}, ki=${pi.ki}, bias=${pi.bias}`);
               } : undefined}
               onHighlightLoopNodes={(nodeIds) =>
                 setWb((prev) => ({
@@ -2079,7 +2151,7 @@ export const App: React.FC = () => {
               onExportReport={(format) => {
                 bridgeRef.current?.exportComparisonReport({
                   format,
-                  title: `${doc.projectId} Sweep & Batch Comparison`,
+                  title: `${doc.projectId} 扫频与批量对比报告`,
                   sweepOverlay: wb.sweepOverlayResult,
                   batchSummary: wb.batchSummary,
                 });
@@ -2098,7 +2170,7 @@ export const App: React.FC = () => {
               onExportReport={(format) => {
                 bridgeRef.current?.exportComparisonReport({
                   format,
-                  title: `${doc.projectId} Batch & Sweep Comparison`,
+                  title: `${doc.projectId} 批量与扫频对比报告`,
                   sweepOverlay: wb.sweepOverlayResult,
                   batchSummary: wb.batchSummary,
                 });
@@ -2129,17 +2201,17 @@ export const App: React.FC = () => {
           rightDiagnosticsContent={
             <div className="diagnostics-dock-panel">
               <div className="panel-title">
-                A3 Validation &amp; Job Diagnostics ({combinedDiagnostics.length})
+                校验与作业诊断 ({combinedDiagnostics.length})
               </div>
               {combinedDiagnostics.length === 0 ? (
-                <div className="empty-hint">No diagnostics. Schematic &amp; tree valid.</div>
+                <div className="empty-hint">暂无诊断问题，原理图与工程树校验通过。</div>
               ) : (
                 <div className="diag-cards">
                   {combinedDiagnostics.map((d, i) => (
                     <div key={i} className="signal-card">
                       <div className="signal-header">
                         <span className={`sev-${d.severity ?? 'error'}`}>
-                          {(d.severity ?? 'error').toUpperCase()}
+                          {formatSeverity(d.severity ?? 'error')}
                         </span>
                         <code>{d.code ?? 'diag'}</code>
                       </div>
@@ -2211,7 +2283,7 @@ export const App: React.FC = () => {
               doc.clocks?.[0]?.clockId ?? 'sample',
             ),
           );
-          setStatusMessage(`Updated C-Block "${cblockWizardComponent.id}" ports`);
+          setStatusMessage(`已更新 C-Block "${cblockWizardComponent.id}" 的端口定义`);
         }}
         onGrantTrust={() => bridgeRef.current?.grantTrust('native')}
         onCompileCBlock={(config) => {
@@ -2269,12 +2341,12 @@ export const App: React.FC = () => {
         <span>{statusMessage}</span>
         <span>
           {wb.surfaceMode !== 'scope'
-            ? `Mode: ${wb.surfaceMode} · ${doc.projectId} · rev=${wb.history.modelRevision} (saved=${wb.savedRevision})`
-            : `View: [${formatSIValue(viewStart, 's')}, ${formatSIValue(viewEnd, 's')}]`}
+            ? `模式：${formatSurfaceMode(wb.surfaceMode)} · ${doc.projectId} · 修订=${wb.history.modelRevision}（已保存=${wb.savedRevision}）`
+            : `视图：[${formatSIValue(viewStart, 's')}, ${formatSIValue(viewEnd, 's')}]`}
           {lastStats
             ? envelopeMeta
-              ? ` · SharedBuf #${envelopeMeta.generation ?? 1}: ${lastStats.envelopeBucketCount ?? 0} buckets / ${lastStats.rawSampleCount} raw`
-              : ` · Rendered ${lastStats.renderedVertexCount} vertices / ${lastStats.rawSampleCount} raw samples`
+              ? ` · 共享缓冲 #${envelopeMeta.generation ?? 1}：${lastStats.envelopeBucketCount ?? 0} 桶 / ${lastStats.rawSampleCount} 原始点`
+              : ` · 已渲染 ${lastStats.renderedVertexCount} 顶点 / ${lastStats.rawSampleCount} 原始样本`
             : ''}
         </span>
       </footer>

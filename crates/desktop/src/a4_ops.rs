@@ -107,7 +107,7 @@ impl BatchCoordinator {
                 "diagnostics": [payload::diag_item(
                     "error",
                     "batch.already_running",
-                    "Another batch run is already executing",
+                    "当前已有正在执行的批量运行任务",
                     "",
                 )],
             }));
@@ -279,7 +279,7 @@ pub fn handle_model_preview_diff(project_ops: &ProjectOps, payload_val: &Value) 
             "diagnostics": [payload::diag_item(
                 "error",
                 "field.required",
-                "Missing schematic document for model diff preview",
+                "缺少用于模型差异预览的原理图文档",
                 "/document",
             )],
         });
@@ -357,7 +357,7 @@ pub fn handle_l2_preview_short_window(
             "diagnostics": [payload::diag_item(
                 "error",
                 "short_window.no_dataset",
-                "Load an L1 waveform or run before previewing a short window",
+                "预览短窗前请先加载 L1 波形或运行记录",
                 "",
             )],
         });
@@ -426,7 +426,7 @@ pub fn handle_l2_run_short_window(
             "diagnostics": [payload::diag_item(
                 "error",
                 "short_window.no_dataset",
-                "Load an L1 waveform or run before launching open-loop L2 replay",
+                "启动开环 L2 重放前请先加载 L1 波形或运行记录",
                 "",
             )],
         });
@@ -554,7 +554,7 @@ pub fn handle_l2_load_double_pulse(
             "diagnostics": [payload::diag_item(
                 "error",
                 "dpt.not_found",
-                "Double-Pulse Test waveform fixture not found",
+                "未找到双脉冲测试 (DPT) 波形夹具",
                 "",
             )],
         });
@@ -743,7 +743,7 @@ pub fn handle_batch_load(a4_state: &mut A4State, path: &Path) -> Value {
         }
         Err(diag) => json!({
             "batchId": "error",
-            "title": "Batch Load Failed",
+            "title": "批量结果加载失败",
             "totalCases": 0,
             "completedCount": 0,
             "failedCount": 0,
@@ -777,7 +777,7 @@ pub fn handle_report_export(
         other => {
             return Err(json!({
                 "code": "report.invalid_format",
-                "message": format!("Unsupported report format '{other}'; expected json, markdown, or html"),
+                "message": format!("不支持的报告格式 '{other}'，仅支持 json、markdown 或 html"),
             }));
         }
     };
@@ -785,7 +785,7 @@ pub fn handle_report_export(
     let title = payload_val["title"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or("DDEA Sweep & Batch Comparison Report");
+        .unwrap_or("DDEAsim 扫频与批量对比报告");
 
     let sweep_overlay = if let Some(v) = payload_val.get("sweepOverlay").filter(|v| v.is_object()) {
         match normalize_sweep_overlay_from_ui(v.clone()) {
@@ -793,7 +793,7 @@ pub fn handle_report_export(
             Err(e) => {
                 return Err(json!({
                     "code": "report.invalid_sweep",
-                    "message": format!("Invalid sweepOverlay payload: {e}"),
+                    "message": format!("无效的 sweepOverlay 载荷：{e}"),
                 }));
             }
         }
@@ -807,7 +807,7 @@ pub fn handle_report_export(
             Err(e) => {
                 return Err(json!({
                     "code": "report.invalid_batch",
-                    "message": format!("Invalid batchSummary payload: {e}"),
+                    "message": format!("无效的 batchSummary 载荷：{e}"),
                 }));
             }
         }

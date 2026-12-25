@@ -939,7 +939,7 @@ function asSampleSide(val: unknown): SampleSide {
  */
 export function normalizeDatasetPayload(raw: unknown, fallbackSource?: string): WaveformDataset {
   if (!raw || typeof raw !== 'object') {
-    throw new Error('Dataset payload must be a JSON object');
+    throw new Error('数据集载荷必须是 JSON 对象。');
   }
   const obj = raw as Record<string, unknown>;
 
@@ -1541,7 +1541,7 @@ export class WorkbenchBridge {
     if (!active) {
       this.callbacks.onExportError({
         code: 'export.no_dataset',
-        message: 'No dataset loaded to export.',
+        message: '当前没有可导出的波形数据集。',
       });
       return;
     }
@@ -1603,7 +1603,7 @@ export class WorkbenchBridge {
         this.callbacks.onExportCompleted({
           format: 'json',
           outputPath: fileName,
-          message: `Downloaded ${fileName} (browser fallback, raw_uncompressed)`,
+          message: `已下载 ${fileName}（浏览器回退模式，原始未压缩）`,
         });
       } else {
         const lines: string[] = ['signal_id,unit,kind,time_s,side,value'];
@@ -1619,7 +1619,7 @@ export class WorkbenchBridge {
         this.callbacks.onExportCompleted({
           format: 'csv',
           outputPath: fileName,
-          message: `Downloaded ${fileName} (browser fallback)`,
+          message: `已下载 ${fileName}（浏览器回退模式）`,
         });
       }
     } catch (err) {
@@ -1713,7 +1713,7 @@ export class WorkbenchBridge {
         diagnostics: [
           {
             code: 'ipc.version_mismatch',
-            message: `Unsupported protocolVersion "${envelope.protocolVersion}" (expected "${PROTOCOL_VERSION}")`,
+            message: `不支持的 protocolVersion "${envelope.protocolVersion}"（预期 "${PROTOCOL_VERSION}"）`,
           },
         ],
       });

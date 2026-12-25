@@ -159,7 +159,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
           severity: 'error',
           code: 'circuit.controlled_source',
           pointer: `/components/${comp.id}`,
-          message: `ControlledSource "${comp.id}" must bridge a signal input ("ctrl") to physical ("p", "n") terminals.`,
+          message: `受控源 "${comp.id}" 必须将信号输入 ("ctrl") 桥接到物理端子 ("p", "n")。`,
           componentIds: [comp.id],
         });
       }
@@ -173,7 +173,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
           severity: 'error',
           code: 'circuit.measurement_probe',
           pointer: `/components/${comp.id}`,
-          message: `MeasurementProbe "${comp.id}" must sense physical terminal(s) and output a signal port ("out").`,
+          message: `测量探针 "${comp.id}" 必须采样物理端子并输出信号端口 ("out")。`,
           componentIds: [comp.id],
         });
       }
@@ -231,7 +231,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'connection.port',
         pointer: `${pointer}/from/portId`,
-        message: `Unknown source port "${conn.from.instanceId}.${conn.from.portId}"`,
+        message: `未知源端口 "${conn.from.instanceId}.${conn.from.portId}"`,
         connectionIds: [connId],
       });
       return;
@@ -242,7 +242,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'connection.port',
         pointer: `${pointer}/to/portId`,
-        message: `Unknown target port "${conn.to.instanceId}.${conn.to.portId}"`,
+        message: `未知目标端口 "${conn.to.instanceId}.${conn.to.portId}"`,
         connectionIds: [connId],
       });
       return;
@@ -256,9 +256,9 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'connection.kind',
         pointer: `${pointer}/to/portId`,
-        message: `Cross-domain connection blocked: physical terminal cannot connect directly to ${fromPort.kind === 'physical' ? toPort.kind : fromPort.kind} port. Use ControlledSource (VCVS/VCCS) or MeasurementProbe.`,
+        message: `已阻止跨域直连：物理端子不能直接连接到 ${fromPort.kind === 'physical' ? toPort.kind : fromPort.kind} 端口，请使用受控源 (VCVS/VCCS) 或测量探针 (MeasurementProbe)。`,
         connectionIds: [connId],
-        suggestion: 'Insert a ControlledSource (VCVS/VCCS) or MeasurementProbe at the circuit/control boundary.',
+        suggestion: '请在电路与控制边界处插入受控源 (VCVS/VCCS) 或测量探针 (MeasurementProbe)。',
       });
       return;
     }
@@ -297,7 +297,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'connection.direction',
         pointer: `${pointer}/from/portId`,
-        message: `Source endpoint "${conn.from.instanceId}.${conn.from.portId}" cannot drive a directed connection.`,
+        message: `源端点 "${conn.from.instanceId}.${conn.from.portId}" 不能驱动有向连接。`,
         connectionIds: [connId],
       });
     }
@@ -307,7 +307,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'connection.direction',
         pointer: `${pointer}/to/portId`,
-        message: `Target endpoint "${conn.to.instanceId}.${conn.to.portId}" is not an input sink.`,
+        message: `目标端点 "${conn.to.instanceId}.${conn.to.portId}" 不是输入接收端。`,
         connectionIds: [connId],
       });
     } else {
@@ -318,7 +318,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
           severity: 'error',
           code: 'connection.drivers',
           pointer: `${pointer}/to/portId`,
-          message: `Signal input "${conn.to.instanceId}.${conn.to.portId}" has multiple drivers.`,
+          message: `信号输入 "${conn.to.instanceId}.${conn.to.portId}" 存在多个驱动源。`,
           connectionIds: [connId],
         });
       } else {
@@ -332,7 +332,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'connection.kind',
         pointer: `${pointer}/to/portId`,
-        message: `Port kinds differ (${fromPort.kind} vs ${toPort.kind}).`,
+        message: `端口类型不匹配（${fromPort.kind} 与 ${toPort.kind}）。`,
         connectionIds: [connId],
       });
     }
@@ -342,7 +342,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'connection.dtype',
         pointer: `${pointer}/to/portId`,
-        message: `Data types differ (${fromPort.dtype} vs ${toPort.dtype}).`,
+        message: `数据类型不匹配（${fromPort.dtype} 与 ${toPort.dtype}）。`,
         connectionIds: [connId],
       });
     }
@@ -352,7 +352,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'connection.width',
         pointer: `${pointer}/to/portId`,
-        message: `Port widths differ (${fromPort.width} vs ${toPort.width}).`,
+        message: `端口位宽不匹配（${fromPort.width} 与 ${toPort.width}）。`,
         connectionIds: [connId],
       });
     }
@@ -423,8 +423,8 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
       severity: 'error',
       code: 'circuit.missing_ground',
       pointer: '/components',
-      message: 'Circuit has no ground reference ("0" node or Ground component).',
-      suggestion: 'Connect a Ground component or bind a return terminal to node "0".',
+      message: '电路缺少接地参考（节点 "0" 或 Ground 元件）。',
+      suggestion: '请连接 Ground 接地元件或将参考端绑定到节点 "0"。',
     });
   }
 
@@ -439,7 +439,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'circuit.floating_terminal',
         pointer: `/components/${solo.componentId}`,
-        message: `Floating terminal "${solo.componentId}.${solo.pinId}" on net "${net.netId}".`,
+        message: `网络 "${net.netId}" 上存在悬空端子 "${solo.componentId}.${solo.pinId}"。`,
         componentIds: [solo.componentId],
         netId: net.netId,
       });
@@ -490,7 +490,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'circuit.floating_island',
         pointer: '/components',
-        message: `Floating electrical island has no DC/topological path to ground ("0"): ${floatingComps.join(', ')}.`,
+        message: `以下悬空电气孤岛缺少通往地（"0"）的直流/拓扑路径：${floatingComps.join(', ')}。`,
         componentIds: floatingComps,
       });
     }
@@ -515,7 +515,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'circuit.voltage_loop',
         pointer: `/components/${comp.id}`,
-        message: `Shorted ideal voltage source "${comp.id}" (both terminals on net "${netP}").`,
+        message: `理想电压源 "${comp.id}" 被短路（两端均在网络 "${netP}"）。`,
         componentIds: [comp.id],
         netId: netP,
       });
@@ -566,7 +566,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
               severity: 'error',
               code: 'circuit.voltage_loop',
               pointer: '/components',
-              message: `Ideal voltage-source loop detected across [${compIds.join(', ')}] on nets (${Array.from(cycleNets).join(', ')}).`,
+              message: `检测到理想电压源回路：[${compIds.join(', ')}]，涉及网络（${Array.from(cycleNets).join(', ')}）。`,
               componentIds: compIds,
               cyclePath: compIds,
             });

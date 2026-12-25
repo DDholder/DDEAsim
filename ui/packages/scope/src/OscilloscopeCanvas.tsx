@@ -409,7 +409,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(
-          'No visible signals selected',
+          '未选择可见信号',
           plotLeft + plotWidth / 2,
           plotTop + plotHeight / 2,
         );
@@ -461,7 +461,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
             ctx.fillStyle = '#94a3b8';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'top';
-            ctx.fillText('Overlay (Min-Max Envelope)', plotLeft + 8, plotTop + 6);
+            ctx.fillText('叠加模式（最小-最大包络）', plotLeft + 8, plotTop + 6);
           }
 
           ctx.save();
@@ -588,7 +588,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(
-          'No visible signals selected',
+          '未选择可见信号',
           plotLeft + plotWidth / 2,
           plotTop + plotHeight / 2,
         );
@@ -641,7 +641,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
             ctx.fillStyle = '#94a3b8';
             ctx.textAlign = 'left';
             ctx.textBaseline = 'top';
-            ctx.fillText('Overlay (per-signal auto scale)', plotLeft + 8, plotTop + 6);
+            ctx.fillText('叠加模式（各信号自适应纵轴）', plotLeft + 8, plotTop + 6);
           }
 
           ctx.save();
@@ -805,7 +805,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
           sx2,
           'rgba(250, 204, 21, 0.14)',
           '#facc15',
-          `L2 Win Δ=${formatSIValue(props.selectedWindow.endTime - props.selectedWindow.startTime, 's')}`,
+          `L2 短窗 Δ=${formatSIValue(props.selectedWindow.endTime - props.selectedWindow.startTime, 's')}`,
         );
       }
     }

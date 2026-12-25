@@ -99,7 +99,12 @@ fn create_window(config: &Launch) -> Result<Window> {
             "RegisterClassW: {}",
             windows::core::Error::from_thread()
         );
-        let title = HSTRING::from(format!("DDEAsim Workbench [{}]", config.mode));
+        let mode_label = if config.mode == "control" {
+            "控制"
+        } else {
+            "电路"
+        };
+        let title = HSTRING::from(format!("DDEAsim 工作台 [{mode_label}]"));
         let hwnd = CreateWindowExW(
             Default::default(),
             class.lpszClassName,
@@ -126,7 +131,7 @@ fn create_window(config: &Launch) -> Result<Window> {
         if config.smoke {
             ensure!(
                 SetTimer(Some(hwnd), WATCHDOG, config.timeout, None) != 0,
-                "Cannot start watchdog"
+                "无法启动看门狗定时器"
             );
         }
         Ok(window)
@@ -236,7 +241,7 @@ impl Host {
                 0 => {
                     bridge.shutdown();
                     if config.smoke {
-                        report.finish(4, "Window closed before smoke completion");
+                        report.finish(4, "冒烟验证完成前窗口已关闭");
                     } else {
                         report.finish(0, "");
                     }
@@ -253,7 +258,7 @@ impl Host {
                         report.finish(
                             5,
                             format!(
-                                "Smoke watchdog timed out after {} ms at {}",
+                                "冒烟看门狗在 {} ms 后超时（阶段：{}）",
                                 config.timeout, report.stage
                             ),
                         );
@@ -270,7 +275,7 @@ impl Host {
             for event in events.try_iter() {
                 match event {
                     Event::Environment(env) => {
-                        let env = env.context("WebView2 environment creation failed")?;
+                        let env = env.context("WebView2 环境创建失败")?;
                         report.stage = "creating_controller";
                         let ready = notify.clone();
                         unsafe {
@@ -288,15 +293,14 @@ impl Host {
                         self.env = Some(env);
                     }
                     Event::Controller(controller) => {
-                        self.controller =
-                            Some(controller.context("WebView2 controller creation failed")?);
+                        self.controller = Some(controller.context("WebView2 控制器创建失败")?);
                         report.stage = "navigating";
                         self.navigate(config, notify.clone())?;
                     }
                     Event::NavigationFailed(status) => {
                         bridge.shutdown();
                         report.stage = "navigation_failed";
-                        report.finish(2, format!("Navigation failed (WebErrorStatus={status})"));
+                        report.finish(2, format!("页面导航失败（WebErrorStatus={status}）"));
                         return Ok(());
                     }
                     Event::Message(text) => {
@@ -416,14 +420,14 @@ impl Host {
     }
     pub fn post_buffer(&self, bytes: &[u8], meta: Value) -> Result<()> {
         let Some((env, web)) = &self.shared else {
-            bail!("Missing shared buffer support");
+            bail!("当前环境不支持共享缓冲区");
         };
-        ensure!(!bytes.is_empty(), "Empty envelope");
+        ensure!(!bytes.is_empty(), "包络缓冲区为空");
         unsafe {
             let buffer = env.CreateSharedBuffer(bytes.len() as u64)?;
             let mut dest = std::ptr::null_mut();
             buffer.Buffer(&mut dest)?;
-            ensure!(!dest.is_null(), "Null WebView2 shared buffer");
+            ensure!(!dest.is_null(), "WebView2 共享缓冲区指针为空");
             // WebView2 owns this fresh writable mapping of exactly bytes.len().
             // Drop our COM reference, but let JS releaseBuffer end its lifetime.
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), dest, bytes.len());
@@ -440,7 +444,7 @@ impl Host {
             if let Some(ms) = ms {
                 ensure!(
                     SetTimer(Some(self.hwnd), POLL, ms.max(16), None) != 0,
-                    "Cannot start SHM poll timer"
+                    "无法启动 SHM 轮询定时器"
                 );
             } else {
                 let _ = KillTimer(Some(self.hwnd), POLL);
@@ -460,7 +464,7 @@ impl Host {
                         | FOS_PATHMUSTEXIST,
                 )
                 .ok()?;
-            picker.SetTitle(w!("Open DDEAsim Run Directory")).ok()?;
+            picker.SetTitle(w!("打开 DDEAsim 运行目录")).ok()?;
             picker.Show(Some(self.hwnd)).ok()?;
             let path = picker
                 .GetResult()
@@ -473,32 +477,32 @@ impl Host {
     pub fn pick_file(&self, save_format: Option<&str>) -> Option<PathBuf> {
         let (filter, ext, name) = match save_format {
             Some("csv") => (
-                w!("Raw CSV\0*.csv\0All Files\0*.*\0"),
+                w!("原始 CSV 文件\0*.csv\0所有文件\0*.*\0"),
                 w!("csv"),
                 "waveform.raw.csv",
             ),
             Some("markdown" | "md") => (
-                w!("Markdown Report\0*.md\0All Files\0*.*\0"),
+                w!("Markdown 报告\0*.md\0所有文件\0*.*\0"),
                 w!("md"),
                 "comparison_report.md",
             ),
             Some("html") => (
-                w!("HTML Report\0*.html\0All Files\0*.*\0"),
+                w!("HTML 报告\0*.html\0所有文件\0*.*\0"),
                 w!("html"),
                 "comparison_report.html",
             ),
             Some("report_json") => (
-                w!("JSON Report\0*.json\0All Files\0*.*\0"),
+                w!("JSON 报告\0*.json\0所有文件\0*.*\0"),
                 w!("json"),
                 "comparison_report.json",
             ),
             Some(_) => (
-                w!("Raw JSON\0*.json\0All Files\0*.*\0"),
+                w!("原始 JSON 文件\0*.json\0所有文件\0*.*\0"),
                 w!("json"),
                 "waveform.raw.json",
             ),
             None => (
-                w!("DDEAsim Files\0*.json;*.ddea;*.ddec;*.lib;*.subckt;*.csv\0All Files\0*.*\0"),
+                w!("DDEAsim 文件\0*.json;*.ddea;*.ddec;*.lib;*.subckt;*.csv\0所有文件\0*.*\0"),
                 PCWSTR::null(),
                 "",
             ),
@@ -507,7 +511,7 @@ impl Host {
     }
     pub fn pick_header_file(&self) -> Option<PathBuf> {
         self.run_file_dialog(
-            w!("C Header Files\0*.h\0All Files\0*.*\0"),
+            w!("C 头文件\0*.h\0所有文件\0*.*\0"),
             PCWSTR::null(),
             "",
             false,
@@ -515,7 +519,7 @@ impl Host {
     }
     pub fn pick_sweep_file(&self) -> Option<PathBuf> {
         self.run_file_dialog(
-            w!("Sweep Files\0*.json;*.csv\0All Files\0*.*\0"),
+            w!("扫频数据文件\0*.json;*.csv\0所有文件\0*.*\0"),
             PCWSTR::null(),
             "",
             false,
@@ -523,7 +527,7 @@ impl Host {
     }
     pub fn pick_batch_file(&self) -> Option<PathBuf> {
         self.run_file_dialog(
-            w!("Batch Manifests\0*.json\0All Files\0*.*\0"),
+            w!("批量清单文件\0*.json\0所有文件\0*.*\0"),
             PCWSTR::null(),
             "",
             false,

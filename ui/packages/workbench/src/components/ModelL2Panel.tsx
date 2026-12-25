@@ -83,7 +83,7 @@ const MetricsCard: React.FC<{
       <div className="panel-title">{title}</div>
       <div className="a4-metrics-grid">
         <div className="inspector-kv">
-          <span>Vds Peak</span>
+          <span>Vds 峰值</span>
           <code>{fmtNum(m.vdsPeakV, 2, ' V')}</code>
         </div>
         <div className="inspector-kv">
@@ -103,27 +103,27 @@ const MetricsCard: React.FC<{
           <code>{isFiniteNum(m.eOffJ) ? formatSIValue(m.eOffJ, 'J') : '—'}</code>
         </div>
         <div className="inspector-kv">
-          <span>Temp / Policy</span>
+          <span>温度 / 策略</span>
           <code>
             {isFiniteNum(m.tempC) ? `${m.tempC} °C` : '—'} · {m.parasiticPolicy ?? '—'}
           </code>
         </div>
         <div className="inspector-kv">
-          <span>Rg (on / off)</span>
+          <span>Rg（开通 / 关断）</span>
           <code>
             {isFiniteNum(m.rgOnOhm) ? `${m.rgOnOhm} Ω` : '—'} /{' '}
             {isFiniteNum(m.rgOffOhm) ? `${m.rgOffOhm} Ω` : '—'}
           </code>
         </div>
         <div className="inspector-kv">
-          <span>Vgs (on / off)</span>
+          <span>Vgs（开通 / 关断）</span>
           <code>
             {isFiniteNum(m.vgsOnV) ? `${m.vgsOnV} V` : '—'} /{' '}
             {isFiniteNum(m.vgsOffV) ? `${m.vgsOffV} V` : '—'}
           </code>
         </div>
       </div>
-      <div className="empty-hint">Model Source: {m.modelSource ?? '—'}</div>
+      <div className="empty-hint">模型来源：{m.modelSource ?? '—'}</div>
     </div>
   );
 };
@@ -201,7 +201,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             onClick={onPreviewDiff}
             data-testid="l2-preview-diff-btn"
           >
-            Preview L1/L2 Diff
+            预览 L1/L2 差异
           </button>
           <button
             type="button"
@@ -209,7 +209,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             onClick={() => onLoadDoublePulse(componentId || undefined)}
             data-testid="l2-load-dpt-btn"
           >
-            Load Double-Pulse Test (DPT)
+            加载双脉冲测试 (DPT)
           </button>
           {onEnableScopeBoxSelect && (
             <button
@@ -218,7 +218,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
               onClick={onEnableScopeBoxSelect}
               data-testid="l2-goto-box-select-btn"
             >
-              Box-Select Window in Scope
+              在示波器框选短窗
             </button>
           )}
         </div>
@@ -229,8 +229,8 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
               data-testid="l2-diff-status-badge"
             >
               {modelDiff.ok
-                ? `L1/L2 DIFF OK (${modelDiff.items.length} device(s))`
-                : `DIFF ERRORS (${allDiffDiagnostics.length})`}
+                ? `L1/L2 差异校验通过（${modelDiff.items.length} 个器件）`
+                : `L1/L2 差异错误（${allDiffDiagnostics.length} 项）`}
             </span>
           )}
           <span className="badge badge-incomplete" data-testid="l2-open-loop-badge">
@@ -241,28 +241,27 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
 
       {/* L1/L2 Model Diff Table & Diagnostics */}
       <div className="a4-section">
-        <div className="panel-title">L1 / L2 Device Model Diff</div>
+        <div className="panel-title">L1 / L2 器件模型差异</div>
         {!modelDiff ? (
           <div className="empty-hint">
-            Bind an <code>l2Model</code> on a switching device in the Inspector or click{' '}
-            <strong>Preview L1/L2 Diff</strong> to inspect pin mapping, drive reference, parasitics,
-            and folded network conflicts statically (without executing netlists).
+            请在属性检查器中为开关器件绑定 <code>l2Model</code>，或点击
+            <strong>预览 L1/L2 差异</strong>以静态检查引脚映射、驱动参考端、寄生参数与折叠网络冲突（不执行网表）。
           </div>
         ) : (
           <>
             <table className="data-table" data-testid="l2-diff-table">
               <thead>
                 <tr>
-                  <th>Component</th>
-                  <th>L1 Model</th>
-                  <th>L2 Model / Subckt</th>
-                  <th>Drive Ref</th>
-                  <th>Rg (on/off)</th>
-                  <th>Vgs (on/off)</th>
-                  <th>Temp</th>
-                  <th>Parasitics</th>
-                  <th>Pin Map</th>
-                  <th>Status</th>
+                  <th>器件</th>
+                  <th>L1 模型</th>
+                  <th>L2 模型 / 子电路</th>
+                  <th>驱动参考</th>
+                  <th>Rg（通/断）</th>
+                  <th>Vgs（通/断）</th>
+                  <th>温度</th>
+                  <th>寄生策略</th>
+                  <th>引脚映射</th>
+                  <th>状态</th>
                   <th />
                 </tr>
               </thead>
@@ -308,7 +307,11 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                               : 'badge-error'
                         }`}
                       >
-                        {item.status}
+                        {item.status === 'ok'
+                          ? '正常'
+                          : item.status === 'warning'
+                            ? '警告'
+                            : '错误'}
                       </span>
                     </td>
                     <td>
@@ -317,7 +320,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                         className="btn btn-xs"
                         onClick={() => onSelectComponent(item.componentId)}
                       >
-                        Locate
+                        定位
                       </button>
                     </td>
                   </tr>
@@ -331,8 +334,8 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                   {allDiffDiagnostics.map((d, idx) => (
                     <li key={idx}>
                       <code>{d.code ?? 'model.diag'}</code>
-                      {d.componentId ? ` [${d.componentId}]` : ''}: {d.message}
-                      {d.suggestion ? ` (${d.suggestion})` : ''}
+                      {d.componentId ? ` [${d.componentId}]` : ''}：{d.message}
+                      {d.suggestion ? `（${d.suggestion}）` : ''}
                       {d.componentId && (
                         <button
                           type="button"
@@ -340,7 +343,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                           style={{ marginLeft: 8 }}
                           onClick={() => onSelectComponent(d.componentId!)}
                         >
-                          Highlight on Schematic
+                          在原理图高亮
                         </button>
                       )}
                     </li>
@@ -352,7 +355,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             {modelDiff.netlistPreview && (
               <details>
                 <summary className="panel-title" style={{ cursor: 'pointer' }}>
-                  Static SPICE Netlist Preview
+                  静态 SPICE 网表预览
                 </summary>
                 <pre className="a4-pre" data-testid="l2-netlist-preview">
                   {modelDiff.netlistPreview}
@@ -368,7 +371,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
         <div className="a4-section" data-testid="l2-dpt-section">
           <div className="panel-title-row">
             <span className="panel-title">
-              Double-Pulse Test (DPT) · {doublePulseResult.runId}
+              双脉冲测试 (DPT) · {doublePulseResult.runId}
               {doublePulseResult.convergenceStatus
                 ? ` [${doublePulseResult.convergenceStatus}]`
                 : ''}
@@ -379,7 +382,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                 className="btn btn-xs btn-secondary"
                 onClick={() => onShowL2InScope(doublePulseResult)}
               >
-                Inspect DPT Waveform in Scope
+                在示波器查看 DPT 波形
               </button>
             )}
           </div>
@@ -388,7 +391,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             testId="l2-dpt-diagnostics"
           />
           <MetricsCard
-            title="DPT Switching Transient Metrics"
+            title="DPT 开关瞬态指标"
             metrics={doublePulseResult.metrics}
             testId="l2-dpt-metrics"
           />
@@ -398,15 +401,15 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
       {/* L1 Short-Window Extraction & Open-Loop L2 Replay */}
       <div className="a4-section" data-testid="l2-short-window-section">
         <div className="panel-title-row">
-          <span className="panel-title">Short-Window Gate Extraction &amp; Open-Loop L2 Replay</span>
+          <span className="panel-title">短窗门极提取与开环 L2 重放</span>
           <span className="empty-hint">
-            Open-loop only: uses committed L1 gate edges, never feeds back into L1 state.
+            仅开环重放：读取已提交的 L1 门极沿，不向 L1 状态反馈。
           </span>
         </div>
 
         <div className="a4-form-grid">
           <label className="tuning-ctl">
-            <span>Device</span>
+            <span>器件</span>
             <input
               type="text"
               className="a3-input a3-input-sm"
@@ -415,16 +418,17 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             />
           </label>
           <label className="tuning-ctl">
-            <span>Gate Signal</span>
+            <span>门极信号</span>
             <input
               type="text"
               className="a3-input a3-input-sm"
+              data-testid="l2-gate-signal-input"
               value={gateSignalId}
               onChange={(e) => setGateSignalId(e.target.value)}
             />
           </label>
           <label className="tuning-ctl">
-            <span>Start Time (s)</span>
+            <span>起始时间 (s)</span>
             <input
               type="text"
               className="a3-input a3-input-sm"
@@ -434,7 +438,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             />
           </label>
           <label className="tuning-ctl">
-            <span>End Time (s)</span>
+            <span>结束时间 (s)</span>
             <input
               type="text"
               className="a3-input a3-input-sm"
@@ -444,7 +448,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             />
           </label>
           <label className="tuning-ctl">
-            <span>Pre-Run (s)</span>
+            <span>预演时长 (s)</span>
             <input
               type="text"
               className="a3-input a3-input-sm"
@@ -453,7 +457,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             />
           </label>
           <label className="tuning-ctl">
-            <span>Temp (°C)</span>
+            <span>温度 (°C)</span>
             <input
               type="text"
               className="a3-input a3-input-sm"
@@ -462,15 +466,15 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             />
           </label>
           <label className="tuning-ctl">
-            <span>Parasitic Policy</span>
+            <span>寄生参数策略</span>
             <select
               className="a3-input a3-input-sm"
               value={parasiticPolicy}
               onChange={(e) => setParasiticPolicy(e.target.value as ParasiticPolicy)}
             >
-              <option value="keep">keep</option>
-              <option value="open">open</option>
-              <option value="short">short</option>
+              <option value="keep">保留 (keep)</option>
+              <option value="open">开路 (open)</option>
+              <option value="short">短路 (short)</option>
             </select>
           </label>
         </div>
@@ -482,7 +486,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             onClick={() => onPreviewShortWindow(buildShortWindowParams())}
             data-testid="l2-preview-window-btn"
           >
-            Preview L1 Short Window
+            预览 L1 短窗
           </button>
           <button
             type="button"
@@ -490,40 +494,40 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             onClick={() => onRunShortWindow(buildShortWindowParams())}
             data-testid="l2-run-window-btn"
           >
-            Run Open-Loop L2 Replay
+            运行开环 L2 重放
           </button>
         </div>
 
         {shortWindowPreview && (
           <div className="a3-card" data-testid="l2-window-preview-card">
             <div className="panel-title">
-              Short-Window Preview ({formatSIValue(shortWindowPreview.durationS, 's')} ·{' '}
-              {OPEN_LOOP_REPLAY_LABEL})
+              短窗预览（{formatSIValue(shortWindowPreview.durationS, 's')} ·{' '}
+              {OPEN_LOOP_REPLAY_LABEL}）
             </div>
             <div className="a4-metrics-grid">
               <div className="inspector-kv">
-                <span>Window</span>
+                <span>时间窗口</span>
                 <code>
                   [{formatSIValue(shortWindowPreview.startTime, 's')},{' '}
                   {formatSIValue(shortWindowPreview.endTime, 's')}]
                 </code>
               </div>
               <div className="inspector-kv">
-                <span>Initial Vbus / Iload</span>
+                <span>初始 Vbus / Iload</span>
                 <code>
                   {fmtNum(shortWindowPreview.initialBusVoltageV, 2, ' V')} /{' '}
                   {fmtNum(shortWindowPreview.initialCurrentA, 2, ' A')}
                 </code>
               </div>
               <div className="inspector-kv">
-                <span>Initial Gate / Pre-Run</span>
+                <span>初始门极 / 预演时长</span>
                 <code>
                   {shortWindowPreview.initialGateLevel} ·{' '}
                   {formatSIValue(shortWindowPreview.preRunS, 's')}
                 </code>
               </div>
               <div className="inspector-kv">
-                <span>Gate Edges</span>
+                <span>门极跳变沿</span>
                 <code>{shortWindowPreview.gateTransitions.length}</code>
               </div>
             </div>
@@ -531,9 +535,9 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Time</th>
-                    <th>Side</th>
-                    <th>Transition</th>
+                    <th>时间</th>
+                    <th>极限侧</th>
+                    <th>跳变</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -560,7 +564,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                   {l2Result.openLoopLabel || OPEN_LOOP_REPLAY_LABEL}
                 </span>
                 <span className="incomplete-banner-meta">
-                  runId={l2Result.runId} · convergence={l2Result.convergenceStatus} · window=[
+                  runId={l2Result.runId} · 收敛={l2Result.convergenceStatus} · 窗口=[
                   {formatSIValue(l2Result.windowStart, 's')},{' '}
                   {formatSIValue(l2Result.windowEnd, 's')}]
                 </span>
@@ -572,7 +576,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                   onClick={() => onShowL2InScope(l2Result)}
                   data-testid="l2-overlay-scope-btn"
                 >
-                  Show Open-Loop Overlay in Scope
+                  在示波器叠加开环波形
                 </button>
               )}
             </div>
@@ -581,7 +585,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
               testId="l2-replay-diagnostics"
             />
             <MetricsCard
-              title="Open-Loop L2 Switching Metrics"
+              title="开环 L2 开关指标"
               metrics={l2Result.metrics}
               testId="l2-replay-metrics"
             />

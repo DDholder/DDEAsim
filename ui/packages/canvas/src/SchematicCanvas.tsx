@@ -615,7 +615,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.font = '10px ui-monospace, Consolas, monospace';
       const ovCount = Object.keys(inst.overrides ?? {}).length;
       ctx.fillText(
-        `${inst.fidelity ?? 'L1'} · ${ovCount} ovr`,
+        `${inst.fidelity ?? 'L1'} · ${ovCount} 项覆盖`,
         placement.x,
         rect.y + rect.height - 20,
       );
@@ -686,7 +686,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     // 9. Algebraic loop overlay banner (screen space)
     if (val.control && val.control.algebraicLoops.length > 0) {
       const loopsText = val.control.algebraicLoops
-        .map((l) => `${l.cyclePath.join(' -> ')}${l.hasIsr ? ' [ISR]' : l.singular ? ' [SINGULAR]' : ''}`)
+        .map((l) => `${l.cyclePath.join(' -> ')}${l.hasIsr ? ' [ISR]' : l.singular ? ' [奇异]' : ''}`)
         .join(' | ');
       ctx.fillStyle = 'rgba(127, 29, 29, 0.88)';
       ctx.fillRect(12, 12, Math.min(width - 24, 580), 26);
@@ -697,7 +697,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.font = 'bold 11px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(`Algebraic Loop: ${loopsText}`, 20, 25);
+      ctx.fillText(`代数环：${loopsText}`, 20, 25);
     }
 
     ctx.restore();

@@ -118,52 +118,57 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
     let _ = writeln!(md);
     let _ = writeln!(
         md,
-        "- Schema: `{}` (`{}`)",
+        "- 模式版本：`{}`（`{}`）",
         report.schema_version, report.report_type
     );
-    let _ = writeln!(md, "- Generated (UTC): `{}`", report.generated_at_utc);
+    let _ = writeln!(md, "- 生成时间（UTC）：`{}`", report.generated_at_utc);
     let _ = writeln!(md);
 
     if let Some(ref sweep) = report.sweep_overlay {
         let _ = writeln!(
             md,
-            "## Frequency Sweep Overlay (`{}`)",
+            "## 扫频叠加分析（`{}`）",
             sweep.display_freq_unit.as_str()
         );
         let _ = writeln!(md);
         for curve in &sweep.curves {
-            let _ = writeln!(md, "### {} (`{}`)", curve.label, curve.source_kind.as_str());
+            let _ = writeln!(
+                md,
+                "### {}（`{}`）",
+                curve.label,
+                curve.source_kind.as_str()
+            );
             let _ = writeln!(md);
             let oc = &curve.operating_condition;
             let _ = writeln!(
                 md,
-                "- **Source Provenance**: `{}` | **Loop Sign**: `{}`",
+                "- **数据来源溯源**：`{}` | **环路符号**：`{}`",
                 curve.source_kind.as_str(),
                 curve.loop_sign
             );
             let _ = writeln!(
                 md,
-                "- **Operating Condition**: Vin={}, Vout={}, Iout={}, Rload={}, fsw={}, Temp={}, Injection={}, Return={}",
+                "- **工况条件**：Vin={}, Vout={}, Iout={}, Rload={}, fsw={}, 温度={}, 注入点={}, 返回点={}",
                 format_opt_f64(oc.vin_v, " V"),
                 format_opt_f64(oc.vout_v, " V"),
                 format_opt_f64(oc.iout_a, " A"),
-                format_opt_f64(oc.load_ohm, " ohm"),
+                format_opt_f64(oc.load_ohm, " Ω"),
                 format_opt_f64(oc.switching_hz, " Hz"),
-                format_opt_f64(oc.temp_c, " C"),
+                format_opt_f64(oc.temp_c, " °C"),
                 oc.injection_point.as_deref().unwrap_or("—"),
                 oc.return_point.as_deref().unwrap_or("—"),
             );
             let _ = writeln!(
                 md,
-                "- **Valid Points**: {} | **Excluded Invalid Points**: {}",
+                "- **有效点数**：{} | **已排除无效点数**：{}",
                 curve.valid_points.len(),
                 curve.invalid_points.len()
             );
 
-            let _ = writeln!(md, "\n#### Valid Frequency Bands\n");
+            let _ = writeln!(md, "\n#### 有效频段\n");
             let _ = writeln!(
                 md,
-                "| Band | Start (rad/s) | End (rad/s) | Start (Hz) | End (Hz) | Points |"
+                "| 频段 | 起始 (rad/s) | 结束 (rad/s) | 起始 (Hz) | 结束 (Hz) | 点数 |"
             );
             let _ = writeln!(md, "|---:|---:|---:|---:|---:|---:|");
             for b in &curve.valid_bands {
@@ -175,8 +180,8 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
             }
 
             if !curve.missing_bands.is_empty() {
-                let _ = writeln!(md, "\n#### Missing / Gap Intervals\n");
-                let _ = writeln!(md, "| Start (rad/s) | End (rad/s) | Reason |");
+                let _ = writeln!(md, "\n#### 缺失 / 断带区间\n");
+                let _ = writeln!(md, "| 起始 (rad/s) | 结束 (rad/s) | 原因 |");
                 let _ = writeln!(md, "|---:|---:|---|");
                 for m in &curve.missing_bands {
                     let _ = writeln!(
@@ -188,10 +193,10 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
             }
 
             if !curve.invalid_points.is_empty() {
-                let _ = writeln!(md, "\n#### Excluded Invalid Points\n");
+                let _ = writeln!(md, "\n#### 已排除的无效点\n");
                 let _ = writeln!(
                     md,
-                    "| Freq (Hz) | Omega (rad/s) | Mag (dB) | Phase (deg) | Reason |"
+                    "| 频率 (Hz) | 角频率 (rad/s) | 幅值 (dB) | 相位 (°) | 原因 |"
                 );
                 let _ = writeln!(md, "|---:|---:|---:|---:|---|");
                 for p in &curve.invalid_points {
@@ -207,13 +212,13 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
                 }
             }
 
-            let _ = writeln!(md, "\n#### Crossovers & Margins\n");
+            let _ = writeln!(md, "\n#### 穿越点与稳定裕度\n");
             if curve.crossovers.is_empty() {
-                let _ = writeln!(md, "_No crossovers detected inside valid bands._");
+                let _ = writeln!(md, "_有效频段内未检测到穿越点。_");
             } else {
                 let _ = writeln!(
                     md,
-                    "| Kind | Band | Omega (rad/s) | Freq (Hz) | Mag (dB) | Phase (deg) | Margin |"
+                    "| 类型 | 频段 | 角频率 (rad/s) | 频率 (Hz) | 幅值 (dB) | 相位 (°) | 裕度 |"
                 );
                 let _ = writeln!(md, "|---|---:|---:|---:|---:|---:|---:|");
                 for x in &curve.crossovers {
@@ -242,11 +247,11 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
     }
 
     if let Some(ref batch) = report.batch_summary {
-        let _ = writeln!(md, "## Batch Summary (`{}`)", batch.batch_id);
+        let _ = writeln!(md, "## 批量汇总（`{}`）", batch.batch_id);
         let _ = writeln!(md);
         let _ = writeln!(
             md,
-            "- **All Passed**: `{}` | Total: {} | Completed: {} | Failed: {} | Cancelled: {} | Not Executed: {}",
+            "- **全部通过**：`{}` | 总数：{} | 已完成：{} | 失败：{} | 已取消：{} | 未执行：{}",
             batch.all_passed,
             batch.total_cases,
             batch.completed_count,
@@ -256,16 +261,16 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
         );
         let _ = writeln!(
             md,
-            "- **Resources**: Median = {} ms | P95 = {} ms | Max Peak Memory = {} bytes | Total Output = {} bytes",
+            "- **资源统计**：中位耗时 = {} ms | P95 耗时 = {} ms | 最大峰值内存 = {} B | 总输出 = {} B",
             batch.median_elapsed_ms,
             batch.p95_elapsed_ms,
             batch.max_peak_memory_bytes,
             batch.total_output_bytes
         );
-        let _ = writeln!(md, "\n### Cases (Sorted by `caseId`)\n");
+        let _ = writeln!(md, "\n### 用例列表（按 `caseId` 排序）\n");
         let _ = writeln!(
             md,
-            "| caseId | status | elapsedMs | peakMemBytes | outputBytes | THD (%) | Efficiency | Note |"
+            "| caseId | 状态 | 耗时 (ms) | 峰值内存 (B) | 输出 (B) | THD (%) | 效率 | 备注 |"
         );
         let _ = writeln!(md, "|---|---|---:|---:|---:|---:|---:|---|");
         for c in &batch.cases {
@@ -306,7 +311,7 @@ pub fn render_comparison_html(report: &ComparisonReport) -> String {
     let mut html = String::new();
     let _ = writeln!(
         html,
-        "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>
+        "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<title>{}</title>\n<style>
 body{{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#0f172a;color:#e2e8f0;margin:24px;line-height:1.5}}
 h1,h2,h3{{color:#f8fafc}}
 .meta{{color:#94a3b8;font-size:13px;margin-bottom:20px}}
@@ -327,7 +332,7 @@ th{{background:#0f172a;color:#cbd5e1}}
     );
     let _ = writeln!(
         html,
-        "<h1>{}</h1>\n<div class=\"meta\">Report Type: <code>{}</code> | Schema: <code>{}</code> | Generated (UTC): <code>{}</code></div>",
+        "<h1>{}</h1>\n<div class=\"meta\">报告类型：<code>{}</code> | 模式版本：<code>{}</code> | 生成时间（UTC）：<code>{}</code></div>",
         escape_html(&report.title),
         escape_html(&report.report_type),
         escape_html(&report.schema_version),
@@ -337,7 +342,7 @@ th{{background:#0f172a;color:#cbd5e1}}
     if let Some(ref sweep) = report.sweep_overlay {
         let _ = writeln!(
             html,
-            "<h2>Frequency Sweep Overlay ({})</h2>",
+            "<h2>扫频叠加分析（{}）</h2>",
             escape_html(sweep.display_freq_unit.as_str())
         );
         for curve in &sweep.curves {
@@ -352,7 +357,7 @@ th{{background:#0f172a;color:#cbd5e1}}
             let oc = &curve.operating_condition;
             let _ = writeln!(
                 html,
-                "<p><strong>Loop Sign:</strong> {} | <strong>Vin:</strong> {} | <strong>Vout:</strong> {} | <strong>Iout:</strong> {} | <strong>Temp:</strong> {} | <strong>Injection:</strong> {}</p>",
+                "<p><strong>环路符号：</strong> {} | <strong>Vin：</strong> {} | <strong>Vout：</strong> {} | <strong>Iout：</strong> {} | <strong>温度：</strong> {} | <strong>注入点：</strong> {}</p>",
                 curve.loop_sign,
                 escape_html(&format_opt_f64(oc.vin_v, " V")),
                 escape_html(&format_opt_f64(oc.vout_v, " V")),
@@ -363,7 +368,7 @@ th{{background:#0f172a;color:#cbd5e1}}
 
             let _ = writeln!(
                 html,
-                "<h4>Valid Bands</h4><table><tr><th>Band</th><th>Start (rad/s)</th><th>End (rad/s)</th><th>Start (Hz)</th><th>End (Hz)</th><th>Points</th></tr>"
+                "<h4>有效频段</h4><table><tr><th>频段</th><th>起始 (rad/s)</th><th>结束 (rad/s)</th><th>起始 (Hz)</th><th>结束 (Hz)</th><th>点数</th></tr>"
             );
             for b in &curve.valid_bands {
                 let _ = writeln!(
@@ -377,7 +382,7 @@ th{{background:#0f172a;color:#cbd5e1}}
             if !curve.missing_bands.is_empty() {
                 let _ = writeln!(
                     html,
-                    "<h4>Missing / Gap Intervals</h4><table><tr><th>Start (rad/s)</th><th>End (rad/s)</th><th>Reason</th></tr>"
+                    "<h4>缺失 / 断带区间</h4><table><tr><th>起始 (rad/s)</th><th>结束 (rad/s)</th><th>原因</th></tr>"
                 );
                 for m in &curve.missing_bands {
                     let _ = writeln!(
@@ -394,7 +399,7 @@ th{{background:#0f172a;color:#cbd5e1}}
             if !curve.invalid_points.is_empty() {
                 let _ = writeln!(
                     html,
-                    "<h4>Excluded Invalid Points</h4><table><tr><th>Freq (Hz)</th><th>Omega (rad/s)</th><th>Mag (dB)</th><th>Phase (deg)</th><th>Reason</th></tr>"
+                    "<h4>已排除的无效点</h4><table><tr><th>频率 (Hz)</th><th>角频率 (rad/s)</th><th>幅值 (dB)</th><th>相位 (°)</th><th>原因</th></tr>"
                 );
                 for p in &curve.invalid_points {
                     let _ = writeln!(
@@ -412,7 +417,7 @@ th{{background:#0f172a;color:#cbd5e1}}
 
             let _ = writeln!(
                 html,
-                "<h4>Crossovers &amp; Margins</h4><table><tr><th>Kind</th><th>Band</th><th>Omega (rad/s)</th><th>Freq (Hz)</th><th>Mag (dB)</th><th>Phase (deg)</th><th>Margin</th></tr>"
+                "<h4>穿越点与稳定裕度</h4><table><tr><th>类型</th><th>频段</th><th>角频率 (rad/s)</th><th>频率 (Hz)</th><th>幅值 (dB)</th><th>相位 (°)</th><th>裕度</th></tr>"
             );
             for x in &curve.crossovers {
                 let margin = if let Some(pm) = x.phase_margin_deg {
@@ -441,12 +446,12 @@ th{{background:#0f172a;color:#cbd5e1}}
     if let Some(ref batch) = report.batch_summary {
         let _ = writeln!(
             html,
-            "<div class=\"card\"><h2>Batch Summary ({})</h2>",
+            "<div class=\"card\"><h2>批量汇总（{}）</h2>",
             escape_html(&batch.batch_id)
         );
         let _ = writeln!(
             html,
-            "<p><strong>All Passed:</strong> {} | Total: {} | Completed: {} | Failed: {} | Cancelled: {} | Not Executed: {}<br>Median: {} ms | P95: {} ms | Max Peak Memory: {} bytes | Total Output: {} bytes</p>",
+            "<p><strong>全部通过：</strong> {} | 总数：{} | 已完成：{} | 失败：{} | 已取消：{} | 未执行：{}<br>中位耗时：{} ms | P95 耗时：{} ms | 最大峰值内存：{} B | 总输出：{} B</p>",
             batch.all_passed,
             batch.total_cases,
             batch.completed_count,
@@ -460,7 +465,7 @@ th{{background:#0f172a;color:#cbd5e1}}
         );
         let _ = writeln!(
             html,
-            "<table><tr><th>caseId</th><th>Status</th><th>Elapsed (ms)</th><th>Peak Mem (B)</th><th>Output (B)</th><th>THD (%)</th><th>Efficiency</th><th>Note</th></tr>"
+            "<table><tr><th>caseId</th><th>状态</th><th>耗时 (ms)</th><th>峰值内存 (B)</th><th>输出 (B)</th><th>THD (%)</th><th>效率</th><th>备注</th></tr>"
         );
         for c in &batch.cases {
             let thd = c
@@ -509,7 +514,7 @@ pub fn export_comparison_report(
         && !parent.as_os_str().is_empty()
     {
         fs::create_dir_all(parent)
-            .map_err(|e| Diagnostic::new("report.io_error", format!("Create dir failed: {e}")))?;
+            .map_err(|e| Diagnostic::new("report.io_error", format!("创建输出目录失败：{e}")))?;
     }
 
     let content = match format {
@@ -520,12 +525,12 @@ pub fn export_comparison_report(
     };
 
     fs::write(output_path, content.as_bytes())
-        .map_err(|e| Diagnostic::new("report.io_error", format!("Write failed: {e}")))?;
+        .map_err(|e| Diagnostic::new("report.io_error", format!("写入报告文件失败：{e}")))?;
 
     Ok(ReportExportResult {
         format,
         output_path: output_path.to_path_buf(),
         bytes_written: content.len(),
-        message: format!("Exported comparison report to {}", output_path.display()),
+        message: format!("已导出对比报告至 {}", output_path.display()),
     })
 }

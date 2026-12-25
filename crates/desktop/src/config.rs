@@ -44,10 +44,7 @@ impl Launch {
         };
         let mut args = args;
         while let Some(flag) = args.next() {
-            let mut value = || {
-                args.next()
-                    .with_context(|| format!("Missing value after {flag}"))
-            };
+            let mut value = || args.next().with_context(|| format!("参数 {flag} 缺少取值"));
             match flag.as_str() {
                 "--fixture" => config.fixture = Some(value()?.into()),
                 "--run-dir" => config.run = Some(value()?.into()),
@@ -57,7 +54,7 @@ impl Launch {
                     config.mode = value()?;
                     config.mode_explicit = true;
                     if !matches!(config.mode.as_str(), "circuit" | "control") {
-                        bail!("Expected --mode circuit or control")
+                        bail!("--mode 仅支持 circuit 或 control")
                     }
                 }
                 "--peer-unavailable" => config.peer_unavailable = true,
@@ -66,13 +63,13 @@ impl Launch {
                 "--user-data-dir" => config.profile = absolute(value()?)?,
                 "--smoke" => config.smoke = true,
                 "--smoke-timeout-ms" => {
-                    config.timeout = value()?.parse().context("Invalid --smoke-timeout-ms")?;
+                    config.timeout = value()?.parse().context("无效的 --smoke-timeout-ms 数值")?;
                     if !(1..=3600000).contains(&config.timeout) {
-                        bail!("Expected --smoke-timeout-ms 1..3600000")
+                        bail!("--smoke-timeout-ms 必须在 1..=3600000 范围内")
                     }
                 }
                 "--smoke-report" => config.report = Some(value()?.into()),
-                _ => bail!("Unknown CLI argument: {flag}"),
+                _ => bail!("未知的命令行参数：{flag}"),
             }
         }
         Ok(config)
@@ -89,12 +86,10 @@ impl Launch {
         if let Some(dir) = exe_dir {
             let bundle_path = dir.join("bundle.json");
             if bundle_path.is_file() {
-                let raw = fs::read_to_string(&bundle_path).with_context(|| {
-                    format!("Failed reading bundle manifest {}", bundle_path.display())
-                })?;
-                let val: Value = serde_json::from_str(&raw).with_context(|| {
-                    format!("Invalid bundle manifest JSON {}", bundle_path.display())
-                })?;
+                let raw = fs::read_to_string(&bundle_path)
+                    .with_context(|| format!("读取包清单失败：{}", bundle_path.display()))?;
+                let val: Value = serde_json::from_str(&raw)
+                    .with_context(|| format!("包清单 JSON 无效：{}", bundle_path.display()))?;
                 if val["peerUnavailable"] == true || val["standalone"] == true {
                     self.peer_unavailable = true;
                 }
@@ -102,7 +97,7 @@ impl Launch {
                     && let Some(bundle_mode) = val["mode"].as_str()
                 {
                     if !matches!(bundle_mode, "circuit" | "control") {
-                        bail!("Invalid mode '{bundle_mode}' in bundle.json");
+                        bail!("bundle.json 中存在无效模式 '{bundle_mode}'");
                     }
                     self.mode = bundle_mode.to_owned();
                 }
@@ -151,7 +146,9 @@ impl Launch {
                 .as_ref()
                 .is_some_and(|p| p.join("index.html").is_file())
             {
-                bail!("UI dist not found; run pnpm -r --if-present build or pass --ui-dir <path>")
+                bail!(
+                    "未找到 UI 构建产物；请先运行 pnpm -r --if-present build 或传入 --ui-dir <路径>"
+                )
             }
         } else {
             // A page allowed onto the native bridge may open runs and export
@@ -160,7 +157,7 @@ impl Launch {
                 origin(&self.url),
                 Some((_, "localhost" | "127.0.0.1" | "[::1]", _))
             ) {
-                bail!("--dev-url requires a loopback HTTP(S) URL")
+                bail!("--dev-url 仅允许本地回环 HTTP(S) 地址")
             }
             self.ui = None;
         }

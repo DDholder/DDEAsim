@@ -61,7 +61,7 @@ impl LoadError {
     fn send(self, host: &mut Host, config: &Launch, report: &mut Report) -> Result<bool> {
         let message = self.diagnostics[0]["message"]
             .as_str()
-            .unwrap_or("Load failed");
+            .unwrap_or("加载失败");
         host.send(
             if self.run {
                 "run.error"
@@ -503,7 +503,7 @@ impl Bridge {
         if doc_null && config.smoke {
             let message = loaded["diagnostics"][0]["message"]
                 .as_str()
-                .unwrap_or("Failed to load project");
+                .unwrap_or("工程加载失败");
             report.stage = "project_error";
             report.finish(2, message);
             report.details["diagnostics"] = loaded["diagnostics"].clone();
@@ -526,7 +526,7 @@ impl Bridge {
                 json!({
                     "targetPath": target_path,
                     "targetKind": target_kind,
-                    "reason": "Expected targetKind 'circuit' or 'control'",
+                    "reason": "targetKind 仅支持 'circuit' 或 'control'",
                 }),
             )?;
             return Ok(());
@@ -538,7 +538,7 @@ impl Bridge {
                 json!({
                     "targetPath": target_path,
                     "targetKind": target_kind,
-                    "reason": "Peer editor disabled (--peer-unavailable)",
+                    "reason": "关联编辑器已禁用（--peer-unavailable）",
                     "targetSummary": target_summary.unwrap_or_else(|| resolved.display().to_string()),
                 }),
             )?;
@@ -550,14 +550,14 @@ impl Bridge {
                 json!({
                     "targetPath": target_path,
                     "targetKind": target_kind,
-                    "reason": format!("Target project file not found: {}", resolved.display()),
+                    "reason": format!("未找到目标工程文件：{}", resolved.display()),
                     "targetSummary": target_summary.unwrap_or_else(|| resolved.display().to_string()),
                 }),
             )?;
             return Ok(());
         }
         let launch_result = (|| -> Result<()> {
-            let exe = std::env::current_exe().context("Cannot resolve desktop_host.exe")?;
+            let exe = std::env::current_exe().context("无法解析 desktop_host.exe 路径")?;
             let mut cmd = Command::new(exe);
             cmd.arg("--project")
                 .arg(&resolved)
@@ -573,7 +573,7 @@ impl Bridge {
             } else if !config.url.is_empty() {
                 cmd.arg("--dev-url").arg(strip_mode_query(&config.url));
             }
-            cmd.spawn().context("Failed to launch peer desktop_host")?;
+            cmd.spawn().context("启动关联桌面宿主进程失败")?;
             Ok(())
         })();
         match launch_result {
@@ -615,7 +615,7 @@ impl Bridge {
                 false,
                 "ipc",
                 "ipc.invalid_envelope",
-                "IPC message must be an object",
+                "IPC 消息必须是 JSON 对象",
             )
             .send(host, config, report);
         }
@@ -624,7 +624,7 @@ impl Bridge {
                 false,
                 "ipc",
                 "ipc.version_mismatch",
-                "Expected protocolVersion 1.0",
+                "protocolVersion 必须为 1.0",
             )
             .send(host, config, report);
         }
@@ -644,7 +644,7 @@ impl Bridge {
                     return self.open_project_path(host, config, report, project_path);
                 } else {
                     if config.smoke {
-                        report.finish(0, "Smoke verification passed");
+                        report.finish(0, "冒烟验证通过");
                         report.details = json!({"fixtureId":format!("none({})",config.mode),"signalCount":0,"rawSampleCount":0,"renderedVertexCount":0});
                     }
                     return Ok(config.smoke);
@@ -656,7 +656,7 @@ impl Bridge {
                         false,
                         kind,
                         "dialog.suppressed",
-                        "Dialogs suppressed in smoke mode",
+                        "冒烟模式下已抑制弹窗对话框",
                     )
                     .send(host, config, report);
                 }
@@ -667,7 +667,7 @@ impl Bridge {
             }
             "project.openPath" => {
                 let Some(path) = field(p, "path") else {
-                    return LoadError::new(false, kind, "field.required", "Missing path")
+                    return LoadError::new(false, kind, "field.required", "缺少 path 字段")
                         .send(host, config, report);
                 };
                 return self.open_project_path(host, config, report, Path::new(path));
@@ -676,7 +676,7 @@ impl Bridge {
                 let path = field(p, "path").map(Path::new);
                 let view_only = p["viewOnly"].as_bool().unwrap_or(false);
                 let Some(doc) = p.get("document").filter(|v| v.is_object()) else {
-                    return LoadError::new(false, kind, "field.required", "Missing document")
+                    return LoadError::new(false, kind, "field.required", "缺少 document 字段")
                         .send(host, config, report);
                 };
                 match self.project_ops.save(path, doc, view_only) {
@@ -701,7 +701,7 @@ impl Bridge {
             "project.validateTree" => {
                 let path = field(p, "path").map(Path::new);
                 let Some(doc) = p.get("document").filter(|v| v.is_object()) else {
-                    return LoadError::new(false, kind, "field.required", "Missing document")
+                    return LoadError::new(false, kind, "field.required", "缺少 document 字段")
                         .send(host, config, report);
                 };
                 let (validated, trust_upd) = self.project_ops.validate_tree(path, doc);
@@ -739,7 +739,7 @@ impl Bridge {
                             "diagnostics": [payload::diag_item(
                                 "error",
                                 "dialog.suppressed",
-                                "Header file dialog suppressed in smoke mode",
+                                "冒烟模式下已抑制头文件选择对话框",
                                 "",
                             )],
                         }),
@@ -865,7 +865,7 @@ impl Bridge {
                                 "diagnostics": [payload::diag_item(
                                     "error",
                                     "dialog.suppressed",
-                                    "Sweep file dialog suppressed in smoke mode",
+                                    "冒烟模式下已抑制扫频文件选择对话框",
                                     "",
                                 )],
                             }),
@@ -921,7 +921,7 @@ impl Bridge {
                             "diagnostics": [payload::diag_item(
                                 "error",
                                 "dialog.suppressed",
-                                "Batch file dialog suppressed in smoke mode",
+                                "冒烟模式下已抑制批量文件选择对话框",
                                 "",
                             )],
                         }),
@@ -999,7 +999,7 @@ impl Bridge {
                         "report.error",
                         json!({
                             "code": "report.modal_suppressed",
-                            "message": "outputPath is required in smoke mode",
+                            "message": "冒烟模式下必须显式提供 outputPath",
                         }),
                     )?;
                     return Ok(false);
@@ -1014,7 +1014,7 @@ impl Bridge {
                             "report.error",
                             json!({
                                 "code": "report.cancelled",
-                                "message": "Report export cancelled",
+                                "message": "已取消报告导出",
                             }),
                         )?;
                         return Ok(false);
@@ -1107,22 +1107,17 @@ impl Bridge {
                 }
                 report.stage = "a3.rendered";
                 report.details = payload::a3_render_details(p);
-                report.finish(0, "Smoke verification passed");
+                report.finish(0, "冒烟验证通过");
                 return Ok(true);
             }
             "fixture.loadBuiltin" => {
                 let Some(id) = field(p, "fixtureId") else {
-                    return LoadError::new(false, kind, "field.required", "Missing fixtureId")
+                    return LoadError::new(false, kind, "field.required", "缺少 fixtureId 字段")
                         .send(host, config, report);
                 };
                 let Some(path) = config.builtin(id) else {
-                    return LoadError::new(
-                        false,
-                        id,
-                        "fixture.not_found",
-                        "Built-in fixture not found",
-                    )
-                    .send(host, config, report);
+                    return LoadError::new(false, id, "fixture.not_found", "未找到指定的内置夹具")
+                        .send(host, config, report);
                 };
                 Input::Fixture(path)
             }
@@ -1133,7 +1128,7 @@ impl Bridge {
                         run,
                         kind,
                         "dialog.suppressed",
-                        "Dialogs suppressed in smoke mode",
+                        "冒烟模式下已抑制弹窗对话框",
                     )
                     .send(host, config, report);
                 }
@@ -1152,14 +1147,14 @@ impl Bridge {
             }
             "run.loadPath" => {
                 let Some(path) = field(p, "path") else {
-                    return LoadError::new(true, kind, "field.required", "Missing path")
+                    return LoadError::new(true, kind, "field.required", "缺少 path 字段")
                         .send(host, config, report);
                 };
                 Input::Run(path.into())
             }
             "shm.attach" => {
                 let Some(name) = field(p, "mappingName") else {
-                    return LoadError::new(true, kind, "field.required", "Missing mappingName")
+                    return LoadError::new(true, kind, "field.required", "缺少 mappingName 字段")
                         .send(host, config, report);
                 };
                 let ms = p["pollIntervalMs"]
@@ -1204,7 +1199,7 @@ impl Bridge {
                 }
                 report.stage = "scope.rendered";
                 report.details = payload::render_details(p);
-                report.finish(0, "Smoke verification passed");
+                report.finish(0, "冒烟验证通过");
                 return Ok(true);
             }
             _ => return Ok(false),
@@ -1406,13 +1401,13 @@ impl Bridge {
             host.send("export.error", json!({"code":code,"message":message}))
         };
         let Some(ds) = self.dataset.as_ref() else {
-            return error(host, "export.no_dataset", "No dataset is loaded");
+            return error(host, "export.no_dataset", "当前未加载可导出的数据集");
         };
         let label = p["format"].as_str().unwrap_or("json");
         let format = match label {
             "json" => RawExportFormat::Json,
             "csv" => RawExportFormat::Csv,
-            _ => return error(host, "export.invalid_format", "Expected json or csv"),
+            _ => return error(host, "export.invalid_format", "导出格式仅支持 json 或 csv"),
         };
         let output = if let Some(path) = field(p, "outputPath") {
             PathBuf::from(path)
@@ -1420,12 +1415,12 @@ impl Bridge {
             return error(
                 host,
                 "export.modal_suppressed",
-                "outputPath is required in smoke mode",
+                "冒烟模式下必须显式提供 outputPath",
             );
         } else if let Some(path) = host.pick_file(Some(label)) {
             path
         } else {
-            return error(host, "export.cancelled", "Export cancelled");
+            return error(host, "export.cancelled", "已取消导出");
         };
         let win = &p["window"];
         let statistical_window =
@@ -1450,7 +1445,7 @@ impl Bridge {
                     "sampleCount": result.total_raw_samples,
                     "verifiedPrefixD": self.status["verifiedPrefixD"],
                     "isComplete": self.status["isComplete"],
-                    "message": format!("Exported raw uncompressed waveform to {} ({} raw samples)",
+                    "message": format!("已导出原始未压缩波形至 {}（共 {} 个原始样本）",
                         result.primary_path.display(), result.total_raw_samples),
                 }),
             ),

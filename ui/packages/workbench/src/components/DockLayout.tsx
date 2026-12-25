@@ -105,34 +105,37 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
             <aside
               className="a3-dock-pane a3-dock-left"
               style={{ width: `${layout.leftWidthPx}px` }}
-              aria-label="Left Dock"
+              aria-label="左侧停靠区"
             >
               <div className="dock-tab-bar">
                 <button
                   type="button"
                   className={`dock-tab ${layout.leftTab === 'project' ? 'active' : ''}`}
                   onClick={() => setLeftTab('project')}
+                  data-testid="dock-tab-project"
                 >
-                  Project
+                  工程
                 </button>
                 <button
                   type="button"
                   className={`dock-tab ${layout.leftTab === 'probes' ? 'active' : ''}`}
                   onClick={() => setLeftTab('probes')}
+                  data-testid="dock-tab-probes"
                 >
-                  Probes ({probeCount})
+                  探针 ({probeCount})
                 </button>
                 <button
                   type="button"
                   className={`dock-tab ${layout.leftTab === 'library' ? 'active' : ''}`}
                   onClick={() => setLeftTab('library')}
+                  data-testid="dock-tab-library"
                 >
-                  Library
+                  元件库
                 </button>
                 <button
                   type="button"
                   className="dock-collapse-btn"
-                  title="Collapse Left Dock"
+                  title="折叠左侧停靠区"
                   onClick={() => onLayoutChange({ leftOpen: false })}
                 >
                   «
@@ -147,7 +150,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
             <div
               className="dock-splitter dock-splitter-v"
               onPointerDown={startResize('left')}
-              title="Drag to resize left panel"
+              title="拖动调整左侧面板宽度"
             />
           </>
         ) : (
@@ -155,7 +158,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
             <button
               type="button"
               className="dock-expand-btn"
-              title="Expand Left Dock"
+              title="展开左侧停靠区"
               onClick={() => onLayoutChange({ leftOpen: true })}
             >
               »
@@ -172,7 +175,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('schematic')}
                 data-testid="tab-schematic"
               >
-                Schematic / Control Canvas
+                原理图 / 控制画布
               </button>
               <button
                 type="button"
@@ -180,7 +183,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('scope')}
                 data-testid="tab-scope"
               >
-                Embedded Scope
+                嵌入式示波器
               </button>
               <button
                 type="button"
@@ -188,7 +191,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('tuning')}
                 data-testid="tab-tuning"
               >
-                L0 / Bode Tuning
+                L0 / 波特图整定
               </button>
               <button
                 type="button"
@@ -196,7 +199,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('l2')}
                 data-testid="tab-l2"
               >
-                L1/L2 Model &amp; Short-Window
+                L1/L2 模型与短窗
               </button>
               <button
                 type="button"
@@ -204,7 +207,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('sweep')}
                 data-testid="tab-sweep"
               >
-                Sweep Overlay
+                多源扫频叠加
               </button>
               <button
                 type="button"
@@ -212,7 +215,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('batch')}
                 data-testid="tab-batch"
               >
-                Batch &amp; Metrics
+                批量运行与指标
               </button>
             </div>
             <div className="dock-tabs-right">
@@ -221,7 +224,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 className={`dock-tab ${layout.bottomOpen ? 'active' : ''}`}
                 onClick={() => onLayoutChange({ bottomOpen: !layout.bottomOpen })}
               >
-                Console / Output
+                控制台 / 输出
               </button>
             </div>
           </div>
@@ -240,7 +243,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
               <div
                 className="dock-splitter dock-splitter-h"
                 onPointerDown={startResize('bottom')}
-                title="Drag to resize bottom panel"
+                title="拖动调整底部面板高度"
               />
               <div
                 className="a3-dock-bottom"
@@ -257,32 +260,34 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
             <div
               className="dock-splitter dock-splitter-v"
               onPointerDown={startResize('right')}
-              title="Drag to resize right panel"
+              title="拖动调整右侧面板宽度"
             />
             <aside
               className="a3-dock-pane a3-dock-right"
               style={{ width: `${layout.rightWidthPx}px` }}
-              aria-label="Right Dock"
+              aria-label="右侧停靠区"
             >
               <div className="dock-tab-bar">
                 <button
                   type="button"
                   className={`dock-tab ${layout.rightTab === 'inspector' ? 'active' : ''}`}
                   onClick={() => setRightTab('inspector')}
+                  data-testid="dock-tab-inspector"
                 >
-                  Inspector
+                  属性检查器
                 </button>
                 <button
                   type="button"
                   className={`dock-tab ${layout.rightTab === 'diagnostics' ? 'active' : ''}`}
                   onClick={() => setRightTab('diagnostics')}
+                  data-testid="dock-tab-diagnostics"
                 >
-                  Diagnostics ({diagnosticCount})
+                  诊断 ({diagnosticCount})
                 </button>
                 <button
                   type="button"
                   className="dock-collapse-btn"
-                  title="Collapse Right Dock"
+                  title="折叠右侧停靠区"
                   onClick={() => onLayoutChange({ rightOpen: false })}
                 >
                   »
@@ -299,7 +304,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
             <button
               type="button"
               className="dock-expand-btn"
-              title="Expand Right Dock"
+              title="展开右侧停靠区"
               onClick={() => onLayoutChange({ rightOpen: true })}
             >
               «

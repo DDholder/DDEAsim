@@ -39,11 +39,31 @@ const CURVE_COLORS = ['#38bdf8', '#4ade80', '#f97316', '#f472b6', '#a78bfa', '#f
 function sourceKindLabel(kind: SweepSourceKind): string {
   switch (kind) {
     case 'L0_analytical':
-      return 'L0 Analytical';
+      return 'L0 解析';
     case 'L1_injection':
-      return 'L1 Injection';
+      return 'L1 注入';
     case 'prototype_measured':
-      return 'Prototype Measured';
+      return '样机实测';
+  }
+}
+
+function formatInvalidReason(reason?: string): string {
+  if (!reason) return '无效 (invalid)';
+  switch (reason) {
+    case 'amplitude_mismatch':
+      return '幅值复测不一致 (amplitude_mismatch)';
+    case 'saturated':
+      return '饱和 (saturated)';
+    case 'unlocked':
+      return '未锁定 (unlocked)';
+    case 'mode_changed':
+      return '模式切换 (mode_changed)';
+    case 'clipped':
+      return '削波 (clipped)';
+    case 'unsettled':
+      return '未稳态 (unsettled)';
+    default:
+      return reason;
   }
 }
 
@@ -311,7 +331,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             onClick={() => fileInputRef.current?.click()}
             data-testid="sweep-import-file-btn"
           >
-            Import JSON / CSV File…
+            导入 JSON / CSV 文件…
           </button>
           <input
             ref={fileInputRef}
@@ -327,7 +347,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             onClick={() => onImportL0FromTuning('continuous')}
             data-testid="sweep-import-l0-btn"
           >
-            Import Active L0 Continuous
+            导入当前 L0 连续域
           </button>
           <button
             type="button"
@@ -336,7 +356,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             onClick={() => onImportL0FromTuning('discrete')}
             data-testid="sweep-import-l0-discrete-btn"
           >
-            Import Active L0 Discrete
+            导入当前 L0 离散域
           </button>
         </div>
 
@@ -347,7 +367,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             onClick={toggleFreqUnit}
             data-testid="sweep-freq-unit-toggle"
           >
-            Freq Unit: {displayFreqUnit}
+            频率单位：{displayFreqUnit}
           </button>
           <button
             type="button"
@@ -356,7 +376,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             onClick={() => onAnalyzeOverlay(displayFreqUnit)}
             data-testid="sweep-analyze-btn"
           >
-            Analyze Overlay ({curves.length})
+            分析叠加曲线 ({curves.length})
           </button>
           <button
             type="button"
@@ -365,7 +385,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             onClick={() => onExportReport('json')}
             data-testid="sweep-export-json-btn"
           >
-            Export JSON
+            导出 JSON
           </button>
           <button
             type="button"
@@ -374,7 +394,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             onClick={() => onExportReport('markdown')}
             data-testid="sweep-export-md-btn"
           >
-            Export MD
+            导出 MD
           </button>
           <button
             type="button"
@@ -383,7 +403,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             onClick={() => onExportReport('html')}
             data-testid="sweep-export-html-btn"
           >
-            Export HTML
+            导出 HTML
           </button>
         </div>
       </div>
@@ -391,34 +411,34 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
       {/* Inline Curve Import Bar */}
       <details className="a3-card">
         <summary className="panel-title" style={{ cursor: 'pointer' }}>
-          Curve Import Provenance &amp; Inline Paste Options
+          曲线导入溯源与文本粘贴选项
         </summary>
         <div className="a4-form-grid">
           <label className="tuning-ctl">
-            <span>Source Kind (Provenance)</span>
+            <span>来源类型（溯源）</span>
             <select
               className="a3-input a3-input-sm"
               value={sourceKind}
               onChange={(e) => setSourceKind(e.target.value as SweepSourceKind)}
               data-testid="sweep-source-kind-select"
             >
-              <option value="L0_analytical">L0_analytical (Analytical)</option>
-              <option value="L1_injection">L1_injection (Switching Injection)</option>
-              <option value="prototype_measured">prototype_measured (Prototype Lab Data)</option>
+              <option value="L0_analytical">L0_analytical（解析计算）</option>
+              <option value="L1_injection">L1_injection（开关注入扫频）</option>
+              <option value="prototype_measured">prototype_measured（样机实测）</option>
             </select>
           </label>
           <label className="tuning-ctl">
-            <span>Label</span>
+            <span>曲线名称</span>
             <input
               type="text"
               className="a3-input a3-input-sm"
-              placeholder="e.g. Lab VNA Run 1"
+              placeholder="例如：实验室 VNA 第 1 组"
               value={label}
               onChange={(e) => setLabel(e.target.value)}
             />
           </label>
           <label className="tuning-ctl">
-            <span>Input Freq Unit</span>
+            <span>输入频率单位</span>
             <select
               className="a3-input a3-input-sm"
               value={freqUnit}
@@ -429,25 +449,25 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             </select>
           </label>
           <label className="tuning-ctl">
-            <span>Input Phase Unit</span>
+            <span>输入相位单位</span>
             <select
               className="a3-input a3-input-sm"
               value={phaseUnit}
               onChange={(e) => setPhaseUnit(e.target.value as 'deg' | 'rad')}
             >
-              <option value="deg">deg</option>
-              <option value="rad">rad</option>
+              <option value="deg">度 (deg)</option>
+              <option value="rad">弧度 (rad)</option>
             </select>
           </label>
           <label className="tuning-ctl">
-            <span>Loop Sign</span>
+            <span>环路符号</span>
             <select
               className="a3-input a3-input-sm"
               value={String(loopSign)}
               onChange={(e) => setLoopSign(Number(e.target.value) === -1 ? -1 : 1)}
             >
-              <option value="1">+1 (Standard)</option>
-              <option value="-1">-1 (180° Normalized)</option>
+              <option value="1">+1（标准）</option>
+              <option value="-1">-1（180° 归一化）</option>
             </select>
           </label>
           <label className="tuning-ctl">
@@ -489,7 +509,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
           <textarea
             className="cblock-header-textarea"
             style={{ minHeight: 72 }}
-            placeholder="Paste CSV (freq_hz,mag_db,phase_deg,...) or JSON SweepCurveInput..."
+            placeholder="请粘贴 CSV（freq_hz,mag_db,phase_deg,...）或 JSON 扫频曲线数据…"
             value={pasteText}
             onChange={(e) => setPasteText(e.target.value)}
             data-testid="sweep-paste-textarea"
@@ -512,7 +532,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             }}
             data-testid="sweep-import-paste-btn"
           >
-            Import Text
+            导入文本
           </button>
         </div>
       </details>
@@ -521,7 +541,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
         <div className="error-banner" data-testid="sweep-import-diagnostics">
           {importDiagnostics.map((d, i) => (
             <div key={i}>
-              <code>{d.code ?? 'sweep'}</code>: {d.message}
+              <code>{d.code ?? 'sweep'}</code>：{d.message}
             </div>
           ))}
         </div>
@@ -533,27 +553,26 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
           data-testid="sweep-export-status"
         >
           {reportExportStatus.message}
-          {reportExportStatus.outputPath ? ` (${reportExportStatus.outputPath})` : ''}
+          {reportExportStatus.outputPath ? `（${reportExportStatus.outputPath}）` : ''}
         </div>
       )}
 
       {/* Loaded Curves Provenance List */}
       <div className="a4-section">
-        <div className="panel-title">Loaded Curves ({curves.length})</div>
+        <div className="panel-title">已加载曲线 ({curves.length})</div>
         {curves.length === 0 ? (
           <div className="empty-hint">
-            Import L0 analytical, L1 injection sweep, or prototype measured data to overlay and
-            compare phase/gain margins.
+            请导入 L0 解析、L1 注入扫频或样机实测数据，以进行多源叠加与相位/增益裕度对比。
           </div>
         ) : (
           <table className="data-table" data-testid="sweep-curves-table">
             <thead>
               <tr>
-                <th>Label</th>
-                <th>Source Provenance</th>
-                <th>Points</th>
-                <th>Unit / Sign</th>
-                <th>Operating Condition</th>
+                <th>名称</th>
+                <th>数据来源</th>
+                <th>点数</th>
+                <th>单位 / 符号</th>
+                <th>工况条件</th>
                 <th />
               </tr>
             </thead>
@@ -578,7 +597,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
                   </td>
                   <td>{c.points.length}</td>
                   <td>
-                    {c.frequencyUnit}, {c.phaseUnit}, sign={c.loopSign ?? 1}
+                    {c.frequencyUnit}, {c.phaseUnit}, 符号={c.loopSign ?? 1}
                   </td>
                   <td>
                     {c.operatingCondition
@@ -593,7 +612,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
                       className="btn btn-xs"
                       onClick={() => onRemoveCurve(c.curveId)}
                     >
-                      Remove
+                      移除
                     </button>
                   </td>
                 </tr>
@@ -620,14 +639,14 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
               {chart.allMissingBands.length > 0 && (
                 <span className="legend-item">
                   <span className="badge badge-incomplete">
-                    {chart.allMissingBands.length} Missing Band(s) (No Interpolation)
+                    {chart.allMissingBands.length} 个缺失频段（不插值）
                   </span>
                 </span>
               )}
               {allInvalidPoints.length > 0 && (
                 <span className="legend-item">
                   <span className="badge badge-error">
-                    × {allInvalidPoints.length} Invalid Point(s) Excluded from Margins
+                    × {allInvalidPoints.length} 个无效点已从裕度计算排除
                   </span>
                 </span>
               )}
@@ -638,7 +657,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
               className="bode-svg"
               viewBox={`0 0 ${chart.svgW} ${chart.magH}`}
               role="img"
-              aria-label="Sweep Overlay Magnitude Plot (dB)"
+              aria-label="扫频叠加幅频图 (dB)"
               data-testid="sweep-mag-svg"
             >
               <rect
@@ -748,7 +767,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
               className="bode-svg"
               viewBox={`0 0 ${chart.svgW} ${chart.phaseH}`}
               role="img"
-              aria-label="Sweep Overlay Phase Plot (deg)"
+              aria-label="扫频叠加相频图 (°)"
               data-testid="sweep-phase-svg"
             >
               <rect
@@ -825,16 +844,16 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
           {/* Right column: Crossovers (mod 360°) & Invalid Points Table */}
           <div className="bode-metrics-col">
             <div className="a3-card">
-              <div className="panel-title">Crossovers &amp; Mod-360° Margins</div>
+              <div className="panel-title">穿越点与模 360° 裕度</div>
               {allCrossovers.length === 0 ? (
-                <div className="empty-hint">No valid crossovers found in contiguous bands.</div>
+                <div className="empty-hint">连续有效频段内未检测到穿越点。</div>
               ) : (
                 <table className="data-table" data-testid="sweep-crossovers-table">
                   <thead>
                     <tr>
-                      <th>Curve</th>
-                      <th>Type</th>
-                      <th>Freq ({displayFreqUnit})</th>
+                      <th>曲线</th>
+                      <th>类型</th>
+                      <th>频率 ({displayFreqUnit})</th>
                       <th>PM (°)</th>
                       <th>GM (dB)</th>
                     </tr>
@@ -873,13 +892,13 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
 
             {allInvalidPoints.length > 0 && (
               <div className="a3-card">
-                <div className="panel-title">Excluded Invalid Points ({allInvalidPoints.length})</div>
+                <div className="panel-title">已排除的无效点 ({allInvalidPoints.length})</div>
                 <table className="data-table" data-testid="sweep-invalid-table">
                   <thead>
                     <tr>
-                      <th>Curve</th>
-                      <th>Freq ({displayFreqUnit})</th>
-                      <th>Reason</th>
+                      <th>曲线</th>
+                      <th>频率 ({displayFreqUnit})</th>
+                      <th>原因</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -893,7 +912,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
                               ? fVal.toPrecision(4)
                               : '—'}
                           </td>
-                          <td className="sev-warning">{pt.invalidReason ?? 'invalid'}</td>
+                          <td className="sev-warning">{formatInvalidReason(pt.invalidReason)}</td>
                         </tr>
                       );
                     })}

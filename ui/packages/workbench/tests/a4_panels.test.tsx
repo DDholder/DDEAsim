@@ -272,6 +272,8 @@ describe('Stage A4 workbench panels, scope overlay, and IPC contracts', () => {
     expect(html).toContain('32.80 V');
     expect(html).toContain(OPEN_LOOP_REPLAY_LABEL);
     expect(html).toContain('data-testid="l2-open-loop-badge"');
+    expect(html).not.toContain('L1/L2 DIFF OK');
+    expect(html).toContain('L1/L2 差异错误');
   });
 
   it('breaks SweepOverlay SVG paths across MissingBands and invalid points, and converts L0 tuning curves', () => {
@@ -364,7 +366,8 @@ describe('Stage A4 workbench panels, scope overlay, and IPC contracts', () => {
     expect(html).toContain('data-testid="sweep-invalid-point"');
     expect(html).toContain('amplitude_mismatch');
     expect(html).toContain('54.20');
-    expect(html).toContain('Prototype Measured');
+    expect(html).toContain('样机实测');
+    expect(html).not.toContain('Prototype Measured');
   });
 
   it('sorts BatchPanel by caseId, enforces incomplete guard, and renders THD & Energy Breakdown', () => {
@@ -481,7 +484,8 @@ describe('Stage A4 workbench panels, scope overlay, and IPC contracts', () => {
     );
 
     expect(html).toContain('data-all-passed="false"');
-    expect(html).toContain('NOT ALL PASSED');
+    expect(html).toContain('未全部通过');
+    expect(html).not.toContain('NOT ALL PASSED');
     expect(html).toContain('case_01_nom');
     expect(html).toContain('case_02_fail');
     expect(html).toContain('case_03_dep');

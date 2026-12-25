@@ -384,7 +384,7 @@ impl JobRunner {
                 vec![payload::diag_item(
                     "error",
                     "job.already_running",
-                    "Another simulation job is already running or paused",
+                    "当前已有正在运行或暂停的仿真作业",
                     "",
                 )],
                 None,
@@ -408,7 +408,7 @@ impl JobRunner {
                 vec![payload::diag_item(
                     "error",
                     "field.required",
-                    "Missing frozenDocument object",
+                    "缺少 frozenDocument 对象",
                     "/frozenDocument",
                 )],
                 None,
@@ -436,7 +436,7 @@ impl JobRunner {
                         vec![payload::diag_item(
                             "error",
                             "io.error",
-                            "Cannot create temporary directory for unsaved buffer",
+                            "无法为未保存缓冲区创建临时目录",
                             "",
                         )],
                         None,
@@ -487,9 +487,9 @@ impl JobRunner {
                         .unwrap_or_default(),
                 );
                 let msg = if summary.is_empty() {
-                    "External template has breaking port or parameter changes".to_owned()
+                    "外部模板存在破坏性端口或参数变更".to_owned()
                 } else {
-                    format!("Breaking external port change: {summary}")
+                    format!("外部端口破坏性变更：{summary}")
                 };
                 return fail(
                     &temp_run_id,
@@ -792,7 +792,7 @@ impl JobRunner {
                 vec![payload::diag_item(
                     "error",
                     "job.already_running",
-                    "Another simulation job is already running or paused",
+                    "当前已有正在运行或暂停的仿真作业",
                     "",
                 )],
                 None,
@@ -1208,8 +1208,7 @@ fn drive_session(
     let mut transitions = session.transitions().to_vec();
     if terminal.status.is_empty() {
         terminal.status = "failed".into();
-        terminal.error =
-            run_error.unwrap_or_else(|| "Run session terminated without status".into());
+        terminal.error = run_error.unwrap_or_else(|| "运行会话未返回终态即终止".into());
         transitions.push("failed".into());
     }
 
@@ -1224,7 +1223,7 @@ fn drive_session(
     ) {
         terminal.complete = false;
         terminal.status = "failed".into();
-        terminal.error = format!("Cannot publish run record: {error:#}. {}", terminal.error);
+        terminal.error = format!("无法发布运行记录：{error:#}。{}", terminal.error);
     }
 
     let (_, time_s) = commit_tick_and_time(is_buck, period_s, terminal.last_seen);
@@ -1506,7 +1505,7 @@ fn drive_cblock_session(
                 if let Err(e) = worker.request(seq, "pause", &Value::Null) {
                     error = if force_cancelled.load(Ordering::SeqCst) {
                         status = "cancelled".into();
-                        "Forced worker cancellation".into()
+                        "已强制取消工作进程".into()
                     } else {
                         format!("{e:#}")
                     };
@@ -1764,7 +1763,7 @@ fn drive_cblock_session(
         &error,
     ) {
         status = "failed".into();
-        error = format!("Cannot publish C-Block record: {e:#}. {error}");
+        error = format!("无法发布 C-Block 记录：{e:#}。{error}");
     }
 
     let time_s = frames

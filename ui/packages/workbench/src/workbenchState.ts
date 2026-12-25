@@ -403,7 +403,7 @@ export function createSetDockLayoutCommand(
   nextLayout: DockLayoutState,
 ): CanvasCommand {
   return {
-    label: 'Update dock layout',
+    label: '更新停靠区布局',
     category: 'view',
     mergeKey: 'dockLayout',
     apply: (doc) =>
@@ -452,7 +452,7 @@ export function createInitialWorkbenchState(
     trust: {
       trustGranted: false,
       pinnedDigest: null,
-      readOnlyReason: 'Project opened in read-only inspection mode until explicitly trusted.',
+      readOnlyReason: '工程默认以只读检视模式打开，需显式授予原生信任。',
     },
     job: {
       runId: null,
@@ -504,7 +504,7 @@ export function collectFidelityL2Diagnostics(doc: SchematicDocument): Diagnostic
         severity: 'error',
         code: 'fidelity.unavailable',
         pointer: `/instances/${idx}/fidelity`,
-        message: `Instance "${inst.instanceId}" requests fidelity L2, which is unavailable (no implicit fallback).`,
+        message: `实例 "${inst.instanceId}" 请求的保真度 L2 暂不可用（不执行隐式回退）。`,
       });
     }
   });
@@ -514,7 +514,7 @@ export function collectFidelityL2Diagnostics(doc: SchematicDocument): Diagnostic
         severity: 'error',
         code: 'fidelity.unavailable',
         pointer: `/pathOverrides/${idx}/fidelity`,
-        message: `Path override "${po.path}" requests fidelity L2, which is unavailable (no implicit fallback).`,
+        message: `路径覆盖 "${po.path}" 请求的保真度 L2 暂不可用（不执行隐式回退）。`,
       });
     }
   });
@@ -529,11 +529,19 @@ export interface RunReadiness {
 export function getJobRunReadiness(state: WorkbenchState): RunReadiness {
   const reasons: string[] = [];
   if (isJobActive(state.job.status)) {
-    reasons.push(`Simulation job is currently ${state.job.status}.`);
+    const statusLabel =
+      state.job.status === 'accepted'
+        ? '已受理'
+        : state.job.status === 'running'
+          ? '运行中'
+          : state.job.status === 'paused'
+            ? '已暂停'
+            : state.job.status;
+    reasons.push(`仿真作业当前处于${statusLabel}状态。`);
   }
   if (state.externalDiff?.breaking) {
     reasons.push(
-      `Breaking external template change (${state.externalDiff.affectedConnections.length} affected connection(s)).`,
+      `外部模板存在破坏性端口变更（影响 ${state.externalDiff.affectedConnections.length} 条连接）。`,
     );
   }
   const l2Diags = collectFidelityL2Diagnostics(state.history.present);
@@ -601,7 +609,7 @@ export function applyProjectLoaded(
         trustGranted: false,
         pinnedDigest: null,
         readOnlyReason:
-          payload.diagnostics?.[0]?.message ?? 'Project failed to load (read-only).',
+          payload.diagnostics?.[0]?.message ?? '工程加载失败（只读）。',
       },
     };
   }
@@ -643,8 +651,8 @@ export function applyProjectLoaded(
       readOnlyReason: payload.trustGranted
         ? null
         : payload.readOnly
-          ? 'Read-only inspection mode (native trust not granted)'
-          : 'Native trust not granted',
+          ? '只读检视模式（未授予原生信任）'
+          : '未授予原生信任',
     },
     peerFallback: null,
     peerNotice: null,
@@ -683,7 +691,7 @@ export function applyCanvasCommand(
     ? {
         trustGranted: false,
         pinnedDigest: null,
-        readOnlyReason: 'Model edited since last native trust grant.',
+        readOnlyReason: '上次授予原生信任后模型已修改。',
       }
     : state.trust;
 
@@ -708,7 +716,7 @@ export function undoWorkbench(state: WorkbenchState): WorkbenchState {
       ? {
           trustGranted: false,
           pinnedDigest: null,
-          readOnlyReason: 'Model reverted via Undo; native trust invalidated.',
+          readOnlyReason: '已通过撤销恢复模型，原生信任已失效。',
         }
       : state.trust,
   };
@@ -727,7 +735,7 @@ export function redoWorkbench(state: WorkbenchState): WorkbenchState {
       ? {
           trustGranted: false,
           pinnedDigest: null,
-          readOnlyReason: 'Model reapplied via Redo; native trust invalidated.',
+          readOnlyReason: '已通过重做重新应用模型，原生信任已失效。',
         }
       : state.trust,
   };
@@ -845,7 +853,7 @@ export function applyJobStatus(
           pinnedDigest: null,
           readOnlyReason:
             diags.find((d) => d.code === 'trust.denied')?.message ??
-            'Native trust verification failed.',
+            '原生信任校验失败。',
         }
       : state.trust,
     job: {
@@ -959,10 +967,11 @@ export function applyPeerOpened(
   targetPath: string,
   targetKind: 'circuit' | 'control',
 ): WorkbenchState {
+  const kindLabel = targetKind === 'control' ? '控制' : '电路';
   return {
     ...state,
     peerFallback: null,
-    peerNotice: `Opened ${targetKind} peer editor for ${targetPath}`,
+    peerNotice: `已打开${kindLabel}关联编辑器：${targetPath}`,
   };
 }
 
@@ -1021,8 +1030,8 @@ export function convertTuningResultToSweepCurve(
     label:
       label ??
       (curveKind === 'discrete'
-        ? `L0 Analytical (${curve.method?.kind?.toUpperCase() ?? 'Discrete'})`
-        : 'L0 Analytical (Continuous)'),
+        ? `L0 解析（${curve.method?.kind?.toUpperCase() ?? '离散域'}）`
+        : 'L0 解析（连续域）'),
     sourceKind: 'L0_analytical',
     frequencyUnit: 'rad/s',
     phaseUnit: 'deg',

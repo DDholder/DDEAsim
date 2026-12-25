@@ -36,6 +36,13 @@ export interface CBlockWizardModalProps {
 
 type SectionKey = 'params' | 'inputs' | 'outputs' | 'state';
 
+const SECTION_LABELS: Record<SectionKey, string> = {
+  params: '参数 (params)',
+  inputs: '输入 (inputs)',
+  outputs: '输出 (outputs)',
+  state: '状态 (state)',
+};
+
 const DTYPES: PortDtype[] = ['double', 'float', 'int32_t', 'uint8_t'];
 
 function initialSpecFromComponent(comp: ComponentDecl | null): CBlockHeaderSpec {
@@ -206,18 +213,18 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
       <div className="a3-modal-card a3-modal-xl">
         <div className="a3-modal-header">
           <div>
-            <strong>C-Block Header &amp; Port Diff Wizard</strong>
+            <strong>C-Block 头文件与端口差异向导</strong>
             <span className="badge badge-mode">{component.id}</span>
           </div>
           <button type="button" className="btn btn-xs" onClick={onClose}>
-            Close
+            关闭
           </button>
         </div>
 
         <div className="a3-modal-body cblock-wizard-grid">
           <div className="cblock-left-col">
             <label className="inspector-field">
-              <span>blockName (C99 identifier)</span>
+              <span>块名称 blockName（C99 标识符）</span>
               <input
                 type="text"
                 className="a3-input"
@@ -230,10 +237,10 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
               <div key={sec} className="cblock-section-box">
                 <div className="panel-title-row">
                   <span className="panel-title">
-                    {sec} ({spec[sec].length})
+                    {SECTION_LABELS[sec]} ({spec[sec].length})
                   </span>
                   <button type="button" className="btn btn-xs" onClick={() => addField(sec)}>
-                    + Add
+                    + 添加
                   </button>
                 </div>
                 {spec[sec].map((f, idx) => (
@@ -243,13 +250,13 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                       className="a3-input a3-input-sm"
                       value={f.id}
                       onChange={(e) => updateField(sec, idx, { id: e.target.value })}
-                      aria-label={`${sec} field id`}
+                      aria-label={`${SECTION_LABELS[sec]} 字段名`}
                     />
                     <select
                       className="a3-input a3-input-sm"
                       value={f.dtype}
                       onChange={(e) => updateField(sec, idx, { dtype: e.target.value as PortDtype })}
-                      aria-label={`${sec} field dtype`}
+                      aria-label={`${SECTION_LABELS[sec]} 数据类型`}
                     >
                       {DTYPES.map((dt) => (
                         <option key={dt} value={dt}>
@@ -266,7 +273,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                         const w = Math.max(1, Math.floor(Number(e.target.value) || 1));
                         updateField(sec, idx, { width: w });
                       }}
-                      aria-label={`${sec} field width`}
+                      aria-label={`${SECTION_LABELS[sec]} 数组位宽`}
                     />
                     <button
                       type="button"
@@ -283,7 +290,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
 
           <div className="cblock-right-col">
             <div className="panel-title-row">
-              <span className="panel-title">C99 Header (.h)</span>
+              <span className="panel-title">C99 头文件 (.h)</span>
               <div className="toolbar-group">
                 <button
                   type="button"
@@ -291,7 +298,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                   onClick={() => onGenerateHeader(spec)}
                   data-testid="cblock-generate-btn"
                 >
-                  Generate C99 Header
+                  生成 C99 头文件
                 </button>
                 <button
                   type="button"
@@ -299,7 +306,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                   onClick={() => onImportHeader(spec, resolveImportHeaderText(headerInput))}
                   data-testid="cblock-import-diff-btn"
                 >
-                  Import &amp; Diff .h
+                  导入并比对 .h
                 </button>
               </div>
             </div>
@@ -308,7 +315,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
               className="cblock-header-textarea"
               value={headerInput}
               onChange={(e) => setHeaderInput(e.target.value)}
-              placeholder="Click Generate C99 Header or paste external .h declarations here..."
+              placeholder="点击“生成 C99 头文件”或在此粘贴外部 .h 声明…"
               spellCheck={false}
             />
 
@@ -318,7 +325,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                   {diagnostics.map((d, i) => (
                     <li key={i}>
                       <code>{d.code ?? 'cblock'}</code>
-                      {d.line ? ` (line ${d.line})` : ''}: {d.message}
+                      {d.line ? `（第 ${d.line} 行）` : ''}：{d.message}
                     </li>
                   ))}
                 </ul>
@@ -328,19 +335,19 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
             {pendingDiff && (
               <div className="cblock-diff-box" data-testid="cblock-diff-result">
                 <div className="panel-title">
-                  Header Diff Summary ({diffHasChanges ? 'Changes Pending Confirmation' : 'In Sync'})
+                  头文件差异摘要（{diffHasChanges ? '待确认变更' : '已同步'}）
                 </div>
                 <div className="diff-pill-row">
-                  <span className="badge badge-complete">Added: {pendingDiff.added.length}</span>
-                  <span className="badge badge-error">Removed: {pendingDiff.removed.length}</span>
+                  <span className="badge badge-complete">新增：{pendingDiff.added.length}</span>
+                  <span className="badge badge-error">删除：{pendingDiff.removed.length}</span>
                   <span className="badge badge-incomplete">
-                    Type Changed: {pendingDiff.typeChanged.length}
+                    类型变更：{pendingDiff.typeChanged.length}
                   </span>
                   <span className="badge badge-incomplete">
-                    Width Changed: {pendingDiff.widthChanged.length}
+                    位宽变更：{pendingDiff.widthChanged.length}
                   </span>
                   <span className="badge badge-mode">
-                    Unchanged: {pendingDiff.unchanged.length}
+                    未变更：{pendingDiff.unchanged.length}
                   </span>
                 </div>
                 {(pendingDiff.added.length > 0 ||
@@ -350,16 +357,16 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                   <table className="data-table">
                     <thead>
                       <tr>
-                        <th>Change</th>
-                        <th>Section</th>
-                        <th>Field</th>
-                        <th>Detail</th>
+                        <th>变更</th>
+                        <th>分区</th>
+                        <th>字段</th>
+                        <th>详情</th>
                       </tr>
                     </thead>
                     <tbody>
                       {pendingDiff.added.map((e, i) => (
                         <tr key={`add-${i}`}>
-                          <td className="sev-info">+ added</td>
+                          <td className="sev-info">+ 新增</td>
                           <td>{e.section}</td>
                           <td>{e.id}</td>
                           <td>
@@ -369,7 +376,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                       ))}
                       {pendingDiff.removed.map((e, i) => (
                         <tr key={`rem-${i}`}>
-                          <td className="sev-error">- removed</td>
+                          <td className="sev-error">- 删除</td>
                           <td>{e.section}</td>
                           <td>{e.id}</td>
                           <td>
@@ -379,7 +386,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                       ))}
                       {pendingDiff.typeChanged.map((e, i) => (
                         <tr key={`typ-${i}`}>
-                          <td className="sev-warning">~ type</td>
+                          <td className="sev-warning">~ 类型</td>
                           <td>{e.section}</td>
                           <td>{e.id}</td>
                           <td>
@@ -389,7 +396,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                       ))}
                       {pendingDiff.widthChanged.map((e, i) => (
                         <tr key={`wid-${i}`}>
-                          <td className="sev-warning">~ width</td>
+                          <td className="sev-warning">~ 位宽</td>
                           <td>{e.section}</td>
                           <td>{e.id}</td>
                           <td>
@@ -406,20 +413,19 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
             {/* Stage A4 Controlled C-Block Build & Symbolic Debug */}
             <div className="cblock-diff-box" data-testid="cblock-build-debug-box">
               <div className="panel-title-row">
-                <span className="panel-title">Controlled Build &amp; Symbolic Debug</span>
+                <span className="panel-title">受控编译与符号调试</span>
                 <span
                   className={`badge ${trustGranted ? 'badge-complete' : 'badge-incomplete'}`}
                   data-testid="cblock-trust-badge"
                 >
-                  {trustGranted ? 'TRUSTED (NATIVE)' : 'trust.denied · READ-ONLY'}
+                  {trustGranted ? '已授信（原生）' : 'trust.denied · 只读'}
                 </span>
               </div>
 
               {!trustGranted && (
                 <div className="trust-banner" data-testid="cblock-trust-guard">
                   <span>
-                    Native C-Block compilation and symbolic debug execution are blocked until
-                    explicit Trust Grant.
+                    未显式授予原生信任前，禁止执行 C-Block 原生编译与符号调试运行。
                   </span>
                   {onGrantTrust && (
                     <button
@@ -428,7 +434,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                       onClick={onGrantTrust}
                       data-testid="cblock-grant-trust-btn"
                     >
-                      Grant Native Trust
+                      授予原生信任
                     </button>
                   )}
                 </div>
@@ -436,32 +442,32 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
 
               <div className="a4-form-grid">
                 <label className="tuning-ctl">
-                  <span>Build Profile</span>
+                  <span>构建配置</span>
                   <select
                     className="a3-input a3-input-sm"
                     value={profile}
                     onChange={(e) => setProfile(e.target.value as 'debug' | 'release')}
                     data-testid="cblock-profile-select"
                   >
-                    <option value="debug">debug (-O0 -g / symbols)</option>
-                    <option value="release">release (-O2)</option>
+                    <option value="debug">debug（-O0 -g / 含符号）</option>
+                    <option value="release">release（-O2）</option>
                   </select>
                 </label>
                 <label className="tuning-ctl">
-                  <span>Toolchain</span>
+                  <span>工具链</span>
                   <select
                     className="a3-input a3-input-sm"
                     value={toolchain}
                     onChange={(e) => setToolchain(e.target.value as 'auto' | 'clang' | 'msvc')}
                     data-testid="cblock-toolchain-select"
                   >
-                    <option value="auto">auto</option>
+                    <option value="auto">自动探测 (auto)</option>
                     <option value="clang">clang / lld</option>
                     <option value="msvc">msvc</option>
                   </select>
                 </label>
                 <label className="tuning-ctl">
-                  <span>Sources (comma-sep relative)</span>
+                  <span>源文件（逗号分隔相对路径）</span>
                   <input
                     type="text"
                     className="a3-input a3-input-sm"
@@ -472,7 +478,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                   />
                 </label>
                 <label className="tuning-ctl">
-                  <span>Include Dirs</span>
+                  <span>头文件目录</span>
                   <input
                     type="text"
                     className="a3-input a3-input-sm"
@@ -482,7 +488,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                   />
                 </label>
                 <label className="tuning-ctl">
-                  <span>Defines</span>
+                  <span>宏定义</span>
                   <input
                     type="text"
                     className="a3-input a3-input-sm"
@@ -492,7 +498,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                   />
                 </label>
                 <label className="tuning-ctl">
-                  <span>Allowlisted Options</span>
+                  <span>允许的编译选项</span>
                   <input
                     type="text"
                     className="a3-input a3-input-sm"
@@ -502,11 +508,11 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                   />
                 </label>
                 <label className="tuning-ctl">
-                  <span>Debug Breakpoints (ticks)</span>
+                  <span>调试断点（拍数）</span>
                   <input
                     type="text"
                     className="a3-input a3-input-sm"
-                    placeholder="e.g. 5, 25"
+                    placeholder="例如：5, 25"
                     value={breakpointsText}
                     onChange={(e) => setBreakpointsText(e.target.value)}
                     data-testid="cblock-breakpoints-input"
@@ -522,7 +528,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                     onChange={(e) => setPauseForDebugger(e.target.checked)}
                     data-testid="cblock-pause-debugger-checkbox"
                   />
-                  <span>Pause for LLDB/Debugger Attach</span>
+                  <span>暂停以等待 LLDB / 调试器附加</span>
                 </label>
               </div>
 
@@ -534,7 +540,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                     onClick={() => onCompileCBlock(buildConfig)}
                     data-testid="cblock-compile-btn"
                   >
-                    Compile C-Block ({profile})
+                    编译 C-Block ({profile})
                   </button>
                 )}
                 {onDebugRunCBlock && (
@@ -550,7 +556,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                     }
                     data-testid="cblock-debug-run-btn"
                   >
-                    Symbolic Debug Run
+                    启动符号调试运行
                   </button>
                 )}
                 {onForceStop &&
@@ -564,7 +570,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                       onClick={onForceStop}
                       data-testid="cblock-force-stop-btn"
                     >
-                      Force Stop ({activeJobRunId})
+                      强制停止 ({activeJobRunId})
                     </button>
                   )}
               </div>
@@ -572,28 +578,28 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
               {buildResult && (
                 <div className="a3-card" data-testid="cblock-build-result">
                   <div className="inspector-kv">
-                    <span>Build Status</span>
+                    <span>构建状态</span>
                     <span className={`badge ${buildResult.ok ? 'badge-complete' : 'badge-error'}`}>
-                      {buildResult.ok ? 'OK' : 'FAILED'} · {buildResult.profile} ·{' '}
+                      {buildResult.ok ? '成功' : '失败'} · {buildResult.profile} ·{' '}
                       {buildResult.toolchain}
                     </span>
                   </div>
                   <div className="inspector-kv">
-                    <span>Worker PID / Symbols</span>
+                    <span>工作进程 PID / 符号</span>
                     <code>
                       pid={buildResult.workerPid ?? '—'} ·{' '}
-                      {buildResult.hasDebugSymbols ? 'DEBUG SYMBOLS' : 'NO SYMBOLS'}
+                      {buildResult.hasDebugSymbols ? '含调试符号' : '无调试符号'}
                     </code>
                   </div>
                   {buildResult.dllPath && (
                     <div className="inspector-kv">
-                      <span>DLL</span>
+                      <span>动态库 (DLL)</span>
                       <code>{buildResult.dllPath}</code>
                     </div>
                   )}
                   {buildResult.symbolPath && (
                     <div className="inspector-kv">
-                      <span>Symbol Path (.pdb/.dll)</span>
+                      <span>符号路径 (.pdb/.dll)</span>
                       <code>{buildResult.symbolPath}</code>
                     </div>
                   )}
@@ -601,7 +607,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                     <ul className="diag-list">
                       {buildResult.diagnostics.map((d, i) => (
                         <li key={i}>
-                          <code>{d.code ?? 'cblock.build'}</code>: {d.message}
+                          <code>{d.code ?? 'cblock.build'}</code>：{d.message}
                         </li>
                       ))}
                     </ul>
@@ -614,7 +620,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
 
         <div className="a3-modal-footer">
           <button type="button" className="btn" onClick={onClose}>
-            Cancel (Discard Diff)
+            取消（丢弃差异）
           </button>
           <button
             type="button"
@@ -622,7 +628,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
             onClick={handleConfirm}
             data-testid="cblock-confirm-apply-btn"
           >
-            Confirm &amp; Apply Ports to {component.id}
+            确认并应用端口至 {component.id}
           </button>
         </div>
       </div>

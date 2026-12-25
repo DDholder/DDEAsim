@@ -133,7 +133,7 @@ class WebView2G2(unittest.TestCase):
                 else:
                     self.assertEqual(ev['plan'], plan)
                 self.assertEqual((ev['pause']['S'], ev['pause']['D']), (50, 50))
-                self.assertIn('PAUSED · S=50 · D=50', ev['pausedAfterSave'])
+                self.assertIn('已暂停 · S=50 · D=50', ev['pausedAfterSave'])
                 self.assertTrue(ev['selected'])
                 self.assertEqual(Path(ev['saved']['sourcePath']), root)
                 self.assertEqual(read(root)['probes'][0]['name'], 'Measured voltage')
