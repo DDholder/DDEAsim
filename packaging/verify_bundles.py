@@ -312,6 +312,30 @@ class VerifyBundle(unittest.TestCase):
         self.assertEqual(volts[:100], [15] * 20 + [0] * 80)
         self.assertEqual(volts[4000:4100], [15] * 70 + [0] * 30)
 
+    def test_pcb_offline(self):
+        """只使用包内样板，检查板级归档重开和两段独立电位。"""
+        root = self.bundle / 'fixtures' / 'pcb'
+        self.assertFalse(any(root.rglob('*.zip')))
+        for case in ('t01', 'v02', 'v05', 'v07', 'v09', 'v10'):
+            dest = self.work / ('板级直流-' + case)
+            config = root / 'studies' / (case + '.json')
+            settings = read_json(config)
+            board = config.parent / settings['boardPath']
+            result = self.cli('pcb', 'run', config, '--out', dest)['record']
+            self.assertTrue(result['converged'])
+            self.assertEqual(hashlib.sha256(board.read_bytes()).hexdigest(), settings['boardSha256'])
+            restored = self.cli('pcb', 'verify', dest)['record']
+            self.assertEqual(result, restored)
+            if case == 'v10':
+                self.assertEqual(len(result['paths']), 2)
+                drop = sum(p['levels'][-1]['solution']['voltageDropV'] for p in result['paths'])
+                self.assertAlmostEqual(drop, 0.098285714, delta=0.00098)
+            if case == 'v09':
+                vias = result['paths'][0]['levels'][-1]['solution']['vias']
+                self.assertEqual([v['layers'] for v in vias], [[0, 1], [1, 3]])
+                self.assertAlmostEqual(vias[0]['currentA'], 10, delta=1e-5)
+                self.assertAlmostEqual(vias[1]['currentA'], 0, delta=1e-6)
+
     def test_examples(self):
         """从真实解压目录运行双入口闭环和独立控制样例，确认工作进程与模型可定位。"""
         default = read_json(self.bundle / BUCK / 'buck_coupled.ddec')

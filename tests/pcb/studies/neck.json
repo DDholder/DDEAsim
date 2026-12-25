@@ -1,0 +1,9 @@
+{
+  "caseId": "PCB-V07",
+  "name": "中央缩颈铜条",
+  "lengthM": 0.05,
+  "widthM": 0.005,
+  "thicknessM": 0.000035,
+  "neckLengthM": 0.01,
+  "neckWidthM": 0.002
+}

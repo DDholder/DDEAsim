@@ -5,6 +5,7 @@ edition = "2024"
 default-run = "ddea"
 
 [dependencies]
+ddea-pcb = { path = "../pcb" }
 ddea-compiler = { path = "../compiler" }
 ddea-control = { path = "../control" }
 ddea-kernel = { path = "../kernel" }
@@ -21,7 +22,7 @@ same-file = "1"
 uuid = { version = "1", features = ["v4"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_ProcessStatus", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_ProcessStatus", "Win32_Storage_FileSystem", "Win32_System_LibraryLoader"] }
 
 [dev-dependencies]
 tempfile = "3"

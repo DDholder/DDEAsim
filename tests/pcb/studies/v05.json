@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "boardPath": "../coupons/v05_thermal.kicad_pcb",
+  "boardSha256": "df4964abe5480a6a65d0a45519b17a142c487a8473f7e9a9c0d0cd786b7e8aea",
+  "temperatureC": 20,
+  "material": {
+    "temperatureC": 20,
+    "resistivityOhmM": 1.72e-8,
+    "source": "试片定义，固定 20 ℃，忽略接触电阻与自热"
+  },
+  "paths": [
+    {
+      "name": "PCB-V05",
+      "currentA": 10,
+      "inlet": {
+        "reference": "TP1",
+        "pin": "1",
+        "layer": "F.Cu"
+      },
+      "outlet": {
+        "reference": "TP1",
+        "pin": "2",
+        "layer": "F.Cu"
+      },
+      "sections": []
+    }
+  ],
+  "mesh": {
+    "edgeM": 0.0002,
+    "levels": 3,
+    "maxTriangles": 1500000,
+    "tolerance": 1e-10,
+    "maxIterations": 10000
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "boardPath": "../coupons/v10_loop.kicad_pcb",
+  "boardSha256": "f1687bc6d446e553f2ae611cecf467aa5bce6f8ff749c39ec6750424948fb99d",
+  "temperatureC": 20,
+  "material": {
+    "temperatureC": 20,
+    "resistivityOhmM": 1.72e-8,
+    "source": "试片定义，固定 20 ℃，忽略接触电阻与自热"
+  },
+  "paths": [
+    {
+      "name": "供电",
+      "currentA": 10,
+      "inlet": {
+        "reference": "TP1",
+        "pin": "1",
+        "layer": "F.Cu"
+      },
+      "outlet": {
+        "reference": "TP1",
+        "pin": "2",
+        "layer": "F.Cu"
+      },
+      "probes": [
+        [
+          {
+            "reference": "TP1",
+            "pin": "1",
+            "layer": "F.Cu"
+          },
+          {
+            "reference": "TP1",
+            "pin": "2",
+            "layer": "F.Cu"
+          }
+        ]
+      ],
+      "sections": [
+        {
+          "layer": "F.Cu",
+          "start": [
+            0.035,
+            0.0075
+          ],
+          "end": [
+            0.035,
+            0.0125
+          ]
+        }
+      ]
+    },
+    {
+      "name": "回流",
+      "currentA": 10,
+      "inlet": {
+        "reference": "TP2",
+        "pin": "2",
+        "layer": "F.Cu"
+      },
+      "outlet": {
+        "reference": "TP2",
+        "pin": "1",
+        "layer": "F.Cu"
+      },
+      "probes": [
+        [
+          {
+            "reference": "TP2",
+            "pin": "1",
+            "layer": "F.Cu"
+          },
+          {
+            "reference": "TP2",
+            "pin": "2",
+            "layer": "F.Cu"
+          }
+        ]
+      ],
+      "sections": [
+        {
+          "layer": "F.Cu",
+          "start": [
+            0.035,
+            0.0175
+          ],
+          "end": [
+            0.035,
+            0.0225
+          ]
+        }
+      ]
+    }
+  ],
+  "mesh": {
+    "edgeM": 0.001,
+    "levels": 3,
+    "maxTriangles": 1500000,
+    "tolerance": 1e-10,
+    "maxIterations": 10000
+  }
+}

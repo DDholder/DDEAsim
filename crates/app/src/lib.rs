@@ -19,6 +19,7 @@ mod shm;
 pub use shm::*;
 pub mod cblock_header;
 pub use cblock_header::*;
+pub mod pcb;
 pub mod project_tree;
 pub use project_tree::*;
 pub mod tuning;

@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { PcbClient, PcbWorkbench } from '@ddea/pcb';
+import '../../pcb/src/pcb.css';
 import {
   OPEN_LOOP_REPLAY_LABEL,
   OscilloscopeCanvas,
@@ -331,6 +333,11 @@ export const App: React.FC = () => {
   const [draftConflict, setDraftConflict] = useState<SchematicDocument | null>(null);
   const [draftPending, setDraftPending] = useState(false);
   const bridgeRef = useRef<WorkbenchBridge | null>(null);
+  const [pcbActive, setPcbActive] = useState(false);
+  const [pcbClient] = useState(() => new PcbClient((type, payload) => {
+    if (!bridgeRef.current || !hostAvailable) throw new Error('未连接桌面宿主');
+    bridgeRef.current.send(type, payload);
+  }));
   const plotWidthRef = useRef<number>(960);
   const lastEnvelopeReqRef = useRef<string>('');
   const lastA3RenderedKeyRef = useRef<string>('');
@@ -463,6 +470,7 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     const bridge = new WorkbenchBridge({
+      onPcbMessage: (type, payload) => pcbClient.receive(type, payload),
       onFixtureLoaded: (loaded) => {
         localDataset.current = false;
         clearMeasurement();
@@ -863,6 +871,7 @@ export const App: React.FC = () => {
 
     return () => {
       bridge.disconnect();
+      pcbClient.disconnect();
       bridgeRef.current = null;
     };
   }, [mode, hostAvailable]);
@@ -1023,6 +1032,7 @@ export const App: React.FC = () => {
   };
 
   const handleSwitchSurfaceMode = (nextMode: SurfaceMode) => {
+    setPcbActive(false);
     closePanel();
     setChoices([]);
     if (nextMode === 'scope') {
@@ -2060,7 +2070,7 @@ export const App: React.FC = () => {
                 key={m}
                 type="button"
                 className="btn"
-                aria-pressed={wb.surfaceMode !== 'scope' && doc.kind === m}
+                aria-pressed={!pcbActive && wb.surfaceMode !== 'scope' && doc.kind === m}
                 disabled={navigating || (m !== doc.kind && busy)}
                 onClick={() => handleSwitchSurfaceMode(m)}
                 data-testid={`mode-btn-${m}`}
@@ -2069,19 +2079,21 @@ export const App: React.FC = () => {
               </button>
             ))}
           </div>
+          <button type="button" className="btn" data-testid="mode-btn-pcb" aria-pressed={pcbActive}
+            disabled={navigating} onClick={() => { closePanel(); setPcbActive(true); }}>PCB 直流</button>
           <button type="button" className="btn btn-secondary" data-testid="mode-btn-scope"
-            aria-pressed={!!popup.target || wb.surfaceMode === 'scope'} onClick={() => handleSwitchSurfaceMode('scope')}>
+            aria-pressed={!!popup.target || (!pcbActive && wb.surfaceMode === 'scope')} onClick={() => handleSwitchSurfaceMode('scope')}>
             示波器 ↗
           </button>
-          {wb.parentProject && <button type="button" className="btn" disabled={busy || navigating}
+          {!pcbActive && wb.parentProject && <button type="button" className="btn" disabled={busy || navigating}
             data-testid="project-back-btn" onClick={returnToParent}>← 返回 {wb.parentProject.history.present.projectId}</button>}
-          {wb.draftOrigin && <button type="button" className="btn" disabled={busy || navigating}
+          {!pcbActive && wb.draftOrigin && <button type="button" className="btn" disabled={busy || navigating}
             data-testid="draft-return-btn" onClick={() => guardNavigation(() => {
               resetProjectScope();
               setWb(wb.draftOrigin!);
               setStatusMessage('已返回原工程，未覆盖原件。');
             })}>← 返回原工程</button>}
-          {wb.surfaceMode !== 'scope' && <span className="current-project" data-testid="active-project" title={wb.sourcePath ?? undefined}>
+          {!pcbActive && wb.surfaceMode !== 'scope' && <span className="current-project" data-testid="active-project" title={wb.sourcePath ?? undefined}>
             {wb.draftOrigin ? '草稿副本 · ' : !wb.projectLoaded && '本地 · '}{doc.projectId}{dirty && ' *'}
           </span>}
           {!hostAvailable && <span className="badge badge-browser">浏览器回退模式</span>}
@@ -2105,7 +2117,7 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {wb.surfaceMode !== 'scope' && <div className="studio-ribbon">
+        {!pcbActive && wb.surfaceMode !== 'scope' && <div className="studio-ribbon">
           <div className="tool-group">
             <Tool icon="new" data-testid="new-model-btn" disabled={busy || navigating} onClick={() => setPanel('new')}>新建</Tool>
             <Tool icon="open" data-testid="open-project-btn" disabled={busy || navigating} onClick={handleOpenProjectClick}>打开</Tool>
@@ -2255,7 +2267,7 @@ export const App: React.FC = () => {
             e.target.value = '';
             if (file) void importDraft(file);
           }} style={{ display: 'none' }} />
-        {showScopeControls && scopeToolbar(<div className="scope-ribbon">
+        {showScopeControls && (!pcbActive || popup.target) && scopeToolbar(<div className="scope-ribbon">
         <Tool icon="open" data-testid="scope-data-btn" onClick={() => setPanel('data')}>波形数据</Tool>
         {panel === 'data' && <StudioDialog title="波形数据与连接" onClose={closePanel}>
         <div className="toolbar-group">
@@ -2483,7 +2495,11 @@ export const App: React.FC = () => {
 
       {!popup.target && runDiagnostics}
 
-      {wb.surfaceMode === 'scope' ? (
+      <PcbWorkbench client={pcbClient} active={pcbActive} available={hostAvailable}
+        references={diagram.kind === 'circuit' ? (diagram.components ?? []).map(c => c.id) : []}
+        selected={wb.selectedIds}
+        onLocate={id => { setPcbActive(false); focusDiagnostic([id]); }} />
+      {pcbActive ? null : wb.surfaceMode === 'scope' ? (
         renderScopeExperience(false)
       ) : (
         <DockLayout
@@ -2985,12 +3001,12 @@ export const App: React.FC = () => {
         onClose={() => setWb((prev) => ({ ...prev, externalDiffOpen: false }))}
       />
 
-      <footer className="status-bar">
+      {!pcbActive && <footer className="status-bar">
         <span title={statusMessage}>{wb.activePlacementType ? `点击画布放置${componentLabel(wb.activePlacementType)} · Esc 取消` : statusMessage}</span>
         <span>{showScopeControls ? `视图 ${formatSIValue(viewStart, 's')} – ${formatSIValue(viewEnd, 's')}${lastStats ? ` · ${lastStats.rawSampleCount} 点` : ''}` :
           `${wb.selectedIds.length ? `已选 ${wb.selectedIds.length} · ` : ''}${diagram.components?.length ?? 0} 个元件 · 修订 ${wb.history.modelRevision}`}
           {showScopeControls && envelopeMeta && ` · 共享缓冲 #${envelopeMeta.generation ?? 1}`}</span>
-      </footer>
+      </footer>}
     </div>
   );
 };

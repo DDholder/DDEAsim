@@ -503,6 +503,27 @@ impl Host {
             Some(CoTaskMemPWSTR::from(path).to_string().into())
         }
     }
+    pub fn pick_pcb(&self, action: &str) -> Option<PathBuf> {
+        match action {
+            "history" => self.pick_folder(),
+            "open" => self.run_file_dialog(
+                w!("只读打开 KiCad 版图、PCB 分析配置或试片"),
+                w!("PCB 分析\0*.kicad_pcb;*.json\0KiCad 版图\0*.kicad_pcb\0分析配置与试片\0*.json\0"),
+                PCWSTR::null(), "", FileAction::Open,
+            ),
+            "save" => self.run_file_dialog(
+                w!("另存 PCB 分析配置（请选择新文件）"),
+                w!("PCB 分析配置\0*.json\0"),
+                w!("json"), "PCB 分析配置.json", FileAction::CreateNew,
+            ),
+            "export" => self.run_file_dialog(
+                w!("导出 PCB 布局对照报告（请选择新文件）"),
+                w!("Markdown 报告\0*.md\0"),
+                w!("md"), "PCB 布局对照.md", FileAction::CreateNew,
+            ),
+            _ => None,
+        }
+    }
     pub fn pick_project(&self) -> Option<PathBuf> {
         self.run_file_dialog(
             w!("打开 DDEAsim 工程"),

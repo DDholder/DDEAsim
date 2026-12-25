@@ -105,6 +105,8 @@ pub enum JobCommand {
 
 #[derive(Debug, Clone)]
 pub enum JobEvent {
+    PcbProgress(Value),
+    PcbTerminal(Value),
     CircuitReview {
         generation: u64,
         reply: Value,

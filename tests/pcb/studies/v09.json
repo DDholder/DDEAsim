@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "boardPath": "../coupons/v09_four_layer.kicad_pcb",
+  "boardSha256": "4ffbbf19b9d78701912376932cfbc4e9e5d939a7ff0cda250ecebd9e64a55c1f",
+  "temperatureC": 20,
+  "material": {
+    "temperatureC": 20,
+    "resistivityOhmM": 1.72e-8,
+    "source": "试片定义，固定 20 ℃，忽略接触电阻与自热",
+    "platingM": 0.00002,
+    "diameterKind": "finished"
+  },
+  "paths": [
+    {
+      "name": "PCB-V09",
+      "currentA": 10,
+      "inlet": {
+        "reference": "TP1",
+        "pin": "1",
+        "layer": "F.Cu"
+      },
+      "outlet": {
+        "reference": "TP2",
+        "pin": "1",
+        "layer": "In1.Cu"
+      },
+      "sections": []
+    }
+  ],
+  "mesh": {
+    "edgeM": 0.0003,
+    "levels": 3,
+    "maxTriangles": 1500000,
+    "tolerance": 1e-10,
+    "maxIterations": 10000
+  }
+}

@@ -857,6 +857,7 @@ export interface CBlockBuildResult {
 }
 
 export interface BridgeCallbacks {
+  onPcbMessage?: (type: string, payload: unknown) => void;
   onFixtureLoaded: (dataset: WaveformDataset) => void;
   onFixtureError: (error: HostFixtureErrorPayload) => void;
   onExportCompleted: (info: HostExportCompletedPayload) => void;
@@ -1932,6 +1933,10 @@ export class WorkbenchBridge {
     }
 
     switch (envelope.type) {
+      case 'pcb.progress.v1':
+      case 'pcb.result.v1':
+        this.callbacks.onPcbMessage?.(envelope.type, envelope.payload);
+        return;
       case 'circuit.compiled.v1': {
         const reply = envelope.payload as Record<string, unknown> | undefined;
         if (this.circuitRequest && reply?.requestId === this.circuitRequest.id) this.circuitRequest.finish(reply);

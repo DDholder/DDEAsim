@@ -1,5 +1,6 @@
 mod g3_pfc;
 mod p4;
+mod pcb;
 
 use anyhow::{Context, Result};
 use ddea_cli::{BUCK_START, CIRCUIT_START, INSTANCE_START, local_root};
@@ -17,6 +18,7 @@ use uuid::Uuid;
 
 const USAGE: &str = concat!(
     "用法：ddea validate <工程> | run <工程> --out <目录> | replay <记录> --out <目录> | recover <记录>",
+    " | pcb <inspect|preview|run|verify|compare> ...",
     " | compile <工程> --target L1 [--explain]",
     " | tune <design.json> | pfc <replay.json> | g3-pfc <闭环配置> | sweep <sweep.json>",
     " | device-preview <配置> | device <配置> --out <目录> --spice <库> --sha256 <摘要>",
@@ -73,6 +75,9 @@ pub fn run(args: Vec<OsString>) -> ExitCode {
 fn dispatch(args: &[OsString]) -> Reply {
     let usage = || Failure::new(1, Path::new(""), "usage", "", USAGE);
     let command = args.first().and_then(|s| s.to_str()).ok_or_else(usage)?;
+    if command == "pcb" {
+        return pcb::dispatch(&args[1..]);
+    }
     let input = Path::new(args.get(1).ok_or_else(usage)?);
     if matches!(command, "device-preview" | "device" | "batch") {
         return p4::dispatch(command, input, &args[2..]);

@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "boardPath": "../coupons/t02_framed.kicad_pcb",
+  "boardSha256": "bd9fe0ff3e0920b845e3f14add1a3de0260f83a14013a764ce0b75e68a1f4485",
+  "temperatureC": 20,
+  "material": {
+    "temperatureC": 20,
+    "resistivityOhmM": 1.680672268907563e-8,
+    "source": "padne 长走线回归，35 µm 铜厚，电导率 5.95×10⁷ S/m，温度为试验约定",
+    "thicknessM": {
+      "F.Cu": 0.000035
+    }
+  },
+  "paths": [
+    {
+      "name": "PCB-T02",
+      "currentA": 1,
+      "inlet": {
+        "reference": "TP1",
+        "pin": "1",
+        "layer": "F.Cu"
+      },
+      "outlet": {
+        "reference": "TP2",
+        "pin": "1",
+        "layer": "F.Cu"
+      },
+      "sections": []
+    }
+  ],
+  "mesh": {
+    "edgeM": 0.0004,
+    "levels": 3,
+    "maxTriangles": 1500000,
+    "tolerance": 1e-10,
+    "maxIterations": 10000
+  },
+  "schematicPath": "../padne-acab836/tests/kicad/long_trace_current/long_trace_current.kicad_sch"
+}

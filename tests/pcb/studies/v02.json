@@ -1,0 +1,35 @@
+{
+  "schemaVersion": 1,
+  "boardPath": "../coupons/v02_window.kicad_pcb",
+  "boardSha256": "2104a4213f215a0b3b8bcdb0e249ea1f45ed221492599a2ccf002393cbbb199e",
+  "temperatureC": 20,
+  "material": {
+    "temperatureC": 20,
+    "resistivityOhmM": 1.72e-8,
+    "source": "试片定义，固定 20 ℃，忽略接触电阻与自热"
+  },
+  "paths": [
+    {
+      "name": "PCB-V02",
+      "currentA": 10,
+      "inlet": {
+        "reference": "TP1",
+        "pin": "1",
+        "layer": "F.Cu"
+      },
+      "outlet": {
+        "reference": "TP1",
+        "pin": "2",
+        "layer": "F.Cu"
+      },
+      "sections": []
+    }
+  ],
+  "mesh": {
+    "edgeM": 0.0005,
+    "levels": 3,
+    "maxTriangles": 1500000,
+    "tolerance": 1e-10,
+    "maxIterations": 10000
+  }
+}

@@ -102,6 +102,17 @@ function Copy-BundleFixtures([string]$SourceDir, [string]$DestDir) {
     }
 }
 Copy-BundleFixtures $Fixtures (Join-Path $Bundle 'fixtures')
+# 只分发自编试片，保留分析配置引用的相对目录与原始字节。
+$PcbFixtures = Join-Path $Bundle 'fixtures\pcb'
+foreach ($item in @(
+    'analytical\strip_50mm.json', 'studies\t01.json', 'studies\neck.json', 'studies\v07.json',
+    'coupons\v02_window.kicad_pcb', 'studies\v02.json', 'coupons\v05_thermal.kicad_pcb', 'studies\v05.json',
+    'coupons\v09_four_layer.kicad_pcb', 'studies\v09.json', 'coupons\v10_loop.kicad_pcb', 'studies\v10.json'
+)) {
+    $destination = Join-Path $PcbFixtures $item
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $destination)) | Out-Null
+    Copy-Item -LiteralPath (Join-Path $RepoRoot "tests\pcb\$item") -Destination $destination
+}
 # 保留原验收工况的独立副本。工作台从空白电路启动，以下工况仅供手动打开。
 $Example = Join-Path $Bundle 'fixtures\a3\v06_buck_coupled'
 $Initial = Join-Path $Example 'buck_coupled.ddec'

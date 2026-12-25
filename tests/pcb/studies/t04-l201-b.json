@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "boardPath": "../EKA-Buck-ab8d1e7/KiCad/MCU_PSU/MCU_PSU.kicad_pcb",
+  "boardSha256": "9c8e646190f567f59145975109ab07edf2fc128313b1f4cb57f714d6be2194b0",
+  "temperatureC": 20,
+  "material": {
+    "temperatureC": 20,
+    "resistivityOhmM": 1.72e-8,
+    "source": "采用文件中的叠层。试验假设为圆孔成品内径、单侧孔铜 20 µm，指定孔覆盖值另列，未核对板厂数据",
+    "platingM": 0.00002,
+    "diameterKind": "finished",
+    "viaPlatingM": {
+      "4e12e107-7fbc-4753-b674-5cf1183c57be": 0.00001
+    }
+  },
+  "paths": [
+    {
+      "name": "PCB-T04-l201",
+      "currentA": 1,
+      "inlet": {
+        "reference": "L201",
+        "pin": "2",
+        "layer": "F.Cu"
+      },
+      "outlet": {
+        "reference": "J4",
+        "pin": "2",
+        "layer": "F.Cu"
+      },
+      "sections": []
+    }
+  ],
+  "mesh": {
+    "edgeM": 0.0016,
+    "levels": 3,
+    "maxTriangles": 1500000,
+    "tolerance": 1e-10,
+    "maxIterations": 10000
+  },
+  "researchVariable": "material.viaPlatingM.4e12e107-7fbc-4753-b674-5cf1183c57be",
+  "schematicPath": "../EKA-Buck-ab8d1e7/KiCad/MCU_PSU/MCU_PSU.kicad_sch"
+}

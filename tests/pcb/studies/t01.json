@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "boardPath": "../analytical/strip_50mm.json",
+  "boardSha256": "6c3e919c43ce85b63fcc2fbcbc224c9b2856a7e20ae44ad5a9a3765c4c95d273",
+  "temperatureC": 20,
+  "material": {
+    "temperatureC": 20,
+    "resistivityOhmM": 1.72e-8,
+    "source": "试片定义，固定 20 ℃，忽略接触电阻与自热"
+  },
+  "paths": [
+    {
+      "name": "PCB-T01",
+      "currentA": 10,
+      "inlet": {
+        "reference": "EDGE",
+        "pin": "1",
+        "layer": "F.Cu"
+      },
+      "outlet": {
+        "reference": "EDGE",
+        "pin": "2",
+        "layer": "F.Cu"
+      },
+      "sections": [
+        {
+          "layer": "F.Cu",
+          "start": [
+            0.025,
+            0
+          ],
+          "end": [
+            0.025,
+            0.005
+          ]
+        }
+      ]
+    }
+  ],
+  "mesh": {
+    "edgeM": 0.001,
+    "levels": 3,
+    "maxTriangles": 1500000,
+    "tolerance": 1e-10,
+    "maxIterations": 10000
+  }
+}

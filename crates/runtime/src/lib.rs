@@ -2,6 +2,7 @@
 
 pub mod batch;
 pub mod device;
+pub mod pcb;
 #[cfg(not(windows))]
 mod portable;
 mod process;

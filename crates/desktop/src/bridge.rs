@@ -6,6 +6,8 @@ mod circuit;
 mod editor_draft;
 #[path = "job_runner.rs"]
 pub mod job_runner;
+#[path = "pcb.rs"]
+mod pcb;
 #[path = "project_ops.rs"]
 pub mod project_ops;
 
@@ -43,6 +45,7 @@ pub struct Bridge {
     circuit_origin: Option<(Option<PathBuf>, String)>,
     devices: DeviceRunner,
     a4_state: A4State,
+    pcb: pcb::Runner,
 }
 
 impl Drop for Bridge {
@@ -107,6 +110,7 @@ impl Input {
 
 impl Bridge {
     pub fn shutdown(&mut self) {
+        self.pcb.finish();
         self.devices.revoke();
         self.job_runner.shutdown();
         self.devices.finish();
@@ -128,6 +132,11 @@ impl Bridge {
     pub fn poll_jobs(&mut self, host: &mut Host, report: &mut Report) -> Result<()> {
         while let Some(ev) = self.job_runner.try_recv_event() {
             match ev {
+                JobEvent::PcbProgress(reply) => host.send("pcb.progress.v1", reply)?,
+                JobEvent::PcbTerminal(reply) => {
+                    self.pcb.finish();
+                    host.send("pcb.result.v1", reply)?;
+                }
                 JobEvent::CircuitReview {
                     generation,
                     reply,
@@ -720,6 +729,11 @@ impl Bridge {
                     report.stage = "waiting_a3_rendered";
                     return Ok(false);
                 }
+            }
+            "pcb.request.v1" => {
+                let notify = self.job_runner.notifier(Some(host.hwnd()));
+                self.pcb.request(host, config, p, notify)?;
+                return Ok(false);
             }
             "project.openDialog" => {
                 if config.smoke {

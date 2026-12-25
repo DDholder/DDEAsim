@@ -1,0 +1,96 @@
+{
+  "case": "PCB-V15",
+  "machine": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "architecture": "AMD64",
+    "cpu": "AMD Ryzen 9 7940HS w/ Radeon 780M Graphics",
+    "logicalProcessors": 16,
+    "physicalBytes": 31957245952,
+    "solverThreads": 1
+  },
+  "limits": {
+    "medianSeconds": 60,
+    "peakBytes": 2147483648,
+    "cancelSeconds": 5,
+    "analyticRelative": 0.01,
+    "residual": 1e-08,
+    "currentError": 1e-06,
+    "powerError": 0.0001
+  },
+  "nx": 1000,
+  "ny": 100,
+  "binarySha256": "663ffb2d977af97fc0eac0d75273f579c47585a2c4627c50f7e8293a3821a047",
+  "boardSha256": "6c3e919c43ce85b63fcc2fbcbc224c9b2856a7e20ae44ad5a9a3765c4c95d273",
+  "mesh": {
+    "edgeM": 5e-05,
+    "levels": 1,
+    "maxTriangles": 200000,
+    "tolerance": 1e-10,
+    "maxIterations": 10000
+  },
+  "warmup": {
+    "runId": "57fbf184-a35f-48ce-83c3-35f6223c98d3",
+    "inputDigest": "6f08e76e23743b33969d4447537d589b583685c36d73768f9f81502771551121",
+    "seconds": 1.321109,
+    "peakBytes": 38457344,
+    "resistanceOhm": 0.004914285714273711,
+    "voltageDropV": 0.04914285714273711,
+    "copperLossW": 0.49142857142620217,
+    "sectionApm2": 57142857.138539985,
+    "analyticRelative": 7.555023273653205e-11,
+    "residual": 6.716244227433776e-11,
+    "currentError": 2.9238691467980973e-10,
+    "powerError": 5.929023422475256e-11,
+    "iterations": 592
+  },
+  "runs": [
+    {
+      "runId": "e0192df2-5565-414d-8b1b-956b27de26bd",
+      "inputDigest": "6f08e76e23743b33969d4447537d589b583685c36d73768f9f81502771551121",
+      "seconds": 1.317369,
+      "peakBytes": 38440960,
+      "resistanceOhm": 0.004914285714273711,
+      "voltageDropV": 0.04914285714273711,
+      "copperLossW": 0.49142857142620217,
+      "sectionApm2": 57142857.138539985,
+      "analyticRelative": 7.555023273653205e-11,
+      "residual": 6.716244227433776e-11,
+      "currentError": 2.9238691467980973e-10,
+      "powerError": 5.929023422475256e-11,
+      "iterations": 592
+    },
+    {
+      "runId": "15b2cabf-e9fc-469f-80d4-09fad2bcd70d",
+      "inputDigest": "6f08e76e23743b33969d4447537d589b583685c36d73768f9f81502771551121",
+      "seconds": 1.316779,
+      "peakBytes": 38486016,
+      "resistanceOhm": 0.004914285714273711,
+      "voltageDropV": 0.04914285714273711,
+      "copperLossW": 0.49142857142620217,
+      "sectionApm2": 57142857.138539985,
+      "analyticRelative": 7.555023273653205e-11,
+      "residual": 6.716244227433776e-11,
+      "currentError": 2.9238691467980973e-10,
+      "powerError": 5.929023422475256e-11,
+      "iterations": 592
+    },
+    {
+      "runId": "21bab730-88ae-478f-87bb-fdfe400ad7a6",
+      "inputDigest": "6f08e76e23743b33969d4447537d589b583685c36d73768f9f81502771551121",
+      "seconds": 1.312933,
+      "peakBytes": 38477824,
+      "resistanceOhm": 0.004914285714273711,
+      "voltageDropV": 0.04914285714273711,
+      "copperLossW": 0.49142857142620217,
+      "sectionApm2": 57142857.138539985,
+      "analyticRelative": 7.555023273653205e-11,
+      "residual": 6.716244227433776e-11,
+      "currentError": 2.9238691467980973e-10,
+      "powerError": 5.929023422475256e-11,
+      "iterations": 592
+    }
+  ],
+  "medianSeconds": 1.316779,
+  "cancelSeconds": 0.03432410000823438,
+  "passed": true
+}

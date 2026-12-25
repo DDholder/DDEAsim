@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@ddea/canvas": "workspace:*",
+    "@ddea/pcb": "workspace:*",
     "@ddea/scope": "workspace:*",
     "react": "19.1.0",
     "react-dom": "19.1.0"

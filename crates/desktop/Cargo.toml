@@ -18,6 +18,7 @@ serde_json = "1"
 [target.'cfg(windows)'.dependencies]
 ddea-app = { path = "../app" }
 ddea-project = { path = "../project" }
+ddea-pcb = { path = "../pcb" }
 ddea-record = { path = "../record" }
 ddea-runtime = { path = "../runtime" }
 anyhow = "1"
