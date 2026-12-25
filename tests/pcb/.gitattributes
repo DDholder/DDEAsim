@@ -1,0 +1,7 @@
+# 固定上游原件和数值表的字节，避免 Windows 检出时换行转换影响文件校验。
+EKA-Buck-ab8d1e7/** -text
+padne-acab836/** -text
+ti-pmp31365/*.pdf binary
+ti-pmp31365/*.zip binary
+*.csv -text
+analytical/*.json text eol=lf

@@ -1,0 +1,19 @@
+{
+  "caseId": "PCB-T01",
+  "name": "整端面均匀铜条",
+  "lengthM": 0.05,
+  "widthM": 0.005,
+  "thicknessM": 0.000035,
+  "temperatureC": 20,
+  "resistivityOhmM": 1.72e-8,
+  "currentA": 10,
+  "inlet": "x = 0 的整条端边",
+  "outlet": "x = 0.05 m 的整条端边",
+  "assumptions": "端边各自等势，侧边绝缘，固定温度，忽略接触电阻和自热",
+  "reference": {
+    "resistanceOhm": 0.004914285714285714,
+    "voltageDropV": 0.04914285714285714,
+    "copperLossW": 0.4914285714285714,
+    "meanCurrentDensityApm2": 57142857.14285714
+  }
+}
