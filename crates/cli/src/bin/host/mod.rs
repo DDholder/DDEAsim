@@ -12,7 +12,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 use uuid::Uuid;
 
-const USAGE: &str = "ddea validate <project> | run <project> --out <dir> | replay <record> --out <dir> | recover <record> | tune <design.json>";
+const USAGE: &str = "ddea validate <project> | run <project> --out <dir> | replay <record> --out <dir> | recover <record> | tune <design.json> | pfc <replay.json> | sweep <sweep.json>";
 
 fn portable(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
@@ -66,7 +66,7 @@ fn dispatch(args: &[OsString]) -> Reply {
     let command = args.first().and_then(|s| s.to_str()).ok_or_else(usage)?;
     let input = Path::new(args.get(1).ok_or_else(usage)?);
     let out = match (command, &args[2..]) {
-        ("validate" | "recover" | "tune", []) => None,
+        ("validate" | "recover" | "tune" | "pfc" | "sweep", []) => None,
         ("run" | "replay", [flag, path]) if flag == "--out" && !path.is_empty() => {
             Some(Path::new(path))
         }
@@ -94,11 +94,15 @@ fn dispatch(args: &[OsString]) -> Reply {
     path.parent()
         .filter(|root| local_root(root))
         .ok_or_else(|| Failure::new(2, input, "input.path", "", "Expected a local project"))?;
-    if command == "tune" {
+    if matches!(command, "tune" | "pfc" | "sweep") {
         let design =
             read_json(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
-        return ddea_control::buck_tuning::analyze(design)
-            .map_err(|e| Failure::new(2, input, "control.design", "", &e));
+        return match command {
+            "pfc" => ddea_control::pfc_replay::analyze(design),
+            "sweep" => ddea_control::sweep::analyze(design),
+            _ => ddea_control::buck_tuning::analyze(design),
+        }
+        .map_err(|e| Failure::new(2, input, "control.design", "", &e));
     }
     let (root, snapshot) =
         prepare_entry(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;

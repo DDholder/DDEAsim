@@ -1,0 +1,9 @@
+{
+  "format": "ddea.pfc-replay/1",
+  "warmup_cycles": 10,
+  "periods": 10000,
+  "line_peak_v": 325.2691193458119,
+  "bus_v": 400.0,
+  "initial_peak_a": 6.1899837545537295,
+  "current_peak_a": 6.1899837545537295
+}
