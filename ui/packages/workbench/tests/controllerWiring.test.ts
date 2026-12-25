@@ -3,13 +3,15 @@ import { describe, expect, it } from 'vitest';
 import {
   CommandHistory, computeModelDigest, createAddComponentCommand, createAddConnectionCommand, createEmptyDocument,
   createMoveNodeCommand, createRemoveComponentCommand, createRemoveConnectionCommand, createRemoveSelectionCommand,
-  createUpdateComponentPropsCommand, validateSchematic, type CanvasCommand, type SchematicDocument,
+  createSetWireLayoutCommand, createUpdateComponentPropsCommand, resolveAllWorldPorts, validateSchematic,
+  type CanvasCommand, type SchematicDocument,
 } from '@ddea/canvas';
 import openFixture from '../../../../tests/app/fixtures/a4/v09_model_diff/buck_l2_valid.ddec?raw';
 import fixture from '../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec?raw';
 import { controllerFrequencyIssue, controllerPwmId, driveError, projectDrive } from '../src/controllerWiring.js';
 import { incompleteWiring, instrumentCommand, instrumentDiagram, resolveCircuitDocument, scopeSignalIds } from '../src/measurements.js';
 import { circuitTarget } from '../src/circuitExperiment.js';
+import { voltagePair } from '../src/voltageProbe.js';
 import { signalDefaults } from '../src/signals.js';
 import { restoreEditorDraft, serializeEditorDraft } from '../src/editorDraft.js';
 
@@ -30,6 +32,118 @@ function setup(doc: SchematicDocument = JSON.parse(fixture)) {
   const reopen = () => setup(JSON.parse(JSON.stringify(raw())));
   return { raw, history, diagram, edit, connect, disconnect, add, reopen };
 }
+
+describe('移动器件时保留手动走线', () => {
+  it('移动展开的电压表只改表笔侧引线，原生工程、反馈、远端折点和草稿往返均保持一致', () => {
+    const { raw, diagram, edit, history } = setup();
+    const id = 'MeasurementProbe_1';
+    const d = diagram();
+    const w = d.connections!.find(c => c.to.instanceId === id && c.to.portId === 'p')!;
+    const ports = resolveAllWorldPorts(d);
+    const pin = (owner: string, port: string) => ports.find(p => p.resolved.ownerId === owner && p.resolved.port.portId === port)!.position;
+    const a = pin(w.from.instanceId, w.from.portId), b = pin(id, 'p');
+    const rest = [a, { x: a.x, y: 50 }, { x: b.x + 110, y: 50 }, { x: b.x + 110, y: b.y + 90 }];
+    const last = { x: b.x + 50, y: b.y + 90 };
+    const points = [...rest, last, { x: last.x, y: b.y }, b];
+    edit(createSetWireLayoutCommand(w.id!, undefined, { waypoints: points }));
+    const previous = raw();
+    const digest = computeModelDigest(previous);
+    const pos = d.view!.components[id];
+    edit(createMoveNodeCommand('component', id, pos, { ...pos, x: pos.x + 10, y: pos.y + 20 }));
+    const after = raw();
+    const saved = restoreEditorDraft(serializeEditorDraft(after, digest), previous, digest);
+    expect(saved.view?.wires[w.id!].waypoints).toEqual([...rest, last,
+      { x: last.x, y: b.y + 20 }, { x: b.x + 10, y: b.y + 20 }]);
+    expect(saved.view?.netRoutes).toEqual(after.view?.netRoutes);
+    expect(computeModelDigest(after)).toBe(digest);
+    expect(after.experiment?.feedback).toEqual(previous.experiment?.feedback);
+    expect(incompleteWiring(saved)).toBeUndefined();
+    history.undo();
+    expect(raw()).toEqual(previous);
+    history.redo();
+    expect(raw()).toEqual(after);
+  });
+});
+
+describe('删除并联支路保留同网测量', () => {
+  it.each([true, false])('删除负载后电压表、示波器和闭环反馈仍接输出和地，阶跃负载 %s', step => {
+    const doc = JSON.parse(fixture);
+    if (!step) delete doc.experiment.step;
+    const { history, edit, add, raw, diagram, reopen } = setup(doc);
+    add('Scope_9', 'Scope');
+    edit(createAddConnectionCommand({ id: 'tap', from: { instanceId: 'load', portId: 'p' },
+      to: { instanceId: 'Scope_9', portId: 'in1' } }, undefined, { x: 560, y: 100 }));
+    const before = raw();
+    const pair = { p: 'out', n: '0' };
+    expect(voltagePair(diagram(), 'MeasurementProbe_1')).toEqual(pair);
+    edit(createRemoveSelectionCommand(['load'], []));
+    const after = raw();
+    expect(after.components).toEqual(before.components!.filter(c => c.id !== 'load'));
+    expect(after.experiment?.step).toBeUndefined();
+    for (const current of [{ raw, diagram }, reopen()]) {
+      const expanded = current.diagram();
+      expect(voltagePair(expanded, 'MeasurementProbe_1')).toEqual(pair);
+      expect(current.raw().experiment?.feedback).toEqual(pair);
+      expect(incompleteWiring(current.raw())).toBeUndefined();
+      expect(scopeSignalIds(current.raw(), 'Scope_9')).toEqual(['V["out","0"]']);
+      expect(current.raw().view?.wires.tap.tap).toEqual({ x: 560, y: 100 });
+      expect(expanded.connections?.some(w => [w.from, w.to].some(p => p.instanceId === 'load'))).toBe(false);
+      expect(validateSchematic(expanded).diagnostics).toEqual([]);
+    }
+    history.undo();
+    expect(raw()).toEqual(before);
+    history.redo();
+    expect(raw()).toEqual(after);
+  });
+
+  it('批量删除不恢复明确删除的表笔线，也不跨接已失去全部端子的节点', () => {
+    const { diagram, edit } = setup();
+    const negative = diagram().connections!.find(w => w.to.instanceId === 'MeasurementProbe_1' && w.to.portId === 'n')!;
+    edit(createRemoveSelectionCommand(['C1', 'load'], [negative.id!]));
+    const probe = () => diagram().connections!.filter(w => w.to.instanceId === 'MeasurementProbe_1');
+    expect(probe().map(w => w.from)).toEqual([{ instanceId: 'L1', portId: 'n' }]);
+    edit(createRemoveComponentCommand('L1'));
+    expect(probe()).toEqual([]);
+  });
+
+  it('手动从负载两端引出的并联支路保留节点和接点，明确选中的线仍会删除', () => {
+    const { edit, history, add, raw, reopen } = setup();
+    add('R2', 'R', { value: 10 });
+    for (const portId of ['p', 'n']) {
+      edit(createAddConnectionCommand({ id: portId, from: { instanceId: 'load', portId },
+        to: { instanceId: 'R2', portId } }, undefined, { x: 600, y: portId === 'p' ? 100 : 260 }));
+    }
+    const before = raw();
+    edit(createRemoveComponentCommand('load'));
+    const saved = reopen();
+    expect(saved.raw().components?.find(c => c.id === 'R2')).toMatchObject({ p: 'out', n: '0' });
+    expect(saved.raw().view?.wires).toEqual(before.view?.wires);
+    expect(saved.raw().view?.terminalLinks?.map(w => w.id)).toEqual(['p', 'n']);
+    expect(voltagePair(saved.diagram(), 'MeasurementProbe_1')).toEqual({ p: 'out', n: '0' });
+    expect(validateSchematic(saved.diagram()).diagnostics).toEqual([]);
+    history.undo();
+    edit(createRemoveSelectionCommand(['load'], ['n']));
+    const branch = raw().components?.find(c => c.id === 'R2');
+    expect(branch?.p).toBe('out');
+    expect(branch?.n).toBeUndefined();
+    expect(voltagePair(reopen().diagram(), 'MeasurementProbe_1')).toEqual({ p: 'out', n: '0' });
+  });
+
+  it('删除手工布线的起点后，余下的两个端子和表笔仍然同网', () => {
+    const { edit, add, connect, raw, reopen } = setup();
+    for (const id of ['R2', 'R3']) {
+      add(id, 'R', { value: 20 });
+      connect('load', 'p', id, 'p');
+      connect('C1', 'n', id, 'n');
+    }
+    edit(createRemoveSelectionCommand(['load', 'C1', 'L1'], []));
+    expect(raw().components?.filter(c => ['R2', 'R3'].includes(c.id)).map(c => c.p)).toEqual(['out', 'out']);
+    const links = raw().view?.terminalLinks?.filter(w => w.to.portId === 'p');
+    expect(links).toHaveLength(1);
+    expect(links![0].from.instanceId).not.toBe(links![0].to.instanceId);
+    expect(voltagePair(reopen().diagram(), 'MeasurementProbe_1')).toEqual({ p: 'out', n: '0' });
+  });
+});
 
 describe('旧独立开环的首次导入', () => {
   it('原占空比转成普通数值源和 PWM，不改动原件、资源或器件模型', () => {

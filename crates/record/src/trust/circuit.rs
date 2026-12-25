@@ -37,7 +37,19 @@ fn document(doc: &Value, root: bool) -> Result<()> {
         let path = format!("/components/{i}");
         let allowed: &[&str] = match part["type"].as_str() {
             Some("Ground") => &["id", "type"],
-            Some("Voltage" | "Current" | "R") => &["id", "type", "p", "n", "value", "parameter"],
+            Some("Ammeter") => &["id", "type", "p", "n"],
+            Some("Current") => &["id", "type", "p", "n", "value", "parameter"],
+            Some("Voltage") => &[
+                "id",
+                "type",
+                "p",
+                "n",
+                "value",
+                "parameter",
+                "modelLevel",
+                "internalResistance",
+            ],
+            Some("R") => &["id", "type", "p", "n", "value", "parameter", "powerRole"],
             Some("C") => &[
                 "id",
                 "type",
@@ -46,6 +58,10 @@ fn document(doc: &Value, root: bool) -> Result<()> {
                 "value",
                 "parameter",
                 "initialVoltage",
+                "modelLevel",
+                "esr",
+                "esl",
+                "leakageResistance",
             ],
             Some("L") => &[
                 "id",
@@ -55,9 +71,23 @@ fn document(doc: &Value, root: bool) -> Result<()> {
                 "value",
                 "parameter",
                 "initialCurrent",
+                "modelLevel",
+                "dcr",
             ],
-            Some("VariableResistor") => &["id", "type", "p", "n", "resistanceSource"],
-            Some("Switch" | "Mosfet" | "MOSFET" | "IGBT") => {
+            Some("VariableResistor") => &["id", "type", "p", "n", "resistanceSource", "powerRole"],
+            Some("IGBT") => &[
+                "id",
+                "type",
+                "p",
+                "n",
+                "model",
+                "drive",
+                "thresholdVoltage",
+                "modelLevel",
+                "saturationVoltage",
+                "onResistance",
+            ],
+            Some("Switch" | "Mosfet" | "MOSFET") => {
                 &["id", "type", "p", "n", "model", "drive", "thresholdVoltage"]
             }
             Some("Diode") => &["id", "type", "p", "n", "model"],
@@ -121,6 +151,7 @@ fn experiment(exp: &Value) -> Result<()> {
             "maxStep",
             "initialization",
             "cacheCapacity",
+            "powerAnalysis",
             "switchFrequency",
             "gateVoltage",
             "fixedDuty",

@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { editCanvasSegment, planCanvasConnection } from './editorGraph.js';
 import { copySelection, planPaste, type CanvasSelection } from './selection.js';
-import { buildCircuitScene, fitDiagram } from './circuitScene.js';
+import { resizeHandles, resizePlacement, type ResizeHandle } from './nodeResize.js';
+import { buildCircuitScene, fitDiagram, resolveCustomPath } from './circuitScene.js';
+import type { MoveWiring } from './wireMove.js';
 import { drawNetLayer, drawPartLabel, engineeringValue, hasCircuitGlyph } from './electricalSymbols.js';
 import {
   distancePointToSegment,
@@ -11,6 +13,8 @@ import {
   hitTestDocument,
   hitTestPort,
   nearestPath,
+  nodeScale,
+  nodeSize,
   resolveAllWorldPorts,
   screenToWorld,
   snapPointToGrid,
@@ -19,7 +23,7 @@ import {
 } from './geometry.js';
 import {
   createBatchCommand,
-  createMoveNodeCommand,
+  createMoveNodesCommand,
   createRemoveConnectionCommand,
   createRemoveSelectionCommand,
   createRotateNodeCommand,
@@ -173,8 +177,9 @@ function computeTapSlideMove(
     ? snapWireAxis(targetPos.y, gridSize, alignY, alignTolerance, disableGridSnap)
     : snapWireAxis(targetPos.x, gridSize, alignX, alignTolerance, disableGridSnap);
   const probe: Point = isHorizontal ? { x: a.x, y: snapRes.value } : { x: snapRes.value, y: a.y };
-  const hit = nearestPath(tapSlide.paths.map((path) => ({ path })), probe, 4);
-  if (!hit || hit.horizontal === isHorizontal) return null;
+  // 三通处有两种方向的线段，只沿与分支垂直的母线滑动，避免退回折弯并留下旧抽头。
+  const hit = nearestPath(tapSlide.paths.map((path) => ({ path })), probe, 4, !isHorizontal);
+  if (!hit) return null;
 
   const nextTap: Point = { x: hit.tap.x, y: hit.tap.y };
   let nextOriented: Point[];
@@ -328,6 +333,8 @@ function drawCircuitGlyph(
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   const size = getComponentSize(comp);
+  const scale = nodeScale(placement, size);
+  ctx.scale(scale.x, scale.y);
   const x = size.width / 2, y = size.height / 2;
   const line = (x1: number, y1: number, x2: number, y2: number) => {
     ctx.beginPath();
@@ -446,7 +453,7 @@ function drawCircuitGlyph(
     pinLabel(ctx, 'G', -11, 25, placement.rotation);
   }
   ctx.restore();
-  drawPartLabel(ctx, comp, placement, COLORS);
+  drawPartLabel(ctx, comp, placement, COLORS, scale);
 }
 
 // 波形和运算符均按局部坐标绘制，不改变模型尺寸、端子和布线路径。
@@ -521,12 +528,6 @@ function drawFunction(ctx: CanvasRenderingContext2D, type: string) {
       line([-24, 11], [-22, 11], [-22, -11], [-18, -11], [-18, 11], [-8, 11], [-8, -11], [0, -11], [0, 11], [7, 11], [7, -11], [21, -11], [21, 11], [24, 11]);
       break;
     case 'Saturation': line([-23, 11], [-11, 11], [11, -11], [23, -11]); break;
-    case 'MeasurementProbe':
-      ctx.beginPath();
-      ctx.arc(0, 0, 16, 0, Math.PI * 2);
-      ctx.stroke();
-      label('V', 17);
-      break;
     case 'Sum': label('Σ'); break;
     case 'Comparator': label('>'); break;
     case 'Gain': label('K'); break;
@@ -537,10 +538,24 @@ function drawFunction(ctx: CanvasRenderingContext2D, type: string) {
 
 function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, pos: NodePlacement,
   size: { width: number; height: number }, resistanceSource: boolean, voltageSource: boolean) {
-  const x = size.width / 2, y = size.height / 2;
+  const { width, height } = nodeSize(pos, size);
+  const x = width / 2, y = height / 2;
   const angle = (pos.rotation ?? 0) * Math.PI / 180;
   ctx.translate(pos.x, pos.y);
   ctx.rotate(angle);
+  // 外框与端口可独立拉伸，内部字母、波形与极性标记始终等比且正向。
+  const scale = Math.min(width / size.width, height / size.height);
+  const upright = () => {
+    ctx.rotate(-angle);
+    ctx.scale(scale, scale);
+  };
+  const polarity = (label: string, px: number, py: number) => {
+    ctx.save();
+    ctx.translate(px, py);
+    upright();
+    pinLabel(ctx, label, 0, 0);
+    ctx.restore();
+  };
   ctx.lineJoin = ctx.lineCap = 'round';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -553,23 +568,34 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
     ctx.lineTo(-x, y);
     ctx.closePath();
   } else if (sum) {
-    // 两个输入端在圆外，需从实际引脚补至圆周。
+    // 两个输入端在椭圆外，需从实际引脚补至轮廓。
     const offset = y * 0.36;
-    const edge = -Math.sqrt(x * x - offset * offset);
+    const edge = -x * Math.sqrt(1 - 0.36 ** 2);
     for (const v of [-offset, offset]) trace(ctx, [-x, v], [edge, v]);
     ctx.beginPath();
-    ctx.arc(0, 0, x, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, x, y, 0, 0, Math.PI * 2);
   } else {
-    drawRoundedRect(ctx, -x, -y, size.width, size.height, 2);
+    drawRoundedRect(ctx, -x, -y, width, height, 2);
   }
   ctx.fill();
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.fillStyle = ctx.strokeStyle;
+  if (comp.type === 'MeasurementProbe' || comp.type === 'Ammeter') {
+    const current = comp.type === 'Ammeter';
+    const inset = x - 11 * scale;
+    polarity('+', -inset, current ? 0 : -y / 2);
+    polarity('−', current ? inset : -inset, current ? 0 : y / 2);
+    ctx.translate(current ? 0 : 4 * scale, 0);
+    upright();
+    ctx.font = '600 18px "Segoe UI", sans-serif';
+    ctx.fillText(current ? 'A' : 'V', 0, 0);
+    return;
+  }
   if (voltageSource) {
-    pinLabel(ctx, '+', x - 12, -y / 2, pos.rotation);
-    pinLabel(ctx, '−', x - 12, y / 2, pos.rotation);
-    ctx.rotate(-angle);
+    polarity('+', x - 12 * scale, -y / 2);
+    polarity('−', x - 12 * scale, y / 2);
+    upright();
     ctx.translate(0, -8);
     drawFunction(ctx, 'PWM');
     pinLabel(ctx, engineeringValue(comp.gateVoltage ?? 15, 'V'), 0, 25);
@@ -578,14 +604,14 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
   if (comp.type === 'Scope') {
     for (let i = 0; i < 4; i++) {
       ctx.save();
-      ctx.translate(-x + 13, (i - 1.5) * size.height / 4);
-      ctx.rotate(-angle);
+      ctx.translate(-x + 13 * scale, (i - 1.5) * height / 4);
+      upright();
       ctx.font = '600 12px "Segoe UI", sans-serif';
       ctx.fillText(String(i + 1), 0, 0);
       ctx.restore();
     }
-    ctx.translate(8, 0);
-    ctx.rotate(-angle);
+    ctx.translate(8 * scale, 0);
+    upright();
     drawRoundedRect(ctx, -37, -31, 74, 52, 5);
     ctx.fillStyle = '#152f4b';
     ctx.fill();
@@ -601,22 +627,21 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
     trace(ctx, [-15, 28], [15, 28]);
     return;
   }
-  const probe = !comp.ports?.length && comp.type === 'MeasurementProbe';
-  if (sum || probe || (triangle && comp.type === 'Comparator')) {
+  if (sum || (triangle && comp.type === 'Comparator')) {
     const weights = comp.weights as Record<string, number> | undefined;
     const signs = Array.isArray(comp.signs) ? comp.signs : [];
     ctx.font = 'bold 15px "Segoe UI", sans-serif';
     for (const i of [0, 1]) {
       const negative = sum ? (weights?.[`in${i + 1}`] ?? signs[i]) < 0 : i === 1;
       ctx.save();
-      ctx.translate(-x + 15, (i ? 1 : -1) * y * (probe ? 0.34 : 0.36));
-      ctx.rotate(-angle);
+      ctx.translate(-x + 15 * width / size.width, (i ? 1 : -1) * y * 0.36);
+      upright();
       ctx.fillText(negative ? '−' : '+', 0, 0);
       ctx.restore();
     }
   }
   if (triangle) ctx.translate(-x / 3, 0);
-  ctx.rotate(-angle);
+  upright();
   if (resistanceSource && (comp.type === 'Step' || comp.type === 'Constant')) {
     const step = comp.type === 'Step';
     const maxWidth = (pos.rotation ?? 0) % 180 ? size.height - 8 : size.width - 8;
@@ -713,16 +738,26 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const [hoverPointWorld, setHoverPointWorld] = useState<Point | null>(null);
   const [hoverPort, setHoverPort] = useState<WorldPortInfo | null>(null);
   const [hoverHandle, setHoverHandle] = useState<HoverWireHandle | null>(null);
+  const [resizeCursor, setResizeCursor] = useState('');
+  const corners = useMemo(() => readOnly || activePlacementType || pendingWireStart
+    ? [] : resizeHandles(document, selectedIds), [document, selectedIds, readOnly, activePlacementType, pendingWireStart]);
+  const cornerAt = (at: Point, zoom: number) => {
+    const corner = corners.find(c => Math.abs(c.x - at.x) * zoom <= 6 && Math.abs(c.y - at.y) * zoom <= 6);
+    // 缩小视图后，手柄的点击范围可能覆盖相邻端子，优先保留更近的接线点。
+    if (corner && !hitTestPort(worldPorts, at, Math.min(10, Math.hypot(corner.x - at.x, corner.y - at.y)))) return corner;
+  };
   const [alignGuide, setAlignGuide] = useState<{ axis: 'x' | 'y'; value: number } | null>(null);
   const activeSegmentRef = useRef<{ key: string; segmentIndex: number } | null>(null);
   type DragTransaction = { base: SchematicDocument; pending?: CanvasCommand };
 
   const dragRef = useRef<
     | { mode: 'none' }
+    | DragTransaction & { mode: 'resize'; handle: ResizeHandle; startWorld: Point; pointerId: number; wiring: MoveWiring }
     | DragTransaction & { mode: 'select'; startScreen: Point; viewport: ViewportState; pointerId: number; append: boolean }
     | DragTransaction & { mode: 'pan'; startScreen: Point; startViewport: ViewportState; original: ViewportState }
     | DragTransaction & {
         mode: 'moveNode';
+        wiring: MoveWiring;
         nodes: { kind: 'component' | 'instance' | 'port'; id: string; placement: NodePlacement }[];
         startWorld: Point;
         origPlacement: NodePlacement;
@@ -761,13 +796,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
     conns.forEach((conn, index) => {
       const connId = getConnectionId(conn, index);
-      const custom = document.view?.wires[connId]?.waypoints;
       const fromWp = findWorldPortForEndpoint(worldPorts, conn.from);
       const toWp = findWorldPortForEndpoint(worldPorts, conn.to);
       if (!fromWp || !toWp) return;
-      // 移动信号源或负载后，不能让自定义路径脱离对应引脚。
-      if (custom && custom.length >= 2 && custom[0].x === fromWp.position.x && custom[0].y === fromWp.position.y &&
-          custom[custom.length - 1].x === toWp.position.x && custom[custom.length - 1].y === toWp.position.y) {
+      // 缩放后的拖动会产生浮点尾差，显式线与母线使用相同的端点匹配规则。
+      const custom = resolveCustomPath(document, connId, [fromWp.position, toWp.position]);
+      if (custom) {
         map.set(connId, custom);
         return;
       }
@@ -845,6 +879,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const latestRef = useRef({
     document,
+    corners,
     wiring,
     scene,
     worldPorts,
@@ -860,6 +895,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   });
   latestRef.current = {
     document,
+    corners,
     wiring,
     scene,
     worldPorts,
@@ -1093,8 +1129,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.restore();
     }
     for (const [id, tap] of currentWiring.junctions) {
+      // 电气接点已由 drawNetLayer 按实际汇合的走线绘制。保存的抽头可能位于重合的直线段上。
+      if (currentScene?.electricalTaps.has(id)) continue;
       ctx.fillStyle = selectedSet.has(id) ? COLORS.selected : currentWiring.measurements.has(id) ? COLORS.measurement
-        : currentScene?.electricalTaps.has(id) ? COLORS.wirePhysical : COLORS.wireSignal;
+        : COLORS.wireSignal;
       ctx.beginPath();
       ctx.arc(tap.x, tap.y, 4, 0, Math.PI * 2);
       ctx.fill();
@@ -1218,6 +1256,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         trace(ctx, [x, rect.y], [x, rect.y + rect.height]);
       }
       ctx.translate(placement.x, placement.y);
+      const symbolScale = Math.min(1, rect.width / 64, rect.height / 48);
+      ctx.scale(symbolScale, symbolScale);
       ctx.fillStyle = ctx.strokeStyle;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -1225,7 +1265,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       trace(ctx, [-8, -6], [8, -6]);
       ctx.strokeRect(8, -12, 14, 12);
       ctx.font = '500 13px "Segoe UI", sans-serif';
-      ctx.fillText(inst.targetProjectId, 0, 12, rect.width - 24);
+      ctx.fillText(inst.targetProjectId, 0, 12, (rect.width - 24) / symbolScale);
       ctx.restore();
       caption(inst.instanceId, rect);
     }
@@ -1285,6 +1325,18 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
 
     ctx.restore(); // end world transform
+
+    // 按屏幕像素绘制，画布缩放不会改变手柄的可点击大小。
+    ctx.save();
+    ctx.fillStyle = COLORS.bg;
+    ctx.strokeStyle = COLORS.selected;
+    ctx.lineWidth = 1.5;
+    for (const corner of latestRef.current.corners) {
+      const { x, y } = worldToScreen(corner, viewport);
+      ctx.fillRect(x - 3.5, y - 3.5, 7, 7);
+      ctx.strokeRect(x - 3.5, y - 3.5, 7, 7);
+    }
+    ctx.restore();
 
     if (hovered && pins.includes(hovered)) {
       const label = reject ?? portHint(hovered);
@@ -1352,7 +1404,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   useEffect(() => {
     scheduleDraw();
-  }, [document, validation, selectedIds, pendingWireStart, hoverPointWorld, hoverPort, hoverHandle, alignGuide, highlightedNetId]);
+  }, [document, validation, selectedIds, corners, pendingWireStart, hoverPointWorld, hoverPort, hoverHandle, alignGuide, highlightedNetId]);
 
   const toWorldFromPointer = (e: React.MouseEvent | React.PointerEvent): Point => {
     const canvas = canvasRef.current;
@@ -1500,6 +1552,16 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
 
+    const corner = cornerAt(worldPt, viewport.zoom);
+    if (corner && e.button === 0) {
+      dragRef.current = { mode: 'resize', base: committed, handle: corner, startWorld: worldPt, pointerId: e.pointerId,
+        wiring: { document, ports: worldPorts, scene, paths: wirePaths } };
+      setResizeCursor(corner.cursor);
+      setHoverPort(null);
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
+    }
+
     // 优先命中已选中连线的拐角手柄、中点手柄或线段本身（支持 Simulink 风格直接拖段与 Ctrl 折弯）
     const handleHit = hitSelectedWireHandle(worldPt, viewport.zoom);
     if (handleHit) {
@@ -1598,6 +1660,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       dragRef.current = {
         mode: 'moveNode',
         base: committed,
+        wiring: { document, ports: worldPorts, scene, paths: wirePaths },
         nodes,
         startWorld: worldPt,
         origPlacement,
@@ -1656,8 +1719,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     if (drag.mode === 'none') {
       const viewport = viewportFor(document);
       const point = screenToWorld(screenPt, viewport);
-      const port = hitTestPort(worldPorts, point, 10, compatible);
-      setHoverPort(port ?? null);
+      const corner = cornerAt(point, viewport.zoom);
+      setResizeCursor(corner?.cursor ?? '');
+      const port = !corner && hitTestPort(worldPorts, point, 10, compatible);
+      setHoverPort(port || null);
       if (!port && !activePlacementType && !pendingWireStart && !readOnly) {
         const hit = hitSelectedWireHandle(point, viewport.zoom);
         const nextHover: HoverWireHandle | null = hit
@@ -1702,6 +1767,17 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const gridSize = document.view?.gridSize ?? DEFAULT_GRID_SIZE;
     const snap = document.view?.snapToGrid !== false;
 
+    if (drag.mode === 'resize') {
+      if (drag.pointerId !== e.pointerId) return;
+      const { kind, id, placement } = drag.handle;
+      const next = resizePlacement(drag.handle, {
+        x: worldPt.x - drag.startWorld.x, y: worldPt.y - drag.startWorld.y,
+      }, e.shiftKey);
+      return previewCommand(next === placement ? undefined : {
+        ...createMoveNodesCommand([{ kind, id, placement, next }], drag.wiring), label: `调整大小 ${id}`,
+      });
+    }
+
     if (drag.mode === 'moveNode') {
       const dx = worldPt.x - drag.startWorld.x;
       const dy = worldPt.y - drag.startWorld.y;
@@ -1709,9 +1785,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const finalPos = snap ? snapPointToGrid(rawPos, gridSize) : rawPos;
       const shiftX = finalPos.x - drag.origPlacement.x, shiftY = finalPos.y - drag.origPlacement.y;
       if ((!shiftX && !shiftY) || (!dx && !dy)) return previewCommand();
-      const commands = drag.nodes.map(({ kind, id, placement }) =>
-        createMoveNodeCommand(kind, id, placement, { ...placement, x: placement.x + shiftX, y: placement.y + shiftY }));
-      previewCommand(commands.length === 1 ? commands[0] : createBatchCommand('移动所选对象', commands));
+      previewCommand(createMoveNodesCommand(drag.nodes.map(({ kind, id, placement }) => ({
+        kind, id, placement, next: { ...placement, x: placement.x + shiftX, y: placement.y + shiftY },
+      })), drag.wiring));
       return;
     }
 
@@ -1806,6 +1882,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
     if (dragRef.current.mode !== 'none') {
       const drag = dragRef.current;
+      if (drag.mode === 'resize') {
+        if (drag.pointerId !== e.pointerId) return;
+        setResizeCursor('');
+      }
       if (drag.mode === 'select') {
         if (e.pointerId !== drag.pointerId) return;
         setSelectionBox(null);
@@ -1879,6 +1959,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     if (dragRef.current.mode !== 'none') {
       if (e.key === 'Escape') {
         setSelectionBox(null);
+        setResizeCursor('');
         setPreview(null);
         setAlignGuide(null);
         dragRef.current = { mode: 'none' };
@@ -1997,7 +2078,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         ref={canvasRef}
         data-testid="schematic-canvas"
         aria-label={document.kind === 'circuit' ? '电路原理图' : '控制框图'}
-        title="拖动空白处平移，滚轮缩放。按住 Shift 点击对象切换选中，拖动空白处框选。按住 Ctrl + Shift 拖动追加框选，按 Esc 取消。"
+        title="单选后拖动四角调整大小，按住 Shift 等比缩放。拖动空白处平移，滚轮缩放画布。按住 Shift 点击对象切换选中，拖动空白处框选。按住 Ctrl + Shift 拖动追加框选，按 Esc 取消。"
         data-selection-count={selectedIds.length}
         data-net-count={scene?.networks.length}
         data-selected-net={selectedEdge?.netId}
@@ -2024,13 +2105,17 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
         onLostPointerCapture={e => {
-          if (dragRef.current.mode === 'select' && dragRef.current.pointerId === e.pointerId) {
+          const drag = dragRef.current;
+          if ((drag.mode === 'select' || drag.mode === 'resize') && drag.pointerId === e.pointerId) {
             dragRef.current = { mode: 'none' };
             setSelectionBox(null);
+            setResizeCursor('');
+            setPreview(null);
           }
         }}
         onPointerLeave={() => {
           setHoverPort(null);
+          if (dragRef.current.mode !== 'resize') setResizeCursor('');
           if (hoverHandle) setHoverHandle(null);
         }}
         onDoubleClick={handleDoubleClick}
@@ -2039,8 +2124,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           width: '100%',
           height: '100%',
           touchAction: 'none',
-          cursor:
-            hoverHandle?.kind === 'corner'
+          cursor: resizeCursor && corners.length ? resizeCursor
+            : hoverHandle?.kind === 'corner'
               ? 'move'
               : hoverHandle?.kind === 'segment'
                 ? hoverHandle.orientation === 'horizontal'

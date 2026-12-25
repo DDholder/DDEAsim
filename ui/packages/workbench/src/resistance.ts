@@ -148,7 +148,12 @@ export function compileLoads(raw: SchematicDocument, edited: SchematicDocument):
   else delete experiment.signals;
   const components = parts.filter(c => !used.has(c.id)).map(c => {
     if (!loads.has(c.id)) return c;
-    if (preserve && c.id === old.part.id) return { ...old.part, p: c.p, n: c.n };
+    if (preserve && c.id === old.part.id) {
+      const restored = { ...old.part, p: c.p, n: c.n };
+      if (c.powerRole) restored.powerRole = c.powerRole;
+      else delete restored.powerRole;
+      return restored;
+    }
     return variable(c, bindings.get(c.id));
   });
   return { ...edited, components, connections, experiment };

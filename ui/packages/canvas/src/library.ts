@@ -201,13 +201,23 @@ const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
   MeasurementProbe: {
     type: 'MeasurementProbe',
     domain: 'bridge',
-    width: 108,
-    height: 68,
+    width: 52,
+    height: 40,
     isMeasurementProbe: true,
     ports: [
-      { portId: 'p', name: '+', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left', offsetRatio: 0.33 },
-      { portId: 'n', name: '-', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left', offsetRatio: 0.67 },
-      { portId: 'out', name: 'Meas', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: 'V', side: 'right', directFeedthrough: true },
+      { ...controlledOutput[0], side: 'left', offsetRatio: 0.25 },
+      { ...controlledOutput[1], side: 'left', offsetRatio: 0.75 },
+      { portId: 'out', name: '电压', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: 'V', side: 'right', directFeedthrough: true },
+    ],
+  },
+  Ammeter: {
+    type: 'Ammeter', domain: 'bridge', width: 52, height: 40,
+    // 电流表参与电路求解，不能按高阻表笔移出网表。
+    isIdealVoltageSource: true,
+    ports: [
+      { ...controlledOutput[0], side: 'left' },
+      { ...controlledOutput[1], side: 'right' },
+      { portId: 'out', name: '电流', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: 'A', side: 'top', directFeedthrough: true },
     ],
   },
 };
@@ -515,7 +525,9 @@ export function getComponentSize(comp: ComponentDecl): { width: number; height: 
   const desc = getComponentTypeDescriptor(comp.type);
   const baseW = desc?.width ?? 116;
   const baseH = desc?.height ?? 64;
-  const portCount = resolveComponentPorts(comp).length;
+  const portCount = comp.type === 'CBlock' && comp.cblock
+    ? (comp.cblock.inputs?.length ?? 0) + (comp.cblock.outputs?.length ?? 0)
+    : comp.ports?.length || desc?.ports.length || 0;
   const extraH = portCount > 4 ? (portCount - 4) * 14 : 0;
   return { width: baseW, height: baseH + extraH };
 }
@@ -565,12 +577,12 @@ export function resolveComponentPorts(
       clockId: entry.clockId ?? compClock,
       directInputs: entry.directInputs ?? inputs.map((i) => i.portId),
     }));
-    return layoutPortList('component', comp.id, [...inputs, ...outputs], getComponentBaseSize(comp));
+    return layoutPortList('component', comp.id, [...inputs, ...outputs], getComponentSize(comp));
   }
 
   // 2. Explicit ports[] on the component
   if (Array.isArray(comp.ports) && comp.ports.length > 0) {
-    return layoutPortList('component', comp.id, comp.ports, getComponentBaseSize(comp), comp.type);
+    return layoutPortList('component', comp.id, comp.ports, getComponentSize(comp), comp.type);
   }
 
   // 3. Built-in descriptor templates
@@ -642,11 +654,6 @@ export function resolveComponentPorts(
     },
   ];
   return layoutPortList('component', comp.id, fallbackPorts, { width: 116, height: 64 });
-}
-
-function getComponentBaseSize(comp: ComponentDecl): { width: number; height: number } {
-  const desc = getComponentTypeDescriptor(comp.type);
-  return { width: desc?.width ?? 124, height: desc?.height ?? 68 };
 }
 
 export function resolveInstancePorts(inst: InstanceDecl, doc?: SchematicDocument): ResolvedPortInstance[] {

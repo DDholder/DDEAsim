@@ -1,0 +1,123 @@
+//! 按求解器接受的子步积分。开关、源阶跃和换流两侧分别取值，不跨越跳变插值。
+use crate::{Kind, Network, Resolved, State, observe};
+use anyhow::{Result, ensure};
+use std::collections::BTreeMap;
+
+#[derive(Default, Debug, Clone, Copy)]
+pub struct PowerReading {
+    pub watts: f64,
+    pub joules: f64,
+}
+
+#[derive(Default, Debug)]
+pub struct ComponentPower {
+    /// 电源从内部电动势向外供电为正，吸收电能时为负。
+    pub supplied: PowerReading,
+    /// 电阻发热、器件导通和漏电损耗，不含电磁储能变化。
+    pub dissipated: PowerReading,
+}
+
+#[derive(Clone)]
+pub(crate) struct Meter {
+    // 拓扑不变，调阻与驱动切换均不改变原始支路的排列。
+    joules: Vec<f64>,
+}
+
+impl Meter {
+    pub fn new(net: &Network) -> Self {
+        Self {
+            joules: vec![0.; net.linear.len() + net.devices.len()],
+        }
+    }
+
+    pub fn integrate(
+        &mut self,
+        net: &Network,
+        point: &Resolved,
+        start: &State,
+        mid: &State,
+        end: &State,
+    ) -> Result<()> {
+        let h = (end.time - start.time) / 6.;
+        for (state, weight) in [(start, h), (mid, 4. * h), (end, h)] {
+            visit(net, point, state, |i, _, _, watts| {
+                self.joules[i] += weight * watts;
+            })?;
+        }
+        ensure!(
+            self.joules.iter().all(|x| x.is_finite()),
+            "支路累计能量超出数值范围。"
+        );
+        Ok(())
+    }
+
+    pub fn readings(
+        &self,
+        net: &Network,
+        point: &Resolved,
+    ) -> Result<BTreeMap<String, ComponentPower>> {
+        let mut result = BTreeMap::<String, ComponentPower>::new();
+        visit(net, point, &point.state, |i, id, supply, watts| {
+            // 内部支路以 /类别/原始标识 命名，原始标识可含实例路径。
+            let owner = id
+                .strip_prefix('/')
+                .and_then(|s| s.split_once('/'))
+                .map_or(id, |(_, name)| name);
+            let part = result.entry(owner.to_owned()).or_default();
+            let value = if supply {
+                &mut part.supplied
+            } else {
+                &mut part.dissipated
+            };
+            value.watts += watts;
+            value.joules += self.joules[i];
+        })?;
+        Ok(result)
+    }
+}
+
+fn visit(
+    net: &Network,
+    point: &Resolved,
+    state: &State,
+    mut emit: impl FnMut(usize, &str, bool, f64),
+) -> Result<()> {
+    let plan = &point.plan;
+    let v = |node: &str| -> Result<f64> { Ok(plan.node(node)?.map_or(0., |j| state.x[j])) };
+    for (i, e) in net.linear.iter().enumerate() {
+        // 连续控制块的状态方程只用于建模，输出端两段受控电压源才参与供能。
+        if e.kind == Kind::Mutual || e.id.starts_with("/a/") || e.id.starts_with("/b/") {
+            continue;
+        }
+        let volts = v(&e.p)? - v(&e.n)?;
+        let (supply, watts) = match e.kind {
+            Kind::L | Kind::C => (false, 0.),
+            Kind::R => (false, volts * (volts / e.value)),
+            Kind::Current => (
+                true,
+                -volts * e.signal.as_ref().map_or(e.value, |f| f(state.time)),
+            ),
+            Kind::VCCS => (
+                true,
+                -volts * ((v(&e.control_p)? - v(&e.control_n)?) * e.value),
+            ),
+            Kind::CCCS => (
+                true,
+                -volts * (state.x[plan.branch(&e.control_branch)?] * e.value),
+            ),
+            Kind::Voltage | Kind::VCVS | Kind::CCVS => {
+                (true, -volts * state.x[plan.branch(&e.id)?])
+            }
+            Kind::Mutual => continue,
+        };
+        ensure!(watts.is_finite(), "{} 的功率超出数值范围。", e.id);
+        emit(i, &e.id, supply, watts);
+    }
+    for (i, d) in net.devices.iter().enumerate() {
+        let amps = observe(plan, state, d, point.modes[i])?.current;
+        let watts = (v(&d.p)? - v(&d.n)?) * amps;
+        ensure!(watts.is_finite(), "{} 的损耗超出数值范围。", d.id);
+        emit(net.linear.len() + i, &d.id, false, watts.max(0.));
+    }
+    Ok(())
+}

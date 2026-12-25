@@ -1,0 +1,32 @@
+.power-report {
+  flex: none;
+  min-width: 0;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.power-report summary, .power-issue {
+  padding: 7px 10px;
+  white-space: nowrap;
+  overflow-x: auto;
+}
+.power-report summary { cursor: pointer; }
+.power-report summary:hover { background: var(--panel-alt); }
+.power-report summary span { margin-left: 18px; }
+.power-report summary span:first-of-type { font-weight: 600; color: var(--accent); }
+.power-body { max-height: 196px; overflow: auto; padding: 0 10px; }
+.workspace-embedded .power-body { max-height: 112px; }
+.power-body p { color: var(--muted); margin: 5px 0 8px; }
+.power-body .data-table :is(td, th) { border-color: var(--border); font-size: 12px; }
+.power-body .data-table :is(td, th):nth-child(n+3) { text-align: right; }
+.power-trace {
+  cursor: pointer;
+  color: var(--accent);
+  background: none;
+  padding: 0;
+  border: none;
+  font: inherit;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}

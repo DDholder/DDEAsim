@@ -105,6 +105,8 @@ import { runPreflight } from './runPreflight.js';
 import { circuitTarget, isCircuitL1 } from './circuitExperiment.js';
 import { CircuitHierarchy } from './components/CircuitHierarchy.js';
 import { circuitDiagnostics, CircuitReview, diagnosticTargets, useCircuitReview } from './circuitReview.js';
+import { PowerReport } from './components/PowerReport.js';
+import { powerChannel } from './powerAnalysis.js';
 import { editorDraftMaxBytes, inspectEditorDraft, serializeEditorDraft } from './editorDraft.js';
 import { localEnvelope, useScopeWindow } from './scopeWindow.js';
 import { controllerId, driveError } from './controllerWiring.js';
@@ -971,6 +973,8 @@ export const App: React.FC = () => {
     const envelope = envelopeDataset?.signals;
     if (scopeIds.length) {
       const selected = scopeIds.flatMap(id => signals.filter(s => s.descriptor.id === id));
+      // 统计波形默认隐藏，保留接线通道的顺序并允许从损耗表单看功率。
+      selected.push(...signals.filter(s => powerChannel(s.descriptor) && !scopeIds.includes(s.descriptor.id)));
       const traces = envelope && selected.flatMap(s => {
         const trace = envelopeSignalById.get(s.descriptor.id);
         return trace ? [trace] : s.samples.length ? [localEnvelope(s)] : [];
@@ -1458,6 +1462,7 @@ export const App: React.FC = () => {
       selectedIds: [id],
     }));
     if (type === 'Scope') setStatusMessage('点击示波器左侧输入端，再点击要测量的信号线或输出端。运行后双击示波器查看。');
+    else if (type === 'Ammeter') setStatusMessage('断开支路后串联接入电流表，电流从正端流向负端为正。上方输出接示波器。');
     else if (type === 'MeasurementProbe' && generic) setStatusMessage('将两支表笔接到待测节点，数值输出可接示波器或控制器。交换表笔可查看反向电压。');
     else if (type === 'VariableResistor') setStatusMessage('将两端接入电路，再用正值数值信号控制阻值（Ω）。');
     else if (isSignalSource(type) && generic) setStatusMessage('将数值输出接到 PWM 输入端控制占空比（0 至 1）。双击信号源设置参数。');
@@ -1763,6 +1768,8 @@ export const App: React.FC = () => {
       </aside>
 
       <section className="scope-stage">
+        {dataset && <PowerReport signals={dataset.signals} incomplete={!!runMeta && (!runMeta.isComplete || runMeta.hasGap)}
+          onShow={showSignals} />}
         <div className="scope-canvas-wrap">
           {dataset ? (
             <OscilloscopeCanvas

@@ -112,6 +112,26 @@ fn circuit_verified_prefix_and_full_record_share_the_frozen_clock() -> Result<()
 }
 
 #[test]
+fn ammeter_allows_only_the_two_terminals() -> Result<()> {
+    let mut p = fixture();
+    p.document["components"][1]["p"] = json!("tap");
+    p.document["components"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"A1","type":"Ammeter","p":"bus","n":"tap"}));
+    authorize_builtin(&lock_project(&p)?)?;
+    for field in ["value", "parameter", "dll"] {
+        let mut changed = p.clone();
+        changed.document["components"][2][field] = json!(1);
+        let error = authorize_builtin(&lock_project(&changed)?)
+            .unwrap_err()
+            .downcast::<Diagnostics>()?;
+        assert_eq!(error.0[0].code, "trust.denied");
+    }
+    Ok(())
+}
+
+#[test]
 fn circuit_execution_profile_accepts_a_bound_pwm_source() -> Result<()> {
     let mut p = fixture();
     p.document["components"][1]["p"] = json!("tap");

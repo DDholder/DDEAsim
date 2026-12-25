@@ -6,7 +6,7 @@ import { getConnectionId } from './model.js';
 import { isPwmTerminal } from './portRules.js';
 import { routeOrthogonalWire } from './routing.js';
 import { graphLayout, splitGraph, validWireGraph, wireGraph, type WireGraph } from './wireSegments.js';
-import type { CircuitValidationResult, ConnectionDecl, ElectricalNet, Point, Rect, SchematicDocument, ViewportState } from './types.js';
+import type { CircuitValidationResult, ConnectionDecl, ElectricalNet, NetRouteLayout, Point, Rect, SchematicDocument, ViewportState } from './types.js';
 
 export interface NetDrawing {
   netId: string;
@@ -14,6 +14,29 @@ export interface NetDrawing {
   junctions: Point[];
   ground?: Point;
   separateGroundLead?: boolean;
+}
+
+/** 只记录自动生成的功率线。表笔、可滑动的抽头和自定义折线仍在其上独立投影。 */
+export interface NetRouteBase {
+  pins: WorldPortInfo[];
+  edges: [WorldPortInfo, WorldPortInfo][];
+  branches: Point[][];
+  rail: boolean;
+  ground?: Point;
+}
+
+export function routeSignature({ pins, edges }: Pick<NetRouteBase, 'pins' | 'edges'>) {
+  const key = (p: WorldPortInfo) => [p.resolved.ownerId, p.resolved.port.portId];
+  return JSON.stringify([pins.map(p => [...key(p), p.position.x, p.position.y, p.side]),
+    edges.map(pair => pair.map(key))]);
+}
+
+function matchesRoute(layout: NetRouteLayout | undefined, base: Pick<NetRouteBase, 'pins' | 'edges'>): layout is NetRouteLayout {
+  const point = (p: Point) => Number.isFinite(p?.x) && Number.isFinite(p?.y);
+  return !!layout && layout.signature === routeSignature(base) &&
+    (!layout.ground || point(layout.ground)) && typeof layout.rail === 'boolean' &&
+    Array.isArray(layout.branches) && layout.branches.length > 0 &&
+    layout.branches.every(path => Array.isArray(path) && path.length >= 2 && path.every(point));
 }
 
 /** 按端点字典序生成稳定的派生电气段键，跨重绘与增删支路不漂移，器件移位后自动失效。 */
@@ -46,15 +69,19 @@ export function resolveCustomPath(
 
 // 只在同一网络上判断支路汇合。交叉的两个独立网络永远不产生结点。
 function junctions(paths: Point[][]): Point[] {
+  // 投影和手动折线的端点可能有浮点尾差，判断走向与判断点在线段上使用相同容差。
+  const eps = 1e-6;
+  const direction = (delta: number) => Math.abs(delta) <= eps ? 0 : Math.sign(delta);
   const points = new Map(paths.flat().map(p => [`${p.x},${p.y}`, p]));
   return [...points.values()].filter(p => {
     const directions = new Set<string>();
     for (const path of paths) {
       for (let i = 1; i < path.length; i++) {
         const a = path[i - 1], b = path[i];
-        if (distancePointToSegment(p, a, b) > 1e-6) continue;
+        if (distancePointToSegment(p, a, b) > eps) continue;
         for (const end of [a, b]) {
-          if (end.x !== p.x || end.y !== p.y) directions.add(`${Math.sign(end.x - p.x)},${Math.sign(end.y - p.y)}`);
+          const dx = direction(end.x - p.x), dy = direction(end.y - p.y);
+          if (dx || dy) directions.add(`${dx},${dy}`);
         }
       }
     }
@@ -155,6 +182,7 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     .map(p => [`term:${p.resolved.ownerId}.${p.resolved.port.portId}`, p]));
   const explicit = new Map((doc.connections ?? []).map((c, i) => [getConnectionId(c, i), c]));
   const networks: NetDrawing[] = [];
+  const routeBases = new Map<string, NetRouteBase>();
   const conductors: { key: string; layoutKey: string; netId: string; source: WorldPortInfo; path: Point[]; id?: string; graph: WireGraph }[] = [];
   const spurParents = new Map<string, { paths: Point[][]; reversed: boolean; netId: string }>();
   const hiddenWires = new Set<string>();
@@ -164,7 +192,8 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
   const pinNets = new Map<string, string>();
   const connected = new Set<WorldPortInfo>();
   const projectedPaths = new Map<string, Point[]>();
-  // 拖动元件后丢弃脱离端子的旧折线，手动拖出的有效路径用于显示、命中和电气结点。
+  const fullLeads = new Map<string, Point[]>();
+  // 仅复用仍匹配端点的折线。移动时端点和布局由同一条命令更新。
   function setPath(id: string, path: Point[]) {
     const route = resolveCustomPath(doc, id, path) ?? path;
     projectedPaths.set(id, route);
@@ -282,18 +311,27 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     const networkPins = pins.filter(p => !probeEnds.has(p));
     const networkEdges = edges.filter(([a, b]) => !probeEnds.has(a) && !probeEnds.has(b));
     const railPins = networkPins.filter(p => !ends.has(p) && !isPwmTerminal(types.get(p.resolved.ownerId), p.resolved.port.portId));
-    const rail = railPins.length > 1 && networkEdges.every(([a, b]) => railPins.includes(a) !== railPins.includes(b)) &&
+    const base = { pins: railPins, edges: networkEdges.filter(([a, b]) => !ends.has(a) && !ends.has(b)) };
+    const saved = doc.view?.netRoutes?.[net.netId];
+    const fixed = matchesRoute(saved, base) ? saved : undefined;
+    const rail = !fixed && railPins.length > 1 && networkEdges.every(([a, b]) => railPins.includes(a) !== railPins.includes(b)) &&
       networkPins.every(p => railPins.includes(p) || networkEdges.some(pair => pair.includes(p))) ? bus(railPins, obstacles) : undefined;
-    const branches = rail ?? bridgeGroups(networkPins, networkEdges, obstacles);
+    const branches = fixed?.branches ?? rail ?? bridgeGroups(networkPins, networkEdges, obstacles);
     // 引线抵达同一母线即已接通。避免将末端重合部分再次画成独立线段，导致点选、断线时误拆母线。
-    if (rail) {
+    const leads = fixed?.rail ? branches.flatMap(path => path.slice(1).map((p, i) => [path[i], p])) : rail;
+    if (leads) {
       for (const segment of segments) {
         const { id, path } = segment;
-        if (!id || path.length < 3 || doc.view?.wires[id]?.waypoints?.length) continue;
+        if (!id || path.length < 3) continue;
         const clipped = [...path];
-        trimLead(clipped, rail);
-        trimLead(clipped.reverse(), rail);
+        trimLead(clipped, leads);
+        trimLead(clipped.reverse(), leads);
         segment.path = setPath(id, clipped.reverse());
+        // 显示时省略与母线重合的首尾段，移动时仍须知道原来的真实引脚。
+        const full = [...segment.path];
+        if (!samePoint(full[0], path[0])) full.unshift(path[0]);
+        if (!samePoint(full[full.length - 1], path[path.length - 1])) full.push(path[path.length - 1]);
+        if (full.length !== segment.path.length) fullLeads.set(id, full);
       }
     }
     segments.unshift(...branches.map(path => ({ path })));
@@ -303,9 +341,10 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
       // 将参考地画在母线中间的支路下方，和器件的标识、类型及声明顺序无关。
       const leads = railPins.filter(p => p.side === 'bottom').sort((a, b) => a.position.x - b.position.x);
       const ref = leads[Math.floor((leads.length - 1) / 2)] ?? railPins[0] ?? pins[0];
-      ground = rail ? { x: ref.position.x, y: rail[0][0].y } : ref.position;
+      ground = fixed?.ground ?? (rail ? { x: ref.position.x, y: rail[0][0].y } : ref.position);
       segments.unshift({ path: [ground, { x: ground.x, y: ground.y + 24 }] });
     }
+    if (branches.length && railPins.length) routeBases.set(net.netId, { ...base, branches, rail: !!leads, ground });
     // 预分支派生段覆盖：若母线或派生段已有自定义走线，先应用后再投影 T 型分支。
     let netHasCustomDerived = false;
     const preGraph = wireGraph(
@@ -388,7 +427,7 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
   };
   circuit.nets.forEach(netDrawing);
 
-  return { networks, connected, projectedPaths, driveCount, refCount, sampleCount, conductors, electricalTaps, pinNets, hiddenWires, gaps, spurParents };
+  return { networks, routeBases, connected, projectedPaths, fullLeads, driveCount, refCount, sampleCount, conductors, electricalTaps, pinNets, hiddenWires, gaps, spurParents };
 }
 
 export function fitDiagram(rects: Rect[], width: number, height: number): ViewportState {

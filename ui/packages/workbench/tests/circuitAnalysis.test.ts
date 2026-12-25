@@ -21,6 +21,12 @@ describe('从当前电路生成 Buck L0 分析', () => {
     expect(doc).toEqual(fixture());
   });
 
+  it('L0 不静默忽略 L1 工程元件的寄生参数', () => {
+    const doc = fixture();
+    Object.assign(doc.components!.find(p => p.type === 'L')!, { modelLevel: 'engineering', dcr: 0.05 });
+    expect(circuitAnalysis(doc).error).toContain('工程参数');
+  });
+
   it('按端子和驱动时钟读取修改后的值，与元件标识、排列和首个时钟无关', () => {
     const doc = fixture();
     const parts = doc.components!.reverse();

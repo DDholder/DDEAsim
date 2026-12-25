@@ -69,6 +69,9 @@ describe('图形元件库', () => {
     expect(matches('circuit', '开关频率')).toEqual(['PWM']);
     expect(matches('circuit', '场效应管')).toEqual(['MOSFET']);
     expect(matches('circuit', '电压表')).toEqual(['MeasurementProbe']);
+    expect(matches('circuit', '测量探针')).toEqual(['MeasurementProbe']);
+    expect(matches('circuit', '电流表')).toEqual(['Ammeter']);
+    expect(matches('control', '电流表')).toEqual([]);
     expect(matches('control', '电压表')).toEqual([]);
     expect(componentLabel('SineWave')).toBe('正弦波');
     expect(componentLabel('ZOH')).toBe('零阶保持');

@@ -154,6 +154,17 @@ export interface ComponentDecl {
   /** 可变电阻的源标识；画布通过显式信号线编辑。 */
   resistanceSource?: string;
   model?: string;
+  /** L1 基础元件。省略时使用理想模型，工程参数统一使用 SI 单位。 */
+  modelLevel?: 'ideal' | 'engineering';
+  dcr?: number;
+  esr?: number;
+  esl?: number;
+  leakageResistance?: number;
+  internalResistance?: number;
+  saturationVoltage?: number;
+  onResistance?: number;
+  /** 普通电阻与可变电阻默认计入输出负载。 */
+  powerRole?: 'load' | 'loss';
   l2Model?: string;
   l2Config?: L2DeviceConfig;
   value?: number;
@@ -191,6 +202,14 @@ export interface WireViewLayout {
   tap?: Point;
 }
 
+/** 不含手动折点的母线和引线。仅在同一组端子、接线和位置仍然匹配时复用。 */
+export interface NetRouteLayout {
+  signature: string;
+  branches: Point[][];
+  rail: boolean;
+  ground?: Point;
+}
+
 export interface ViewportState {
   panX: number;
   panY: number;
@@ -212,6 +231,7 @@ export interface CanvasViewState {
   instances: Record<string, NodePlacement>;
   ports: Record<string, NodePlacement>;
   wires: Record<string, WireViewLayout>;
+  netRoutes?: Record<string, NetRouteLayout>;
   gridSize?: number;
   snapToGrid?: boolean;
   dockLayout?: unknown;

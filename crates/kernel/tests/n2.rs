@@ -41,24 +41,84 @@ fn igbt_only_conducts_when_enabled_and_forward_biased() -> Result<()> {
 }
 
 #[test]
-fn igbt_releases_on_current_reversal_with_gate_still_enabled() -> Result<()> {
-    let net = Network {
-        linear: vec![
-            Element::new(Voltage, "V", "in", "0", 0.).with_signal(|t| 4. - (t / 1e-6 - 5.).powi(2)),
-            Element::new(R, "R", "in", "a", 10.),
-        ],
-        devices: vec![Device::new(DeviceKind::Igbt, "Q", "a", "0", "gate")],
-        ..Default::default()
+fn igbt_engineering_drop_and_slope_follow_the_frozen_component() -> Result<()> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/platform/fixtures");
+    let source = dir.join("buck.ddec");
+    let mut document = prepare_project(&source)?["model"].clone();
+    // 保留旧模型卡引用，确认它的 MOS 导通电阻与漏电不会混入 IGBT。
+    document["components"] = json!([
+        {"id":"Vin","type":"Voltage","p":"in","n":"0","value":12},
+        {"id":"Q","type":"IGBT","p":"in","n":"out","drive":"duty",
+            "model":"buck-model.json","modelLevel":"engineering",
+            "saturationVoltage":1.5,"onResistance":0.25},
+        {"id":"load","type":"R","p":"out","n":"0","value":5}
+    ]);
+    let compile = |document| {
+        let snapshot = lock_project(&Project {
+            source: source.clone(),
+            document,
+        })?;
+        network_from_snapshot(&snapshot, &dir)
     };
-    let mut sim = Transient::new(net, Default::default())?;
+    let high = Gates::from([("duty".into(), true)]);
+    let net = compile(document.clone())?;
+    let sim = Transient::with_gates(net.clone(), Default::default(), &high)?;
+    let sample = sim.sample();
+    assert_eq!(sample.modes, [Channel]);
+    // 12 V = 1.5 V + (0.25 Ω + 5 Ω) × 2 A，IGBT 自身耗散 4 W。
+    let current = sim.currents()?["Q"];
+    let vce = sample.voltages["in"] - sample.voltages["out"];
+    assert!((current - 2.).abs() < 1e-12);
+    assert!((vce * current - 4.).abs() < 1e-12);
+    let off = Transient::new(net, Default::default())?;
+    assert_eq!(off.sample().modes, [Off]);
+    assert_eq!(off.currents()?["Q"], 0.);
+    document["components"][0]["value"] = json!(1.);
+    let below = Transient::with_gates(compile(document.clone())?, Default::default(), &high)?;
+    assert_eq!(below.sample().modes, [Blocking]);
+    assert_eq!(below.currents()?["Q"], 0.);
+    document["components"][1]["modelLevel"] = json!("ideal");
+    let ideal = Transient::with_gates(compile(document.clone())?, Default::default(), &high)?;
+    assert!((ideal.currents()?["Q"] - 0.2).abs() < 1e-12);
+    document["components"][1]["modelLevel"] = json!("engineering");
+    for key in ["saturationVoltage", "onResistance"] {
+        let mut invalid = document.clone();
+        invalid["components"][1][key] = json!(-1.);
+        assert!(compile(invalid).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn igbt_releases_on_current_reversal_with_gate_still_enabled() -> Result<()> {
     let high = Gates::from([("gate".into(), true)]);
-    sim.advance(5e-6, &high)?;
-    assert_eq!(sim.sample().modes, [Channel]);
-    assert!((sim.sample().devices["Q"].current - 0.4).abs() < 1e-10);
-    sim.advance(1e-5, &high)?;
-    assert_eq!(sim.stats().roots, 2);
-    assert_eq!(sim.sample().modes, [Blocking]);
-    assert_eq!(sim.sample().devices["Q"].current, 0.);
+    for (forward_voltage, on_resistance) in [(0., 0.), (1.5, 0.), (1.5, 0.25)] {
+        let net = Network {
+            linear: vec![
+                Element::new(Voltage, "V", "in", "0", 0.)
+                    .with_signal(|t| 4. - (t / 1e-6 - 5.).powi(2)),
+                Element::new(R, "R", "in", "a", 10.),
+            ],
+            devices: vec![Device {
+                forward_voltage,
+                on_resistance,
+                ..Device::new(DeviceKind::Igbt, "Q", "a", "0", "gate")
+            }],
+            ..Default::default()
+        };
+        let mut sim = Transient::new(net, Default::default())?;
+        sim.advance(5e-6, &high)?;
+        assert_eq!(sim.sample().modes, [Channel]);
+        let peak = (4. - forward_voltage) / (10. + on_resistance);
+        assert!((sim.sample().devices["Q"].current - peak).abs() < 1e-10);
+        let offset = (4. - forward_voltage).sqrt();
+        assert!((sim.roots()[0].time - (5. - offset) * 1e-6).abs() < 1e-9);
+        sim.advance(1e-5, &high)?;
+        assert_eq!(sim.stats().roots, 2);
+        assert!((sim.roots()[0].time - (5. + offset) * 1e-6).abs() < 1e-9);
+        assert_eq!(sim.sample().modes, [Blocking]);
+        assert_eq!(sim.sample().devices["Q"].current, 0.);
+    }
     Ok(())
 }
 

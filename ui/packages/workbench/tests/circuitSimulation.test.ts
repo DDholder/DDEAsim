@@ -12,6 +12,15 @@ function doc(patch: Record<string, unknown>): SchematicDocument {
     experiment: { workload: { kind: 'circuit-l1' }, endTime: 1e-3, samplePeriod: 1e-5, ...patch } };
 }
 describe('通用 L1 参数', () => {
+  it('允许纯理想电路主动记录功率，并在使用工程参数时提示自动统计', () => {
+    const document = doc({ powerAnalysis: true });
+    document.components = [{ id: 'C', type: 'C', modelLevel: 'engineering', esr: 0.02 }];
+    const html = renderToStaticMarkup(createElement(SimulationSettings, {
+      local: false, selection: null, document, settings: defaultRun, onClose() {}, onApply() {},
+    }));
+    expect(html).toMatch(/data-testid="circuit-power-analysis"[^>]*checked/);
+    expect(html).toContain('自动开启统计');
+  });
   it('通用电路将既有调制器计入驱动数量，显示实际连接状态', () => {
     const document = resolveCircuitDocument(createDemoCircuitDocument());
     const render = () => renderToStaticMarkup(createElement(SimulationSettings, {

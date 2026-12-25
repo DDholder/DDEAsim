@@ -13,7 +13,7 @@ pub enum DeviceKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Off,
-    /// IGBT 门极已使能，但集电极低于发射极，器件反向阻断。
+    /// IGBT 门极已使能，但集射电压未达到导通所需的正向压降。
     Blocking,
     Channel,
     Diode,
@@ -36,6 +36,7 @@ pub struct Device {
     pub n: String,
     pub on_resistance: f64,
     pub off_conductance: f64,
+    /// 二极管正向压降，或 IGBT 导通特性 Vce = Vsat + Ron × Ic 的截距。
     pub forward_voltage: f64,
     pub drive: String,
     pub body_resistance: f64,
@@ -167,7 +168,7 @@ pub fn assemble(net: &Network, modes: &[Mode]) -> Result<CircuitPlan> {
         } else {
             d.on_resistance
         };
-        let drop = if m == Mode::Channel {
+        let drop = if m == Mode::Channel && d.kind != DeviceKind::Igbt {
             0.
         } else if body {
             -d.forward_voltage

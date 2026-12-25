@@ -164,6 +164,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             doc={document} part={selectedComp} disabled={readOnly} execute={onExecuteCommand} />}
         <ComponentParameters
           component={selectedComp}
+          legacyCircuit={document.kind === 'circuit' && !!document.experiment && !isCircuitL1(document)}
           synchronous={selectedComp.type === 'PWM' && controllerPwmId(document) === selectedComp.id}
           sharedGateVoltage={isCircuitL1(document) && selectedComp.type === 'PWM' &&
             document.components?.some(c => c.type === 'PWM' && c.id !== selectedComp.id)}
@@ -212,7 +213,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="empty-hint">以下参数用于差异检查。运行器件仿真请在「仿真设置」中选择 L2，并指定 P4 器件卡。</div>
               <div className="inspector-kv">
                 <span>L1 模型</span>
-                <code>{selectedComp.type === 'IGBT' ? '理想 IGBT（反向阻断）' : selectedComp.model ?? '—'}</code>
+                <code>{selectedComp.type === 'IGBT'
+                  ? selectedComp.modelLevel === 'engineering' ? '工程 IGBT（反向阻断）' : '理想 IGBT（反向阻断）'
+                  : selectedComp.model ?? '—'}</code>
               </div>
               <label className="inspector-field">
                 <span>L2 模型卡 / SPICE（.json / .lib）</span>

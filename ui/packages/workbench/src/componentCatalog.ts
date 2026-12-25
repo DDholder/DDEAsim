@@ -66,7 +66,8 @@ const groups = [
     item('Switch', '开关（兼容）'),
     item('Diode', '二极管'),
     item('MOSFET', 'MOSFET', '场效应管 功率管'),
-    item('MeasurementProbe', '测量探针', '电压测量 电压表'),
+    item('MeasurementProbe', '电压表', '电压测量 测量探针 并联'),
+    item('Ammeter', '电流表', '电流测量 电流探针 串联'),
   ] },
   { title: '数学运算', items: [
     item('Gain', '增益', '放大 倍数'),

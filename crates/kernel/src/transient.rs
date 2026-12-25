@@ -138,6 +138,8 @@ pub struct NaturalTransition {
 /// preserve the stable point and event counts, but solver work is counted.
 pub struct Transient {
     net: Network,
+    meter: Option<crate::power::Meter>,
+    leakage_branches: Vec<(String, String)>,
     options: SwitchOptions,
     solver: LinearSolver,
     gates: Gates,
@@ -168,8 +170,24 @@ impl Transient {
         );
         let active = Segment::new(&net, &net.initial, 0., &gates, vec![], options)?;
         let stable = sample(&net, &active.point, &active.point.state)?;
+        // 仅建立一次并联漏电阻与电容的关联，调阻和换流均不改变支路拓扑。
+        let leakage_branches = net
+            .linear
+            .iter()
+            .filter_map(|r| {
+                let id = r.id.strip_prefix("/leakage/")?;
+                (r.kind == Kind::R
+                    && net
+                        .linear
+                        .iter()
+                        .any(|c| c.kind == Kind::C && c.id == id && c.p == r.p && c.n == r.n))
+                .then(|| (id.to_owned(), r.id.clone()))
+            })
+            .collect();
         Ok(Self {
+            leakage_branches,
             last_roots: Vec::new(),
+            meter: None,
             net,
             options,
             solver: LinearSolver::new(options.cache_capacity),
@@ -183,6 +201,20 @@ impl Transient {
             },
             stable,
         })
+    }
+    /// 从初始时刻累计，保持旧工程的时间步和记录开销不变。
+    pub fn enable_power_meter(&mut self) -> Result<()> {
+        ensure!(self.time() == 0., "功率统计应在启动仿真前启用。");
+        self.meter = Some(crate::power::Meter::new(&self.net));
+        Ok(())
+    }
+    pub fn power_readings(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, crate::ComponentPower>> {
+        match &self.meter {
+            Some(meter) => meter.readings(&self.net, &self.active.point),
+            None => Ok(Default::default()),
+        }
     }
     pub fn stats(&self) -> RunStats {
         RunStats {
@@ -248,6 +280,16 @@ impl Transient {
             };
             ensure!(value.is_finite(), "{} 支路电流非有限。", e.id);
             result.insert(e.id.clone(), value);
+        }
+        // 外部电流探针测量的是电容引脚总电流。漏电支路与理想电容并联，
+        // 独立保留其内部读数，以便与 ESR 的串联损耗分别统计。
+        for (id, branch) in &self.leakage_branches {
+            let leak = result[branch];
+            let total = result
+                .get_mut(id)
+                .ok_or_else(|| anyhow!("缺少 {id} 电容电流。"))?;
+            *total += leak;
+            ensure!(total.is_finite(), "{id} 电容端电流非有限。");
         }
         for (id, obs) in &self.stable.devices {
             result.insert(id.clone(), obs.current);
@@ -326,6 +368,7 @@ impl Transient {
         };
         let mut state = pending.as_ref().unwrap_or(&self.active).point.state.clone();
         let mut totals = self.stats;
+        let mut meter = self.meter.clone();
         let mut roots = Vec::new();
         totals.edges += changes;
         let mut next = self.suggested;
@@ -357,6 +400,15 @@ impl Transient {
                 o,
                 safe,
             )?;
+            if let Some(meter) = &mut meter {
+                meter.integrate(
+                    &self.net,
+                    &segment.point,
+                    &state,
+                    &step.trial.first_half.end,
+                    &step.trial.second_half.end,
+                )?;
+            }
             state = step.trial.second_half.end;
             next = step.trial.suggested_step;
             totals.frames += 1;
@@ -404,6 +456,7 @@ impl Transient {
             }
         }
         self.stats = totals;
+        self.meter = meter;
         self.last_roots = roots;
         self.suggested = next;
         self.version = version;

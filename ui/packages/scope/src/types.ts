@@ -37,6 +37,8 @@ export interface WaveformSample {
 export interface SignalSeries {
   descriptor: SignalDescriptor;
   samples: WaveformSample[];
+  /** 共享缓冲仅提供可视窗口时，仍可按全程末样本汇总功率与能量。 */
+  lastSample?: WaveformSample;
   color?: string;
   visible?: boolean;
   rawSampleCount?: number;

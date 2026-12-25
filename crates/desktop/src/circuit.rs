@@ -115,6 +115,9 @@ pub(super) fn diagnostics(diagnostic: Diagnostic, doc: &Value) -> Vec<Value> {
             let mut item = json!(d);
             item["severity"] = json!("error");
             let suggestion = match d.code.as_str() {
+                "trust.denied" if d.pointer.starts_with("/components/") => {
+                    "请核对所示元件的参数名称和类型，并确认工作台与内置执行器来自同一版本。"
+                }
                 "trust.denied" => "请移除外部原生代码，或使用已授权的专用运行目标。",
                 "circuit.stale_plan" => "请重新检查当前电路后再运行。",
                 "circuit.source" => "请重新打开工程，或在独立电路中仅使用内置元件。",
@@ -494,6 +497,40 @@ pub(super) fn divider() -> Value {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn voltage_internal_resistance_passes_desktop_preflight_without_native_trust() {
+        let mut ops = ProjectOps::default();
+        let mut doc = divider();
+        doc["components"][0]["id"] = json!("Vin");
+        doc["components"][0]["modelLevel"] = json!("engineering");
+        doc["components"][0]["internalResistance"] = json!(0.05);
+        let mut req = json!({"requestId":"vin","frozenRevision":1,"frozenDocument":doc});
+        let report = compile(&mut ops, &req);
+        assert_eq!(report["ok"], true, "{report}");
+        assert!(
+            report["channels"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|ch| ch["component"] == "Vin"
+                    && ch["kind"] == "power"
+                    && ch["role"] == "loss")
+        );
+
+        req["frozenDocument"]["components"][0]["unknownField"] = json!(1);
+        let rejected = compile(&mut ops, &req);
+        let diagnostic = &rejected["diagnostics"][0];
+        assert_eq!(diagnostic["code"], "trust.denied", "{rejected}");
+        assert_eq!(diagnostic["pointer"], "/components/0/unknownField");
+        assert_eq!(diagnostic["componentId"], "Vin");
+        assert!(
+            diagnostic["suggestion"]
+                .as_str()
+                .unwrap()
+                .contains("同一版本")
+        );
+    }
 
     #[test]
     fn topology_latest_preflight_only_and_cancel() -> Result<()> {

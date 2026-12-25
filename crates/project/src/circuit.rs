@@ -3,6 +3,7 @@ use crate::{Diagnostics, canonical_json, instance_plan, sha256, validate_snapsho
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+mod power;
 
 fn error(code: &str, path: &str, message: impl Into<String>) -> anyhow::Error {
     Diagnostics::one(code, path, message).into()
@@ -47,6 +48,7 @@ struct Flat {
     nets: BTreeMap<String, Vec<String>>,
     grounds: Vec<String>,
     local_references: BTreeSet<String>,
+    ammeters: BTreeSet<String>,
 }
 
 impl Flat {
@@ -64,7 +66,7 @@ impl Flat {
                     ));
                 }
             }
-            if ty != "Voltage" && (ty != "C" || dc) {
+            if (ty != "Voltage" && (ty != "C" || dc)) || power::has_series_element(item) {
                 continue;
             }
             let (a, b) = (item["p"].as_str().unwrap(), item["n"].as_str().unwrap());
@@ -268,6 +270,26 @@ impl Flat {
                 let mut item = part.clone();
                 item["id"] = json!(id);
                 let ty = match part["type"].as_str().unwrap_or("") {
+                    "Ammeter" => {
+                        // 串联理想电流表保留支路 ID，由零压降约束求出 p 到 n 的电流。
+                        ensure!(
+                            part.as_object()
+                                .unwrap()
+                                .keys()
+                                .all(|k| matches!(k.as_str(), "id" | "type" | "p" | "n")),
+                            "电流表 {id} 只允许指定正负端。"
+                        );
+                        ensure!(
+                            !items(&root["experiment"], "sources")?
+                                .iter()
+                                .any(|s| s["component"] == id),
+                            "电流表 {id} 不能作为阶跃激励源。"
+                        );
+                        item["type"] = json!("Voltage");
+                        item["value"] = json!(0.0);
+                        flat.ammeters.insert(id.clone());
+                        "Voltage"
+                    }
                     "MOSFET" => {
                         item["type"] = json!("Mosfet");
                         "Mosfet"
@@ -360,6 +382,7 @@ impl Flat {
                         format!("{id} 的参数须为有限正数。"),
                     ));
                 }
+                power::validate(&item, &pointer)?;
                 if ty == "StateSpace" {
                     for key in ["a", "b", "c", "d", "initial"] {
                         ensure!(
@@ -545,7 +568,13 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
     for id in controls {
         channels.push(json!({"id":format!("Y{}",json!([id])),"unit":"1","kind":"control","block":id,"side":"right"}));
     }
+    power::append_channels(exp, &flat, &mut channels)?;
     let rows = flat.nets.len() - 1
+        + flat
+            .parts
+            .values()
+            .map(power::additional_rows)
+            .sum::<usize>()
         + flat
             .parts
             .values()

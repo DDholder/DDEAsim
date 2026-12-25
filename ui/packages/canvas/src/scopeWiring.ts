@@ -8,7 +8,7 @@ import type { ConnectionDecl, ConnectionEndpoint, Point, SchematicDocument } fro
 
 type TapPath = { source: ConnectionEndpoint; path: Point[] };
 type WireResult = { connection: ConnectionDecl; tap?: Point } | { error: string };
-const unavailable = '此处没有可测信号。请选择数值输出、电压表输出、非接地节点、PWM 正端或开关栅极。';
+const unavailable = '此处没有可测信号。请选择数值输出、电压表或电流表输出、非接地节点、PWM 正端或开关栅极。';
 
 export function endpoint({ resolved }: WorldPortInfo): ConnectionEndpoint {
   return { instanceId: resolved.ownerId, portId: resolved.port.portId };
@@ -56,7 +56,7 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
     if (doc.kind === 'control') {
       return p.resolved.port.direction === (ep.instanceId === 'self' ? 'input' : 'output') ? ep : undefined;
     }
-    if (typeOf(p) === 'MeasurementProbe' && ep.portId === 'out') return ep;
+    if (['MeasurementProbe', 'Ammeter'].includes(typeOf(p)) && ep.portId === 'out') return ep;
     if (isLocalSignalBlock(typeOf(p)) && p.resolved.port.direction === 'output') return ep;
     if (p.resolved.ownerKind !== 'component' && p.resolved.port.direction === 'output') return ep;
   }
@@ -155,6 +155,7 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
       return { connection: { from: endpoint(reverse ? b : a), to: endpoint(reverse ? a : b) } };
     }
     const [source, target] = direction(a, b) === 'output' ? [a, b] : [b, a];
+    if (typeOf(source) === 'Ammeter') return { error: '电流表的数值输出只能接示波器。' };
     if (direction(source, target) !== 'output' || direction(target, source) !== 'input') {
       return { error: '请将一个输出端口接到一个输入端口。' };
     }

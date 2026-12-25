@@ -22,6 +22,7 @@ function brokenCircuit(): SchematicDocument {
     ],
   };
   doc.view!.wires.VMout = { waypoints: [{ x: 110, y: 88 }], tap: { x: 90, y: 88 } };
+  doc.view!.components.VM = { x: 140, y: 88, width: 68, height: 48, rotation: 90 };
   doc.components!.push({ id: 'Rin', type: 'R', value: 2 });
   doc.extension = { keep: [1, false] };
   return doc;
@@ -97,6 +98,7 @@ describe('独立工程草稿', () => {
       doc => { doc.components!.push(doc.components![0]); },
       doc => { doc.view!.wires.VMout.waypoints = [null as never]; },
       doc => { doc.view!.gridSize = 0; },
+      doc => { doc.view!.components.VM.height = -1; },
       doc => { doc.view!.viewport.panX = Number.MAX_VALUE; },
       doc => { doc.view!.buckDrive = { gate: 'false' as never }; },
       doc => { doc.view!.openNets![0].removed = ['不存在']; },

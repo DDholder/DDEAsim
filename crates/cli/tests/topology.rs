@@ -98,6 +98,148 @@ fn q05_divider_compile_run_replay_and_polarity() -> Result<()> {
 }
 
 #[test]
+fn engineering_losses_balance_and_replay_from_frozen_channels() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let mut input = divider();
+    input["components"] = json!([
+        {"type":"Voltage","id":"source","p":"bus","n":"0","value":14,
+            "modelLevel":"engineering","internalResistance":0.25},
+        {"type":"IGBT","id":"Q","p":"bus","n":"sw","drive":"gate",
+            "modelLevel":"engineering","saturationVoltage":1.5,"onResistance":0.25},
+        {"type":"L","id":"L1","p":"sw","n":"middle","value":1e-3,"initialCurrent":2,
+            "modelLevel":"engineering","dcr":0.25},
+        {"type":"R","id":"wire","p":"middle","n":"out","value":0.5,"powerRole":"loss"},
+        {"type":"R","id":"load","p":"out","n":"0","value":5,"powerRole":"load"}
+    ]);
+    input["experiment"]["drives"] = json!([{"id":"gate","frequency":10000,"duty":0.5}]);
+    fs::write(root.join(FILE), input.to_string())?;
+    let plan = compile(root, FILE);
+    let result = cli(root, &["run", FILE, "--out", "power"], 0);
+    assert_eq!(result["channels"], plan["channels"]);
+    let frames = Recorder::read_verified(&root.join("power"));
+    assert_eq!(frames.len(), 4);
+    // 稳态 2 A，输入 28 W，负载 20 W，其余 8 W 全部耗散。末段只有 5 µs。
+    for frame in &frames {
+        let time = frame["time"].as_f64().unwrap();
+        measure(frame, r#"V["bus","0"]"#, 13.5);
+        measure(frame, r#"V["out","0"]"#, 10.);
+        measure(frame, r#"I["L1"]"#, 2.);
+        for (role, id, watts) in [
+            ("input", "source", 28.),
+            ("loss", "source", 1.),
+            ("loss", "Q", 4.),
+            ("loss", "L1", 1.),
+            ("loss", "wire", 2.),
+            ("load", "load", 20.),
+        ] {
+            let key = json!([role, id]);
+            let p = format!("P{key}");
+            let e = format!("E{key}");
+            assert_eq!(frame["units"][&p], "W");
+            assert_eq!(frame["units"][&e], "J");
+            measure(frame, &p, watts);
+            let energy = frame["values"][&e].as_f64().unwrap();
+            assert!((energy - watts * time).abs() < 1e-11, "{e} {energy}");
+        }
+    }
+    input["components"][2]["dcr"] = json!(0.5);
+    fs::write(root.join(FILE), input.to_string())?;
+    assert_ne!(compile(root, FILE)["planDigest"], plan["planDigest"]);
+    let replay = cli(root, &["replay", "power", "--out", "copy"], 0);
+    assert_eq!(replay["match"], true);
+    assert_eq!(frames, Recorder::read_verified(&root.join("copy")));
+    Ok(())
+}
+
+#[test]
+fn engineering_ideal_selection_and_parameter_validation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let mut input = divider();
+    input["components"][0]["modelLevel"] = json!("ideal");
+    input["components"][0]["internalResistance"] = json!(3000);
+    fs::write(root.join(FILE), input.to_string())?;
+    cli(root, &["run", FILE, "--out", "ideal"], 0);
+    let frame = &Recorder::read_verified(&root.join("ideal"))[0];
+    measure(frame, r#"V["middle","0"]"#, 8.);
+    assert!(frame["values"].get(r#"P["input","source"]"#).is_none());
+    input["experiment"]["powerAnalysis"] = json!(true);
+    fs::write(root.join(FILE), input.to_string())?;
+    cli(root, &["run", FILE, "--out", "enabled"], 0);
+    let frame = &Recorder::read_verified(&root.join("enabled"))[0];
+    measure(frame, r#"P["input","source"]"#, 0.048);
+    for (i, key, value) in [
+        (0, "internalResistance", json!(-0.1)),
+        (0, "modelLevel", json!("unknown")),
+        (1, "powerRole", json!("input")),
+    ] {
+        let mut invalid = input.clone();
+        invalid["components"][i][key] = value;
+        fs::write(root.join(FILE), invalid.to_string())?;
+        let rejected = cli(root, &["run", FILE, "--out", "invalid"], 2);
+        let diagnostic = &rejected["diagnostics"][0];
+        assert_eq!(diagnostic["code"], "circuit.parameter");
+        assert_eq!(diagnostic["pointer"], format!("/components/{i}/{key}"));
+        assert!(!root.join("invalid").exists());
+    }
+    Ok(())
+}
+
+#[test]
+fn engineering_capacitor_reports_terminal_current_and_dissipation() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let mut input = divider();
+    input["components"] = json!([
+        {"type":"Voltage","id":"source","p":"middle","n":"0","value":12},
+        {"type":"C","id":"filter","p":"middle","n":"0","value":1e-3,"initialVoltage":6,
+            "modelLevel":"engineering","esr":1,"esl":1e-3,"leakageResistance":1}
+    ]);
+    input["experiment"] = json!({"workload":{"kind":"circuit-l1"},"endTime":0.001,
+        "samplePeriod":0.0001,"maxStep":0.000002});
+    fs::write(root.join(FILE), input.to_string())?;
+    cli(root, &["run", FILE, "--out", "filter"], 0);
+    let frames = Recorder::read_verified(&root.join("filter"));
+    assert_eq!(frames.len(), 11);
+    for frame in &frames {
+        // 归一化时间 x = t / 1 ms。初始端口电流为 0，漏电支路已消耗 36 W。
+        let x = frame["time"].as_f64().unwrap() * 1000.;
+        let i = 6. * (1. - (-x).exp() * x.cos());
+        let v = 6. * (1. - (-x).exp() * x.sin());
+        measure(frame, r#"I["filter"]"#, i);
+        measure(frame, r#"I["source"]"#, -i);
+        measure(frame, r#"P["loss","filter"]"#, i * i + v * v);
+        let joules = (72. * x - 12. * i + 18. * (1. - (-2. * x).exp())) * 1e-3;
+        let loss = frame["values"][r#"E["loss","filter"]"#].as_f64().unwrap();
+        assert!((loss - joules).abs() < 1e-7, "{x} {loss} ≠ {joules}");
+    }
+    Ok(())
+}
+
+#[test]
+fn engineering_igbt_integrates_pwm_edges_between_samples() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let mut input = divider();
+    input["components"][1] = json!({"type":"IGBT","id":"Q","p":"bus","n":"middle",
+        "drive":"gate","modelLevel":"engineering","saturationVoltage":1.5,"onResistance":0.25});
+    input["components"][2]["value"] = json!(5);
+    input["experiment"]["drives"] = json!([{"id":"gate","frequency":100000,"duty":0.4}]);
+    fs::write(root.join(FILE), input.to_string())?;
+    cli(root, &["run", FILE, "--out", "pwm"], 0);
+    let frames = Recorder::read_verified(&root.join("pwm"));
+    assert_eq!(frames.len(), 4);
+    // 10 µs 采样点始终落在导通沿，实际每周期只有 4 µs 导通。
+    for (j, frame) in frames.iter().enumerate() {
+        measure(frame, r#"P["loss","Q"]"#, if j < 3 { 4. } else { 0. });
+        let energy = frame["values"][r#"E["loss","Q"]"#].as_f64().unwrap();
+        assert!((energy - j as f64 * 16e-6).abs() < 1e-11);
+    }
+    Ok(())
+}
+
+#[test]
 fn q08_q09_same_time_protection_precedes_mosfet_turn_on_and_survives_replay() -> Result<()> {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/kernel/fixtures");
     let dir = tempfile::tempdir()?;

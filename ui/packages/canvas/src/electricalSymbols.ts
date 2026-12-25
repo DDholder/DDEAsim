@@ -25,7 +25,8 @@ interface Palette {
   text: string; muted: string; wireSignal: string; wirePhysical: string; bg: string; selected: string;
 }
 
-export function drawPartLabel(ctx: CanvasRenderingContext2D, comp: ComponentDecl, pos: NodePlacement, colors: Palette) {
+export function drawPartLabel(ctx: CanvasRenderingContext2D, comp: ComponentDecl, pos: NodePlacement, colors: Palette,
+  scale: Point = { x: 1, y: 1 }) {
   const igbt = comp.type === 'Switch' || comp.type === 'IGBT';
   const variable = comp.type === 'VariableResistor';
   const vertical = ['Voltage', 'Current', 'C', 'VCVS', 'VCCS', 'CCVS', 'CCCS', 'ControlledSource'].includes(comp.type) !==
@@ -34,9 +35,12 @@ export function drawPartLabel(ctx: CanvasRenderingContext2D, comp: ComponentDecl
   // 可变电阻的标识始终放在阻值信号端的对侧。
   const left = comp.type === 'Voltage' || comp.type === 'Current' || (variable && pos.rotation === 90) || (igbt && pos.rotation === 270);
   const value = engineeringLabel(comp);
-  const x = vertical || ground ? pos.x + (left ? -27 : 24) : pos.x;
+  const sx = (pos.rotation ?? 0) % 180 ? scale.y : scale.x;
+  const sy = (pos.rotation ?? 0) % 180 ? scale.x : scale.y;
+  const x = vertical || ground ? pos.x + (left ? -27 : 24) * sx : pos.x;
   const y = ground ? pos.y + 5 : vertical ? pos.y - (value ? 9 : 0)
-    : (variable && !pos.rotation) || (igbt && pos.rotation === 180) ? pos.y + 32 : pos.y - (value ? 43 : 32);
+    : (variable && !pos.rotation) || (igbt && pos.rotation === 180) ? pos.y + 24 * sy + 8
+    : pos.y - 18 * sy - (value ? 25 : 14);
   ctx.save();
   ctx.textAlign = vertical || ground ? (left ? 'right' : 'left') : 'center';
   ctx.textBaseline = 'middle';

@@ -1,13 +1,14 @@
-import { wiredFixture as fixture } from './wiredFixture.js';
+import { explicitController, wiredFixture as fixture } from './wiredFixture.js';
 import { describe, expect, it } from 'vitest';
 import {
-  computeModelDigest, ensureDocumentView, findWorldPortForEndpoint, getDocumentObstacleRects,
+  computeModelDigest, createMoveNodeCommand, createRemoveComponentCommand, ensureDocumentView, findWorldPortForEndpoint, getDocumentObstacleRects,
   hitTestDocument, isOrthogonalPath, legacyControllerInterface, resolveAllWorldPorts, routeOrthogonalWire, screenToWorld, updateNodePlacement,
   validateCircuitDomain, worldToScreen, type Point, type SchematicDocument,
 } from '../src/index.js';
 import { buildCircuitScene, derivedWireKey, fitDiagram } from '../src/circuitScene.js';
+import { createMoveNodesCommand } from '../src/history.js';
 import { buildScopeWiring } from '../src/scopeWiring.js';
-import { editSegment } from '../src/wireSegments.js';
+import { editSegment, wireGraph } from '../src/wireSegments.js';
 import { engineeringLabel } from '../src/electricalSymbols.js';
 
 function scene(doc: SchematicDocument, paths = new Map<string, Point[]>()) {
@@ -15,6 +16,107 @@ function scene(doc: SchematicDocument, paths = new Map<string, Point[]>()) {
 }
 
 describe('电路图显式接线与电网布局', () => {
+  it('单移支路时保留母线抽头，连同整个输出网一起移动时抽头和折线整体平移', () => {
+    const doc = fixture();
+    doc.components!.push({ id: 'R2', type: 'R', p: '0', n: 'out', value: 12 });
+    doc.view!.components.R2 = { x: 600, y: 0, rotation: 90 };
+    const to = { instanceId: 'R2', portId: 'n' };
+    doc.connections!.push({ id: 'spur', from: { instanceId: 'L1', portId: 'n' }, to });
+    const tap = { x: 580, y: 100 };
+    const end = findWorldPortForEndpoint(resolveAllWorldPorts(doc), to)!.position;
+    const path = [tap, { x: 580, y: 70 }, { x: end.x, y: 70 }, end];
+    doc.view!.wires.spur = { tap, waypoints: path };
+    const offset = (p: Point) => ({ ...p, x: p.x + 40, y: p.y - 20 });
+    const move = (ids: string[]) => createMoveNodesCommand(ids.map(id => ({
+      kind: 'component', id, placement: doc.view!.components[id], next: offset(doc.view!.components[id]),
+    }))).apply(doc);
+    const part = move(['R2']);
+    expect(scene(part).electricalTaps.get('spur')).toEqual(tap);
+    expect(scene(part).projectedPaths.get('spur')).toEqual([tap, path[1], { x: end.x + 40, y: 70 }, offset(end)]);
+    const all = move(['L1', 'C1', 'load', 'R2']);
+    expect(scene(all).electricalTaps.get('spur')).toEqual(offset(tap));
+    expect(scene(all).projectedPaths.get('spur')).toEqual(path.map(offset));
+  });
+
+  it('移动电容只延伸两端引线，手调的回流线、输出母线及另一支路原地保留', () => {
+    const doc = fixture();
+    const key = derivedWireKey('0', { x: 320, y: 260 }, { x: 520, y: 260 });
+    const path = [{ x: 320, y: 260 }, { x: 320, y: 295 }, { x: 520, y: 295 }, { x: 520, y: 260 }];
+    doc.view!.wires[key] = { waypoints: path };
+    const previous = scene(doc);
+    const move = createMoveNodeCommand('component', 'C1', doc.view!.components.C1, { x: 560, y: 200 });
+    const moved = move.apply(doc);
+    expect(computeModelDigest(moved)).toEqual(computeModelDigest(doc));
+    const reopened = JSON.parse(JSON.stringify(moved));
+    const drawing = scene(reopened);
+    expect(drawing.conductors.find(s => s.layoutKey === key)?.path).toEqual(path);
+    for (const net of ['out', '0']) {
+      const before = previous.routeBases.get(net)!, after = drawing.routeBases.get(net)!;
+      expect(after.branches[0]).toEqual(before.branches[0]);
+      expect(after.branches.at(-1)).toEqual(before.branches.at(-1));
+      expect(after.ground).toEqual(before.ground);
+      const pin = findWorldPortForEndpoint(resolveAllWorldPorts(reopened), { instanceId: 'C1', portId: net === 'out' ? 'p' : 'n' })!;
+      const lead = after.branches.find(p => p[0].x === pin.position.x && p[0].y === pin.position.y)!;
+      expect(lead.at(-1)).toEqual({ x: 520, y: net === 'out' ? 100 : 260 });
+      expect(isOrthogonalPath(lead)).toBe(true);
+    }
+    expect(move.revert(moved)).toEqual(doc);
+    const removed = createRemoveComponentCommand('load').apply(reopened);
+    expect(scene(removed).routeBases.get('out')!.branches.flat().some(p => p.x === 660)).toBe(false);
+  });
+
+  it('手动引线的端点键随引脚更新，远端的拐角固定，反复移动不增加折点', () => {
+    let doc = fixture();
+    const tap = { x: 520, y: 100 };
+    const key = derivedWireKey('out', { x: 520, y: 146 }, tap);
+    doc.view!.wires[key] = { waypoints: [{ x: 520, y: 146 }, { x: 520, y: 134 },
+      { x: 490, y: 134 }, { x: 490, y: 112 }, { x: 520, y: 112 }, tap] };
+    for (const x of [540, 560, 540]) {
+      doc = createMoveNodeCommand('component', 'C1', doc.view!.components.C1, { x, y: 180 }).apply(doc);
+      const next = derivedWireKey('out', { x, y: 146 }, tap);
+      expect(doc.view!.wires[key]).toBeUndefined();
+      expect(scene(doc).conductors.find(s => s.layoutKey === next)?.path).toEqual([
+        { x, y: 146 }, { x, y: 134 }, { x: 490, y: 134 }, { x: 490, y: 112 }, { x: 520, y: 112 }, tap,
+      ]);
+    }
+  });
+
+  it('删除并联负载后电压表负端仍有地线，正端、控制器反馈和门极驱动仍然接通', () => {
+    const doc = explicitController();
+    doc.connections!.find(w => w.id === 'minus')!.from.instanceId = 'load';
+    const after = createRemoveComponentCommand('load').apply(doc);
+    const ports = resolveAllWorldPorts(after);
+    const drawing = scene(after);
+    for (const [id, portId, net] of [['plus', 'p', 'out'], ['minus', 'n', '0']]) {
+      const pin = findWorldPortForEndpoint(ports, { instanceId: 'VM', portId })!;
+      expect(drawing.conductors.filter(c => c.id === id && c.netId === net).flatMap(c => c.path)).toContainEqual(pin.position);
+    }
+    expect([drawing.sampleCount, drawing.driveCount, drawing.refCount]).toEqual([1, 1, 1]);
+  });
+
+  it('删除负载不跨过已有断口找表笔落点，断口表不再指向被删端子', () => {
+    const doc = explicitController();
+    const pins = ['term:L1.n', 'term:C1.p', 'term:load.p'].map((key, i) => ({ key, point: { x: i * 100, y: 100 } }));
+    const graph = wireGraph('out', pins, [{ path: pins.map(p => p.point) }], []);
+    const cut = graph.segments[1].key;
+    const opened = editSegment(graph, cut).apply(doc);
+    const after = createRemoveComponentCommand('load').apply(opened);
+    expect(after.connections?.some(w => w.id === 'plus')).toBe(false);
+    expect(after.view?.openNets?.[0]).toMatchObject({ pins: pins.slice(0, 2), removed: [cut] });
+    expect(opened.view?.openNets?.[0].pins).toHaveLength(3);
+  });
+
+  it('PWM 参考端可以沿同网改接，门极驱动不能转到别的开关', () => {
+    const doc = explicitController();
+    doc.connections!.find(w => w.id === 'ref')!.to = { instanceId: 'L1', portId: 'p' };
+    const after = createRemoveComponentCommand('L1').apply(doc);
+    const ref = after.connections!.find(w => w.id === 'ref')!.to;
+    expect(after.components!.find(c => c.id === ref.instanceId)![ref.portId]).toBe('sw');
+    const next = createRemoveComponentCommand('Q1').apply(after);
+    expect(next.connections!.some(w => w.id === 'gate')).toBe(false);
+    expect(next.connections!.find(w => w.id === 'ref')!.to).toEqual({ instanceId: 'D1', portId: 'n' });
+  });
+
   it.each([false, true])('电压表两端均有观察线，保留原有母线和地线，接入线段 %s', tap => {
     const initial = ensureDocumentView(fixture());
     const base = scene(initial);

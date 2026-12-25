@@ -47,6 +47,8 @@ fn decode_circuit(
         let (quantity, kind) = match unit {
             "V" => (SignalQuantity::Voltage, "analog"),
             "A" => (SignalQuantity::Current, "analog"),
+            "W" => (SignalQuantity::Power, "analog"),
+            "J" => (SignalQuantity::Energy, "analog"),
             "1" if channel["kind"] == "gate" => (SignalQuantity::Logic, "discrete"),
             "1" => (SignalQuantity::Dimensionless, "discrete"),
             _ => return Err(bad("电路通道的物理单位无效。")),

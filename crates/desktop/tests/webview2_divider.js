@@ -1,6 +1,7 @@
 // Q05 只操作生产界面。观察编译、作业、保存和示波器回执，不改写仿真输入。
 (() => {
-  const reopen = document.currentScript.dataset.editor === 'reopen';
+  const mode = document.currentScript.dataset.editor;
+  const reopen = mode === 'reopen';
   const webview = window.chrome.webview;
   const post = webview.postMessage.bind(webview);
   let rendered, loaded, report, frozen, saved, exported, popup, failure;
@@ -49,13 +50,15 @@
     (await wait(() => !test(id)?.disabled && test(id), id)).click();
     await draw();
   }
-  async function value(id, number) {
+  async function value(id, number, extra = {}) {
     await click('dock-tab-project');
     (await wait(() => find('[data-component-id="' + id + '"]'), '选择 ' + id)).click();
-    const field = await wait(() => find('[data-parameter="value"]'), '数值 ' + id);
-    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, String(number));
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-    await draw();
+    for (const [key, next] of Object.entries({ value: number, ...extra })) {
+      const field = await wait(() => find('[data-parameter="' + key + '"]'), '参数 ' + id + '.' + key);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, String(next));
+      field.dispatchEvent(new Event(field.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
+      await draw();
+    }
     await click('parameters-apply');
     await click('dialog-close');
   }
@@ -122,14 +125,47 @@
     }
     const source = await place('Voltage', 90, 180);
     const ground = await place('Ground', 90, 350);
+    if (mode === 'ammeter') {
+      const load = await place('R', 440, 100);
+      const scope = await place('Scope', 560, 280);
+      const meter = await place('Ammeter', 260, 100);
+      const pin = id => pins().find(p => p.instanceId === meter && p.portId === id);
+      const zoom = +canvas.dataset.zoom;
+      const corner = { x: pin('n').x, y: 2 * pin('n').y - pin('out').y };
+      const end = { x: corner.x + 20 * zoom, y: corner.y + 10 * zoom };
+      for (const [type, pos] of [['pointerdown', corner], ['pointermove', end], ['pointerup', end]]) {
+        canvas.dispatchEvent(new PointerEvent(type, point(pos)));
+        await draw();
+      }
+      await wait(() => Math.abs(pin('n').x - end.x) < 1, '调整电流表尺寸');
+      await value(source, 12);
+      await value(load, 6);
+      await wire(source, 'n', ground, 'gnd');
+      await wire(source, 'p', meter, 'p');
+      await wire(meter, 'n', load, 'p');
+      await wire(load, 'n', ground, 'gnd');
+      await wire(meter, 'out', scope, 'in1');
+      await wait(() => report?.ok && !test('job-run-btn')?.disabled, '预检电流表');
+      await click('job-run-btn');
+      await wait(() => waves.length && test('scope-waveform')?.dataset.drawnTracks > 0, '电流波形');
+      if (test('scope-details').getAttribute('aria-expanded') !== 'true') await click('scope-details');
+      const key = 'I' + JSON.stringify([meter]);
+      const row = await wait(() => find('[data-testid="scope-reading"][data-signal-id=' + JSON.stringify(key) + ']'), '电流表读数');
+      const readings = [row.cells[1].textContent, row.cells[2].textContent];
+      await click('save-project-btn');
+      await wait(() => saved?.path && saved.path === loaded?.sourcePath, '保存并重开电流表');
+      await wait(() => pin('n') && Math.abs((pin('n').x - pin('p').x) / +canvas.dataset.zoom - 72) < 1, '恢复尺寸');
+      return { meter, readings, saved };
+    }
     const upper = await place('R', 265, 100);
     const lower = await place('R', 465, 100);
     const meter = await place('MeasurementProbe', 650, 205);
     const scope = await place('Scope', 865, 205);
     await click('canvas-fit');
-    await value(source, 12);
-    await value(upper, 1000);
-    await value(lower, 2000);
+    const engineering = mode === 'engineering';
+    await value(source, 12, engineering ? { modelLevel: 'engineering', internalResistance: 1 } : {});
+    await value(upper, engineering ? 1 : 1000, engineering ? { powerRole: 'loss' } : {});
+    await value(lower, engineering ? 4 : 2000);
     await wire(source, 'n', ground, 'gnd');
     await wire(source, 'p', upper, 'p');
     await wire(upper, 'n', lower, 'p');
@@ -146,6 +182,20 @@
     };
     await connect('p', lower, 'n');
     await measure('正接');
+    if (engineering) {
+      const efficiency = await wait(() => test('power-efficiency')?.textContent, '整机效率');
+      const panel = test('power-report');
+      panel.querySelector('summary').click();
+      await draw();
+      const loss = panel.querySelector('[data-component="' + source + '"][data-power-role="loss"]');
+      const trace = loss.querySelector('[data-testid="power-trace"]');
+      const watts = trace.textContent;
+      trace.click();
+      await wait(() => find('[data-testid="scope-reading"][data-signal-id=' + JSON.stringify(trace.dataset.signalId) + ']'), '内阻损耗波形');
+      await click('save-project-btn');
+      await wait(() => saved?.path && saved.path === loaded?.sourcePath, '保存工程参数');
+      return { efficiency, watts, source, upper, record: records[0] };
+    }
     await disconnect();
     await connect('n', lower, 'p');
     await measure('反接');

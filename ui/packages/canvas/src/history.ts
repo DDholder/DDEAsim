@@ -7,7 +7,8 @@ import {
   updateWireWaypoints,
   withUpdatedView,
 } from './model.js';
-import { rewireOpenNets } from './wireSegments.js';
+import { planNodeRemoval, rewireOpenNets } from './wireSegments.js';
+import { moveWiring, type MoveWiring } from './wireMove.js';
 import type {
   ComponentDecl,
   ConnectionDecl,
@@ -28,6 +29,8 @@ export interface CanvasCommand {
   readonly category: EditCategory;
   /** Optional merge key for coalescing consecutive drags/pans without bloating history. */
   readonly mergeKey?: string;
+  /** 需要可见端口的视图操作可在工作台展开仪器后预先计算布局。 */
+  withDiagram?(diagram: SchematicDocument): CanvasCommand;
   apply(doc: SchematicDocument): SchematicDocument;
   revert(doc: SchematicDocument): SchematicDocument;
 }
@@ -249,13 +252,45 @@ export function createMoveNodeCommand(
   nextPlacement: NodePlacement,
   mergeKey?: string,
 ): CanvasCommand {
-  return {
-    label: `移动${ownerKind === 'component' ? '器件' : ownerKind === 'instance' ? '实例' : '端口'} ${id}`,
+  return createMoveNodesCommand([{ kind: ownerKind, id, placement: prevPlacement, next: nextPlacement }], undefined, mergeKey);
+}
+
+export function createMoveNodesCommand(
+  moves: readonly { kind: 'component' | 'instance' | 'port'; id: string; placement: NodePlacement; next: NodePlacement }[],
+  wiring?: MoveWiring,
+  mergeKey?: string,
+): CanvasCommand {
+  const { kind, id } = moves[0];
+  const place = (doc: SchematicDocument, revert = false) => withUpdatedView(doc, view => {
+    for (const m of moves) {
+      const group = m.kind === 'component' ? view.components : m.kind === 'instance' ? view.instances : view.ports;
+      group[m.id] = { ...(revert ? m.placement : m.next) };
+    }
+    return view;
+  });
+  // 预览和提交共用同一组折点，历史记录只需保留布局，无需保留整张渲染场景。
+  const plan = (doc: SchematicDocument, context?: MoveWiring) => {
+    const { wires, netRoutes } = moveWiring(doc, place(doc), context).view!;
+    return { wires, netRoutes };
+  };
+  const layout = wiring && plan(wiring.document, wiring);
+  let before: SchematicDocument | undefined;
+  const command = (prepared?: typeof layout): CanvasCommand => ({
+    label: moves.length > 1 ? '移动所选对象' : `移动${kind === 'component' ? '器件' : kind === 'instance' ? '实例' : '端口'} ${id}`,
     category: 'view',
     mergeKey,
-    apply: (doc) => updateNodePlacement(doc, ownerKind, id, nextPlacement),
-    revert: (doc) => updateNodePlacement(doc, ownerKind, id, prevPlacement),
-  };
+    apply(doc) {
+      before = doc;
+      const next = place(doc);
+      if (!prepared) return moveWiring(doc, next);
+      next.view!.wires = prepared.wires;
+      if (prepared.netRoutes) next.view!.netRoutes = prepared.netRoutes;
+      return next;
+    },
+    revert: doc => before ?? place(doc, true),
+    ...(!prepared && { withDiagram: (diagram: SchematicDocument) => command(plan(diagram)) }),
+  });
+  return command(layout);
 }
 
 export function createRotateNodeCommand(
@@ -400,8 +435,10 @@ export function createRemoveSelectionCommand(
       for (const id of instances) ids.add(id);
       const kept: ConnectionDecl[] = [];
       const wires = { ...doc.view?.wires };
-      for (const [index, wire] of (doc.connections ?? []).entries()) {
-        const key = getConnectionId(wire, index);
+      const { moved, openNets } = planNodeRemoval(doc, ids, lines);
+      for (const [index, original] of (doc.connections ?? []).entries()) {
+        const key = getConnectionId(original, index);
+        const wire = moved.get(original) ?? original;
         if (lines.has(key) || [wire.from, wire.to].some(p => ids.has(p.componentId ?? p.instanceId))) {
           delete wires[key];
           continue;
@@ -426,6 +463,8 @@ export function createRemoveSelectionCommand(
           if (instances.has(id)) delete view.instances[id];
           else delete view.components[id];
         }
+        if (openNets?.length) view.openNets = openNets;
+        else if (openNets) delete view.openNets;
         return { ...view, wires };
       });
     },
@@ -448,6 +487,10 @@ export function createUpdateComponentPropsCommand(
       prevComponent = { ...comps[idx] };
       const nextComps = [...comps];
       nextComps[idx] = { ...comps[idx], ...patch };
+      // 显式清空可选参数时，内存中的模型与保存后重新打开的模型保持一致。
+      for (const key of Object.keys(patch)) {
+        if (patch[key] === undefined) delete nextComps[idx][key];
+      }
       return { ...doc, components: nextComps };
     },
     revert: (doc) => {

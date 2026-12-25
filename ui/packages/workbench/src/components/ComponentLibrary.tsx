@@ -47,7 +47,8 @@ const symbols: Record<CatalogType, ReactNode> = {
   Switch: <><path d="M2 16h9m4-1L31 5m2 11h9" /><circle cx="13" cy="16" r="2" /><circle cx="31" cy="16" r="2" /></>,
   Diode: <path d="M2 14h13m0-9 14 9-14 9zm14 0V5m0 9h13" />,
   MOSFET: <path d="M4 14h11m0-8v16m4-18v5m0 3v4m0 3v5m0-17h11V1m-11 20h11v6M19 14h11v7m-6-10-5 3 5 3" />,
-  MeasurementProbe: <><path d="M3 8h12M3 20h12m18-6h8m-23 3 7-9" /><circle cx="23" cy="14" r="10" /></>,
+  MeasurementProbe: <><rect x="8" y="3" width="28" height="22" rx="2" /><path d="M2 9h6M2 19h6M36 14h6M12 9h5m-2.5-2.5v5M12 19h5M21 9l4 10 4-10" /></>,
+  Ammeter: <><rect x="8" y="5" width="28" height="21" rx="2" /><path d="M2 15h6M36 15h6M22 1v4M11 15h4m-2-2v4M29 15h4M18 21l4-11 4 11m-6-4h4" /></>,
   Gain: <path d="M2 14h8m0-11 25 11-25 11zm25 0h7M16 10v8m5-8-5 4 5 4" />,
   Sum: <><circle cx="22" cy="14" r="11" /><path d="M3 8h10M3 20h10m20-6h8M16 14h12m-6-6v12" /></>,
   Saturation: <path d="M4 22h10L30 6h10" />,
@@ -110,6 +111,7 @@ function LibraryPanel({ kind, activeType, onSelect, disabled }: ComponentLibrary
                     event.dataTransfer.setData(COMPONENT_DRAG_TYPE, type);
                   }}
                   title={capabilities.measurement === 'sink' ? '放置后先点左侧输入，再点信号端口或导线。双击示波器查看波形。'
+                    : type === 'Ammeter' ? '断开支路后串联接入，电流从正端流向负端为正。上方输出接示波器。'
                     : capabilities.measurement === 'differential' ? '将正负端接到被测节点，右侧输出接示波器。可测范围取决于仿真记录。'
                     : `拖动或点击放置${label}`}
                   aria-pressed={activeType === type} disabled={disabled} onClick={() => onSelect(type)}>

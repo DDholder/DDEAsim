@@ -16,6 +16,7 @@ import {
 } from '@ddea/scope';
 import type { CBlockSpec, PortDtype, SchematicDocument } from '@ddea/canvas';
 import { getBuiltinFixture, type BuiltinFixtureId } from './fixtures.js';
+import { powerChannel } from './powerAnalysis.js';
 
 export const PROTOCOL_VERSION = '1.0' as const;
 
@@ -1066,14 +1067,19 @@ export function normalizeDatasetPayload(raw: unknown, fallbackSource?: string): 
           ? descObj.rawSampleCount
           : undefined;
 
+    const descriptor = { id, name, quantity, unit, kind };
+    const tail = (sObj.lastSample ?? descObj.lastSample) as Partial<WaveformSample> | undefined;
+    const lastSample = typeof tail?.time === 'number' && typeof tail.value === 'number'
+      ? { time: tail.time, side: asSampleSide(tail.side), value: tail.value } : undefined;
     return {
-      descriptor: { id, name, quantity, unit, kind },
+      descriptor,
       samples,
       color:
         typeof sObj.color === 'string'
           ? sObj.color
           : DEFAULT_SIGNAL_COLORS[idx % DEFAULT_SIGNAL_COLORS.length],
-      visible: typeof sObj.visible === 'boolean' ? sObj.visible : true,
+      visible: typeof sObj.visible === 'boolean' ? sObj.visible : !powerChannel(descriptor),
+      ...(lastSample ? { lastSample } : {}),
       ...(rawSampleCount !== undefined ? { rawSampleCount } : {}),
     };
   });

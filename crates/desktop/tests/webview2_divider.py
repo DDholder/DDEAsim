@@ -19,6 +19,33 @@ def drive(entry, mode):
 
 
 class WebView2Divider(unittest.TestCase):
+    def test_engineering_power(self):
+        with tempfile.TemporaryDirectory() as work:
+            seed = Path(work) / 'empty.ddec'
+            seed.write_text(json.dumps(dict(schemaVersion='1.0', interfaceVersion='1.0', projectId='empty',
+                                            kind='circuit', ports=[], components=[], connections=[])), encoding='utf8')
+            with patch.dict(os.environ, {'DDEA_SMOKE_SAVE_CIRCUIT': 'power.ddec'}):
+                result = drive(seed, 'engineering')
+            parts = {part['id']: part for part in read(seed.with_name('power.ddec'))['components']}
+            source, upper = (parts[result[key]] for key in ('source', 'upper'))
+            self.assertEqual((source['modelLevel'], source['internalResistance']), ('engineering', 1))
+            self.assertEqual(upper['powerRole'], 'loss')
+            self.check_readings(result['record'], 8, upper['n'], '0')
+            self.assertIn('66.67%', result['efficiency'])
+            self.assertRegex(result['watts'], r'^4(?:\.0+)?\s*W$')
+
+    def test_ammeter(self):
+        with tempfile.TemporaryDirectory() as work:
+            seed = Path(work) / 'empty.ddec'
+            seed.write_text(json.dumps(dict(schemaVersion='1.0', interfaceVersion='1.0', projectId='empty',
+                                            kind='circuit', ports=[], components=[], connections=[])), encoding='utf8')
+            with patch.dict(os.environ, {'DDEA_SMOKE_SAVE_CIRCUIT': 'meter.ddec'}):
+                result = drive(seed, 'ammeter')
+            placement = read(seed.with_name('meter.ddec'))['view']['components'][result['meter']]
+            self.assertEqual((placement['width'], placement['height']), (72, 50))
+            for reading in result['readings']:
+                self.assertRegex(reading, r'^2(?:\.0+)?\s*A$')
+
     def check_readings(self, row, expected, p, n):
         self.assertEqual(row['key'], topology.channel('V', p, n))
         self.assertGreater(row['tracks'], 0)

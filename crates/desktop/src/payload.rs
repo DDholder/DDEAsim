@@ -24,6 +24,14 @@ pub fn signals(ds: &WaveformDataset, shared: bool) -> Vec<Value> {
             if shared {
                 let mut desc = json!(s.descriptor);
                 desc["rawSampleCount"] = json!(s.samples.len());
+                // 统计读末次提交的原始值，不能从随缩放变化的像素包络估算。
+                if matches!(
+                    s.descriptor.quantity,
+                    SignalQuantity::Power | SignalQuantity::Energy
+                ) && let Some(last) = s.samples.last()
+                {
+                    desc["lastSample"] = json!(last);
+                }
                 desc
             } else {
                 json!({"descriptor":s.descriptor,"samples":s.samples})

@@ -87,7 +87,21 @@ if ($HasLoader) {
     Copy-Item -LiteralPath $Loader -Destination $Bundle
 }
 Copy-Item -LiteralPath $Ui -Destination (Join-Path $Bundle 'ui') -Recurse
-Copy-Item -LiteralPath $Fixtures -Destination (Join-Path $Bundle 'fixtures') -Recurse
+# 在示例目录中试运行后，本机记录和自动另存的 L1 副本仍归用户所有。
+function Copy-BundleFixtures([string]$SourceDir, [string]$DestDir) {
+    New-Item -ItemType Directory -Path $DestDir | Out-Null
+    foreach ($entry in Get-ChildItem -LiteralPath $SourceDir) {
+        if ($entry.Name -eq '.ddea_runs' -or $entry.Name -match '\.circuit-l1(-\d+)?\.ddec$') {
+            continue
+        }
+        if ($entry.PSIsContainer) {
+            Copy-BundleFixtures $entry.FullName (Join-Path $DestDir $entry.Name)
+        } else {
+            Copy-Item -LiteralPath $entry.FullName -Destination $DestDir
+        }
+    }
+}
+Copy-BundleFixtures $Fixtures (Join-Path $Bundle 'fixtures')
 # 保留原验收工况的独立副本。工作台从空白电路启动，以下工况仅供手动打开。
 $Example = Join-Path $Bundle 'fixtures\a3\v06_buck_coupled'
 $Initial = Join-Path $Example 'buck_coupled.ddec'

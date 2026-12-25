@@ -20,6 +20,8 @@ export function circuitAnalysis(doc: SchematicDocument):
   }
   if (stage.inputResistors.length) return { error: 'L0 理想平均模型不包含输入串联电阻，请使用 L1 进行电路仿真。' };
   const parts = doc.components ?? [];
+  const engineering = parts.find(part => part.modelLevel === 'engineering');
+  if (engineering) return { error: `L0 理想平均模型不包含 ${engineering.id} 的工程参数，请使用 L1 进行电路仿真。` };
   const stageParts = Object.values(stage);
   const extra = parts.find(part => !stageParts.includes(part));
   if (extra) return { error: `L0 单路 Buck 平均模型不支持额外元件 ${extra.id}，不能忽略该支路。` };

@@ -34,6 +34,19 @@ function variableBuck() {
 }
 
 describe('直接接入已有导线', () => {
+  it('电流表沿支路串联，顶部安培输出可双向接示波器，不能代替占空比', () => {
+    const doc = ensureDocumentView({ ...createEmptyDocument('circuit'),
+      components: [scope, pwm, { id: 'A1', type: 'Ammeter' }] });
+    const { connect, pin } = setup(doc);
+    const input = pin('scope', 'in1'), output = pin('A1', 'out');
+    expect(output).toMatchObject({ side: 'top', resolved: { role: 'signal', port: { unit: 'A' } } });
+    expect(pin('A1', 'p')).toMatchObject({ side: 'left', resolved: { role: 'terminal' } });
+    expect(pin('A1', 'n')).toMatchObject({ side: 'right', resolved: { role: 'terminal' } });
+    expect(connect(input, output)).toMatchObject({ connection: { from: ep('A1', 'out'), to: ep('scope', 'in1') } });
+    expect(connect(output, input)).toEqual(connect(input, output));
+    expect(connect(output, pin('pwm', 'in'))).toHaveProperty('error');
+  });
+
   it('电压表输出可双向点击接入示波器，测量端不能代替数值输出', () => {
     const doc = ensureDocumentView({ ...createEmptyDocument('circuit'),
       components: [scope, { id: 'VM', type: 'MeasurementProbe' }] });

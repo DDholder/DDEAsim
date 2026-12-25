@@ -5,4 +5,5 @@
 .circuit-settings .settings-grid { margin-bottom:10px; }
 .circuit-settings .a3-input { width:100%; min-width:0; box-sizing:border-box; }
 .circuit-settings label { display:grid; min-width:0; gap:4px; }
+.circuit-settings label.power-option { display:flex; align-items:center; gap:6px; cursor:pointer; }
 .circuit-settings p { margin:4px 0 8px; font-size:12px; }

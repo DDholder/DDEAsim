@@ -29,6 +29,26 @@ function editor(doc = circuitTarget(createEmptyDocument('circuit'))) {
 }
 
 describe('通用 L1 的编辑、预检与冻结', () => {
+  it('串联电流表保留独立支路，保存重开后两种仪表分别读取电流和差分电压', () => {
+    const { add, connect, raw } = editor();
+    for (const type of ['Voltage', 'Ground', 'R', 'Scope', 'MeasurementProbe']) add(type);
+    add('Ammeter', 'A1');
+    connect('Voltage', 'p', 'A1', 'p');
+    expect(incompleteWiring(raw())).toContain('负端');
+    connect('A1', 'n', 'R', 'p');
+    connect('Ground', 'gnd', 'Voltage', 'n');
+    connect('R', 'n', 'Voltage', 'n');
+    connect('MeasurementProbe', 'p', 'R', 'p');
+    connect('MeasurementProbe', 'n', 'Ground', 'gnd');
+    connect('A1', 'out', 'Scope', 'in1');
+    connect('MeasurementProbe', 'out', 'Scope', 'in2');
+    const saved = JSON.parse(JSON.stringify(raw()));
+    expect(saved.components).toContainEqual({ type: 'Ammeter', id: 'A1', p: 'node_1', n: 'node_2' });
+    expect(incompleteWiring(saved)).toBeUndefined();
+    expect(scopeSignalIds(saved)).toEqual(['I["A1"]', 'V["node_2","0"]']);
+    expect(validateCircuitDomain(instrumentDiagram(saved)).diagnostics).toEqual([]);
+  });
+
   it.each([true, false])('从空白电路搭建 RC，接地优先 %s，表笔测量不改变功率拓扑', first => {
     const { add, connect, raw, edit, history } = editor();
     for (const type of ['Voltage', 'Ground', 'R', 'C']) add(type);

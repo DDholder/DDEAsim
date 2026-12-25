@@ -6,6 +6,7 @@ import { controllerFrequencyIssue } from '../controllerWiring.js';
 
 interface ParameterProps {
   component: ComponentDecl;
+  legacyCircuit?: boolean;
   fixedDrive?: boolean;
   synchronous?: boolean;
   sharedGateVoltage?: boolean;
@@ -18,6 +19,18 @@ interface ParameterProps {
 
 type Draft = Record<string, string>;
 type Caption = [name: string, unit?: string];
+
+const engineeringFields: Record<string, string[]> = {
+  L: ['dcr'],
+  C: ['esr', 'esl', 'leakageResistance'],
+  Voltage: ['internalResistance'],
+  IGBT: ['saturationVoltage', 'onResistance'],
+};
+const engineeringCaptions: Record<string, Caption> = {
+  dcr: ['直流内阻 DCR', 'Ω'], esr: ['等效串联电阻 ESR', 'Ω'], esl: ['等效串联电感 ESL', 'H'],
+  leakageResistance: ['漏电阻', 'Ω'], internalResistance: ['电源内阻', 'Ω'],
+  saturationVoltage: ['饱和压降 VCE(sat)', 'V'], onResistance: ['导通电阻', 'Ω'],
+};
 
 const values: Record<string, Caption> = {
   R: ['电阻', 'Ω'], L: ['电感', 'H'], C: ['电容', 'F'],
@@ -48,7 +61,7 @@ function caption(type: string, key: string): Caption {
   if (key === 'c' && type === 'StateSpace') return ['输出系数 c'];
   if (key === 'value' && Object.hasOwn(values, type)) return values[type];
   if (key === 'gain' && type === 'VCCS') return ['跨导', 'A/V'];
-  return captions[key];
+  return captions[key] ?? engineeringCaptions[key];
 }
 
 export function parameterDraft(component: ComponentDecl): Draft {
@@ -64,6 +77,15 @@ export function parameterDraft(component: ComponentDecl): Draft {
       if (Array.isArray(value) && (key === 'num' || key === 'den')) draft[key] = value.join(', ');
     }
     if (component.type === 'IGBT' || component.type === 'Switch') draft.thresholdVoltage ??= String(defaultThresholdVoltage);
+    if (component.type === 'L') draft.initialCurrent ??= '0';
+    if (component.type === 'C') draft.initialVoltage ??= '0';
+    if (Object.hasOwn(engineeringFields, component.type)) {
+      draft.modelLevel = component.modelLevel ?? 'ideal';
+      for (const key of engineeringFields[component.type]) {
+        draft[key] = String(component[key] ?? (key === 'leakageResistance' ? '' : 0));
+      }
+    }
+    if (component.type === 'R' || component.type === 'VariableResistor') draft.powerRole = component.powerRole ?? 'load';
     if (component.type === 'Sum') {
       const weights = component.weights as Record<string, number> | undefined;
       const signs = Array.isArray(component.signs) ? component.signs : [];
@@ -84,7 +106,16 @@ function decimal(text: string): number {
 export function parameterChanges(initial: Draft, draft: Draft, parsed: Record<string, unknown>) {
   const patch: Record<string, unknown> = {};
   for (const key of Object.keys(initial)) {
+    if (Object.hasOwn(engineeringCaptions, key) && draft.modelLevel === 'ideal') {
+      if (initial.modelLevel === 'engineering') patch[key] = undefined;
+      continue;
+    }
     if (draft[key] === initial[key]) continue;
+    if (key === 'modelLevel' || key === 'powerRole') {
+      patch[key] = parsed[key] === 'ideal' || parsed[key] === 'load' ? undefined : parsed[key];
+      continue;
+    }
+    if (key === 'leakageResistance' && !initial[key].trim() && !draft[key].trim()) continue;
     const before = initial[key].split(/[,，]/).map(decimal);
     const after = draft[key].split(/[,，]/).map(decimal);
     if (before.length !== after.length || before.some((value, i) => value !== after[i])) patch[key] = parsed[key];
@@ -98,6 +129,10 @@ export function parseParameters(component: ComponentDecl, draft: Draft): Parsed 
   const patch: Record<string, number | number[]> = {};
   const { type } = component;
   for (const [key, text] of Object.entries(draft)) {
+    if (key === 'modelLevel' || key === 'powerRole') continue;
+    const engineering = Object.hasOwn(engineeringCaptions, key);
+    if (engineering && draft.modelLevel !== 'engineering') continue;
+    if (key === 'leakageResistance' && !text.trim()) continue;
     const [name] = caption(type, key);
     if (listKeys.has(key)) {
       const list = text.split(/[,，]/).map(decimal);
@@ -110,7 +145,12 @@ export function parseParameters(component: ComponentDecl, draft: Draft): Parsed 
     } else {
       const value = decimal(text);
       if (!Number.isFinite(value)) return { field: key, error: `${name}须为有限数值。` };
+      if (engineering && value < 0) return { field: key, error: `${name}不能小于 0。` };
+      if (engineering && key !== 'saturationVoltage' && key !== 'esl' && value > 0 && !Number.isFinite(1 / value)) {
+        return { field: key, error: `${name}过小，电导超出数值范围。` };
+      }
       const positive = (key === 'value' && ['R', 'L', 'C'].includes(type))
+        || key === 'leakageResistance'
         || (key === 'c' && type !== 'StateSpace')
         || ['filterRadS', 'tau', 'l', 'rLoad', 'switchingHz', 'switchFrequency', 'thresholdVoltage'].includes(key)
         || (type === 'BuckAveragePlant' && key === 'vin');
@@ -137,7 +177,12 @@ export function parseParameters(component: ComponentDecl, draft: Draft): Parsed 
     return { error: null, patch: { ...patch, weights: { ...component.weights as object, in1, in2 } } };
   }
   const error = validateSignal({ ...component, ...patch });
-  return error ? { error } : { patch, error: null };
+  if (error) return { error };
+  return { error: null, patch: {
+    ...patch,
+    ...(draft.modelLevel ? { modelLevel: draft.modelLevel } : {}),
+    ...(draft.powerRole ? { powerRole: draft.powerRole } : {}),
+  } };
 }
 
 function previewInterval(source: ComponentDecl): [number, number] {
@@ -226,10 +271,14 @@ export function ComponentParameters(props: ParameterProps) {
   return <ParameterForm key={key} {...props} initial={initial} />;
 }
 
-function ParameterForm({ component, fixedDrive, synchronous, sharedGateVoltage, dynamicDrive, endTime, resistanceDrive, readOnly, onExecuteCommand, initial }: ParameterProps & { initial: Draft }) {
+function ParameterForm({ component, legacyCircuit, fixedDrive, synchronous, sharedGateVoltage, dynamicDrive, endTime, resistanceDrive, readOnly, onExecuteCommand, initial }: ParameterProps & { initial: Draft }) {
   const [draft, setDraft] = useState(initial);
   const errorId = useId();
-  const keys = Object.keys(initial);
+  const engineering = draft.modelLevel === 'engineering';
+  const keys = Object.keys(initial).filter(key => {
+    if (key === 'modelLevel' || key === 'powerRole') return !legacyCircuit;
+    return !Object.hasOwn(engineeringCaptions, key) || engineering;
+  });
   const source = isSignalSource(component.type);
   if (!keys.length && !source) return null;
 
@@ -256,6 +305,18 @@ function ParameterForm({ component, fixedDrive, synchronous, sharedGateVoltage, 
     }}>
       {keys.length > 0 && <div className="parameter-fields">
         {keys.map(key => {
+          if (key === 'modelLevel' || key === 'powerRole') {
+            const model = key === 'modelLevel';
+            return <label key={key} className="parameter-list">
+              <span>{model ? 'L1 元件模型' : '功率统计用途'}</span>
+              <select className="a3-input" data-parameter={key} disabled={readOnly} value={draft[key]}
+                data-testid={model ? 'component-model-level' : 'resistor-power-role'}
+                onChange={event => setDraft({ ...draft, [key]: event.target.value })}>
+                {model ? <><option value="ideal">理想模型</option><option value="engineering">工程模型</option></>
+                  : <><option value="load">输出负载</option><option value="loss">内部损耗</option></>}
+              </select>
+            </label>;
+          }
           const [name, originalUnit] = caption(component.type, key);
           const unit = resistanceDrive && ['value', 'initialValue', 'finalValue', 'amplitude', 'bias'].includes(key) ? 'Ω'
             : resistanceDrive && key === 'slope' ? 'Ω/s' : originalUnit;
@@ -265,6 +326,7 @@ function ParameterForm({ component, fixedDrive, synchronous, sharedGateVoltage, 
             <label key={key} className={list ? 'parameter-list' : undefined}>
               <span>{name}{unit && <small>{unit}</small>}</span>
               <input type="text" className="a3-input" data-parameter={key} disabled={readOnly}
+                placeholder={key === 'leakageResistance' ? '留空表示无穷大' : undefined}
                 data-testid={key === 'switchFrequency' ? 'simulation-switch-frequency' : key === 'gateVoltage' ? 'pwm-gate-voltage' : undefined}
                 aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
                 value={draft[key]} onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
@@ -280,7 +342,12 @@ function ParameterForm({ component, fixedDrive, synchronous, sharedGateVoltage, 
       {component.type === 'PWM' && <div className="parameter-note">输入为占空比。理想电压源正负端之间输出 0 V 或设定的高电平电压。</div>}
       {sharedGateVoltage && <div className="parameter-note">此电路的各路 PWM 共用高电平电压，修改后将一起更新。</div>}
       {synchronous && <div className="parameter-note">此 PWM 与控制器同步，开关周期须为 100 ns 的整数倍。</div>}
-      {'thresholdVoltage' in draft && <div className="parameter-note">理想 IGBT：栅极 G 相对发射极 E 的电压超过阈值时允许从 C 向 E 导通。{component.type === 'Switch' && '修改阈值后按 IGBT 保存。'}</div>}
+      {initial.modelLevel === 'engineering' && !engineering &&
+        <div className="parameter-note">应用理想模型后将清除工程参数，可通过撤销恢复。</div>}
+      {engineering && component.type === 'L' && <div className="parameter-note">直流内阻与电感串联。50 mΩ 请填 0.05。</div>}
+      {engineering && component.type === 'C' && <div className="parameter-note">10 nH 请填 1e-8。漏电阻留空表示不计漏电。</div>}
+      {engineering && component.type === 'Voltage' && <div className="parameter-note">电源内阻与理想电压源串联。</div>}
+      {'thresholdVoltage' in draft && <div className="parameter-note">栅极 G 相对发射极 E 的电压超过阈值时允许从 C 向 E 导通。{engineering && '导通压降等于饱和压降加上电流与导通电阻的乘积。'}{component.type === 'Switch' && '修改阈值后按 IGBT 保存。'}</div>}
       {('num' in draft || 'den' in draft) && <div className="parameter-note">按降幂排列，系数之间用逗号分隔。</div>}
       {'signs' in draft && <div className="parameter-note">按输入顺序填写 1（相加）或 -1（相减），用逗号分隔。</div>}
       {'weights' in draft && <div className="parameter-note">按输入顺序填写两个权重，用逗号分隔。</div>}

@@ -389,6 +389,9 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   const vEdges: VEdge[] = [];
   for (const comp of doc.components ?? []) {
     if (!isIdealVoltageSourceType(comp.type)) continue;
+    // 工程电源的正内阻打破了理想电压源回路，零内阻仍按理想电源检查。
+    if (comp.type === 'Voltage' && comp.modelLevel === 'engineering' &&
+        Number.isFinite(comp.internalResistance) && (comp.internalResistance ?? 0) > 0) continue;
     const netP = terminalToNet[`${comp.id}.${comp.type === 'PWM' ? 'out' : 'p'}`];
     const netN = terminalToNet[`${comp.id}.${comp.type === 'PWM' ? 'ref' : 'n'}`];
     if (!netP || !netN) continue;
@@ -399,7 +402,8 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         severity: 'error',
         code: 'circuit.voltage_loop',
         pointer: `/components/${comp.id}`,
-        message: `理想电压源 "${comp.id}" 被短路（两端均在网络 "${netP}"）。`,
+        message: comp.type === 'Ammeter' ? `电流表 ${comp.id} 两端接入了同一节点，请断开导线后串联接入。`
+          : `理想电压源 "${comp.id}" 被短路（两端均在网络 "${netP}"）。`,
         componentIds: [comp.id],
         netId: netP,
       });

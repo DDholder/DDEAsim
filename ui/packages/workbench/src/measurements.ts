@@ -85,6 +85,7 @@ function scopePlan(doc: SchematicDocument, scopeId?: string) {
     }
     if (isCircuitL1(doc)) {
       if (part?.type === 'MeasurementProbe' && pin === 'out') return voltageId(voltagePair(diagram, id));
+      if (part?.type === 'Ammeter' && pin === 'out') return 'I' + JSON.stringify([id]);
       if (binding) return 'G' + JSON.stringify([binding]);
       if (part?.drive && pin === 'drive') return 'G' + JSON.stringify([part.drive]);
       if (part && (pin === 'p' || pin === 'n') && part[pin]) return voltageId({ p: part[pin], n: '0' });
@@ -200,7 +201,7 @@ function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): Sc
   const { probes, remaining, observations } = splitProbeWires(candidate.components ?? [], selected, nativeIds, false, controller);
   const drive = compileController(doc, { ...candidate, connections: remaining });
   const compiled = compileCircuitPwm(doc, drive);
-  const edited = compileLoads(doc, bindTerminals(doc, compiled));
+  const edited = compileLoads(doc, bindTerminals(doc, compiled, selected));
   const used = new Set(['self', ...(edited.instances ?? []).map(i => i.instanceId)]);
   const local = new Map<string, ComponentDecl>();
   const components: ComponentDecl[] = [];
@@ -245,7 +246,8 @@ function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): Sc
 
 /** 先校验再提交历史。同一帧的独立命令仍须基于前一条命令的结果。 */
 export function instrumentCommand(doc: SchematicDocument, command: CanvasCommand): CanvasCommand {
-  if ((!nativeBuck(doc) && !isCircuitL1(doc)) || command.category === 'view') return command;
+  if (!nativeBuck(doc) && !isCircuitL1(doc)) return command;
+  if (command.category === 'view') return command.withDiagram?.(instrumentDiagram(doc)) ?? command;
   const next = applyInstrumentEdit(doc, command);
   let before = doc;
   return {

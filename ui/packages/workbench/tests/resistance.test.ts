@@ -197,6 +197,17 @@ describe('按实际阻值输入驱动电气支路', () => {
     expect(circuitAnalysis(raw()).request?.plant).toMatchObject({ rLoad: 12 });
   });
 
+  it('旧阶跃投影为可变电阻后，功率统计用途可编辑且保留原始阶跃', () => {
+    const model = resolveCircuitDocument(JSON.parse(fixture));
+    expect(instrumentDiagram(model).components!.find(c => c.id === 'load')?.type).toBe('VariableResistor');
+    const set = instrumentCommand(model, createUpdateComponentPropsCommand('load', { powerRole: 'loss' }));
+    const after = set.apply(model);
+    expect(after.components!.find(c => c.id === 'load')).toMatchObject({ type: 'R', powerRole: 'loss' });
+    expect(after.experiment?.step).toEqual(model.experiment?.step);
+    const clear = instrumentCommand(after, createUpdateComponentPropsCommand('load', { powerRole: undefined }));
+    expect(clear.apply(after).components).toEqual(model.components);
+  });
+
   it('通用电路允许非整拍阻值阶跃，旧阶跃与其它可变电阻独立共存', () => {
     const model = JSON.parse(fixture);
     model.components.push({ id: 'R2', type: 'VariableResistor', p: 'sw', n: '0', resistanceSource: 'Step_2' });

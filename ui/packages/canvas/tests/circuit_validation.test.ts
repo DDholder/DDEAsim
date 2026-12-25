@@ -222,6 +222,19 @@ describe('circuitValidation: electrical nets, ground, floating, voltage loops & 
     expect(loopDiag?.componentIds).toEqual(['V1', 'V2']);
   });
 
+  it('并联电源中仅带正内阻的工程电源解除理想电压源约束', () => {
+    const doc: SchematicDocument = {
+      ...createEmptyDocument('circuit'),
+      components: [
+        { id: 'V1', type: 'Voltage', p: 'bus', n: '0', value: 24 },
+        { id: 'V2', type: 'Voltage', p: 'bus', n: '0', value: 12, modelLevel: 'engineering', internalResistance: 0.5 },
+      ],
+    };
+    expect(validateCircuitDomain(doc).valid).toBe(true);
+    doc.components![1].internalResistance = 0;
+    expect(validateCircuitDomain(doc).diagnostics.map(d => d.code)).toContain('circuit.voltage_loop');
+  });
+
   it('blocks direct physical <-> signal wiring and accepts ControlledSource + MeasurementProbe', () => {
     const illegalCross: SchematicDocument = {
       ...createEmptyDocument('circuit', 'bad-cross'),

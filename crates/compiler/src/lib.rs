@@ -160,6 +160,8 @@ impl CircuitRun {
         if let Some(sources) = exp.get("sources") {
             for s in sources.as_array().context("独立源时序须为数组。")? {
                 let id = s["component"].as_str().context("阶跃缺少元件标识。")?;
+                // 只允许调节原理图支路，不能让外部时序改写展开后的内阻或漏电阻。
+                ensure!(!id.starts_with('/'), "阶跃不能绑定内部支路 {id}。");
                 let kind = net
                     .linear
                     .iter()
@@ -292,7 +294,15 @@ impl CircuitRun {
             }
         }
         let parameters = net.linear.iter().map(|e| (e.id.clone(), e.value)).collect();
-        let plant = Transient::with_gates(net, options, &preview).map_err(numerical)?;
+        let mut plant = Transient::with_gates(net, options, &preview).map_err(numerical)?;
+        if evaluation["channels"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["kind"] == "power")
+        {
+            plant.enable_power_meter()?;
+        }
         let mut run = Self {
             plant,
             period,
@@ -418,6 +428,7 @@ impl CircuitRun {
     fn values(&self) -> Result<Vec<f64>> {
         let point = self.plant.sample();
         let currents = self.plant.currents()?;
+        let power = self.plant.power_readings()?;
         self.channels
             .iter()
             .map(|c| {
@@ -425,6 +436,19 @@ impl CircuitRun {
                 let value = match get("kind") {
                     "voltage" => voltage(&point, get("p"))? - voltage(&point, get("n"))?,
                     "current" => *currents.get(get("component")).context("支路电流缺失。")?,
+                    "power" | "energy" => {
+                        let component = power.get(get("component")).context("元件功率缺失。")?;
+                        let reading = if get("role") == "input" {
+                            component.supplied
+                        } else {
+                            component.dissipated
+                        };
+                        if get("kind") == "power" {
+                            reading.watts
+                        } else {
+                            reading.joules
+                        }
+                    }
                     "gate" => u8::from(self.gates[get("drive")]) as f64,
                     "control" => self
                         .sampled

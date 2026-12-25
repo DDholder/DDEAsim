@@ -192,6 +192,66 @@ fn last(r: &mut CircuitRun) -> Result<Value> {
 }
 
 #[test]
+fn engineering_winding_copper_loss_uses_current_not_stored_energy() -> Result<()> {
+    let mut d = doc(json!([
+        part("in", "Voltage", "bus", "0", 10.5),
+        {"id":"coil","type":"L","p":"bus","n":"load","value":1e-4,"initialCurrent":10,
+            "modelLevel":"engineering","dcr":0.05},
+        part("out", "R", "load", "0", 1.)
+    ]));
+    let (mut engine, plan) = run(&d)?;
+    let f = last(&mut engine)?;
+    near(read(&plan, &f, r#"V["load","0"]"#), 10., 1e-9);
+    near(read(&plan, &f, r#"P["loss","coil"]"#), 5., 1e-9);
+    near(read(&plan, &f, r#"E["loss","coil"]"#), 0.005, 1e-11);
+    d["experiment"]["sources"] = json!([{"component":"/dcr/coil","time":1e-5,"value":5}]);
+    assert!(run(&d).is_err());
+    Ok(())
+}
+
+#[test]
+fn engineering_parallel_supply_counts_absorbed_power_as_negative() -> Result<()> {
+    let d = doc(json!([
+        part("s", "Voltage", "bus", "0", 12.),
+        {"id":"battery","type":"Voltage","p":"bus","n":"0","value":10,
+            "modelLevel":"engineering","internalResistance":1},
+        part("load", "R", "bus", "0", 6.)
+    ]));
+    let (mut engine, plan) = run(&d)?;
+    let f = engine.step()?;
+    for (key, p) in [
+        (r#"P["input","s"]"#, 48.),
+        (r#"P["input","battery"]"#, -20.),
+        (r#"P["loss","battery"]"#, 4.),
+        (r#"P["load","load"]"#, 24.),
+    ] {
+        near(read(&plan, &f, key), p, 1e-9);
+    }
+    Ok(())
+}
+
+#[test]
+fn ammeter_measures_signed_series_current_without_voltage_drop() -> Result<()> {
+    for (p, n, sign) in [("a", "b", 1.), ("b", "a", -1.)] {
+        let mut d = doc(json!([
+            part("s", "Voltage", "a", "0", 12.),
+            {"id":"A1","type":"Ammeter","p":p,"n":n},
+            part("r", "R", "b", "0", 6.)
+        ]));
+        let (mut r, plan) = run(&d)?;
+        let frame = r.step()?;
+        near(read(&plan, &frame, r#"V["b","0"]"#), 12., 1e-12);
+        near(read(&plan, &frame, r#"I["A1"]"#), sign * 2., 1e-12);
+        d["experiment"]["sources"] = json!([{"component":"A1","time":1e-5,"value":1.}]);
+        assert!(run(&d).is_err());
+        d["experiment"]["sources"] = json!([]);
+        d["components"][1]["value"] = json!(1.);
+        assert!(run(&d).is_err());
+    }
+    Ok(())
+}
+
+#[test]
 fn divider_polarity_and_bridge() -> Result<()> {
     let mut d = doc(
         json!([part("s","Voltage","a","0",12.),part("R1","R","a","b",1000.),part("R2","R","b","0",2000.),{"id":"g","type":"Ground"}]),

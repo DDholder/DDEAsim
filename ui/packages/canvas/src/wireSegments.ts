@@ -1,4 +1,4 @@
-import { distancePointToSegment, type WorldPortInfo } from './geometry.js';
+import { distancePointToSegment, resolveAllWorldPorts, type WorldPortInfo } from './geometry.js';
 import { routeOrthogonalWire } from './routing.js';
 import { getConnectionId } from './model.js';
 import type { CanvasCommand } from './history.js';
@@ -201,6 +201,77 @@ export function editSegment(graph: WireGraph, key: string, reconnect = false): C
 }
 
 const pinKey = (ep: ConnectionEndpoint) => `term:${ep.componentId ?? ep.instanceId}.${ep.portId}`;
+
+/** 表笔、示波器、参考线及并联支路借用功率端子定位。删除该端子时只在原节点的同一侧另选落点。 */
+export function planNodeRemoval(doc: SchematicDocument, removed: Set<string>, lines: Set<string>) {
+  const moved = new Map<ConnectionDecl, ConnectionDecl>();
+  const open = doc.view?.openNets;
+  if (doc.kind !== 'circuit' || !removed.size || (!doc.connections?.length && !open?.length)) return { moved };
+  const parts = new Map(doc.components?.map(c => [c.id, c]));
+  const cuts = new Map<string, string>();
+  // 功率支路由已绑定的 from 向新接入的 to 供给节点。不能让支路互相引用，也不能借用明确断开的端子。
+  const links = doc.view?.terminalLinks;
+  const branches = new Map<string, ConnectionDecl>();
+  const targets = new Map<string, 'detached' | 'orphaned' | 'bound'>();
+  for (const link of Array.isArray(links) ? links : []) {
+    if (!link?.id || !link.from || !link.to) continue;
+    branches.set(link.id, link);
+    targets.set(pinKey(link.to), lines.has(link.id) ? 'detached' :
+      removed.has(link.from.componentId ?? link.from.instanceId) ? 'orphaned' : 'bound');
+  }
+  const deletedPins = new Set<string>();
+  const pins = new Map<string, { ep: ConnectionEndpoint; node: string; position: Point }>();
+  for (const { resolved, position } of resolveAllWorldPorts(doc)) {
+    const { ownerId, port } = resolved;
+    const part = parts.get(ownerId);
+    if (resolved.ownerKind !== 'component' || resolved.role !== 'terminal' || !part) continue;
+    const ep = { instanceId: ownerId, portId: port.portId };
+    if (removed.has(ownerId)) deletedPins.add(pinKey(ep));
+    if (part.type === 'MeasurementProbe' || !['p', 'n', 'gnd', 'controlP', 'controlN'].includes(port.portId)) continue;
+    const node = port.portId === 'gnd' ? '0' : part[port.portId];
+    if (typeof node === 'string' && node) pins.set(pinKey(ep), { ep, node, position });
+  }
+  // 按删除前的连通分量选落点。冻结的断口保留原线段及接点，去掉已不存在的端子引用。
+  const openNets = Array.isArray(open) ? open.flatMap(graph => {
+    if (!validWireGraph(graph)) return [graph];
+    for (const [key, group] of splitGraph(graph).terminals) cuts.set(key, group);
+    const kept = graph.pins.filter(p => !deletedPins.has(p.key));
+    return kept.length ? [{ ...graph, pins: kept }] : [];
+  }) : undefined;
+  for (const wire of doc.connections ?? []) {
+    if (wire.id && lines.has(wire.id)) continue;
+    const fromDeleted = removed.has(wire.from.componentId ?? wire.from.instanceId);
+    if (fromDeleted === removed.has(wire.to.componentId ?? wire.to.instanceId)) continue;
+    const [lost, other] = fromDeleted ? [wire.from, wire.to] : [wire.to, wire.from];
+    const type = parts.get(other.componentId ?? other.instanceId)?.type;
+    const probe = type === 'MeasurementProbe' && ['p', 'n'].includes(other.portId);
+    const scope = type === 'Scope' && /^in[1-4]$/.test(other.portId);
+    const link = wire.id ? branches.get(wire.id) : undefined;
+    const branch = fromDeleted && link && pinKey(link.from) === pinKey(lost) && pinKey(link.to) === pinKey(other);
+    if (!branch && !probe && !scope && !(type === 'PWM' && other.portId === 'ref')) continue;
+    const old = pins.get(pinKey(lost));
+    if (!old || (branch && pins.get(pinKey(other))?.node !== old.node)) continue;
+    const group = cuts.get(pinKey(lost));
+    if (branch && group !== cuts.get(pinKey(other))) continue;
+    let best: ConnectionEndpoint | undefined, fallback: ConnectionEndpoint | undefined;
+    let distance = Infinity;
+    for (const [key, { ep, node, position }] of pins) {
+      const target = targets.get(key);
+      if (removed.has(ep.instanceId) || target === 'detached' || node !== old.node || cuts.get(key) !== group) continue;
+      if (branch && target) {
+        // 整张网都由手工接线建立时，统一以第一个失去上游的端子作为新起点。
+        if (target === 'orphaned') fallback ??= ep;
+        continue;
+      }
+      if (!probe && !branch && !['p', 'n'].includes(ep.portId) && !(type === 'PWM' && ep.portId === 'gnd')) continue;
+      const d = Math.hypot(position.x - old.position.x, position.y - old.position.y);
+      if (d < distance) { best = ep; distance = d; }
+    }
+    best ??= fallback;
+    if (best && pinKey(best) !== pinKey(other)) moved.set(wire, fromDeleted ? { ...wire, from: best } : { ...wire, to: best });
+  }
+  return { moved, openNets };
+}
 
 export function findSegmentGap(graphs: readonly WireGraph[], from: ConnectionEndpoint, to: ConnectionEndpoint) {
   for (const graph of graphs) {

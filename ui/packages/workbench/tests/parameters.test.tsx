@@ -1,9 +1,11 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { createUpdateComponentPropsCommand, type ComponentDecl } from '@ddea/canvas';
+import { createUpdateComponentPropsCommand, computeModelDigest, createEmptyDocument, type ComponentDecl } from '@ddea/canvas';
 import { InspectorPanel } from '../src/components/InspectorPanel.js';
 import { parameterChanges, parameterDraft, parseParameters } from '../src/components/ComponentParameters.js';
 import { createDemoControlDocument } from './exampleDocuments.js';
+import { instrumentCommand, instrumentDiagram } from '../src/measurements.js';
+import { circuitTarget } from '../src/circuitExperiment.js';
 
 function render(component: ComponentDecl, readOnly = false) {
   return renderToStaticMarkup(<InspectorPanel
@@ -15,6 +17,65 @@ function render(component: ComponentDecl, readOnly = false) {
 function edit(component: ComponentDecl, changes: Record<string, string>) {
   return parseParameters(component, { ...parameterDraft(component), ...changes });
 }
+
+function changed(component: ComponentDecl, fields: Record<string, string>) {
+  const initial = parameterDraft(component);
+  const result = edit(component, fields);
+  if (result.error !== null) throw new Error(result.error);
+  return createUpdateComponentPropsCommand(component.id, parameterChanges(initial, { ...initial, ...fields }, result.patch));
+}
+
+describe('L1 分级模型与功率用途', () => {
+  it.each([
+    [{ id: 'L1', type: 'L', value: 1e-4 }, { dcr: 0.05 }],
+    [{ id: 'C1', type: 'C', value: 2.2e-4 }, { esr: 0.1, esl: 1e-8, leakageResistance: 1e6 }],
+    [{ id: 'Q1', type: 'IGBT', thresholdVoltage: 5 }, { saturationVoltage: 1.3, onResistance: 0.02 }],
+    [{ id: 'V1', type: 'Voltage', value: 24 }, { internalResistance: 0.4 }],
+  ] as const)('%o 的工程参数完整保存，理想模型恢复原始摘要', (part, params) => {
+    const doc = circuitTarget({ ...createEmptyDocument('circuit'), components: [part] });
+    expect(render(part)).toContain('data-testid="component-model-level"');
+    const fields = Object.fromEntries(Object.entries(params).map(([key, value]) => [key, String(value)]));
+    const cmd = instrumentCommand(doc, changed(part, { modelLevel: 'engineering', ...fields }));
+    const next = cmd.apply(doc);
+    const saved = JSON.parse(JSON.stringify(next));
+    const actual = instrumentDiagram(saved).components!.find(c => c.id === part.id)!;
+    expect(actual).toEqual({ ...part, modelLevel: 'engineering', ...params });
+    const html = render(actual);
+    for (const key of Object.keys(params)) {
+      expect(render(part)).not.toContain(`data-parameter="${key}"`);
+      expect(html).toContain(`data-parameter="${key}"`);
+      expect(edit(actual, { [key]: '-1' }).error).toBeTruthy();
+      expect(edit(actual, { [key]: '1e999' }).error).toBeTruthy();
+    }
+    expect(computeModelDigest(saved)).not.toEqual(computeModelDigest(doc));
+    const reset = instrumentCommand(saved, changed(actual, { modelLevel: 'ideal' }));
+    const reverted = reset.apply(saved);
+    expect(reverted.components).toStrictEqual([part]);
+    expect(computeModelDigest(reverted)).toEqual(computeModelDigest(doc));
+    expect(reset.revert(reverted)).toEqual(saved);
+  });
+
+  it('允许清空漏电阻，拒绝零值，且不把显示用的默认值写入旧电容', () => {
+    const cap = { type: 'C', id: 'C', value: 1e-5 };
+    const doc = { ...createEmptyDocument('circuit'), components: [cap] };
+    const next = changed(cap, { modelLevel: 'engineering', leakageResistance: '1e6' }).apply(doc);
+    const actual = next.components![0];
+    expect(actual).toStrictEqual({ ...cap, modelLevel: 'engineering', leakageResistance: 1e6 });
+    expect(edit(actual, { leakageResistance: '0' }).error).toContain('大于 0');
+    const cleared = changed(actual, { leakageResistance: '' }).apply(next);
+    expect(cleared.components![0]).not.toHaveProperty('leakageResistance');
+    expect(render(actual, true)).toMatch(/<select[^>]*disabled/);
+  });
+
+  it.each(['R', 'VariableResistor'])('%s 可选择内部损耗，改回负载时恢复缺省', type => {
+    const part = { type, id: 'R1' };
+    const doc = { ...createEmptyDocument('circuit'), components: [part] };
+    const next = changed(part, { powerRole: 'loss' }).apply(doc);
+    expect(next.components![0]).toEqual({ ...part, powerRole: 'loss' });
+    expect(render(part)).toContain('data-testid="resistor-power-role"');
+    expect(changed(next.components![0], { powerRole: 'load' }).apply(next)).toStrictEqual(doc);
+  });
+});
 
 describe('元件参数草稿', () => {
   it('多项输入在应用之前不修改模型，应用后可整组撤销', () => {

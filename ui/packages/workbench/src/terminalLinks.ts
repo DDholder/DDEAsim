@@ -41,7 +41,7 @@ export function projectTerminals(doc: SchematicDocument): SchematicDocument {
   return links.length ? { ...doc, connections: [...(doc.connections ?? []), ...links] } : doc;
 }
 
-export function bindTerminals(raw: SchematicDocument, edited: SchematicDocument): SchematicDocument {
+export function bindTerminals(raw: SchematicDocument, edited: SchematicDocument, wiring = edited.connections): SchematicDocument {
   const free = (raw.experiment?.workload as { kind?: string })?.kind === 'circuit-l1';
   if ((!free && !raw.instances?.length) || !edited.view) return edited;
   const original = new Set(raw.connections?.map(linkKey));
@@ -61,6 +61,10 @@ export function bindTerminals(raw: SchematicDocument, edited: SchematicDocument)
     if (kept && remaining.delete(kept)) links.push(kept);
     else {
       const target = parts.get(endpointId(w.to));
+      // 删除手工布线的起点后，仍带有其他支路或表笔的端子可以成为新的起点。
+      // 改接到其他端子的旧线则沿用下面的解绑、重绑流程。
+      if (target && !parts.has(endpointId(w.from)) && !wiring?.some(c => c.id === w.id) &&
+          wiring?.some(c => [c.from, c.to].some(p => endpointId(p) === target.id && p.portId === w.to.portId))) continue;
       if (target) replace(target, w.to.portId);
     }
   }

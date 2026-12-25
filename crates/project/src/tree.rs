@@ -1271,7 +1271,7 @@ fn validate_netlist(doc: &Value, generic: bool) -> Vec<Diagnostic> {
     let mut electrical_count = 0usize;
     for (i, comp) in components.iter().enumerate() {
         let typ = comp["type"].as_str().unwrap_or_default();
-        let extra = generic && matches!(typ, "Mosfet" | "MOSFET" | "CCCS" | "CCVS");
+        let extra = generic && matches!(typ, "Mosfet" | "MOSFET" | "CCCS" | "CCVS" | "Ammeter");
         if !extra
             && !matches!(
                 typ,
@@ -1301,12 +1301,22 @@ fn validate_netlist(doc: &Value, generic: bool) -> Vec<Diagnostic> {
                 *node_degree.entry(n.clone()).or_default() += 1;
                 adj.entry(p.clone()).or_default().push(n.clone());
                 adj.entry(n.clone()).or_default().push(p.clone());
-                if typ == "Voltage" || (!generic && typ == "VCVS") {
+                let series_source = generic
+                    && typ == "Voltage"
+                    && comp["modelLevel"] == "engineering"
+                    && comp["internalResistance"].as_f64().is_some_and(|r| r > 0.);
+                if !series_source
+                    && (matches!(typ, "Voltage" | "Ammeter") || (!generic && typ == "VCVS"))
+                {
                     if p == n {
                         diagnostics.push(Diagnostic {
                             code: "circuit.voltage_loop".into(),
                             pointer: format!("/components/{i}"),
-                            message: format!("理想电压源 {id} 的两端均接入节点 {p}，请检查接线。"),
+                            message: if typ == "Ammeter" {
+                                format!("电流表 {id} 两端均接入节点 {p}，请断开支路后串联接入。")
+                            } else {
+                                format!("理想电压源 {id} 的两端均接入节点 {p}，请检查接线。")
+                            },
                         });
                     } else {
                         voltage_edges.push((id.to_owned(), p, n));

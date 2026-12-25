@@ -33,6 +33,98 @@ fn fields(item: &Value, allowed: &[&str]) -> Result<()> {
     }
     Ok(())
 }
+
+fn engineering(item: &Value) -> Result<bool> {
+    match item.get("modelLevel") {
+        None => Ok(false),
+        Some(level) if level == "ideal" => Ok(false),
+        Some(level) if level == "engineering" => Ok(true),
+        _ => bail!("{} 的模型等级无效。", item["id"]),
+    }
+}
+
+fn parasitic(item: &Value, key: &str) -> Result<f64> {
+    let Some(raw) = item.get(key) else {
+        return Ok(0.);
+    };
+    raw.as_f64()
+        .filter(|x| x.is_finite() && (*x == 0. || *x > 0. && x.recip().is_finite()))
+        .ok_or_else(|| anyhow!("{} 的 {key} 须为非负有限数。", item["id"]))
+}
+
+/// 展开在冻结网表之外，原始 ID 仍指向储能元件或独立源，互感、初值与源阶跃
+/// 因此保持原有引用。串联寄生从正端依次接入，漏电阻跨在理想电容两端。
+fn add_linear(net: &mut Network, item: &Value, mut part: Element) -> Result<()> {
+    let allowed: &[&str] = match part.kind {
+        Kind::L => &["value", "initialCurrent", "modelLevel", "dcr"],
+        Kind::C => &[
+            "value",
+            "initialVoltage",
+            "modelLevel",
+            "esr",
+            "esl",
+            "leakageResistance",
+        ],
+        Kind::Voltage => &["value", "modelLevel", "internalResistance"],
+        Kind::R => &["value", "powerRole"],
+        _ => &["value"],
+    };
+    fields(item, allowed)?;
+    if matches!(part.kind, Kind::C | Kind::L) {
+        let key = if part.kind == Kind::C {
+            "initialVoltage"
+        } else {
+            "initialCurrent"
+        };
+        let initial = item
+            .get(key)
+            .map_or(Ok(0.), |_| number(item, key, &part.id))?;
+        net.initial.insert(part.id.clone(), initial);
+    }
+    let enabled = engineering(item)?;
+    let mut series = |kind, key| -> Result<()> {
+        let value = parasitic(item, key)?;
+        if value > 0. && enabled {
+            let node = format!("/{key}/{}", part.id);
+            net.linear
+                .push(Element::new(kind, &node, &part.p, &node, value));
+            if kind == Kind::L {
+                net.initial.insert(node.clone(), 0.);
+            }
+            part.p = node;
+        }
+        Ok(())
+    };
+    match part.kind {
+        Kind::L => series(Kind::R, "dcr")?,
+        Kind::Voltage => series(Kind::R, "internalResistance")?,
+        Kind::C => {
+            series(Kind::R, "esr")?;
+            series(Kind::L, "esl")?;
+            if item.get("leakageResistance").is_some() {
+                let r = parasitic(item, "leakageResistance")?;
+                ensure!(
+                    r > 0. && r.recip().is_finite(),
+                    "{} 的漏电阻须为正数且电导有限。",
+                    part.id
+                );
+                if enabled {
+                    net.linear.push(Element::new(
+                        Kind::R,
+                        &format!("/leakage/{}", part.id),
+                        &part.p,
+                        &part.n,
+                        r,
+                    ));
+                }
+            }
+        }
+        _ => {}
+    }
+    net.linear.push(part);
+    Ok(())
+}
+
 /// Compile only the circuit. Input ports identify drives, not an executable
 /// experiment, controller or script.
 pub fn network_from_snapshot(snapshot: &Value, root: &Path) -> Result<Network> {
@@ -124,6 +216,13 @@ fn compile_network(
             text(item, "n")?,
         );
         ensure!(p != n, "{id}: identical terminals");
+        if let Some(role) = item.get("powerRole") {
+            ensure!(
+                matches!(ty, "R" | "VariableResistor")
+                    && matches!(role.as_str(), Some("load" | "loss")),
+                "{id} 的功率用途无效。"
+            );
+        }
         if flat.is_some() && ty == "StateSpace" {
             fields(
                 item,
@@ -186,7 +285,7 @@ fn compile_network(
             continue;
         }
         if ty == "VariableResistor" {
-            fields(item, &["resistanceSource"])?;
+            fields(item, &["resistanceSource", "powerRole"])?;
             let initial = loads
                 .get(id)
                 .ok_or_else(|| anyhow!("{id}：可变电阻须绑定已编译的数值信号源。"))?;
@@ -209,25 +308,7 @@ fn compile_network(
                     "{id}: invalid passive value"
                 );
             }
-            if matches!(kind, Kind::C | Kind::L) {
-                let initial = if kind == Kind::C {
-                    "initialVoltage"
-                } else {
-                    "initialCurrent"
-                };
-                fields(item, &["value", initial])?;
-                net.initial.insert(
-                    id.into(),
-                    if item.get(initial).is_none() {
-                        0.
-                    } else {
-                        number(item, initial, id)?
-                    },
-                );
-            } else {
-                fields(item, &["value"])?;
-            }
-            net.linear.push(Element::new(kind, id, p, n, value));
+            add_linear(&mut net, item, Element::new(kind, id, p, n, value))?;
             continue;
         }
         let kind = match ty {
@@ -240,7 +321,27 @@ fn compile_network(
         let mut d = Device::new(kind, id, p, n, "");
         if kind != DeviceKind::Diode {
             if matches!(kind, DeviceKind::Igbt | DeviceKind::Switch) {
-                fields(item, &["model", "drive", "thresholdVoltage"])?;
+                if kind == DeviceKind::Igbt {
+                    fields(
+                        item,
+                        &[
+                            "model",
+                            "drive",
+                            "thresholdVoltage",
+                            "modelLevel",
+                            "saturationVoltage",
+                            "onResistance",
+                        ],
+                    )?;
+                    let drop = parasitic(item, "saturationVoltage")?;
+                    let resistance = parasitic(item, "onResistance")?;
+                    if engineering(item)? {
+                        d.forward_voltage = drop;
+                        d.on_resistance = resistance;
+                    }
+                } else {
+                    fields(item, &["model", "drive", "thresholdVoltage"])?;
+                }
                 if item.get("thresholdVoltage").is_some() {
                     ensure!(
                         number(item, "thresholdVoltage", id)? > 0.,
@@ -260,7 +361,7 @@ fn compile_network(
             fields(item, &["model"])?;
         }
         if kind == DeviceKind::Igbt || (flat.is_some() && item.get("model").is_none()) {
-            // 旧卡引用仍须验签，但理想 IGBT 不采用 MOS 的漏电、导通电阻或体二极管。
+            // 旧卡引用仍须验签，IGBT 导通参数仅取自元件，不能继承 MOS 的特性。
             if item.get("model").is_some() {
                 ensure!(
                     cards.contains_key(text(item, "model")?),

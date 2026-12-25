@@ -68,6 +68,7 @@ export function CircuitSimulation({ draft, run, set, update }: Props) {
   const e = draft.experiment!;
   const { drives, sources, controls } = circuitArrays(e);
   const components = draft.components ?? [];
+  const autoPower = components.some(c => c.modelLevel === 'engineering' || c.powerRole !== undefined);
   const pi = (e.workload as { mode?: string }).mode === 'pi';
   const command = legacyControllerInterface(draft)?.command;
   const links = draft.view?.voltageLinks ?? [];
@@ -100,6 +101,17 @@ export function CircuitSimulation({ draft, run, set, update }: Props) {
         {select('完成后显示', 'simulation-display', run.expand ? 'scope' : 'drawer',
           [['scope', '新窗口'], ['drawer', '嵌入画布下方']], v => update({ ...run, expand: v === 'scope' }))}
       </div>
+      <label className="power-option">
+        <input type="checkbox" data-testid="circuit-power-analysis" checked={e.powerAnalysis === true}
+          onChange={event => {
+            const experiment = { ...e };
+            if (event.target.checked) experiment.powerAnalysis = true;
+            else delete experiment.powerAnalysis;
+            set({ ...draft, experiment });
+          }} />
+        纯理想电路也统计损耗与效率
+      </label>
+      <p>{autoPower ? '本电路已自动开启统计。' : '使用工程模型或指定电阻用途时自动开启。'}电阻默认计入负载，可在元件属性中改为内部损耗。</p>
       <details data-testid="circuit-sources"><summary>独立源与电阻阶跃（{sources.length}）</summary>
         {sources.map((s, i) => <div key={i} className="settings-grid">
           {select('元件', 'source-id-' + i, s.component, generator.map(c => [c.id, c.id]), component => change('sources', i, { component }))}

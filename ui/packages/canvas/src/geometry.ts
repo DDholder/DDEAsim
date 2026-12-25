@@ -71,14 +71,29 @@ export function rotatePortSide(side: PortSide, rotationDeg: number): PortSide {
   return order[(idx + steps) % 4];
 }
 
+type Size = Pick<Rect, 'width' | 'height'>;
+
+// 视图保存旋转前的尺寸，端口和图形使用相同的局部坐标变换。
+export function nodeSize(placement: NodePlacement, base: Size): Size {
+  const dimension = (value: number | undefined, fallback: number) =>
+    value !== undefined && Number.isFinite(value) && value > 0 ? value : fallback;
+  return { width: dimension(placement.width, base.width), height: dimension(placement.height, base.height) };
+}
+
+export function nodeScale(placement: NodePlacement, base: Size): Point {
+  const size = nodeSize(placement, base);
+  return { x: size.width / base.width, y: size.height / base.height };
+}
+
 export function getNodeBoundingRect(
   placement: NodePlacement,
   baseSize: { width: number; height: number },
 ): Rect {
   const rot = (((placement.rotation ?? 0) % 360) + 360) % 360;
   const rotated90 = rot === 90 || rot === 270;
-  const width = rotated90 ? baseSize.height : baseSize.width;
-  const height = rotated90 ? baseSize.width : baseSize.height;
+  const size = nodeSize(placement, baseSize);
+  const width = rotated90 ? size.height : size.width;
+  const height = rotated90 ? size.width : size.height;
   return {
     x: placement.x - width / 2,
     y: placement.y - height / 2,
@@ -121,43 +136,28 @@ export function resolveAllWorldPorts(doc: SchematicDocument): WorldPortInfo[] {
   const defaultClockId =
     doc.clocks && doc.clocks.length > 0 ? doc.clocks[0].clockId : 'sample';
   const list: WorldPortInfo[] = [];
-
+  const add = (placement: NodePlacement, base: Size, ports: ResolvedPortInstance[]) => {
+    const rot = placement.rotation ?? 0;
+    const scale = nodeScale(placement, base);
+    for (const resolved of ports) {
+      const { x, y } = resolved.localOffset;
+      const off = rotateLocalPoint({ x: x * scale.x, y: y * scale.y }, rot);
+      list.push({
+        resolved,
+        position: { x: placement.x + off.x, y: placement.y + off.y },
+        side: rotatePortSide(resolved.side, rot),
+      });
+    }
+  };
   for (const port of doc.ports ?? []) {
-    const placement = resolveNodePlacement(doc, 'port', port.portId);
-    const resolved = resolveProjectPort(port);
-    const rot = placement.rotation ?? 0;
-    const off = rotateLocalPoint(resolved.localOffset, rot);
-    list.push({
-      resolved,
-      position: { x: placement.x + off.x, y: placement.y + off.y },
-      side: rotatePortSide(resolved.side, rot),
-    });
+    add(resolveNodePlacement(doc, 'port', port.portId), getProjectPortSize(), [resolveProjectPort(port)]);
   }
-
   for (const comp of doc.components ?? []) {
-    const placement = resolveNodePlacement(doc, 'component', comp.id);
-    const rot = placement.rotation ?? 0;
-    for (const resolved of resolveComponentPorts(comp, defaultClockId, doc.connections)) {
-      const off = rotateLocalPoint(resolved.localOffset, rot);
-      list.push({
-        resolved,
-        position: { x: placement.x + off.x, y: placement.y + off.y },
-        side: rotatePortSide(resolved.side, rot),
-      });
-    }
+    add(resolveNodePlacement(doc, 'component', comp.id), getComponentSize(comp),
+      resolveComponentPorts(comp, defaultClockId, doc.connections));
   }
-
   for (const inst of doc.instances ?? []) {
-    const placement = resolveNodePlacement(doc, 'instance', inst.instanceId);
-    const rot = placement.rotation ?? 0;
-    for (const resolved of resolveInstancePorts(inst, doc)) {
-      const off = rotateLocalPoint(resolved.localOffset, rot);
-      list.push({
-        resolved,
-        position: { x: placement.x + off.x, y: placement.y + off.y },
-        side: rotatePortSide(resolved.side, rot),
-      });
-    }
+    add(resolveNodePlacement(doc, 'instance', inst.instanceId), getInstanceSize(inst), resolveInstancePorts(inst, doc));
   }
 
   return list;
@@ -202,17 +202,21 @@ export function distancePointToSegment(pt: Point, a: Point, b: Point): number {
 }
 
 /** 选线、吸附和重绘使用同一投影。距离相同时优先后画的支路。 */
-export function nearestPath<T extends { path: readonly Point[] }>(paths: Iterable<T>, at: Point, tolerance = Infinity) {
+export function nearestPath<T extends { path: readonly Point[] }>(
+  paths: Iterable<T>, at: Point, tolerance = Infinity, horizontal?: boolean,
+) {
   let best: { target: T; tap: Point; distance: number; horizontal: boolean } | undefined;
   for (const target of paths) {
     const { path } = target;
     for (let i = 1; i < path.length; i++) {
       const a = path[i - 1], b = path[i];
+      const isHorizontal = Math.abs(a.y - b.y) <= 1e-6;
+      if (horizontal !== undefined && horizontal !== isHorizontal) continue;
       const tap = projection(at, a, b);
       const distance = Math.hypot(at.x - tap.x, at.y - tap.y);
       if (distance > tolerance) continue;
       tolerance = distance;
-      best = { target, tap, distance, horizontal: a.y === b.y };
+      best = { target, tap, distance, horizontal: isHorizontal };
     }
   }
   return best;

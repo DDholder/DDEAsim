@@ -109,11 +109,17 @@ function checkView(view: RecordValue, owners: Set<unknown>, controller?: string)
   for (const key of ['components', 'ports', 'instances']) {
     const map = view[key];
     if (map !== undefined) requireShape(record(map) && Object.values(map).every(p =>
-      record(p) && point(p) && (p.rotation === undefined || Number.isFinite(p.rotation))), '画布位置');
+      record(p) && point(p) && (p.rotation === undefined || Number.isFinite(p.rotation)) &&
+      [p.width, p.height].every(v => v === undefined || (coordinate(v) && v > 0))), '画布位置或尺寸');
   }
   if (view.wires !== undefined) {
     requireShape(record(view.wires) && Object.values(view.wires).every(w => record(w) &&
       Array.isArray(w.waypoints) && w.waypoints.every(point) && (w.tap === undefined || point(w.tap))), '导线折点或抽头');
+  }
+  if (view.netRoutes !== undefined) {
+    requireShape(record(view.netRoutes) && Object.values(view.netRoutes).every(r => record(r) &&
+      typeof r.signature === 'string' && typeof r.rail === 'boolean' && (r.ground === undefined || point(r.ground)) &&
+      Array.isArray(r.branches) && r.branches.every(path => Array.isArray(path) && path.length >= 2 && path.every(point))), '母线和引线布局');
   }
   if (view.splitNodes !== undefined) requireShape(record(view.splitNodes) &&
     Object.values(view.splitNodes).every(id), '拆分节点');

@@ -3,7 +3,7 @@ import { hasControlVoltage, type ComponentDecl, type SchematicDocument } from '@
 /** 只列求解器拥有独立支路电流未知量的器件，方向从 p 指向 n。 */
 export function referenceChoices(parts: readonly ComponentDecl[], part: ComponentDecl) {
   return parts.filter(c => c !== part && (part.type === 'Mutual' ? c.type === 'L'
-    : ['Voltage', 'L', 'VCVS', 'CCVS'].includes(c.type) || (c.type === 'StateSpace' && hasControlVoltage(c))));
+    : ['Voltage', 'Ammeter', 'L', 'VCVS', 'CCVS'].includes(c.type) || (c.type === 'StateSpace' && hasControlVoltage(c))));
 }
 
 export function referenceIssue(doc: SchematicDocument, part: ComponentDecl) {
