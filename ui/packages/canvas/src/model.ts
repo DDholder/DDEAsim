@@ -11,6 +11,7 @@ import type {
   ProjectKind,
   SchematicDocument,
   ViewportState,
+  WireViewLayout,
 } from './types.js';
 
 import { layoutPowerStage } from './buckView.js';
@@ -301,13 +302,38 @@ export function updateWireWaypoints(
   connectionId: string,
   waypoints: readonly Point[],
 ): SchematicDocument {
-  return withUpdatedView(doc, (view) => ({
-    ...view,
-    wires: {
-      ...view.wires,
-      [connectionId]: { waypoints: waypoints.map((pt) => ({ x: pt.x, y: pt.y })) },
-    },
-  }));
+  return withUpdatedView(doc, (view) => {
+    const existing = view.wires[connectionId];
+    return {
+      ...view,
+      wires: {
+        ...view.wires,
+        [connectionId]: {
+          waypoints: waypoints.map((pt) => ({ x: pt.x, y: pt.y })),
+          ...(existing?.tap ? { tap: { x: existing.tap.x, y: existing.tap.y } } : {}),
+        },
+      },
+    };
+  });
+}
+
+export function updateWireLayout(
+  doc: SchematicDocument,
+  wireKey: string,
+  layout: WireViewLayout | undefined,
+): SchematicDocument {
+  return withUpdatedView(doc, (view) => {
+    const wires = { ...view.wires };
+    if (!layout || (!layout.tap && layout.waypoints.length === 0)) {
+      delete wires[wireKey];
+    } else {
+      wires[wireKey] = {
+        waypoints: layout.waypoints.map((pt) => ({ x: pt.x, y: pt.y })),
+        ...(layout.tap ? { tap: { x: layout.tap.x, y: layout.tap.y } } : {}),
+      };
+    }
+    return { ...view, wires };
+  });
 }
 
 export function updateComponentInDoc(

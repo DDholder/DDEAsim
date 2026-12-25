@@ -1,5 +1,5 @@
 import { buckStage, isBuckPwm } from './buckView.js';
-import type { buildCircuitScene } from './circuitScene.js';
+import { resolveCustomPath, type buildCircuitScene } from './circuitScene.js';
 import { findWorldPortForEndpoint, getDocumentObstacleRects, nearestPath, type WorldPortInfo } from './geometry.js';
 import { isLocalSignalBlock, isNumericSource, isResistanceInput } from './library.js';
 import { formatEndpointKey, getConnectionId } from './model.js';
@@ -93,6 +93,10 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
   });
 
   const junctions = new Map(scene?.electricalTaps);
+  const tapParents = new Map<string, { paths: Point[][]; reversed: boolean }>();
+  for (const [id, info] of scene?.spurParents ?? []) {
+    tapParents.set(id, { paths: info.paths, reversed: info.reversed });
+  }
   // 先定位有向信号分支，再让示波器从最终线路上取样，避免对自身做投影。
   doc.connections?.forEach((c, i) => {
     const id = getConnectionId(c, i);
@@ -101,11 +105,14 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
     const end = findWorldPortForEndpoint(ports, c.to);
     const pin = findWorldPortForEndpoint(ports, c.from);
     if (pin?.resolved.role !== 'signal' || end?.resolved.role !== 'signal') return;
-    const hit = nearestPath(numeric.filter(t => formatEndpointKey(t.source) === formatEndpointKey(c.from)), at);
+    const candidates = numeric.filter(t => formatEndpointKey(t.source) === formatEndpointKey(c.from));
+    const hit = nearestPath(candidates, at);
     if (hit) {
+      tapParents.set(id, { paths: candidates.map(t => t.path), reversed: false });
       junctions.set(id, hit.tap);
-      wirePaths.set(id, routeOrthogonalWire({ start: hit.tap, end: end.position, endSide: end.side,
-        obstacles: getDocumentObstacleRects(doc), obstaclePadding: 8 }));
+      const autoPath = routeOrthogonalWire({ start: hit.tap, end: end.position, endSide: end.side,
+        obstacles: getDocumentObstacleRects(doc), obstaclePadding: 8 });
+      wirePaths.set(id, resolveCustomPath(doc, id, autoPath) ?? autoPath);
     }
     const path = wirePaths.get(id);
     if (path) {
@@ -117,12 +124,15 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
     const id = getConnectionId(c, i);
     if (!measurements.has(id)) return;
     const at = doc.view?.wires[id]?.tap;
-    const match = at && nearestPath(targets.filter(t => formatEndpointKey(t.source) === formatEndpointKey(c.from)), at);
+    const candidates = targets.filter(t => formatEndpointKey(t.source) === formatEndpointKey(c.from));
+    const match = at && nearestPath(candidates, at);
     const end = findWorldPortForEndpoint(ports, c.to);
     if (match && end) {
+      tapParents.set(id, { paths: candidates.map(t => t.path), reversed: false });
       junctions.set(id, match.tap);
-      wirePaths.set(id, routeOrthogonalWire({ start: match.tap, end: end.position, endSide: end.side,
-        obstacles: getDocumentObstacleRects(doc, new Set([end.resolved.ownerId])), obstaclePadding: 8 }));
+      const autoPath = routeOrthogonalWire({ start: match.tap, end: end.position, endSide: end.side,
+        obstacles: getDocumentObstacleRects(doc, new Set([end.resolved.ownerId])), obstaclePadding: 8 });
+      wirePaths.set(id, resolveCustomPath(doc, id, autoPath) ?? autoPath);
     }
     // 已有的测量支线也可再次分支。只使用已经布好的路径，避免抽头互相依赖。
     const path = wirePaths.get(id);
@@ -215,5 +225,5 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
     return measure(port, match?.target.source, match?.tap);
   }
 
-  return { isScope, isSamplePort, connect, branch, electricalAt, wirePaths, measurements, junctions, resistanceSources };
+  return { isScope, isSamplePort, connect, branch, electricalAt, wirePaths, measurements, junctions, tapParents, resistanceSources };
 }

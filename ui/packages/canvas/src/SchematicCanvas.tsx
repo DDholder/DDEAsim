@@ -23,7 +23,7 @@ import {
   createRemoveConnectionCommand,
   createRotateNodeCommand,
   createSetViewportCommand,
-  createSetWireWaypointsCommand,
+  createSetWireLayoutCommand,
   type CanvasCommand,
 } from './history.js';
 import {
@@ -42,9 +42,16 @@ import {
 } from './model.js';
 import { classifyPort, isPowerSwitch } from './portRules.js';
 import {
-  dragWireSegmentHandle,
+  dragWireCornerHandle,
+  dragWireSegmentWithSnap,
+  extractWireCornerHandles,
   extractWireSegmentHandles,
+  findNearestWireSegment,
   routeOrthogonalWire,
+  simplifyOrthogonalPath,
+  snapWireAxis,
+  splitAndDragWireSegment,
+  type WireSnapOptions,
 } from './routing.js';
 import { validateSchematic } from './tuningCompiler.js';
 import { buildScopeWiring, endpoint } from './scopeWiring.js';
@@ -63,7 +70,142 @@ import type {
   SchematicDocument,
   SchematicValidationResult,
   ViewportState,
+  WireViewLayout,
 } from './types.js';
+
+interface EditableWireInfo {
+  key: string;
+  layoutKey: string;
+  path: Point[];
+  netId?: string;
+  tap?: Point;
+  tapSlide?: { paths: Point[][]; reversed: boolean };
+}
+
+type HoverWireHandle =
+  | { kind: 'corner'; wireKey: string; index: number }
+  | { kind: 'segment'; wireKey: string; index: number; orientation: 'horizontal' | 'vertical' };
+
+const WIRE_FINE_GRID = 5;
+
+function sameHoverHandle(a: HoverWireHandle | null, b: HoverWireHandle | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind || a.wireKey !== b.wireKey || a.index !== b.index) return false;
+  if (a.kind === 'segment' && b.kind === 'segment') return a.orientation === b.orientation;
+  return true;
+}
+
+function collectAlignTargets(
+  wire: EditableWireInfo,
+  worldPorts: readonly WorldPortInfo[],
+  scene: ReturnType<typeof buildCircuitScene> | undefined,
+): { alignX: number[]; alignY: number[] } {
+  const xs = new Set<number>();
+  const ys = new Set<number>();
+  for (const pt of wire.path) {
+    xs.add(pt.x);
+    ys.add(pt.y);
+  }
+  if (wire.netId && scene) {
+    for (const edge of scene.conductors) {
+      if (edge.netId !== wire.netId) continue;
+      for (const pt of edge.path) {
+        xs.add(pt.x);
+        ys.add(pt.y);
+      }
+    }
+    for (const [pinKey, netId] of scene.pinNets) {
+      if (netId !== wire.netId) continue;
+      const wp = worldPorts.find((p) => `term:${p.resolved.ownerId}.${p.resolved.port.portId}` === pinKey);
+      if (wp) {
+        xs.add(wp.position.x);
+        ys.add(wp.position.y);
+      }
+    }
+  } else {
+    for (const wp of worldPorts) {
+      xs.add(wp.position.x);
+      ys.add(wp.position.y);
+    }
+  }
+  return { alignX: [...xs], alignY: [...ys] };
+}
+
+function computeTapSlideMove(
+  basePath: readonly Point[],
+  segmentIndex: number,
+  targetPos: Point,
+  tapSlide: { paths: Point[][]; reversed: boolean },
+  options: WireSnapOptions,
+): { path: Point[]; tap: Point; alignGuide?: { axis: 'x' | 'y'; value: number } | null } | null {
+  if (basePath.length < 2 || tapSlide.paths.length === 0) return null;
+  const isTapEnd = tapSlide.reversed ? segmentIndex === basePath.length - 2 : segmentIndex === 0;
+  if (!isTapEnd) return null;
+
+  const oriented = tapSlide.reversed
+    ? [...basePath].reverse().map((p) => ({ ...p }))
+    : basePath.map((p) => ({ ...p }));
+  const a = oriented[0];
+  const b = oriented[1];
+  const isHorizontal = Math.abs(b.y - a.y) <= Math.abs(b.x - a.x);
+  const { gridSize, alignX, alignY, alignTolerance = 6, disableGridSnap = false } = options;
+  const snapRes = isHorizontal
+    ? snapWireAxis(targetPos.y, gridSize, alignY, alignTolerance, disableGridSnap)
+    : snapWireAxis(targetPos.x, gridSize, alignX, alignTolerance, disableGridSnap);
+  const probe: Point = isHorizontal ? { x: a.x, y: snapRes.value } : { x: snapRes.value, y: a.y };
+  const hit = nearestPath(tapSlide.paths.map((path) => ({ path })), probe, 4);
+  if (!hit || hit.horizontal === isHorizontal) return null;
+
+  const nextTap: Point = { x: hit.tap.x, y: hit.tap.y };
+  let nextOriented: Point[];
+  if (oriented.length === 2) {
+    const end = oriented[1];
+    nextOriented = isHorizontal
+      ? simplifyOrthogonalPath([nextTap, { x: end.x, y: nextTap.y }, end])
+      : simplifyOrthogonalPath([nextTap, { x: nextTap.x, y: end.y }, end]);
+  } else {
+    oriented[0] = nextTap;
+    oriented[1] = isHorizontal
+      ? { x: oriented[1].x, y: nextTap.y }
+      : { x: nextTap.x, y: oriented[1].y };
+    nextOriented = simplifyOrthogonalPath(oriented);
+  }
+  const finalPath = tapSlide.reversed ? nextOriented.reverse() : nextOriented;
+  const alignGuide = snapRes.snapped
+    ? { axis: isHorizontal ? ('y' as const) : ('x' as const), value: snapRes.value }
+    : null;
+  return { path: finalPath, tap: nextTap, alignGuide };
+}
+
+function drawWireHandles(
+  ctx: CanvasRenderingContext2D,
+  wireKey: string,
+  pts: readonly Point[],
+  hovered: HoverWireHandle | null,
+): void {
+  ctx.save();
+  // 保持中点手柄半径不超过 4.5 世界单位，避免遮挡线段其它位置的像素检查。
+  for (const h of extractWireSegmentHandles(pts)) {
+    const active = hovered?.kind === 'segment' && hovered.wireKey === wireKey && hovered.index === h.segmentIndex;
+    ctx.fillStyle = active ? COLORS.selected : COLORS.bg;
+    ctx.strokeStyle = COLORS.selected;
+    ctx.lineWidth = active ? 2 : 1.5;
+    ctx.beginPath();
+    ctx.arc(h.midpoint.x, h.midpoint.y, active ? 4.5 : 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+  for (const c of extractWireCornerHandles(pts)) {
+    const active = hovered?.kind === 'corner' && hovered.wireKey === wireKey && hovered.index === c.vertexIndex;
+    const half = active ? 3.5 : 3;
+    ctx.fillStyle = active ? COLORS.selected : COLORS.bg;
+    ctx.strokeStyle = COLORS.selected;
+    ctx.lineWidth = active ? 2 : 1.5;
+    ctx.fillRect(c.point.x - half, c.point.y - half, half * 2, half * 2);
+    ctx.strokeRect(c.point.x - half, c.point.y - half, half * 2, half * 2);
+  }
+  ctx.restore();
+}
 
 export interface SchematicCanvasProps {
   document: SchematicDocument;
@@ -542,6 +684,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const [wireError, setWireError] = useState('');
   const [hoverPointWorld, setHoverPointWorld] = useState<Point | null>(null);
   const [hoverPort, setHoverPort] = useState<WorldPortInfo | null>(null);
+  const [hoverHandle, setHoverHandle] = useState<HoverWireHandle | null>(null);
+  const [alignGuide, setAlignGuide] = useState<{ axis: 'x' | 'y'; value: number } | null>(null);
+  const activeSegmentRef = useRef<{ key: string; segmentIndex: number } | null>(null);
+  const dragSeqRef = useRef(0);
 
   const dragRef = useRef<
     | { mode: 'none' }
@@ -556,10 +702,26 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
     | {
         mode: 'dragWireHandle';
-        connectionId: string;
+        wire: EditableWireInfo;
         segmentIndex: number;
-        origWaypoints: Point[];
         basePath: Point[];
+        grabWorld: Point;
+        startScreen: Point;
+        prevLayout: WireViewLayout | undefined;
+        splitMode: boolean;
+        moved: boolean;
+        alignX: number[];
+        alignY: number[];
+        mergeKey: string;
+      }
+    | {
+        mode: 'dragWireCorner';
+        wire: EditableWireInfo;
+        vertexIndex: number;
+        basePath: Point[];
+        prevLayout: WireViewLayout | undefined;
+        alignX: number[];
+        alignY: number[];
         mergeKey: string;
       }
   >({ mode: 'none' });
@@ -616,6 +778,30 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const wiring = useMemo(() => buildScopeWiring(document, worldPorts, basePaths, scene),
     [document, worldPorts, basePaths, scene]);
   const { wirePaths } = wiring;
+  const resolveEditableWire = (selId: string): EditableWireInfo | undefined => {
+    const conductor = scene?.conductors.find((c) => c.key === selId);
+    if (conductor) {
+      const stored = document.view?.wires[conductor.layoutKey];
+      return {
+        key: conductor.key,
+        layoutKey: conductor.layoutKey,
+        path: conductor.path,
+        netId: conductor.netId,
+        tap: stored?.tap,
+        tapSlide: wiring.tapParents.get(conductor.layoutKey),
+      };
+    }
+    const pts = wirePaths.get(selId);
+    if (!pts || pts.length < 2) return undefined;
+    const stored = document.view?.wires[selId];
+    return {
+      key: selId,
+      layoutKey: selId,
+      path: pts,
+      tap: stored?.tap,
+      tapSlide: wiring.tapParents.get(selId),
+    };
+  };
   const buck = document.kind === 'circuit' ? document.components?.find(isBuckPwm) : undefined;
   const legacyPwm = scene?.signals.find(s => s.pwm);
   const pwm = buck ? {
@@ -652,6 +838,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     wirePaths,
     activeNetIds,
     hoverPort,
+    hoverHandle,
+    alignGuide,
     pendingWireStart,
     hoverPointWorld,
   });
@@ -666,6 +854,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     wirePaths,
     activeNetIds,
     hoverPort,
+    hoverHandle,
+    alignGuide,
     pendingWireStart,
     hoverPointWorld,
   };
@@ -699,6 +889,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       wirePaths: wPaths,
       activeNetIds: netSet,
       hoverPort: hovered,
+      hoverHandle: hoveredHandle,
+      alignGuide: currentGuide,
       pendingWireStart: wireStart,
       hoverPointWorld: hoverWorld,
     } = latestRef.current;
@@ -841,20 +1033,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         ctx.fill();
         ctx.restore();
       }
-
-      // Segment midpoint handles when selected
-      if (isSelected && !doc.view?.wires[connId]?.tap) {
-        const handles = extractWireSegmentHandles(pts);
-        for (const h of handles) {
-          ctx.fillStyle = COLORS.bg;
-          ctx.strokeStyle = COLORS.selected;
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.arc(h.midpoint.x, h.midpoint.y, 4.5, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.stroke();
-        }
-      }
     });
 
     if (currentScene) drawNetLayer(ctx, currentScene, netSet, COLORS);
@@ -867,6 +1045,32 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       edge.path.forEach(({ x, y }, i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (!readOnly) {
+      for (const selId of selIds) {
+        const edge = currentScene?.conductors.find((c) => c.key === selId);
+        const pts = edge?.path ?? wPaths.get(selId);
+        if (pts && pts.length >= 2) drawWireHandles(ctx, selId, pts, hoveredHandle);
+      }
+    }
+    if (currentGuide) {
+      const topLeft = screenToWorld({ x: 0, y: 0 }, viewport);
+      const botRight = screenToWorld({ x: width, y: height }, viewport);
+      ctx.save();
+      ctx.strokeStyle = COLORS.selected;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1 / viewport.zoom;
+      ctx.setLineDash([4 / viewport.zoom, 4 / viewport.zoom]);
+      ctx.beginPath();
+      if (currentGuide.axis === 'x') {
+        ctx.moveTo(currentGuide.value, topLeft.y);
+        ctx.lineTo(currentGuide.value, botRight.y);
+      } else {
+        ctx.moveTo(topLeft.x, currentGuide.value);
+        ctx.lineTo(botRight.x, currentGuide.value);
+      }
       ctx.stroke();
       ctx.restore();
     }
@@ -1163,7 +1367,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   useEffect(() => {
     scheduleDraw();
-  }, [document, validation, selectedIds, pendingWireStart, hoverPointWorld, hoverPort, highlightedNetId]);
+  }, [document, validation, selectedIds, pendingWireStart, hoverPointWorld, hoverPort, hoverHandle, alignGuide, highlightedNetId]);
 
   const toWorldFromPointer = (e: React.MouseEvent | React.PointerEvent): Point => {
     const canvas = canvasRef.current;
@@ -1242,7 +1446,46 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const compatible = pendingWireStart ? (p: WorldPortInfo) => 'connection' in wiring.connect(pendingWireStart, p) : undefined;
   const selectedEdge = selectedIds.length === 1 ? scene?.conductors.find(c => c.key === selectedIds[0]) : undefined;
+  const selectedEditableWire = selectedIds.length === 1 ? resolveEditableWire(selectedIds[0]) : undefined;
+  const selectedHasCustomWaypoints = Boolean(
+    selectedEditableWire && (document.view?.wires[selectedEditableWire.layoutKey]?.waypoints?.length ?? 0) > 0,
+  );
   const lastGap = scene?.gaps.at(-1);
+
+  const hitSelectedWireHandle = (
+    worldPt: Point,
+    zoom: number,
+  ): { wire: EditableWireInfo; kind: 'corner' | 'midpoint' | 'segment'; index: number; orientation?: 'horizontal' | 'vertical' } | undefined => {
+    if (pendingWireStart || readOnly) return undefined;
+    const cornerTol = 8 / zoom;
+    const midTol = 9 / zoom;
+    for (const selId of selectedIds) {
+      const wire = resolveEditableWire(selId);
+      if (!wire) continue;
+      for (const c of extractWireCornerHandles(wire.path)) {
+        if (Math.hypot(worldPt.x - c.point.x, worldPt.y - c.point.y) <= cornerTol) {
+          return { wire, kind: 'corner', index: c.vertexIndex };
+        }
+      }
+      for (const h of extractWireSegmentHandles(wire.path)) {
+        if (Math.hypot(worldPt.x - h.midpoint.x, worldPt.y - h.midpoint.y) <= midTol) {
+          return { wire, kind: 'midpoint', index: h.segmentIndex, orientation: h.orientation };
+        }
+      }
+    }
+    if (!hitTestPort(worldPorts, worldPt, 10, compatible)) {
+      const segTol = 7 / zoom;
+      for (const selId of selectedIds) {
+        const wire = resolveEditableWire(selId);
+        if (!wire) continue;
+        const nearest = findNearestWireSegment(wire.path, worldPt, segTol);
+        if (nearest) {
+          return { wire, kind: 'segment', index: nearest.segmentIndex, orientation: nearest.orientation };
+        }
+      }
+    }
+    return undefined;
+  };
 
   const handlePointerDown: React.PointerEventHandler<HTMLElement> = (e) => {
     const canvas = canvasRef.current;
@@ -1269,26 +1512,49 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
 
-    // Check selected wire handles first
-    for (const selId of selectedIds) {
-      if (pendingWireStart || readOnly || document.view?.wires[selId]?.tap) continue;
-      const pts = wirePaths.get(selId);
-      if (!pts) continue;
-      const handles = extractWireSegmentHandles(pts);
-      for (const h of handles) {
-        if (Math.hypot(worldPt.x - h.midpoint.x, worldPt.y - h.midpoint.y) <= 8) {
-          dragRef.current = {
-            mode: 'dragWireHandle',
-            connectionId: selId,
-            segmentIndex: h.segmentIndex,
-            origWaypoints: [...pts],
-            basePath: [...pts],
-            mergeKey: `wire:${selId}:${h.segmentIndex}`,
-          };
-          e.currentTarget.setPointerCapture(e.pointerId);
-          return;
-        }
+    // 优先命中已选中连线的拐角手柄、中点手柄或线段本身（支持 Simulink 风格直接拖段与 Ctrl 折弯）
+    const handleHit = hitSelectedWireHandle(worldPt, viewport.zoom);
+    if (handleHit) {
+      const { wire, kind, index } = handleHit;
+      const { alignX, alignY } = collectAlignTargets(wire, worldPorts, scene);
+      const stored = document.view?.wires[wire.layoutKey];
+      const prevLayout = stored
+        ? {
+            waypoints: stored.waypoints.map((pt) => ({ x: pt.x, y: pt.y })),
+            ...(stored.tap ? { tap: { x: stored.tap.x, y: stored.tap.y } } : {}),
+          }
+        : undefined;
+      dragSeqRef.current += 1;
+      if (kind === 'corner') {
+        dragRef.current = {
+          mode: 'dragWireCorner',
+          wire,
+          vertexIndex: index,
+          basePath: wire.path.map((pt) => ({ ...pt })),
+          prevLayout,
+          alignX,
+          alignY,
+          mergeKey: `wireCorner:${wire.layoutKey}:${index}:${dragSeqRef.current}`,
+        };
+      } else {
+        activeSegmentRef.current = { key: wire.key, segmentIndex: index };
+        dragRef.current = {
+          mode: 'dragWireHandle',
+          wire,
+          segmentIndex: index,
+          basePath: wire.path.map((pt) => ({ ...pt })),
+          grabWorld: worldPt,
+          startScreen: screenPt,
+          prevLayout,
+          splitMode: e.ctrlKey,
+          moved: kind === 'midpoint',
+          alignX,
+          alignY,
+          mergeKey: `wire:${wire.layoutKey}:${index}:${dragSeqRef.current}`,
+        };
       }
+      e.currentTarget.setPointerCapture(e.pointerId);
+      return;
     }
 
     const tolerance = 7 / viewport.zoom;
@@ -1386,9 +1652,21 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
     const drag = dragRef.current;
     if (drag.mode === 'none') {
-      const point = screenToWorld(screenPt, viewportFor(document));
+      const viewport = viewportFor(document);
+      const point = screenToWorld(screenPt, viewport);
       const port = hitTestPort(worldPorts, point, 10, compatible);
       setHoverPort(port ?? null);
+      if (!port && !activePlacementType && !pendingWireStart && !readOnly) {
+        const hit = hitSelectedWireHandle(point, viewport.zoom);
+        const nextHover: HoverWireHandle | null = hit
+          ? hit.kind === 'corner'
+            ? { kind: 'corner', wireKey: hit.wire.key, index: hit.index }
+            : { kind: 'segment', wireKey: hit.wire.key, index: hit.index, orientation: hit.orientation! }
+          : null;
+        if (!sameHoverHandle(hoverHandle, nextHover)) setHoverHandle(nextHover);
+      } else if (hoverHandle) {
+        setHoverHandle(null);
+      }
       return;
     }
 
@@ -1427,18 +1705,61 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
 
+    const fineGrid = Math.max(1, Math.min(gridSize, WIRE_FINE_GRID));
+    const snapOptions: WireSnapOptions = {
+      gridSize: snap ? fineGrid : undefined,
+      alignTolerance: Math.min(8, 6 / viewport.zoom),
+      disableGridSnap: e.shiftKey || !snap,
+    };
+
     if (drag.mode === 'dragWireHandle') {
-      const updatedPath = dragWireSegmentHandle(
-        drag.basePath,
-        drag.segmentIndex,
-        worldPt,
-        snap ? gridSize : undefined,
-      );
+      if (!drag.moved && Math.hypot(screenPt.x - drag.startScreen.x, screenPt.y - drag.startScreen.y) < 3) {
+        return;
+      }
+      drag.moved = true;
+      const opts: WireSnapOptions = { ...snapOptions, alignX: drag.alignX, alignY: drag.alignY };
+      let nextPath: Point[];
+      let nextTap: Point | undefined = drag.prevLayout?.tap;
+      let guide: { axis: 'x' | 'y'; value: number } | null = null;
+      if (drag.splitMode) {
+        const res = splitAndDragWireSegment(drag.basePath, drag.segmentIndex, drag.grabWorld, worldPt, opts);
+        nextPath = res.path;
+        guide = res.alignGuide ?? null;
+      } else {
+        const slid = drag.wire.tapSlide
+          ? computeTapSlideMove(drag.basePath, drag.segmentIndex, worldPt, drag.wire.tapSlide, opts)
+          : null;
+        if (slid) {
+          nextPath = slid.path;
+          nextTap = slid.tap;
+          guide = slid.alignGuide ?? null;
+        } else {
+          const res = dragWireSegmentWithSnap(drag.basePath, drag.segmentIndex, worldPt, opts);
+          nextPath = res.path;
+          guide = res.alignGuide ?? null;
+        }
+      }
+      setAlignGuide(guide);
       onExecuteCommand(
-        createSetWireWaypointsCommand(
-          drag.connectionId,
-          drag.origWaypoints,
-          updatedPath,
+        createSetWireLayoutCommand(
+          drag.wire.layoutKey,
+          drag.prevLayout,
+          { waypoints: nextPath, ...(nextTap ? { tap: nextTap } : {}) },
+          drag.mergeKey,
+        ),
+      );
+      return;
+    }
+
+    if (drag.mode === 'dragWireCorner') {
+      const opts: WireSnapOptions = { ...snapOptions, alignX: drag.alignX, alignY: drag.alignY };
+      const res = dragWireCornerHandle(drag.basePath, drag.vertexIndex, worldPt, opts);
+      setAlignGuide(res.alignGuide ?? null);
+      onExecuteCommand(
+        createSetWireLayoutCommand(
+          drag.wire.layoutKey,
+          drag.prevLayout,
+          { waypoints: res.path, ...(drag.prevLayout?.tap ? { tap: drag.prevLayout.tap } : {}) },
           drag.mergeKey,
         ),
       );
@@ -1477,6 +1798,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
     if (dragRef.current.mode !== 'none') {
       dragRef.current = { mode: 'none' };
+      setAlignGuide(null);
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
@@ -1544,6 +1866,58 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     if ((e.key === 'Delete' || e.key === 'Backspace') && !readOnly && selectedIds.length > 0) {
       e.preventDefault();
       removeSelection();
+      return;
+    }
+    if (
+      !readOnly &&
+      !pendingWireStart &&
+      selectedIds.length === 1 &&
+      (e.key === 'ArrowUp' || e.key === 'ArrowDown' || e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+    ) {
+      const wire = resolveEditableWire(selectedIds[0]);
+      if (!wire || wire.path.length < 2) return;
+      e.preventDefault();
+      const targetOrient: 'horizontal' | 'vertical' =
+        e.key === 'ArrowUp' || e.key === 'ArrowDown' ? 'horizontal' : 'vertical';
+      const gridSize = document.view?.gridSize ?? DEFAULT_GRID_SIZE;
+      const step = e.shiftKey ? 1 : Math.max(1, Math.min(gridSize, WIRE_FINE_GRID));
+      const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+      const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+      const handles = extractWireSegmentHandles(wire.path, 0);
+      const preferred = activeSegmentRef.current?.key === wire.key
+        ? handles.find((h) => h.segmentIndex === activeSegmentRef.current!.segmentIndex && h.orientation === targetOrient)
+        : undefined;
+      const fallback = handles
+        .filter((h) => h.orientation === targetOrient)
+        .sort((a, b) => b.length - a.length)[0];
+      const chosen = preferred ?? fallback ?? handles[0];
+      if (!chosen) return;
+      const targetPos: Point = { x: chosen.midpoint.x + dx, y: chosen.midpoint.y + dy };
+      const stored = document.view?.wires[wire.layoutKey];
+      const prevLayout = stored
+        ? {
+            waypoints: stored.waypoints.map((pt) => ({ x: pt.x, y: pt.y })),
+            ...(stored.tap ? { tap: { x: stored.tap.x, y: stored.tap.y } } : {}),
+          }
+        : undefined;
+      const opts: WireSnapOptions = { disableGridSnap: true, alignTolerance: 0 };
+      const slid = wire.tapSlide
+        ? computeTapSlideMove(wire.path, chosen.segmentIndex, targetPos, wire.tapSlide, opts)
+        : null;
+      const nextPath = slid
+        ? slid.path
+        : dragWireSegmentWithSnap(wire.path, chosen.segmentIndex, targetPos, opts).path;
+      const nextTap = slid ? slid.tap : prevLayout?.tap;
+      activeSegmentRef.current = { key: wire.key, segmentIndex: chosen.segmentIndex };
+      onExecuteCommand(
+        createSetWireLayoutCommand(
+          wire.layoutKey,
+          prevLayout,
+          { waypoints: nextPath, ...(nextTap ? { tap: nextTap } : {}) },
+          undefined,
+          `微调连线路径 ${wire.layoutKey}`,
+        ),
+      );
     }
   };
 
@@ -1589,14 +1963,26 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        onPointerLeave={() => setHoverPort(null)}
+        onPointerLeave={() => {
+          setHoverPort(null);
+          if (hoverHandle) setHoverHandle(null);
+        }}
         onDoubleClick={handleDoubleClick}
         style={{
           display: 'block',
           width: '100%',
           height: '100%',
           touchAction: 'none',
-          cursor: activePlacementType || pendingWireStart || hoverPort ? 'crosshair' : 'default',
+          cursor:
+            hoverHandle?.kind === 'corner'
+              ? 'move'
+              : hoverHandle?.kind === 'segment'
+                ? hoverHandle.orientation === 'horizontal'
+                  ? 'ns-resize'
+                  : 'ew-resize'
+                : activePlacementType || pendingWireStart || hoverPort
+                  ? 'crosshair'
+                  : 'default',
         }}
       />
       <div className="schematic-view-tools" role="group" aria-label="画布视图">
@@ -1631,6 +2017,24 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           style={{ left: selectedEdge || wirePaths.has(selectedIds[0]) ? 118 : 12, color: COLORS.selected, borderColor: COLORS.selected }}
           onClick={() => { onExecuteCommand(editSegment(lastGap.graph, lastGap.key, true)); onSelectionChange?.([]); }}
           title="接回最近断开的电气线段">接回线段</button>}
+      {!readOnly && !pendingWireStart && !wireError && selectedEditableWire && selectedHasCustomWaypoints &&
+        <button type="button" className="schematic-delete-wire" data-testid="canvas-reset-wire"
+          style={{
+            left: 12 + (selectedEdge || wirePaths.has(selectedIds[0]) ? 106 : 0) + (lastGap ? 106 : 0),
+            color: COLORS.selected,
+            borderColor: COLORS.selected,
+          }}
+          onClick={() => {
+            const stored = document.view?.wires[selectedEditableWire.layoutKey];
+            if (!stored) return;
+            const prevLayout: WireViewLayout = {
+              waypoints: stored.waypoints.map((pt) => ({ x: pt.x, y: pt.y })),
+              ...(stored.tap ? { tap: { x: stored.tap.x, y: stored.tap.y } } : {}),
+            };
+            const nextLayout = stored.tap ? { waypoints: [], tap: { x: stored.tap.x, y: stored.tap.y } } : undefined;
+            onExecuteCommand(createSetWireLayoutCommand(selectedEditableWire.layoutKey, prevLayout, nextLayout, undefined, '重置连线走线'));
+          }}
+          title="恢复自动布线">重置走线</button>}
       {(wireError || pendingWireStart) && <div className="schematic-wire-hint" data-testid="canvas-wire-hint" role="status">
         {wireError || (pendingWireStart && `${portHint(pendingWireStart)}。点击目标完成连线，按 Esc 取消。`)}
       </div>}

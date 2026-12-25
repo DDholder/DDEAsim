@@ -33,12 +33,16 @@ function setup(options: Partial<SchematicCanvasProps> = {}) {
   const onExecuteCommand = vi.fn<(command: CanvasCommand) => void>();
   const props = { document: doc, onExecuteCommand, selectedIds: ['源'], ...options };
   const root = SchematicCanvas(props) as ReactElement<React.HTMLProps<HTMLDivElement>>;
-  const [canvas, toolbar, pwm, remove] = root.props.children as ReactElement[];
+  const [canvas, toolbar, pwm, remove, reconnect, resetWire] = root.props.children as ReactElement[];
   const handlers = canvas.props as React.ComponentPropsWithRef<'canvas'>;
   const rect = { left: 21, top: 35, width: 800, height: 600 };
   const dataset: Record<string, string> = {};
   const labels: string[] = [];
+  let saveDepth = 0;
+  let minSaveDepth = 0;
   const context = new Proxy({
+    save: () => { saveDepth += 1; },
+    restore: () => { saveDepth -= 1; minSaveDepth = Math.min(minSaveDepth, saveDepth); },
     fillText: (label: string) => labels.push(label),
     measureText: (text: string) => ({ width: text.length * 7 }),
   }, { get: (obj, key) => Reflect.get(obj, key) ?? (() => {}) });
@@ -50,7 +54,11 @@ function setup(options: Partial<SchematicCanvasProps> = {}) {
   vi.stubGlobal('requestAnimationFrame', (frame: () => void) => frames.push(frame));
   vi.stubGlobal('ResizeObserver', class { observe() {} });
   effects.splice(0).forEach(run => run());
-  const draw = () => frames.splice(0).forEach(run => run());
+  const draw = () => {
+    frames.splice(0).forEach(run => run());
+    expect(minSaveDepth).toBeGreaterThanOrEqual(0);
+    expect(saveDepth).toBe(0);
+  };
   draw();
   const viewport = () => ({ zoom: +dataset.zoom, panX: +dataset.panX, panY: +dataset.panY });
   const doubleClick = (x: number, y: number) => {
@@ -73,12 +81,12 @@ function setup(options: Partial<SchematicCanvasProps> = {}) {
     return ev.preventDefault;
   };
   const click = () => handlers.onPointerDown!({ clientX: rect.left + 157, clientY: rect.top + 234 } as React.PointerEvent<HTMLCanvasElement>);
-  const pointer = (x: number, y: number) => {
+  const pointer = (x: number, y: number, extra: Record<string, unknown> = {}) => {
     const pt = worldToScreen({ x, y }, viewport());
-    return { currentTarget: surface, clientX: rect.left + pt.x, clientY: rect.top + pt.y } as unknown as React.PointerEvent<HTMLCanvasElement>;
+    return { currentTarget: surface, clientX: rect.left + pt.x, clientY: rect.top + pt.y, pointerId: 1, ...extra } as unknown as React.PointerEvent<HTMLCanvasElement>;
   };
   return { doubleClick, clickTool, key, onExecuteCommand, doc: props.document, viewport, labels, drop, click, dataset,
-    pwm, remove, pointer, handlers, surface };
+    pwm, remove, reconnect, resetWire, pointer, handlers, surface };
 }
 
 describe('原理图画布交互', () => {
@@ -349,5 +357,108 @@ describe('原理图画布交互', () => {
     const components = sources.map((type, i) => ({ type, id: `源${i}` }));
     const { labels } = setup({ document: ensureDocumentView({ ...createEmptyDocument('control'), components }) });
     expect(labels).toEqual(components.map(c => c.id));
+  });
+
+  it('选中派生电气线支持拖段微调、拐角 2D 拖动、Shift 精细微调、Ctrl 折弯、方向键微调与重置走线', () => {
+    const doc = ensureDocumentView(JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8')));
+    const selectAt = (document: typeof doc, x: number, y: number) => {
+      const onSelectionChange = vi.fn();
+      const s = setup({ document, onSelectionChange, selectedIds: [] });
+      s.handlers.onPointerDown!(s.pointer(x, y));
+      return onSelectionChange.mock.calls[0]?.[0]?.[0] as string;
+    };
+    const key = selectAt(doc, 410, 260);
+    expect(key).toMatch(/^segment:0:/);
+
+    // 1. 直接拖动中点手柄（默认细网格 5）
+    const selected = setup({ document: doc, selectedIds: [key] });
+    selected.handlers.onPointerDown!(selected.pointer(420, 260));
+    selected.handlers.onPointerMove!(selected.pointer(420, 293));
+    selected.handlers.onPointerUp!(selected.pointer(420, 293));
+    const dragCmd = selected.onExecuteCommand.mock.calls[0][0];
+    expect(dragCmd.category).toBe('view');
+    const draggedDoc = dragCmd.apply(doc);
+    const layoutKey = 'net:0:320,260|520,260';
+    expect(draggedDoc.view!.wires[layoutKey]?.waypoints).toEqual([
+      { x: 320, y: 260 },
+      { x: 320, y: 295 },
+      { x: 520, y: 295 },
+      { x: 520, y: 260 },
+    ]);
+
+    // 2. Shift 精细微调（1 单位）
+    const fineSel = setup({ document: doc, selectedIds: [key] });
+    fineSel.handlers.onPointerDown!(fineSel.pointer(420, 260));
+    fineSel.handlers.onPointerMove!(fineSel.pointer(420, 293, { shiftKey: true }));
+    const fineDoc = fineSel.onExecuteCommand.mock.calls[0][0].apply(doc);
+    expect(fineDoc.view!.wires[layoutKey]?.waypoints[1].y).toBe(293);
+
+    // 3. 拖动内部 90° 拐角手柄（2D）
+    const cornerSel = setup({ document: draggedDoc, selectedIds: [key] });
+    cornerSel.handlers.onPointerDown!(cornerSel.pointer(320, 295));
+    cornerSel.handlers.onPointerMove!(cornerSel.pointer(342, 312));
+    const cornerDoc = cornerSel.onExecuteCommand.mock.calls[0][0].apply(draggedDoc);
+    expect(cornerDoc.view!.wires[layoutKey]?.waypoints).toContainEqual({ x: 340, y: 310 });
+
+    // 4. Ctrl + 拖动创建 Z 型折弯（靠近同网 GND 引脚 y=284 时自动磁吸对齐）
+    const splitSel = setup({ document: doc, selectedIds: [key] });
+    splitSel.handlers.onPointerDown!(splitSel.pointer(370, 260, { ctrlKey: true }));
+    splitSel.handlers.onPointerMove!(splitSel.pointer(370, 285));
+    const splitDoc = splitSel.onExecuteCommand.mock.calls[0][0].apply(doc);
+    expect(splitDoc.view!.wires[layoutKey]?.waypoints).toEqual([
+      { x: 320, y: 260 },
+      { x: 320, y: 284 },
+      { x: 370, y: 284 },
+      { x: 370, y: 260 },
+      { x: 520, y: 260 },
+    ]);
+
+    // 5. 方向键微调（默认 5，Shift+方向键 1）
+    const arrowSel = setup({ document: draggedDoc, selectedIds: [key] });
+    arrowSel.handlers.onPointerDown!(arrowSel.pointer(420, 295));
+    arrowSel.onExecuteCommand.mockClear();
+    const arrowEvent = (k: string, shiftKey = false) =>
+      (SchematicCanvas({ document: draggedDoc, selectedIds: [key], onExecuteCommand: arrowSel.onExecuteCommand }) as ReactElement<React.HTMLProps<HTMLDivElement>>)
+        .props.onKeyDown!({
+          key: k,
+          shiftKey,
+          preventDefault: vi.fn(),
+          currentTarget: { ownerDocument: { querySelector: () => null } },
+        } as unknown as React.KeyboardEvent<HTMLDivElement>);
+    arrowEvent('ArrowDown', false);
+    expect(arrowSel.onExecuteCommand.mock.calls[0][0].apply(draggedDoc).view!.wires[layoutKey]?.waypoints[1].y).toBe(300);
+    arrowEvent('ArrowUp', true);
+    expect(arrowSel.onExecuteCommand.mock.calls[1][0].apply(draggedDoc).view!.wires[layoutKey]?.waypoints[1].y).toBe(294);
+
+    // 6. 重置走线按钮与撤销/重做
+    const withCustom = setup({ document: draggedDoc, selectedIds: [key] });
+    expect(withCustom.resetWire?.props).toMatchObject({ 'data-testid': 'canvas-reset-wire' });
+    (withCustom.resetWire.props as { onClick(): void }).onClick();
+    const resetCmd = withCustom.onExecuteCommand.mock.calls[0][0];
+    const resetDoc = resetCmd.apply(draggedDoc);
+    expect(resetDoc.view!.wires[layoutKey]).toBeUndefined();
+    expect(resetCmd.revert(resetDoc).view!.wires[layoutKey]).toEqual(draggedDoc.view!.wires[layoutKey]);
+  });
+
+  it('拖动 T 型分支首段时抽头沿母线平滑滑动，重置走线保留抽头', () => {
+    const raw = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
+    raw.components.push({ id: 'R2', type: 'R', value: 12 });
+    const doc = ensureDocumentView(raw);
+    doc.view!.components.R2 = { x: 600, y: 0, rotation: 90 };
+    doc.connections!.push({ id: 'tap_r2', from: { instanceId: 'L1', portId: 'n' }, to: { instanceId: 'R2', portId: 'n' } });
+    doc.view!.wires.tap_r2 = { waypoints: [], tap: { x: 600, y: 100 } };
+
+    const view = setup({ document: doc, selectedIds: ['tap_r2'] });
+    view.handlers.onPointerDown!(view.pointer(600, 72));
+    view.handlers.onPointerMove!(view.pointer(578, 72));
+    const slideCmd = view.onExecuteCommand.mock.calls[0][0];
+    const slidDoc = slideCmd.apply(doc);
+    expect(slidDoc.view!.wires.tap_r2.tap).toEqual({ x: 580, y: 100 });
+    expect(slidDoc.view!.wires.tap_r2.waypoints[0]).toEqual({ x: 580, y: 100 });
+
+    const withCustom = setup({ document: slidDoc, selectedIds: ['tap_r2'] });
+    (withCustom.resetWire.props as { onClick(): void }).onClick();
+    const resetDoc = withCustom.onExecuteCommand.mock.calls[0][0].apply(slidDoc);
+    expect(resetDoc.view!.wires.tap_r2).toEqual({ waypoints: [], tap: { x: 580, y: 100 } });
   });
 });

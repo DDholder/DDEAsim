@@ -5,7 +5,9 @@ import {
   hitTestDocument, isOrthogonalPath, resolveAllWorldPorts, screenToWorld, updateNodePlacement,
   validateCircuitDomain, worldToScreen, type Point, type SchematicDocument,
 } from '../src/index.js';
-import { buildCircuitScene, fitDiagram } from '../src/circuitScene.js';
+import { buildCircuitScene, derivedWireKey, fitDiagram } from '../src/circuitScene.js';
+import { buildScopeWiring } from '../src/scopeWiring.js';
+import { editSegment } from '../src/wireSegments.js';
 import { engineeringLabel } from '../src/electricalSymbols.js';
 
 function fixture(): SchematicDocument {
@@ -118,5 +120,53 @@ describe('降压电路的模型投影', () => {
     const c = doc.connections![0];
     [c.from, c.to] = [c.to, c.from];
     expect(validateCircuitDomain(doc).diagnostics.map(d => d.code)).toContain('connection.direction');
+  });
+
+  it('派生电气段支持自定义折线，不改变模型摘要；T 型分支投影与断线重连后保留自定义路径', () => {
+    const source = fixture();
+    const digest = computeModelDigest(source);
+    const doc = ensureDocumentView(source);
+    const key = derivedWireKey('0', { x: 320, y: 260 }, { x: 520, y: 260 });
+    const customPath: Point[] = [
+      { x: 320, y: 260 },
+      { x: 320, y: 295 },
+      { x: 520, y: 295 },
+      { x: 520, y: 260 },
+    ];
+    doc.view!.wires[key] = { waypoints: customPath };
+    const view = scene(doc);
+    const gnd = view.networks.find(n => n.netId === '0')!;
+    expect(gnd.separateGroundLead).toBe(true);
+    expect(view.conductors.find(c => c.layoutKey === key)?.path).toEqual(customPath);
+    expect(computeModelDigest(doc)).toBe(digest);
+
+    // 断线再接回后，自定义路径键保持稳定并继续生效
+    const cutSeg = view.conductors.find(c => c.netId === '0' && c.layoutKey !== key)!;
+    const opened = editSegment(cutSeg.graph, cutSeg.key).apply(doc);
+    const openedView = scene(opened);
+    expect(openedView.conductors.find(c => c.layoutKey === key)?.path).toEqual(customPath);
+    const restored = editSegment(cutSeg.graph, cutSeg.key, true).apply(opened);
+    expect(scene(restored).conductors.find(c => c.layoutKey === key)?.path).toEqual(customPath);
+
+    // 新增 T 型分支应吸附到自定义后的导线上，并保留自身自定义路径，且修改视图路径不改变模型摘要
+    doc.components!.push({ id: 'R2', type: 'R', p: '0', n: 'out', value: 12 });
+    doc.view!.components.R2 = { x: 420, y: 360, rotation: 90 };
+    doc.connections!.push({ id: 'spur_r2', from: { instanceId: 'D1', portId: 'p' }, to: { instanceId: 'R2', portId: 'p' } });
+    const digestWithR2 = computeModelDigest(doc);
+    doc.view!.wires.spur_r2 = { waypoints: [], tap: { x: 420, y: 295 } };
+    const withSpur = scene(doc);
+    expect(withSpur.electricalTaps.get('spur_r2')).toEqual({ x: 420, y: 295 });
+    const ports = resolveAllWorldPorts(doc);
+    const r2p = findWorldPortForEndpoint(ports, { instanceId: 'R2', portId: 'p' })!;
+    const spurCustom: Point[] = [
+      { x: 420, y: 295 },
+      { x: 445, y: 295 },
+      { x: 445, y: r2p.position.y },
+      r2p.position,
+    ];
+    doc.view!.wires.spur_r2 = { waypoints: spurCustom, tap: { x: 420, y: 295 } };
+    const wired = buildScopeWiring(doc, ports, new Map(), scene(doc));
+    expect(wired.wirePaths.get('spur_r2')).toEqual(spurCustom);
+    expect(computeModelDigest(doc)).toBe(digestWithR2);
   });
 });

@@ -27,6 +27,34 @@ export interface SignalDrawing {
   label: string;
 }
 
+/** 按端点字典序生成稳定的派生电气段键，跨重绘与增删支路不漂移，器件移位后自动失效。 */
+export function derivedWireKey(netId: string, a: Point, b: Point): string {
+  const ka = `${a.x},${a.y}`, kb = `${b.x},${b.y}`;
+  return ka <= kb ? `net:${netId}:${ka}|${kb}` : `net:${netId}:${kb}|${ka}`;
+}
+
+function samePoint(a: Point, b: Point, eps = 1e-4): boolean {
+  return Math.abs(a.x - b.x) <= eps && Math.abs(a.y - b.y) <= eps;
+}
+
+/** 读取并校验自定义折线：起止点必须与当前基准路径匹配（允许正反方向）。 */
+export function resolveCustomPath(
+  doc: SchematicDocument,
+  key: string,
+  basePath: readonly Point[],
+): Point[] | undefined {
+  const custom = doc.view?.wires[key]?.waypoints;
+  if (!custom || custom.length < 2 || basePath.length < 2) return undefined;
+  const start = basePath[0], end = basePath[basePath.length - 1];
+  if (samePoint(custom[0], start) && samePoint(custom[custom.length - 1], end)) {
+    return custom.map(p => ({ x: p.x, y: p.y }));
+  }
+  if (samePoint(custom[0], end) && samePoint(custom[custom.length - 1], start)) {
+    return [...custom].reverse().map(p => ({ x: p.x, y: p.y }));
+  }
+  return undefined;
+}
+
 // 只在同一网络上判断支路汇合。交叉的两个独立网络永远不产生结点。
 function junctions(paths: Point[][]): Point[] {
   const points = new Map(paths.flat().map(p => [`${p.x},${p.y}`, p]));
@@ -123,7 +151,8 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     .map(p => [`term:${p.resolved.ownerId}.${p.resolved.port.portId}`, p]));
   const explicit = new Map((doc.connections ?? []).map((c, i) => [getConnectionId(c, i), c]));
   const networks: NetDrawing[] = [];
-  const conductors: { key: string; netId: string; source: WorldPortInfo; path: Point[]; id?: string; graph: WireGraph }[] = [];
+  const conductors: { key: string; layoutKey: string; netId: string; source: WorldPortInfo; path: Point[]; id?: string; graph: WireGraph }[] = [];
+  const spurParents = new Map<string, { paths: Point[][]; reversed: boolean; netId: string }>();
   const hiddenWires = new Set<string>();
   const openPins = new Set<string>();
   const gaps: { graph: WireGraph; key: string; a: Point; b: Point }[] = [];
@@ -136,10 +165,7 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
   const projectedPaths = new Map<string, Point[]>();
   // 拖动元件后丢弃脱离端子的旧折线，手动拖出的有效路径用于显示、命中和电气结点。
   function setPath(id: string, path: Point[]) {
-    const custom = doc.view?.wires[id]?.waypoints;
-    const matches = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
-    const route = custom && custom.length > 1 && matches(custom[0], path[0]) &&
-      matches(custom[custom.length - 1], path[path.length - 1]) ? custom : path;
+    const route = resolveCustomPath(doc, id, path) ?? path;
     projectedPaths.set(id, route);
     return route;
   }
@@ -200,10 +226,15 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
       const node = split.group(segment.path[0]);
       const source = graph.pins.find(p => split.terminals.get(p.key) === node);
       const paths = groups.get(node) ?? [];
-      const path = layout(segment);
+      const rawPath = layout(segment);
+      const isUnsplitExplicit = !!segment.wireId && segment.key === segment.wireId;
+      const layoutKey = isUnsplitExplicit
+        ? segment.wireId!
+        : derivedWireKey(graph.netId, rawPath[0], rawPath[rawPath.length - 1]);
+      const path = resolveCustomPath(doc, layoutKey, rawPath) ?? rawPath;
       paths.push(path);
       groups.set(node, paths);
-      conductors.push({ key: segment.key, graph, netId: node, path,
+      conductors.push({ key: segment.key, layoutKey, graph, netId: node, path, id: segment.wireId,
         source: (source && physical.get(source.key)) ?? fallback });
     }
     for (const [node, branches] of groups) {
@@ -255,31 +286,74 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
       ground = rail ? { x: ref.position.x, y: rail[0][0].y } : ref.position;
       segments.unshift({ path: [ground, { x: ground.x, y: ground.y + 24 }] });
     }
+    // 预分支派生段覆盖：若母线或派生段已有自定义走线，先应用后再投影 T 型分支。
+    let netHasCustomDerived = false;
+    const preGraph = wireGraph(
+      net.netId,
+      pins.map(p => ({ key: `term:${p.resolved.ownerId}.${p.resolved.port.portId}`, point: p.position })),
+      segments,
+      junctions(segments.map(s => s.path)),
+      ground && { x: ground.x, y: ground.y + 24 },
+    );
+    let preChanged = false;
+    const preSegments = preGraph.segments.map(seg => {
+      const isUnsplitExplicit = !!seg.wireId && seg.key === seg.wireId;
+      if (isUnsplitExplicit) return { id: seg.wireId, path: seg.path };
+      const key = derivedWireKey(net.netId, seg.path[0], seg.path[seg.path.length - 1]);
+      const custom = resolveCustomPath(doc, key, seg.path);
+      if (custom) {
+        preChanged = true;
+        netHasCustomDerived = true;
+        return { id: seg.wireId, path: custom };
+      }
+      return { id: seg.wireId, path: seg.path };
+    });
+    const activeSegments: { id?: string; path: Point[] }[] = preChanged ? preSegments : segments;
+
     // 只投影到本电网已布好的线，绝不因为异网交叉而短接。原线消失则回到真实端子。
     for (const { id, at, pin, reversed } of spurs) {
-      const hit = nearestPath(segments, at);
+      const parentPaths = activeSegments.map(s => s.path);
+      spurParents.set(id, { paths: parentPaths, reversed, netId: net.netId });
+      const hit = nearestPath(activeSegments, at);
       if (hit) {
         const { tap, horizontal } = hit;
         const path = routeOrthogonalWire({ start: tap, end: pin.position, endSide: pin.side,
           startSide: horizontal ? (pin.position.y < tap.y ? 'top' : 'bottom') : (pin.position.x < tap.x ? 'left' : 'right'),
           obstacles, stubLength: 10, obstaclePadding: 6 });
-        projectedPaths.set(id, reversed ? path.reverse() : path);
+        const candidate = reversed ? path.reverse() : path;
+        setPath(id, candidate);
         electricalTaps.set(id, tap);
       }
       const path = projectedPaths.get(id) ?? wirePaths.get(id);
-      if (path) segments.push({ id, path });
+      if (path) {
+        segments.push({ id, path });
+        if (preChanged) activeSegments.push({ id, path });
+      }
     }
     // 优先用原生功率端子作为该网的持久引用，后续分支不依赖先前添加的元件。
     const source = railPins.find(p => ['p', 'n'].includes(p.resolved.port.portId)) ?? railPins[0] ?? pins[0];
-    const paths = segments.map(s => s.path);
-    const dots = junctions(paths);
+    const finalSourceSegments = preChanged ? activeSegments : segments;
+    const rawDots = junctions(segments.map(s => s.path));
     const taps = spurs.flatMap(s => electricalTaps.get(s.id) ?? []);
+    const baseDots = junctions(finalSourceSegments.map(s => s.path));
     const graph = wireGraph(net.netId, pins.map(p => ({ key: `term:${p.resolved.ownerId}.${p.resolved.port.portId}`, point: p.position })),
-      segments, [...dots, ...taps], ground && { x: ground.x, y: ground.y + 24 });
+      finalSourceSegments, [...baseDots, ...taps], ground && { x: ground.x, y: ground.y + 24 });
     for (const segment of graph.segments) {
+      const isUnsplitExplicit = !!segment.wireId && segment.key === segment.wireId;
+      const layoutKey = isUnsplitExplicit
+        ? segment.wireId!
+        : derivedWireKey(net.netId, segment.path[0], segment.path[segment.path.length - 1]);
+      if (!isUnsplitExplicit) {
+        const custom = resolveCustomPath(doc, layoutKey, segment.path);
+        if (custom) {
+          segment.path = custom;
+          netHasCustomDerived = true;
+          if (segment.wireId) hiddenWires.add(segment.wireId);
+        }
+      }
       const wire = segment.wireId && explicit.get(segment.wireId);
       const local = !net.nodeNames.length && wire ? findWorldPortForEndpoint(ports, wire.from) : undefined;
-      conductors.push({ key: segment.key, graph, path: segment.path, id: segment.wireId, netId: net.netId, source: local ?? source });
+      conductors.push({ key: segment.key, layoutKey, graph, path: segment.path, id: segment.wireId, netId: net.netId, source: local ?? source });
     }
     const output = stage && !net.isGround && net.nodeNames.length === 1 && net.nodeNames[0] === stage.coil.n
       ? pins.find(pin => pin.resolved.ownerId === stage.load.id && pin.resolved.port.portId === stage.loadPort) : undefined;
@@ -287,7 +361,16 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
       sampleTap = rail ? { x: output.position.x, y: rail[0][0].y } : output.position;
     }
     const measurement = output && { instanceId: output.resolved.ownerId, portId: output.resolved.port.portId };
-    networks.push({ netId: net.netId, branches, junctions: dots, ground, measurement });
+    if (netHasCustomDerived) {
+      const customBranches = graph.segments
+        .filter(s => !(s.wireId && s.key === s.wireId && !hiddenWires.has(s.wireId)))
+        .map(s => s.path);
+      const finalDots = junctions(graph.segments.map(s => s.path));
+      networks.push({ netId: net.netId, branches: customBranches, junctions: finalDots, ground, measurement,
+        ...(ground ? { separateGroundLead: true } : {}) });
+    } else {
+      networks.push({ netId: net.netId, branches, junctions: rawDots, ground, measurement });
+    }
   };
   circuit.nets.forEach(netDrawing);
 
@@ -332,7 +415,7 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
       else signals.push({ role: 'sample', path, label: '电压采样', source: { instanceId: 'self', portId: p.portId } });
     }
   }
-  return { networks, connected, signals, projectedPaths, sampleId, gateId, refId, conductors, electricalTaps, pinNets, hiddenWires, gaps };
+  return { networks, connected, signals, projectedPaths, sampleId, gateId, refId, conductors, electricalTaps, pinNets, hiddenWires, gaps, spurParents };
 }
 
 export function fitDiagram(rects: Rect[], width: number, height: number): ViewportState {

@@ -3,6 +3,7 @@ import {
   getConnectionId,
   resolveNodePlacement,
   updateNodePlacement,
+  updateWireLayout,
   updateWireWaypoints,
   withUpdatedView,
 } from './model.js';
@@ -295,6 +296,31 @@ export function createSetWireWaypointsCommand(
     mergeKey,
     apply: (doc) => updateWireWaypoints(doc, connectionId, nextWaypoints),
     revert: (doc) => updateWireWaypoints(doc, connectionId, prevWaypoints),
+  };
+}
+
+export function createSetWireLayoutCommand(
+  wireKey: string,
+  prevLayout: WireViewLayout | undefined,
+  nextLayout: WireViewLayout | undefined,
+  mergeKey?: string,
+  label?: string,
+): CanvasCommand {
+  const cloneLayout = (layout: WireViewLayout | undefined): WireViewLayout | undefined =>
+    layout
+      ? {
+          waypoints: layout.waypoints.map((pt) => ({ x: pt.x, y: pt.y })),
+          ...(layout.tap ? { tap: { x: layout.tap.x, y: layout.tap.y } } : {}),
+        }
+      : undefined;
+  const before = cloneLayout(prevLayout);
+  const after = cloneLayout(nextLayout);
+  return {
+    label: label ?? `调整连线路径 ${wireKey}`,
+    category: 'view',
+    mergeKey,
+    apply: (doc) => updateWireLayout(doc, wireKey, after),
+    revert: (doc) => updateWireLayout(doc, wireKey, before),
   };
 }
 

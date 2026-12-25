@@ -40,7 +40,22 @@
 
 ## 3. 验证与交付门禁
 
-涉及桌面应用、前端或宿主修改的任务，交付前必须在当前工作树通过以下检查：
+遵循**最小必要验证原则**：日常开发与局部修复**严禁**动辄触发全量构建、全仓测试或全套 E2E；只运行与当前改动直接相关的检查和用例。
+
+### 3.1 按改动范围精准验证
+
+1. **仅修改前端（`ui/`）且未修改 Rust 代码时**：
+   - 仅运行受影响包（及直接依赖方）的 `typecheck`、相关 Vitest 用例与必要的 `build`；
+   - **不要**运行 `cargo` 检查或全套 WebView2 E2E。
+2. **仅修改 Rust（`crates/`）且未修改前端时**：
+   - 优先仅运行受影响 crate 的 `cargo fmt --all --check`、`cargo clippy -p <crate> --all-targets -- -D warnings` 与 `cargo test -p <crate>`；
+   - **不要**运行无关 crate 测试或前端测试。
+3. **涉及宿主 / IPC / 核心端到端交互且确有必要时**：
+   - 按需运行对应的**单个** WebView2 脚本或单个用例（例如 `python -B crates/desktop/tests/webview2_g2.py WebView2G2.<用例名>`），禁止盲目全跑。
+
+### 3.2 全量验收门禁（仅特定场景执行）
+
+以下 9 项全套检查**仅在里程碑集成验收、跨层大规模改动或用户明确要求时**才执行：
 
 1. `pnpm -r --if-present typecheck`
 2. `pnpm -r --if-present build`

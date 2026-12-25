@@ -18,6 +18,7 @@ export {
   updateNodePlacement,
   updatePortInDoc,
   updateProbeInDoc,
+  updateWireLayout,
   updateWireWaypoints,
   withUpdatedView,
 } from './model.js';
@@ -36,6 +37,7 @@ export {
   createRenameProbeCommand,
   createRotateNodeCommand,
   createSetViewportCommand,
+  createSetWireLayoutCommand,
   createSetWireWaypointsCommand,
   createUpdateComponentPropsCommand,
   createUpdateOverridesCommand,
@@ -89,14 +91,25 @@ export {
   type WorldPortInfo,
 } from './geometry.js';
 export {
+  dragWireCornerHandle,
   dragWireSegmentHandle,
+  dragWireSegmentWithSnap,
+  extractWireCornerHandles,
   extractWireSegmentHandles,
+  findNearestWireSegment,
   isOrthogonalPath,
   routeOrthogonalWire,
   simplifyOrthogonalPath,
+  snapWireAxis,
+  splitAndDragWireSegment,
+  type NearestWireSegment,
   type RouteOptions,
+  type WireCornerHandle,
+  type WireDragResult,
   type WireSegmentHandle,
+  type WireSnapOptions,
 } from './routing.js';
+export { derivedWireKey, resolveCustomPath } from './circuitScene.js';
 export { validateCircuitDomain } from './circuitValidation.js';
 export { buckStage } from './buckView.js';
 export {

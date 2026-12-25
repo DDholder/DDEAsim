@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   createEmptyDocument,
+  dragWireCornerHandle,
   dragWireSegmentHandle,
+  dragWireSegmentWithSnap,
   ensureDocumentView,
+  extractWireCornerHandles,
   extractWireSegmentHandles,
+  findNearestWireSegment,
   hitTestDocument,
   isOrthogonalPath,
   routeOrthogonalWire,
   simplifyOrthogonalPath,
+  splitAndDragWireSegment,
   type Point,
   type Rect,
 } from '../src/index.js';
@@ -175,5 +180,80 @@ describe('routing & geometry: orthogonal Manhattan routing and handle dragging',
     // Right output port of Gain (width 96 -> center 150 + 48 = 198)
     const portHit = hitTestDocument(doc, { x: 198, y: 150 }, wirePaths);
     expect(portHit.kind).toBe('port');
+  });
+
+  it('提取 90° 拐角并支持 2D 拖动拐角保持正交与端点锚定', () => {
+    const path: Point[] = [
+      { x: 100, y: 100 },
+      { x: 200, y: 100 },
+      { x: 200, y: 240 },
+      { x: 340, y: 240 },
+    ];
+    const corners = extractWireCornerHandles(path);
+    expect(corners).toEqual([
+      { vertexIndex: 1, point: { x: 200, y: 100 } },
+      { vertexIndex: 2, point: { x: 200, y: 240 } },
+    ]);
+
+    const res = dragWireCornerHandle(path, 1, { x: 242, y: 148 }, { gridSize: 5 });
+    expect(res.path[0]).toEqual({ x: 100, y: 100 });
+    expect(res.path[res.path.length - 1]).toEqual({ x: 340, y: 240 });
+    expect(res.path).toContainEqual({ x: 240, y: 150 });
+    expect(isOrthogonalPath(res.path)).toBe(true);
+  });
+
+  it('细网格拖动与磁吸对齐可返回对齐参考线，禁用网格时按 1 单位微调', () => {
+    const path: Point[] = [
+      { x: 100, y: 100 },
+      { x: 100, y: 200 },
+      { x: 300, y: 200 },
+      { x: 300, y: 100 },
+    ];
+    const snapped = dragWireSegmentWithSnap(path, 1, { x: 200, y: 243 }, {
+      gridSize: 5,
+      alignY: [240],
+      alignTolerance: 6,
+    });
+    expect(snapped.alignGuide).toEqual({ axis: 'y', value: 240 });
+    expect(snapped.path[1].y).toBe(240);
+    expect(snapped.path[2].y).toBe(240);
+    expect(isOrthogonalPath(snapped.path)).toBe(true);
+
+    const fine = dragWireSegmentWithSnap(path, 1, { x: 200, y: 243.2 }, {
+      gridSize: 5,
+      alignY: [240],
+      alignTolerance: 0,
+      disableGridSnap: true,
+    });
+    expect(fine.alignGuide).toBeNull();
+    expect(fine.path[1].y).toBe(243);
+    expect(fine.path[2].y).toBe(243);
+    expect(isOrthogonalPath(fine.path)).toBe(true);
+  });
+
+  it('Ctrl+拖动在抓取处拆分为 Z 型折弯，findNearestWireSegment 返回准确线段与方向', () => {
+    const line: Point[] = [
+      { x: 100, y: 200 },
+      { x: 400, y: 200 },
+    ];
+    const nearest = findNearestWireSegment(line, { x: 250, y: 204 }, 8);
+    expect(nearest).toMatchObject({
+      segmentIndex: 0,
+      orientation: 'horizontal',
+      projection: { x: 250, y: 200 },
+    });
+    expect(nearest!.distance).toBeCloseTo(4);
+
+    const split = splitAndDragWireSegment(line, 0, { x: 200, y: 200 }, { x: 200, y: 260 }, { gridSize: 5 });
+    expect(split.path[0]).toEqual({ x: 100, y: 200 });
+    expect(split.path[split.path.length - 1]).toEqual({ x: 400, y: 200 });
+    expect(split.path).toEqual([
+      { x: 100, y: 200 },
+      { x: 100, y: 260 },
+      { x: 200, y: 260 },
+      { x: 200, y: 200 },
+      { x: 400, y: 200 },
+    ]);
+    expect(isOrthogonalPath(split.path)).toBe(true);
   });
 });
