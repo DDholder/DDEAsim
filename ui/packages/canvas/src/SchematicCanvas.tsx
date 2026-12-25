@@ -1,13 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { isBuckPwm } from './buckView.js';
 import { buildCircuitScene, fitDiagram } from './circuitScene.js';
-import { drawNetLayer, drawPartLabel, hasCircuitGlyph } from './electricalSymbols.js';
+import { drawNetLayer, drawPartLabel, engineeringValue, hasCircuitGlyph } from './electricalSymbols.js';
 import {
   distancePointToSegment,
   findWorldPortForEndpoint,
   getDocumentObstacleRects,
   getNodeBoundingRect,
   hitTestDocument,
+  hitTestPort,
+  nearestPath,
   resolveAllWorldPorts,
   screenToWorld,
   snapPointToGrid,
@@ -38,6 +40,7 @@ import {
   getConnectionId,
   resolveNodePlacement,
 } from './model.js';
+import { classifyPort, isPowerSwitch } from './portRules.js';
 import {
   dragWireSegmentHandle,
   extractWireSegmentHandles,
@@ -45,6 +48,7 @@ import {
 } from './routing.js';
 import { validateSchematic } from './tuningCompiler.js';
 import { buildScopeWiring, endpoint } from './scopeWiring.js';
+import { editSegment, reconnectSegment } from './wireSegments.js';
 import type {
   CanvasDiagnostic,
   ClockBadgeInfo,
@@ -52,8 +56,8 @@ import type {
   InstanceDecl,
   NodePlacement,
   Point,
+  PortClassification,
   PortDecl,
-  PortKind,
   PortSide,
   Rect,
   SchematicDocument,
@@ -89,17 +93,30 @@ const COLORS = {
   selectedFill: '#edf5ff',
   error: '#cc3232',
   loop: '#b92655',
-  wireSignal: '#395f86',
+  wireSignal: '#086ebe',
   wireTrigger: '#7050a4',
   wirePhysical: '#2a4057',
+  measurement: '#087e76',
   text: '#20354d',
   muted: '#4f647d',
 };
 
-function portKindColor(kind: PortKind): string {
-  if (kind === 'physical') return COLORS.wirePhysical;
-  if (kind === 'trigger') return COLORS.wireTrigger;
+function portColor(role: PortClassification['role']): string {
+  if (role === 'terminal') return COLORS.wirePhysical;
+  if (role === 'trigger') return COLORS.wireTrigger;
+  if (role === 'measurement') return COLORS.measurement;
   return COLORS.wireSignal;
+}
+
+function portHint({ resolved: { port, ownerKind, role } }: WorldPortInfo): string {
+  const direction = port.direction === 'input' ? '输入' : '输出';
+  if (role === 'measurement') return `示波器 · ${port.name}，只读测量端口或导线`;
+  if (role === 'terminal') return `电气端子 · ${port.name || port.portId}，可接端子或已有导线`;
+  if (role === 'trigger') return `数值事件${direction} · ${port.portId}，接触发端口`;
+  if (port.name === '占空比' && port.direction === 'input') return '数值输入 · 占空比，接数值输出';
+  if (port.portId === 'resistance' && port.unit === 'Ω') return '数值输入 · 电阻值（Ω），接数值输出';
+  const unit = port.unit && port.unit !== '1' ? `（${port.unit}）` : '';
+  return `${ownerKind === 'projectPort' ? '工程' : ''}数值${direction} · ${port.portId}${unit}`;
 }
 
 function drawRoundedRect(
@@ -122,6 +139,18 @@ function drawRoundedRect(
   ctx.lineTo(x, y + radius);
   ctx.quadraticCurveTo(x, y, x + radius, y);
   ctx.closePath();
+}
+
+function pinLabel(ctx: CanvasRenderingContext2D, label: string, x: number, y: number, rotation = 0) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(-rotation * Math.PI / 180);
+  ctx.fillStyle = COLORS.wirePhysical;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 13px "Segoe UI", sans-serif';
+  ctx.fillText(label, 0, 0);
+  ctx.restore();
 }
 
 function drawCircuitGlyph(
@@ -172,7 +201,7 @@ function drawCircuitGlyph(
       line(0, -10, 0, -2);
       line(-4, 6, 4, 6);
     }
-  } else if (t === 'R') {
+  } else if (t === 'R' || t === 'VariableResistor') {
     line(-x, 0, -22, 0);
     line(x, 0, 22, 0);
     ctx.beginPath();
@@ -180,6 +209,17 @@ function drawCircuitGlyph(
     for (let i = 0; i < 6; i++) ctx.lineTo(-15 + i * 6, i % 2 ? 6 : -6);
     ctx.lineTo(22, 0);
     ctx.stroke();
+    if (t === 'VariableResistor') {
+      ctx.strokeStyle = ctx.fillStyle = COLORS.wireSignal;
+      trace(ctx, [0, -y], [0, -18], [18, -18], [-18, 18]);
+      trace(ctx, [-16, 9], [-18, 18], [-9, 16]);
+      ctx.translate(-12, -28);
+      ctx.rotate(-(placement.rotation ?? 0) * Math.PI / 180);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = '600 14px "Segoe UI", sans-serif';
+      ctx.fillText('Ω', 0, 0);
+    }
   } else if (t === 'L') {
     line(-x, 0, -24, 0);
     line(x, 0, 24, 0);
@@ -208,27 +248,33 @@ function drawCircuitGlyph(
     line(-14, 0, 14, 0);
     line(-9, 5, 9, 5);
     line(-4, 10, 4, 10);
-  } else if (t === 'Switch' || t === 'MOSFET') {
-    line(-x, 0, -14, 0);
-    line(x, 0, 14, 0);
-    if (t === 'Switch') {
-      line(-14, 0, 12, -14);
-      for (const vx of [-14, 14]) {
-        ctx.beginPath();
-        ctx.arc(vx, 0, 2.7, 0, Math.PI * 2);
-        ctx.fillStyle = COLORS.text;
-        ctx.fill();
-      }
-      ctx.setLineDash([3, 4]);
-      ctx.strokeStyle = COLORS.wireSignal;
-      line(0, y, 0, -5);
+  } else if (isPowerSwitch(t)) {
+    if (t !== 'MOSFET') {
+      // 横置 IGBT：集电极在左，发射极箭头向外，栅极与基区间保留绝缘间隙。
+      trace(ctx, [-x, 0], [-19, 0], [-6, 9]);
+      trace(ctx, [6, 9], [19, 0], [x, 0]);
+      ctx.beginPath();
+      ctx.moveTo(19, 0);
+      ctx.lineTo(10, 1.5);
+      ctx.lineTo(14, 7.5);
+      ctx.closePath();
+      ctx.fillStyle = COLORS.text;
+      ctx.fill();
+      line(-16, 9, 16, 9);
+      line(-16, 14, 16, 14);
+      line(0, y, 0, 14);
     } else {
+      line(-x, 0, -14, 0);
+      line(x, 0, 14, 0);
       line(-14, 0, -14, 6);
       line(14, 0, 14, 6);
       for (const vx of [-14, 0, 14]) line(vx - 4, 6, vx + 4, 6);
       line(-16, 11, 16, 11);
       line(0, y, 0, 11);
     }
+    pinLabel(ctx, t === 'MOSFET' ? 'D' : 'C', -34, -10, placement.rotation);
+    pinLabel(ctx, t === 'MOSFET' ? 'S' : 'E', 34, -10, placement.rotation);
+    pinLabel(ctx, 'G', -11, 25, placement.rotation);
   }
   ctx.restore();
   drawPartLabel(ctx, comp, placement, COLORS);
@@ -321,7 +367,7 @@ function drawFunction(ctx: CanvasRenderingContext2D, type: string) {
 }
 
 function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, pos: NodePlacement,
-  size: { width: number; height: number }) {
+  size: { width: number; height: number }, resistanceSource: boolean, voltageSource: boolean) {
   const x = size.width / 2, y = size.height / 2;
   const angle = (pos.rotation ?? 0) * Math.PI / 180;
   ctx.translate(pos.x, pos.y);
@@ -351,6 +397,15 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.fillStyle = ctx.strokeStyle;
+  if (voltageSource) {
+    pinLabel(ctx, '+', x - 12, -y / 2, pos.rotation);
+    pinLabel(ctx, '−', x - 12, y / 2, pos.rotation);
+    ctx.rotate(-angle);
+    ctx.translate(0, -8);
+    drawFunction(ctx, 'PWM');
+    pinLabel(ctx, engineeringValue(comp.gateVoltage ?? 15, 'V'), 0, 25);
+    return;
+  }
   if (comp.type === 'Scope') {
     for (let i = 0; i < 4; i++) {
       ctx.save();
@@ -393,7 +448,26 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
   }
   if (triangle) ctx.translate(-x / 3, 0);
   ctx.rotate(-angle);
-  if (triangle || sum) {
+  if (resistanceSource && (comp.type === 'Step' || comp.type === 'Constant')) {
+    const step = comp.type === 'Step';
+    const maxWidth = (pos.rotation ?? 0) % 180 ? size.height - 8 : size.width - 8;
+    const falling = step && typeof comp.initialValue === 'number' && typeof comp.finalValue === 'number' &&
+      comp.initialValue > comp.finalValue;
+    ctx.save();
+    ctx.translate(0, step ? -17 : -6);
+    ctx.scale(0.8, falling ? -0.65 : 0.65);
+    drawFunction(ctx, comp.type);
+    ctx.restore();
+    ctx.font = '600 13px "Segoe UI", sans-serif';
+    if (step) {
+      const initial = engineeringValue(comp.initialValue, 'Ω') || '—';
+      const final = engineeringValue(comp.finalValue, 'Ω') || '—';
+      ctx.fillText(`${initial} → ${final}`, 0, 2, maxWidth);
+      ctx.fillText(`t = ${engineeringValue(comp.stepTime, 's') || '—'}`, 0, 18, maxWidth);
+    } else {
+      ctx.fillText(engineeringValue(comp.value, 'Ω') || '—', 0, 10, maxWidth);
+    }
+  } else if (triangle || sum) {
     const gain = typeof comp.gain === 'number' ? String(+comp.gain.toPrecision(4)) : 'K';
     ctx.font = '600 18px "Segoe UI", sans-serif';
     ctx.fillText(sum ? 'Σ' : comp.type === 'Comparator' ? '>' : gain, 0, 0, triangle ? 32 : 18);
@@ -464,6 +538,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   );
 
   const [pendingWireStart, setPendingWireStart] = useState<WorldPortInfo | null>(null);
+  const wirePress = useRef<{ start: Point; id: number; pin: WorldPortInfo; tap?: Point } | null>(null);
   const [wireError, setWireError] = useState('');
   const [hoverPointWorld, setHoverPointWorld] = useState<Point | null>(null);
   const [hoverPort, setHoverPort] = useState<WorldPortInfo | null>(null);
@@ -500,13 +575,15 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     conns.forEach((conn, index) => {
       const connId = getConnectionId(conn, index);
       const custom = document.view?.wires[connId]?.waypoints;
-      if (custom && custom.length >= 2) {
-        map.set(connId, custom);
-        return;
-      }
       const fromWp = findWorldPortForEndpoint(worldPorts, conn.from);
       const toWp = findWorldPortForEndpoint(worldPorts, conn.to);
       if (!fromWp || !toWp) return;
+      // 移动信号源或负载后，不能让自定义路径脱离对应引脚。
+      if (custom && custom.length >= 2 && custom[0].x === fromWp.position.x && custom[0].y === fromWp.position.y &&
+          custom[custom.length - 1].x === toWp.position.x && custom[custom.length - 1].y === toWp.position.y) {
+        map.set(connId, custom);
+        return;
+      }
 
       const exclude = new Set<string>([
         fromWp.resolved.ownerKind === 'projectPort'
@@ -516,14 +593,17 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           ? `port:${toWp.resolved.port.portId}`
           : toWp.resolved.ownerId,
       ]);
-      const obstacles = getDocumentObstacleRects(document, exclude);
+      // 电气引线必须从端子外侧进出；排除自身会让折线回穿电阻，画成两端短接。
+      const physical = fromWp.resolved.role === 'terminal' && toWp.resolved.role === 'terminal';
+      const obstacles = getDocumentObstacleRects(document, physical ? undefined : exclude);
       const routed = routeOrthogonalWire({
         start: fromWp.position,
         startSide: fromWp.side,
         end: toWp.position,
         endSide: toWp.side,
         obstacles,
-        gridSize: snap ? gridSize : undefined,
+        gridSize: snap && !physical ? gridSize : undefined,
+        ...(physical ? { stubLength: 10, obstaclePadding: 3 } : {}),
       });
       map.set(connId, routed);
     });
@@ -540,23 +620,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const legacyPwm = scene?.signals.find(s => s.pwm);
   const pwm = buck ? {
     position: resolveNodePlacement(document, 'component', buck.id),
-    label: typeof buck.switchFrequency === 'number' ? `PWM · ${buck.switchFrequency / 1000} kHz` : 'PWM',
+    label: `PWM${typeof buck.switchFrequency === 'number' ? ` · ${buck.switchFrequency / 1000} kHz` : ''} · ${engineeringValue(buck.gateVoltage ?? 15, 'V')}`,
   } : legacyPwm && {
     position: { x: legacyPwm.path[0].x, y: legacyPwm.path[0].y - 40, rotation: 0 }, label: legacyPwm.label,
   };
 
-  // Determine net highlight set
+  // 只有显式的网络定位或元件选择才高亮网络，点线只高亮相邻接点间的路径。
   const activeNetIds = useMemo(() => {
     const set = new Set<string>();
     if (highlightedNetId) set.add(highlightedNetId);
     if (validation.circuit) {
       for (const id of selectedIds) {
         for (const net of validation.circuit.nets) {
-          if (
-            net.netId === id ||
-            net.connectionIds.includes(id) ||
-            net.terminals.some((t) => t.componentId === id)
-          ) {
+          if (net.terminals.some((t) => t.componentId === id)) {
             set.add(net.netId);
           }
         }
@@ -631,7 +707,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     canvas.dataset.zoom = String(viewport.zoom);
     canvas.dataset.panX = String(viewport.panX);
     canvas.dataset.panY = String(viewport.panY);
-    canvas.dataset.ports = JSON.stringify(pins.map(p => ({ ...endpoint(p), ...worldToScreen(p.position, viewport) })));
+    canvas.dataset.ports = JSON.stringify(pins.map(p => ({ ...endpoint(p), domain: p.resolved.domain, role: p.resolved.role,
+      direction: p.resolved.port.direction, ...worldToScreen(p.position, viewport) })));
     if (currentPwm && pwmRef.current) {
       const pos = worldToScreen(currentPwm.position, viewport);
       pwmRef.current.style.transform = `translate(${pos.x}px, ${pos.y}px) translate(-50%, -50%) scale(${viewport.zoom}) rotate(${currentPwm.position.rotation ?? 0}deg)`;
@@ -689,7 +766,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const fromWp = findWorldPortForEndpoint(pins, conn.from);
       const measurement = currentWiring.measurements.has(connId);
       const sample = currentScene?.sampleId === connId;
-      const kind: PortKind = measurement || sample ? 'signal' : fromWp?.resolved.port.kind ?? 'signal';
+      const role = measurement ? 'measurement' : sample || !fromWp ? 'signal' : fromWp.resolved.role;
       const isSelected = selectedSet.has(connId);
       const isError = errorConnSet.has(connId);
       const isLoop = loopEdgeSet.has(connId);
@@ -704,20 +781,22 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
       if (measurement) ctx.setLineDash([6, 3]);
-      if (currentScene?.gateId === connId) ctx.setLineDash([7, 4]);
       if (isLoop) {
         ctx.strokeStyle = COLORS.loop;
         ctx.lineWidth = 3;
         ctx.setLineDash([7, 4]);
+      } else if (isSelected) {
+        ctx.strokeStyle = COLORS.selected;
+        ctx.lineWidth = 3.5;
       } else if (isError) {
         ctx.strokeStyle = COLORS.error;
         ctx.lineWidth = 2.6;
-      } else if (isSelected || isNetHighlighted) {
+      } else if (isNetHighlighted) {
         ctx.strokeStyle = COLORS.selected;
         ctx.lineWidth = 2.5;
       } else {
-        ctx.strokeStyle = measurement ? '#087e76' : portKindColor(kind);
-        ctx.lineWidth = kind === 'physical' ? 1.85 : 1.55;
+        ctx.strokeStyle = portColor(role);
+        ctx.lineWidth = role === 'terminal' ? 1.85 : 1.55;
       }
 
       ctx.beginPath();
@@ -742,7 +821,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.restore();
 
       // Arrowhead for directed signal/trigger connections
-      if (kind !== 'physical' && pts.length >= 2) {
+      if (role !== 'terminal' && pts.length >= 2) {
         const pEnd = pts[pts.length - 1];
         const pPrev = pts[pts.length - 2];
         const angle = Math.atan2(pEnd.y - pPrev.y, pEnd.x - pPrev.x);
@@ -751,7 +830,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         const inset = length >= 72 ? length / 2 - 6 : length > 20 ? 6 : 0;
         const arrow = length >= 24 ? 10 : 7;
         ctx.save();
-        ctx.fillStyle = isLoop ? COLORS.loop : isError ? COLORS.error : isSelected ? COLORS.selected : measurement ? '#087e76' : portKindColor(kind);
+        ctx.fillStyle = isLoop ? COLORS.loop : isError ? COLORS.error : isSelected ? COLORS.selected : portColor(role);
         ctx.translate(pEnd.x, pEnd.y);
         ctx.rotate(angle);
         ctx.beginPath();
@@ -779,25 +858,60 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     });
 
     if (currentScene) drawNetLayer(ctx, currentScene, netSet, COLORS);
+    for (const edge of currentScene?.conductors ?? []) {
+      if (!selectedSet.has(edge.key)) continue;
+      ctx.save();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = COLORS.selected;
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      edge.path.forEach(({ x, y }, i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.stroke();
+      ctx.restore();
+    }
+    for (const gap of currentScene?.gaps ?? []) {
+      ctx.save();
+      ctx.fillStyle = COLORS.bg;
+      ctx.strokeStyle = COLORS.error;
+      ctx.lineWidth = 1.8 / viewport.zoom;
+      for (const p of [gap.a, gap.b]) {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 4.5 / viewport.zoom, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
     for (const [id, tap] of currentWiring.junctions) {
-      ctx.fillStyle = selectedSet.has(id) ? COLORS.selected : '#087e76';
+      ctx.fillStyle = selectedSet.has(id) ? COLORS.selected : currentWiring.measurements.has(id) ? COLORS.measurement
+        : currentScene?.electricalTaps.has(id) ? COLORS.wirePhysical : COLORS.wireSignal;
       ctx.beginPath();
       ctx.arc(tap.x, tap.y, 4, 0, Math.PI * 2);
       ctx.fill();
     }
 
     // 4. Live pending wire preview
+    const terminalCandidate = wireStart && hovered && pins.includes(hovered) &&
+      (wireStart.resolved.ownerId !== hovered.resolved.ownerId || wireStart.resolved.port.portId !== hovered.resolved.port.portId)
+      ? currentWiring.connect(wireStart, hovered) : undefined;
+    const origin = wirePress.current?.tap;
+    const branch = wireStart && hoverWorld && !hovered && !origin
+      ? currentWiring.branch(wireStart, hoverWorld, 7 / viewport.zoom) : undefined;
+    const candidate = terminalCandidate ?? (branch && 'connection' in branch ? branch : undefined);
+    const snap = candidate && 'tap' in candidate ? candidate.tap : undefined;
+    const reject = candidate && 'error' in candidate ? candidate.error : undefined;
     if (wireStart && hoverWorld) {
       const previewPts = routeOrthogonalWire({
-        start: wireStart.position,
-        startSide: wireStart.side,
-        end: hoverWorld,
+        start: origin ?? wireStart.position,
+        startSide: origin ? undefined : wireStart.side,
+        end: snap ?? (candidate && hovered ? hovered.position : hoverWorld),
         obstacles: getDocumentObstacleRects(doc),
         gridSize,
       });
       if (previewPts.length >= 2) {
         ctx.save();
-        ctx.strokeStyle = COLORS.selected;
+        ctx.strokeStyle = reject ? COLORS.error : portColor(wireStart.resolved.role);
         ctx.lineWidth = 1.8;
         ctx.setLineDash([5, 4]);
         ctx.beginPath();
@@ -806,11 +920,21 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           ctx.lineTo(previewPts[i].x, previewPts[i].y);
         }
         ctx.stroke();
+        if (snap || origin) {
+          const p = snap ?? origin!;
+          ctx.fillStyle = COLORS.selected;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, 5 / viewport.zoom, 0, Math.PI * 2);
+          ctx.fill();
+        }
         ctx.restore();
       }
     }
 
     const bottomPins = new Set(pins.filter(p => p.side === 'bottom').map(p => p.resolved.ownerId));
+    const voltageSources = new Set(pins.filter(p => p.resolved.port.portId === 'ref' && p.resolved.role === 'terminal')
+      .map(p => p.resolved.ownerId));
+    const switches = new Set(doc.components?.filter(c => isPowerSwitch(c.type)).map(c => c.id));
     const caption = (id: string, rect: Rect) => {
       const selected = selectedSet.has(id);
       if (!selected && viewport.zoom < 0.5) return;
@@ -848,6 +972,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         ctx.strokeStyle = isSelected ? COLORS.selected : '#2968c8';
         ctx.lineWidth = isSelected ? 2.5 : 1.5;
         ctx.stroke();
+        pinLabel(ctx, '+', 11, -26, placement.rotation);
+        pinLabel(ctx, '−', 59, -26, placement.rotation);
         ctx.restore();
         continue;
       }
@@ -871,7 +997,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.lineWidth = isSelected || isError || isLoop ? 2.25 : 1.55;
       ctx.strokeStyle = isError ? COLORS.error : isLoop ? COLORS.loop : isSelected ? COLORS.selected : COLORS.text;
       if (isLoop) ctx.setLineDash([6, 3]);
-      drawControlGlyph(ctx, comp, placement, size);
+      drawControlGlyph(ctx, comp, placement, size, currentWiring.resistanceSources.has(comp.id),
+        comp.type === 'PWM' && voltageSources.has(comp.id));
       ctx.restore();
       caption(comp.id, rect);
     }
@@ -924,7 +1051,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       drawRoundedRect(ctx, rect.x, rect.y, rect.width, rect.height, 14);
       ctx.fillStyle = isSelected ? COLORS.selectedFill : COLORS.bg;
       ctx.fill();
-      ctx.strokeStyle = isSelected ? COLORS.selected : portKindColor(p.kind);
+      ctx.strokeStyle = isSelected ? COLORS.selected : portColor(classifyPort(undefined, p).role);
       ctx.lineWidth = isSelected ? 2 : 1.3;
       ctx.stroke();
 
@@ -944,13 +1071,25 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         wireStart.resolved.port.portId === wp.resolved.port.portId;
       const active = isStart || wp === hovered;
       const selected = selectedSet.has(wp.resolved.ownerId);
-      if (!active && currentScene?.connected.has(wp) && !selected) continue;
+      if (!active && currentScene?.connected.has(wp) && !selected && !switches.has(wp.resolved.ownerId) &&
+          !voltageSources.has(wp.resolved.ownerId)) continue;
+      const { role } = wp.resolved;
+      const color = wp === hovered && reject ? COLORS.error : active || selected ? COLORS.selected : portColor(role);
+      const r = active ? 5 : role === 'terminal' ? 3.3 : 4;
       ctx.save();
-      ctx.fillStyle = active ? COLORS.selected : COLORS.bg;
-      ctx.strokeStyle = active || selected ? COLORS.selected : portKindColor(wp.resolved.port.kind);
+      ctx.translate(wp.position.x, wp.position.y);
+      ctx.fillStyle = active || wp.resolved.port.direction === 'output' ? color : COLORS.bg;
+      ctx.strokeStyle = color;
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(wp.position.x, wp.position.y, active ? 5 : 3.3, 0, Math.PI * 2);
+      if (role === 'signal' || role === 'trigger') {
+        const out = wp.resolved.ownerKind === 'projectPort' ? wp.resolved.port.direction === 'input' : wp.resolved.port.direction === 'output';
+        ctx.rotate((['right', 'bottom', 'left', 'top'].indexOf(wp.side) + (out ? 0 : 2)) * Math.PI / 2);
+        ctx.moveTo(r, 0);
+        ctx.lineTo(-r, -r);
+        ctx.lineTo(-r, r);
+        ctx.closePath();
+      } else ctx.arc(0, 0, r, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
       ctx.restore();
@@ -959,17 +1098,14 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     ctx.restore(); // end world transform
 
     if (hovered && pins.includes(hovered)) {
-      const { port } = hovered.resolved;
-      const kind = port.kind === 'physical' ? '物理端子' : port.direction === 'input' ? '输入' : '输出';
-      const label = currentWiring.isScope(hovered) ? `示波器 · ${port.name}，点击后选择端口或导线`
-        : `${kind} · ${port.portId}${port.unit && port.unit !== '1' ? ` (${port.unit})` : ''}`;
+      const label = reject ?? portHint(hovered);
       const p = worldToScreen(hovered.position, viewport);
       ctx.font = '12px "Segoe UI", sans-serif';
       const w = Math.min(width - 8, ctx.measureText(label).width + 16);
       const x = Math.max(4, Math.min(width - w - 4, p.x - w / 2));
       const y = p.y < 42 ? p.y + 14 : p.y - 39;
       drawRoundedRect(ctx, x, y, w, 24, 4);
-      ctx.fillStyle = COLORS.text;
+      ctx.fillStyle = reject ? COLORS.error : COLORS.text;
       ctx.fill();
       ctx.fillStyle = COLORS.bg;
       ctx.textAlign = 'left';
@@ -1070,6 +1206,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   };
 
   const cancelWire = () => {
+    wirePress.current = null;
     setPendingWireStart(null);
     setHoverPointWorld(null);
     setWireError('');
@@ -1079,8 +1216,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const finishWire = (result: ReturnType<typeof wiring.connect>) => {
     cancelWire();
-    if ('error' in result) setWireError(result.error);
-    else onExecuteCommand(createAddConnectionCommand(result.connection, undefined, result.tap));
+    if ('error' in result) return setWireError(result.error);
+    const { from, to } = result.connection;
+    const open = document.view?.openNets ?? [];
+    const repair = reconnectSegment(open, from, to);
+    if (repair) return onExecuteCommand(repair);
+    onExecuteCommand(createAddConnectionCommand(result.connection, undefined, result.tap));
   };
 
   const place = (type: string, point: Point) => {
@@ -1099,6 +1240,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     place(type, toWorldFromPointer(e));
   };
 
+  const compatible = pendingWireStart ? (p: WorldPortInfo) => 'connection' in wiring.connect(pendingWireStart, p) : undefined;
+  const selectedEdge = selectedIds.length === 1 ? scene?.conductors.find(c => c.key === selectedIds[0]) : undefined;
+  const lastGap = scene?.gaps.at(-1);
+
   const handlePointerDown: React.PointerEventHandler<HTMLElement> = (e) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -1107,6 +1252,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const screenPt: Point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
     const viewport = viewportFor(document);
     const worldPt = screenToWorld(screenPt, viewport);
+    wirePress.current = null;
     setWireError('');
 
     // Middle mouse or Alt+click -> Pan
@@ -1145,11 +1291,14 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
     }
 
-    const hit = hitTestDocument(document, worldPt, wirePaths);
+    const tolerance = 7 / viewport.zoom;
+    const hit = hitTestDocument(document, worldPt, wirePaths, 10, tolerance, compatible);
 
     if (hit.kind === 'port') {
       if (readOnly) return;
       if (!pendingWireStart) {
+        wirePress.current = { start: screenPt, id: e.pointerId, pin: hit.port };
+        if (e.buttons & 1) e.currentTarget.setPointerCapture(e.pointerId);
         setPendingWireStart(hit.port);
         setHoverPointWorld(worldPt);
       } else if (
@@ -1164,9 +1313,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
 
     if (pendingWireStart) {
-      if (!readOnly && (wiring.isScope(pendingWireStart) || wiring.isSamplePort(pendingWireStart)) &&
-          (hit.kind === 'wire' || hit.kind === 'none')) {
-        finishWire(wiring.branch(pendingWireStart, worldPt, 7 / viewport.zoom));
+      if (!readOnly && (hit.kind === 'wire' || (hit.kind === 'none' && (wiring.isScope(pendingWireStart) ||
+          wiring.isSamplePort(pendingWireStart) || wiring.electricalAt(worldPt, tolerance))))) {
+        finishWire(wiring.branch(pendingWireStart, worldPt, tolerance));
         return;
       }
       cancelWire();
@@ -1197,6 +1346,18 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
 
+    // 自动布出的电气线和显式线按同样的屏幕距离命中，不让附近的信号线抢走点击。
+    const conductor = wiring.electricalAt(worldPt, tolerance);
+    const explicit = hit.kind === 'wire' && nearestPath([{ path: wirePaths.get(hit.connectionId) ?? [] }], worldPt);
+    if (conductor && (!explicit || conductor.distance <= explicit.distance)) {
+      const { key, source } = conductor.target;
+      onSelectionChange?.([key]);
+      if (!readOnly) {
+        wirePress.current = { start: screenPt, id: e.pointerId, pin: source, tap: conductor.tap };
+        if (e.buttons & 1) e.currentTarget.setPointerCapture(e.pointerId);
+      }
+      return;
+    }
     if (hit.kind === 'wire') {
       onSelectionChange?.([hit.connectionId]);
       return;
@@ -1214,14 +1375,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const rect = canvas.getBoundingClientRect();
     const screenPt: Point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
 
-    if (pendingWireStart) {
+    const press = wirePress.current;
+    if (press?.tap && e.buttons === 1 && !pendingWireStart &&
+        Math.hypot(screenPt.x - press.start.x, screenPt.y - press.start.y) >= 5) {
+      setPendingWireStart(press.pin);
+      setHoverPointWorld(toWorldFromPointer(e));
+    } else if (pendingWireStart) {
       setHoverPointWorld(toWorldFromPointer(e));
     }
 
     const drag = dragRef.current;
     if (drag.mode === 'none') {
       const point = screenToWorld(screenPt, viewportFor(document));
-      const port = worldPorts.find(p => Math.hypot(point.x - p.position.x, point.y - p.position.y) <= (p.hitRadius ?? 10));
+      const port = hitTestPort(worldPorts, point, 10, compatible);
       setHoverPort(port ?? null);
       return;
     }
@@ -1280,6 +1446,35 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   };
 
   const handlePointerUp: React.PointerEventHandler<HTMLElement> = (e) => {
+    const press = wirePress.current;
+    if (press && press.id === e.pointerId) {
+      wirePress.current = null;
+      if (readOnly || e.type === 'pointercancel') return cancelWire();
+      const rect = canvasRef.current!.getBoundingClientRect();
+      const distance = Math.hypot(e.clientX - rect.left - press.start.x, e.clientY - rect.top - press.start.y);
+      if (distance < 5) {
+        if (press.tap) cancelWire();
+        return; // 轻点端子仍可按两次点击的方式接线。
+      }
+      const pt = toWorldFromPointer(e);
+      const start = screenToWorld(press.start, viewportFor(document));
+      const near = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y) <= 8 / viewportFor(document).zoom;
+      const gap = scene?.gaps.find(({ a, b }) => (near(a, start) && near(b, pt)) || (near(b, start) && near(a, pt)));
+      if (gap) {
+        cancelWire();
+        onExecuteCommand(editSegment(gap.graph, gap.key, true));
+        onSelectionChange?.([]);
+        return;
+      }
+      const end = hitTestPort(worldPorts, pt, 10, compatible);
+      if (press.tap) {
+        if (end) finishWire(wiring.branch(end, press.tap, 1e-5));
+        else cancelWire();
+      } else if (!end) finishWire(wiring.branch(press.pin, pt, 7 / viewportFor(document).zoom));
+      else if (press.pin.resolved.ownerId === end.resolved.ownerId && press.pin.resolved.port.portId === end.resolved.port.portId) cancelWire();
+      else finishWire(wiring.connect(press.pin, end));
+      return;
+    }
     if (dragRef.current.mode !== 'none') {
       dragRef.current = { mode: 'none' };
       try {
@@ -1321,7 +1516,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     cancelWire();
     for (const id of selectedIds) {
       if (id === buck?.id) continue;
-      if (wirePaths.has(id)) onExecuteCommand(createRemoveConnectionCommand(id));
+      const edge = scene?.conductors.find(c => c.key === id);
+      if (edge && !wirePaths.has(id)) onExecuteCommand(editSegment(edge.graph, id));
+      else if (wirePaths.has(id)) onExecuteCommand(createRemoveConnectionCommand(id));
       else if (document.components?.some(c => c.id === id)) onExecuteCommand(createRemoveComponentCommand(id));
     }
     onSelectionChange?.([]);
@@ -1369,8 +1566,13 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         data-testid="schematic-canvas"
         aria-label={document.kind === 'circuit' ? '电路原理图' : '控制框图'}
         data-net-count={scene?.networks.length}
+        data-selected-net={selectedEdge?.netId}
+        data-selected-segment={selectedEdge && JSON.stringify(selectedEdge.path)}
+        data-wire-gaps={scene?.gaps.length}
+        data-electrical-taps={scene?.electricalTaps.size}
         data-junction-count={scene?.networks.reduce((n, net) => n + net.junctions.length, 0)}
-        data-drive-count={scene && scene.signals.filter(s => s.role === 'drive').length + Number(!!scene.gateId)}
+        data-drive-count={scene && scene.signals.filter(s => s.role === 'legacyPwm').length + Number(!!scene.gateId)}
+        data-ref-count={scene && Number(!!scene.refId)}
         data-sample-count={scene && scene.signals.filter(s => s.role === 'sample').length + Number(!!scene.sampleId)}
         data-wire-errors={validation.circuit?.errorConnectionIds.length}
         data-measurement-count={wiring.measurements.size}
@@ -1412,7 +1614,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         </button>
       </div>
       {pwm && <button type="button" ref={pwmRef} className="schematic-pwm" data-testid="buck-pwm" data-projected={!!buck}
-        title="双击设置 PWM 开关频率" aria-label={`${pwm.label}，双击设置开关频率`}
+        title="PWM：输入数值占空比，正负端输出脉冲电压。双击设置频率和电压" aria-label={`${pwm.label}，双击设置频率和电压`}
         style={{ pointerEvents: pendingWireStart || activePlacementType ? 'none' : undefined }}
         onPointerDown={buck ? handlePointerDown : undefined} onPointerMove={buck ? handlePointerMove : undefined}
         onPointerUp={buck ? handlePointerUp : undefined} onPointerCancel={buck ? handlePointerUp : undefined}
@@ -1421,13 +1623,16 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         <svg aria-hidden="true" viewBox="0 0 32 20"><path d="M1 17h3V3h5v14h6V3h11v14h5" /></svg>
         {pwm.label}
       </button>}
-      {!readOnly && !pendingWireStart && !wireError && selectedIds.length === 1 && wirePaths.has(selectedIds[0]) &&
+      {!readOnly && !pendingWireStart && !wireError && selectedIds.length === 1 && (selectedEdge || wirePaths.has(selectedIds[0])) &&
         <button type="button" className="schematic-delete-wire" data-testid="canvas-delete-wire"
           onClick={removeSelection} title="删除选中连线（Delete 或 Backspace）">删除连线</button>}
+      {!readOnly && lastGap && !pendingWireStart && !wireError &&
+        <button type="button" className="schematic-delete-wire" data-testid="canvas-reconnect-wire"
+          style={{ left: selectedEdge || wirePaths.has(selectedIds[0]) ? 118 : 12, color: COLORS.selected, borderColor: COLORS.selected }}
+          onClick={() => { onExecuteCommand(editSegment(lastGap.graph, lastGap.key, true)); onSelectionChange?.([]); }}
+          title="接回最近断开的电气线段">接回线段</button>}
       {(wireError || pendingWireStart) && <div className="schematic-wire-hint" data-testid="canvas-wire-hint" role="status">
-        {wireError || (pendingWireStart && wiring.isScope(pendingWireStart)
-          ? `${pendingWireStart.resolved.port.name}：点击信号端口或可测导线接出分支，按 Esc 取消。`
-          : '点击另一个端口完成连线，按 Esc 取消。')}
+        {wireError || (pendingWireStart && `${portHint(pendingWireStart)}。点击目标完成连线，按 Esc 取消。`)}
       </div>}
     </div>
   );

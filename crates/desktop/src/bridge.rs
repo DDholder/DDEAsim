@@ -183,13 +183,18 @@ impl Bridge {
                     run_id,
                     out_dir,
                     snapshot,
+                    prepared,
                     s,
                     d,
                     time_s,
                     frozen_revision,
                 } => {
-                    let prefix =
-                        load_live_run_prefix(&out_dir, &snapshot, &run_id, "paused", Some(s), d);
+                    let prefix = match prepared {
+                        Some(prefix) => *prefix,
+                        None => {
+                            load_live_run_prefix(&out_dir, &snapshot, &run_id, "paused", Some(s), d)
+                        }
+                    };
                     if prefix.ok {
                         self.apply_run_result(host, report, &out_dir, prefix)?;
                     }
@@ -212,6 +217,7 @@ impl Bridge {
                 JobEvent::Terminal {
                     run_id,
                     out_dir,
+                    prepared,
                     status,
                     s,
                     d,
@@ -221,7 +227,10 @@ impl Bridge {
                     error,
                 } => {
                     if out_dir.join("manifest.json").is_file() {
-                        let result = load_run_directory(&out_dir);
+                        let result = match prepared {
+                            Some(result) => *result,
+                            None => load_run_directory(&out_dir),
+                        };
                         if is_complete && status == "completed" {
                             self.devices.completed(&run_id, &result);
                         }
@@ -1342,7 +1351,6 @@ impl Bridge {
     fn send_run(&self, host: &mut Host, mut data: Value) -> Result<()> {
         let ds = self.dataset.as_ref().context("尚未加载运行记录")?;
         data["timescale"] = json!(ds.timescale);
-        data["events"] = json!(ds.events);
         data["signals"] = Value::Array(payload::signals(ds, host.supports_shared()));
         data["envelopeMode"] = json!(if host.supports_shared() {
             "shared_buffer"
@@ -1350,7 +1358,13 @@ impl Bridge {
             "inline"
         });
         payload::add_bounds(&mut data, &self.cache);
-        host.send("run.loaded", data)
+        host.send_serialized(
+            "run.loaded",
+            payload::RunLoaded {
+                data,
+                events: &ds.events,
+            },
+        )
     }
     fn envelope(&mut self, host: &Host, report: &mut Report) -> Result<()> {
         if !host.supports_shared() || self.run_id.is_none() {

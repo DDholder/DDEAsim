@@ -315,11 +315,11 @@ pub fn parse_spice_subckts(spice_text: &str) -> std::result::Result<Vec<SpiceSub
 }
 
 fn is_switching_or_diode_component(typ: &str) -> bool {
-    matches!(typ, "Switch" | "Diode" | "MOSFET")
+    matches!(typ, "Switch" | "Diode" | "MOSFET" | "IGBT")
 }
 
 fn is_controlled_switch(typ: &str) -> bool {
-    matches!(typ, "Switch" | "MOSFET")
+    matches!(typ, "Switch" | "MOSFET" | "IGBT")
 }
 
 fn collect_circuit_nets(doc: &Value) -> BTreeSet<String> {
@@ -387,10 +387,15 @@ fn resolve_pin_mapping(
         // for 2-pin diode expect A/K or positional match.
         let sub_upper: Vec<String> = subckt_pins.iter().map(|s| s.to_ascii_uppercase()).collect();
         if is_switch {
-            let has_dgs = sub_upper.iter().any(|p| p == "D")
-                && sub_upper.iter().any(|p| p == "G")
-                && sub_upper.iter().any(|p| p == "S");
-            if has_dgs {
+            let (p_pin, n_pin) = if comp_type == "IGBT" {
+                ("C", "E")
+            } else {
+                ("D", "S")
+            };
+            if [p_pin, "G", n_pin]
+                .iter()
+                .all(|pin| sub_upper.iter().any(|p| p == pin))
+            {
                 let find_pin = |name: &str| {
                     subckt_pins
                         .iter()
@@ -398,9 +403,9 @@ fn resolve_pin_mapping(
                         .cloned()
                         .unwrap()
                 };
-                mapping.insert("p".into(), find_pin("D"));
+                mapping.insert("p".into(), find_pin(p_pin));
                 mapping.insert("drive".into(), find_pin("G"));
-                mapping.insert("n".into(), find_pin("S"));
+                mapping.insert("n".into(), find_pin(n_pin));
             } else {
                 for ((term, _), pin) in expected_terminals.iter().zip(subckt_pins.iter()) {
                     mapping.insert((*term).into(), pin.clone());
@@ -549,9 +554,13 @@ fn check_driver_binding(
         ));
         return;
     }
-    let mapped_source_pin = pin_mapping.get("n").map(String::as_str).unwrap_or("S");
+    let reference = if comp_type == "IGBT" { "E" } else { "S" };
+    let mapped_source_pin = pin_mapping
+        .get("n")
+        .map(String::as_str)
+        .unwrap_or(reference);
     let mapped_kelvin_pin = pin_mapping.get("kelvin").map(String::as_str);
-    let matches_pin = dref.eq_ignore_ascii_case("S")
+    let matches_pin = dref.eq_ignore_ascii_case(reference)
         || dref.eq_ignore_ascii_case("n")
         || dref.eq_ignore_ascii_case(mapped_source_pin)
         || mapped_kelvin_pin.is_some_and(|k| dref.eq_ignore_ascii_case(k));
@@ -893,6 +902,8 @@ pub fn preview_model_diff(project_dir: Option<&Path>, doc: &Value) -> ModelDiffR
             && !c.pins.is_empty()
         {
             c.pins.clone()
+        } else if comp_type == "IGBT" {
+            vec!["C".into(), "G".into(), "E".into()]
         } else if is_controlled_switch(comp_type) {
             vec!["D".into(), "G".into(), "S".into()]
         } else {

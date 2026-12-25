@@ -84,6 +84,29 @@ if ($HasLoader) {
 }
 Copy-Item -LiteralPath $Ui -Destination (Join-Path $Bundle 'ui') -Recurse
 Copy-Item -LiteralPath $Fixtures -Destination (Join-Path $Bundle 'fixtures') -Recurse
+# 保留原验收工况的独立副本。工作台默认打开普通电阻，不携带隐藏的负载阶跃。
+$Example = Join-Path $Bundle 'fixtures\a3\v06_buck_coupled'
+$Initial = Join-Path $Example 'buck_coupled.ddec'
+$Circuit = Get-Content -LiteralPath $Initial -Encoding UTF8 -Raw | ConvertFrom-Json
+$Change = $Circuit.experiment.step
+$Circuit.experiment.PSObject.Properties.Remove('step')
+$Device = $Circuit.components | Where-Object id -EQ 'Q1'
+$Device.type = 'IGBT'
+$Device | Add-Member -NotePropertyName thresholdVoltage -NotePropertyValue 5
+$Circuit.experiment | Add-Member -NotePropertyName gateVoltage -NotePropertyValue 15
+Write-Manifest $Initial $Circuit
+$PwmExample = Get-Content -LiteralPath $Initial -Encoding UTF8 -Raw | ConvertFrom-Json
+$PwmExample.experiment.endTime = 0.001
+$Command = [ordered]@{ id = 'Step_PWM'; type = 'Step'; stepTime = 0.0004; initialValue = 0.2; finalValue = 0.7 }
+$PwmExample.experiment | Add-Member -NotePropertyName dutySource -NotePropertyValue $Command
+Write-Manifest (Join-Path $Example 'buck_pwm_step.ddec') $PwmExample
+$Load = $Circuit.components | Where-Object id -EQ $Change.component
+$Source = [ordered]@{ id = 'Step_load'; type = 'Step'; stepTime = $Change.time; initialValue = $Load.value; finalValue = $Change.value }
+$Load.type = 'VariableResistor'
+$Load.PSObject.Properties.Remove('value')
+$Load | Add-Member -NotePropertyName resistanceSource -NotePropertyValue $Source.id
+$Circuit.experiment | Add-Member -NotePropertyName signals -NotePropertyValue @($Source)
+Write-Manifest (Join-Path $Example 'buck_load_step.ddec') $Circuit
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'tests\platform\fixtures\pi.ddea') -Destination (Join-Path $Bundle 'fixtures')
 $Pfc = Join-Path $Bundle 'fixtures\pfc'
 New-Item -ItemType Directory -Path $Pfc | Out-Null

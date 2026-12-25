@@ -126,7 +126,12 @@ pub(crate) fn sample(net: &Network, point: &Resolved, state: &State) -> Result<S
 pub(crate) fn monitors(net: &Network, point: &Resolved, o: ModeOptions) -> Vec<Indicator<'static>> {
     let mut result = vec![];
     for (device, &m) in net.devices.iter().zip(&point.modes) {
-        if device.kind == DeviceKind::Switch || m == Mode::Channel {
+        let monitor = match device.kind {
+            DeviceKind::Igbt => m != Mode::Off,
+            DeviceKind::Switch => false,
+            DeviceKind::Diode | DeviceKind::Mosfet => m != Mode::Channel,
+        };
+        if !monitor {
             continue;
         }
         let plan = point.plan.clone();

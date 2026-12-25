@@ -1,4 +1,5 @@
 export * from './types.js';
+export { classifyPort, isPowerSwitch, isPwmTerminal } from './portRules.js';
 export {
   DEFAULT_GRID_SIZE,
   DEFAULT_VIEWPORT,
@@ -49,6 +50,7 @@ export {
 } from './history.js';
 export {
   COMPONENT_DRAG_TYPE,
+  SIGNAL_SOURCE_TYPES,
   getComponentSize,
   getComponentTypeDescriptor,
   getDefaultL2Pins,
@@ -59,6 +61,7 @@ export {
   isIdealVoltageSourceType,
   isLocalSignalBlock,
   isMeasurementProbeComponent,
+  isNumericSource,
   isSwitchingDeviceType,
   isUnitDelayLike,
   resolveAllPortsInDocument,

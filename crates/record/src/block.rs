@@ -264,13 +264,12 @@ fn read_block(dir: &Path, start: Cursor) -> Result<(Cursor, Vec<Value>)> {
     Ok((data.next, std::mem::take(frames)))
 }
 
-pub(crate) fn scan(dir: &Path, mut output: Option<&mut Vec<Value>>) -> u64 {
+pub(crate) fn verified_blocks(dir: &Path) -> impl Iterator<Item = Vec<Value>> {
     let mut cursor = Cursor::default();
-    while let Ok((next, frames)) = read_block(dir, cursor) {
-        if let Some(out) = &mut output {
-            out.extend(frames);
-        }
+    std::iter::from_fn(move || {
+        let (next, frames) = read_block(dir, cursor).ok()?;
         cursor = next;
-    }
-    cursor.last
+        Some(frames)
+    })
+    .fuse()
 }

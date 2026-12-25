@@ -3,7 +3,8 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SchematicCanvas, type SchematicCanvasProps } from '../src/SchematicCanvas.js';
 import { createEmptyDocument, DEFAULT_VIEWPORT, ensureDocumentView } from '../src/model.js';
-import { screenToWorld, worldToScreen } from '../src/geometry.js';
+import { resolveAllWorldPorts, screenToWorld, worldToScreen } from '../src/geometry.js';
+import { validateCircuitDomain } from '../src/circuitValidation.js';
 import type { CanvasCommand } from '../src/history.js';
 import { COMPONENT_DRAG_TYPE } from '../src/library.js';
 
@@ -81,12 +82,76 @@ function setup(options: Partial<SchematicCanvasProps> = {}) {
 }
 
 describe('原理图画布交互', () => {
+  it('回流线只选中 D1 和 C1 之间的线段，删除保留两侧接线和地，撤销恢复', () => {
+    const doc = ensureDocumentView(JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8')));
+    const select = (document: typeof doc, x: number, y: number) => {
+      const onSelectionChange = vi.fn();
+      const screen = setup({ document, onSelectionChange, selectedIds: [] });
+      screen.handlers.onPointerDown!(screen.pointer(x, y));
+      return onSelectionChange.mock.calls[0]?.[0]?.[0];
+    };
+    const key = select(doc, 407, 260);
+    expect(key).toMatch(/^segment:0:/);
+    expect(select(doc, 180, 260)).toBe(select(doc, 80, 243));
+    expect(select(doc, 180, 260)).not.toEqual(key);
+    expect(select(doc, 320, 239)).not.toEqual(key);
+    expect(select(doc, 600, 260)).not.toEqual(key);
+    const selected = setup({ document: doc, selectedIds: [key] });
+    expect(selected.handlers).toMatchObject({ 'data-selected-segment': JSON.stringify([{ x: 320, y: 260 }, { x: 520, y: 260 }]) });
+    expect(selected.remove.props).toMatchObject({ 'data-testid': 'canvas-delete-wire' });
+    selected.key('Delete');
+    const cut = selected.onExecuteCommand.mock.calls[0][0];
+    const opened = cut.apply(doc);
+    const circuit = validateCircuitDomain(opened);
+    expect(circuit.valid).toBe(false);
+    expect(circuit.terminalToNet['D1.p']).toBe('0');
+    expect(circuit.terminalToNet['Vin.n']).toBe('0');
+    expect(circuit.terminalToNet['load.n']).toBe(circuit.terminalToNet['C1.n']);
+    expect(circuit.terminalToNet['load.n']).not.toBe('0');
+    expect(select(opened, 407, 260)).toBeUndefined();
+    expect(select(opened, 180, 260)).toBe(select(doc, 180, 260));
+    expect(select(opened, 600, 260)).toBe(select(doc, 600, 260));
+    expect(cut.revert(opened)).toEqual(doc);
+  });
+
+  it('缩放后按屏幕距离选线，端子与导线间双向拖动均建立同一条分支，选网不会误删元件', () => {
+    const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
+    original.components.push({ id: 'R2', type: 'R', value: 12 });
+    const doc = ensureDocumentView(original);
+    doc.view!.components.R2 = { x: 600, y: 0, rotation: 90 };
+    doc.view!.viewport = { zoom: 1.5, panX: -240, panY: 50 };
+    const onSelectionChange = vi.fn();
+    const { handlers, pointer, onExecuteCommand, key } = setup({ document: doc, onSelectionChange, selectedIds: ['net:out'] });
+    key('Delete');
+    expect(onExecuteCommand).not.toHaveBeenCalled();
+    const pin = resolveAllWorldPorts(doc).find(p => p.resolved.ownerId === 'R2' && p.resolved.port.portId === 'n')!;
+    const terminal = pointer(pin.position.x, pin.position.y), target = pointer(600, 104);
+    handlers.onPointerDown!(target);
+    handlers.onPointerUp!(target);
+    expect(onSelectionChange).toHaveBeenLastCalledWith([expect.stringMatching(/^segment:out:/)]);
+    handlers.onPointerDown!(terminal);
+    handlers.onPointerUp!(target);
+    handlers.onPointerDown!(target);
+    handlers.onPointerUp!(terminal);
+    expect(onExecuteCommand).toHaveBeenCalledTimes(2);
+    for (const [command] of onExecuteCommand.mock.calls) {
+      const added = command.apply(doc);
+      const wire = added.connections!.at(-1)!;
+      expect(wire.to).toEqual({ instanceId: 'R2', portId: 'n' });
+      expect(added.view!.wires[wire.id!].tap).toEqual({ x: 600, y: 100 });
+      const changed = setup({ document: added, onSelectionChange, selectedIds: [] });
+      changed.handlers.onPointerDown!(changed.pointer(600, 75));
+      expect(onSelectionChange).toHaveBeenLastCalledWith([wire.id]);
+    }
+  });
+
   it('拖放、点放采用相同的画布缩放和吸附逻辑，拒绝跨库、未知和只读拖放', () => {
     const onPlaceComponent = vi.fn();
     const { drop, click } = setup({ onPlaceComponent, activePlacementType: 'Scope' });
     expect(drop('Scope')).toHaveBeenCalledTimes(2);
     click();
     drop('R');
+    drop('VariableResistor');
     drop('unknown');
     const readonly = setup({ readOnly: true, onPlaceComponent });
     expect(readonly.drop('PWM')).not.toHaveBeenCalled();
@@ -125,13 +190,22 @@ describe('原理图画布交互', () => {
     const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
     original.components.push({ type: 'PWM', id: 'BuckPWM', switchFrequency: 100000 });
     original.connections.push({ id: 'buck:gate', from: { instanceId: 'BuckPWM', portId: 'out' }, to: { instanceId: 'Q1', portId: 'drive' } });
+    original.connections.push({ id: 'buck:ref', from: { instanceId: 'BuckPWM', portId: 'ref' }, to: { instanceId: 'Q1', portId: 'n' } });
     const document = ensureDocumentView(original);
     document.view!.components.BuckPWM = { x: 200, y: 324 };
     const onEditNode = vi.fn(), onEditPwm = vi.fn(), onSelectionChange = vi.fn();
     const canvas = setup({ document, onEditNode, onEditPwm, onSelectionChange, selectedIds: ['BuckPWM'] });
     const marker = canvas.pwm.props as { 'data-testid': string; onDoubleClick(): void; onPointerDown: React.PointerEventHandler<HTMLCanvasElement>; onPointerMove: React.PointerEventHandler<HTMLCanvasElement> };
     expect(marker['data-testid']).toBe('buck-pwm');
-    expect(canvas.handlers).toMatchObject({ 'data-drive-count': 1, 'data-wire-errors': 0 });
+    expect(canvas.handlers).toMatchObject({ 'data-drive-count': 1, 'data-ref-count': 1, 'data-wire-errors': 0 });
+    expect(canvas.labels).toEqual(expect.arrayContaining(['Q1 · IGBT', 'C', 'E', 'G', '+', '−']));
+    expect(JSON.parse(canvas.dataset.ports)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ instanceId: 'BuckPWM', portId: 'in', domain: 'numeric', direction: 'input' }),
+      expect.objectContaining({ instanceId: 'BuckPWM', portId: 'out', domain: 'electrical', role: 'terminal', direction: 'inout' }),
+      expect.objectContaining({ instanceId: 'BuckPWM', portId: 'ref', domain: 'electrical', role: 'terminal', direction: 'inout' }),
+      expect.objectContaining({ instanceId: 'Q1', portId: 'drive', domain: 'electrical', role: 'terminal' }),
+      expect.objectContaining({ instanceId: 'Q1', portId: 'p', domain: 'electrical', role: 'terminal' }),
+    ]));
     canvas.key('Delete');
     expect(canvas.onExecuteCommand).not.toHaveBeenCalled();
     canvas.doubleClick(200, 324);
@@ -148,6 +222,14 @@ describe('原理图画布交互', () => {
     select.handlers.onPointerDown!(select.pointer(200, 220));
     expect(select.surface.focus).toHaveBeenCalledOnce();
     expect(onSelectionChange).toHaveBeenLastCalledWith(['buck:gate']);
+    select.handlers.onPointerDown!(select.pointer(248, 220));
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['buck:ref']);
+    const reference = setup({ document, selectedIds: ['buck:ref'] });
+    (reference.remove.props as { onClick(): void }).onClick();
+    const removeRef = reference.onExecuteCommand.mock.calls[0][0];
+    const withoutRef = removeRef.apply(document);
+    expect(setup({ document: withoutRef }).handlers).toMatchObject({ 'data-drive-count': 1, 'data-ref-count': 0 });
+    expect(removeRef.revert(withoutRef)).toEqual(document);
     const wire = setup({ document, selectedIds: ['buck:gate'] });
     wire.key('Backspace');
     wire.key('Delete');
@@ -155,10 +237,23 @@ describe('原理图画布交互', () => {
     expect(wire.onExecuteCommand).toHaveBeenCalledTimes(3);
     for (const [command] of wire.onExecuteCommand.mock.calls) {
       const disconnected = command.apply(document);
-      expect(disconnected.connections).toHaveLength(2);
-      expect(setup({ document: disconnected }).handlers).toMatchObject({ 'data-drive-count': 0 });
+      expect(disconnected.connections).toHaveLength(3);
+      expect(setup({ document: disconnected }).handlers).toMatchObject({ 'data-drive-count': 0, 'data-ref-count': 1 });
       expect(command.revert(disconnected)).toEqual(document);
     }
+  });
+
+  it('库 PWM 标明正负极和幅值，兼容旧触发器，不覆盖旋转后的引脚', () => {
+    const document = ensureDocumentView({ ...createEmptyDocument('circuit'), components: [
+      { id: 'P1', type: 'PWM', switchFrequency: 1000 },
+      { id: 'P2', type: 'PWM', switchFrequency: 1000, gateVoltage: 12 },
+      { id: 'P3', type: 'PWM' }, { id: 'Q2', type: 'IGBT' },
+    ] });
+    document.view!.components.P1.rotation = 90;
+    const { labels } = setup({ document, selectedIds: [] });
+    expect(labels).toEqual(expect.arrayContaining(['15 V', '12 V', 'Q2 · IGBT', 'C', 'E', 'G']));
+    expect(labels.filter(label => label === '+')).toHaveLength(2);
+    expect(labels.filter(label => label === '−')).toHaveLength(2);
   });
 
   it('未传统一编辑器时保留三个原有双击入口', () => {
@@ -216,6 +311,37 @@ describe('原理图画布交互', () => {
     const disabled = setup({ shortcutsDisabled: true });
     disabled.key('Delete');
     expect(disabled.onExecuteCommand).not.toHaveBeenCalled();
+  });
+
+  it('可变电阻仅在电路库可放置，阻值源标注数值和阶跃时刻，选线删除后标注随之消失', () => {
+    const original = JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
+    original.components = original.components.filter((c: { id: string }) => c.id !== 'load');
+    original.components.push({ id: 'load', type: 'VariableResistor', p: 'out', n: '0' },
+      { id: 'step', type: 'Step', initialValue: 12, finalValue: 6, stepTime: 0.005 });
+    original.connections.push({ id: 'wire', from: { instanceId: 'step', portId: 'out' }, to: { instanceId: 'load', portId: 'resistance' } });
+    const document = ensureDocumentView(original);
+    document.view!.components.step = { x: 820, y: 180, rotation: 180 };
+    const onPlaceComponent = vi.fn(), onSelectionChange = vi.fn();
+    const canvas = setup({ document, onPlaceComponent, onSelectionChange, selectedIds: [] });
+    expect(canvas.labels).toEqual(expect.arrayContaining(['Ω', '12 Ω → 6 Ω', 't = 5 ms']));
+    expect(JSON.parse(canvas.dataset.ports)).toContainEqual(expect.objectContaining({ instanceId: 'load', portId: 'resistance' }));
+    canvas.drop('VariableResistor');
+    expect(onPlaceComponent).toHaveBeenCalledWith('VariableResistor', expect.any(Object));
+    canvas.handlers.onPointerDown!(canvas.pointer(736, 180));
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['wire']);
+    const selected = setup({ document, selectedIds: ['wire'] });
+    selected.key('Delete');
+    const detached = selected.onExecuteCommand.mock.calls[0][0].apply(document);
+    expect(setup({ document: detached }).labels).not.toContain('t = 5 ms');
+    document.components![document.components!.length - 1] = { id: 'step', type: 'Constant', value: 8 };
+    expect(setup({ document }).labels).toContain('8 Ω');
+    for (const type of ['Ramp', 'SineWave']) {
+      document.components![document.components!.length - 1] = { id: 'step', type };
+      const dynamic = setup({ document });
+      expect(dynamic.handlers).toMatchObject({ 'data-wire-errors': 0 });
+      expect(dynamic.labels).not.toContain('—');
+      expect(dynamic.labels).not.toContain('8 Ω');
+    }
   });
 
   it('信号源以图形表达，常驻标签不重复端口和类型名', () => {

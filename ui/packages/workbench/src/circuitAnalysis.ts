@@ -1,5 +1,7 @@
 import { buckStage, validateCircuitDomain, type SchematicDocument } from '@ddea/canvas';
 import type { HostTuningAnalyzeRequest } from './bridge.js';
+import { initialResistance } from './resistance.js';
+import { defaultGateVoltage, defaultThresholdVoltage } from './signals.js';
 
 function positive(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
@@ -16,6 +18,7 @@ export function circuitAnalysis(doc: SchematicDocument):
   if (!stage) {
     return { error: 'L0 仅支持单路 Buck：请检查电压源、开关、续流二极管、串联电感和并联输出电容与负载的接线。' };
   }
+  if (stage.inputResistors.length) return { error: 'L0 理想平均模型不包含输入串联电阻，请使用 L1 进行电路仿真。' };
   const parts = doc.components ?? [];
   const stageParts = Object.values(stage);
   const extra = parts.find(part => !stageParts.includes(part));
@@ -24,6 +27,11 @@ export function circuitAnalysis(doc: SchematicDocument):
     return { error: '电路中存在重复的元件标识，请先为每个元件设置唯一标识。' };
   }
 
+  const drives = doc.ports.filter(p => p.portId === stage.gate.drive);
+  const [drive] = drives;
+  if (drives.length !== 1 || drive.kind !== 'signal' || drive.direction !== 'input' || drive.width !== 1 || drive.unit !== '1') {
+    return { error: `请将 ${stage.gate.id} 的栅射极接入 PWM，并为 PWM 配置单路无量纲占空比输入。` };
+  }
   const circuit = validateCircuitDomain(doc);
   const problem = circuit.diagnostics.find(d => d.severity === 'error');
   if (problem) return { error: `L0 电路校验失败：${problem.message}` };
@@ -33,10 +41,13 @@ export function circuitAnalysis(doc: SchematicDocument):
   }
 
   const { supply, coil, cap, load, gate } = stage;
+  if (Number(doc.experiment?.gateVoltage ?? defaultGateVoltage) <= Number(gate.thresholdVoltage ?? defaultThresholdVoltage)) {
+    return { error: 'PWM 高电平未超过 IGBT 栅射阈值，无法建立 L0 导通工作点。请检查电压或运行 L1。' };
+  }
   const vin = supply.value;
   const l = coil.value;
   const c = cap.value;
-  const rLoad = load.value;
+  const rLoad = initialResistance(doc, load);
   const switchingHz = doc.experiment?.switchFrequency;
   if (!positive(vin)) return { error: `请为电压源 ${supply.id} 设置有效的正电压（V）。` };
   if (!positive(l)) return { error: `请为电感 ${coil.id} 设置有效的正电感量（H）。` };
@@ -44,15 +55,15 @@ export function circuitAnalysis(doc: SchematicDocument):
   if (!positive(rLoad)) return { error: `请为负载 ${load.id} 设置有效的正电阻（Ω）。` };
   if (!positive(switchingHz)) return { error: '请双击 PWM 设置有效的正开关频率（Hz）。' };
 
-  const drives = doc.ports.filter(p => p.portId === gate.drive);
-  const [drive] = drives;
-  if (drives.length !== 1 || drive.kind !== 'signal' || drive.direction !== 'input' || drive.width !== 1 || drive.unit !== '1') {
-    return { error: `请将开关 ${gate.id} 的驱动绑定到无量纲的单路占空比输入端口。` };
-  }
   const clocks = doc.clocks?.filter(clock => clock.clockId === drive.clockId);
-  const ts = clocks?.length === 1 ? clocks[0].period : undefined;
-  if (!positive(ts)) return { error: `请为占空比端口 ${drive.portId} 绑定唯一时钟并设置有效的正采样周期（s）。` };
+  const nominal = clocks?.length === 1 ? clocks[0].period : undefined;
+  if (!positive(nominal)) return { error: `请为占空比端口 ${drive.portId} 绑定唯一时钟并设置有效的正采样周期（s）。` };
+  // 模板端口使用标称时钟，实际 PI 与 PWM 同步采样。
+  const ts = (doc.experiment?.workload as { kind?: string })?.kind === 'buck-g1' ? 1 / switchingHz : nominal;
 
+  if (doc.experiment?.dutySource !== undefined) {
+    return { error: 'L0 需要固定工作点。动态占空比请运行 L1，或改接常量后分析。' };
+  }
   // 开环按实际固定占空比求工作点，闭环仍沿用初始电压。
   const fixed = doc.experiment?.fixedDuty;
   if (fixed !== undefined && (!positive(fixed) || fixed >= 1)) return { error: 'L0 平均模型要求占空比在 0 和 1 之间，不含端点。' };

@@ -126,6 +126,7 @@ pub enum JobEvent {
         run_id: String,
         out_dir: PathBuf,
         snapshot: Value,
+        prepared: Option<Box<ddea_app::RunDirectoryResult>>,
         s: u64,
         d: u64,
         time_s: f64,
@@ -134,6 +135,7 @@ pub enum JobEvent {
     Terminal {
         run_id: String,
         out_dir: PathBuf,
+        prepared: Option<Box<ddea_app::RunDirectoryResult>>,
         status: String,
         s: u64,
         d: u64,
@@ -302,6 +304,12 @@ fn commit_tick_and_time(
         let tick = s - 1;
         (tick, tick as f64 * period_s)
     }
+}
+
+// 以默认 20 ms 工况为实时预览预算，按原始采样点数而非 PWM 帧数判断。
+// 长工况仍上报 S、D 与仿真时间；仅在暂停和终态读回完整精度的波形。
+fn long_buck(timing: Option<ddea_project::BuckTiming>) -> bool {
+    timing.is_some_and(|b| b.end() > 200_000)
 }
 
 fn hit_breakpoint(
@@ -1005,6 +1013,7 @@ fn drive_session(
     let timing = (snapshot["model"]["experiment"]["workload"]["kind"] == "buck-g1")
         .then(|| ddea_project::BuckTiming::from_model(&snapshot["model"]).ok())
         .flatten();
+    let defer_preview = long_buck(timing);
     let period_s = snapshot["model"]["clocks"][0]["period"]
         .as_f64()
         .filter(|&p| p > 0.0)
@@ -1031,6 +1040,7 @@ fn drive_session(
                 notify.push(JobEvent::Terminal {
                     run_id: run_id.into(),
                     out_dir: out_dir.to_path_buf(),
+                    prepared: None,
                     status: "failed".into(),
                     s: 0,
                     d: 0,
@@ -1050,6 +1060,28 @@ fn drive_session(
     let mut fired_breakpoints = HashSet::new();
     let mut last_reported_d = 0u64;
     let mut last_progress_at = Instant::now();
+    let send_paused = |s, d, time_s| {
+        let prepared = (defer_preview && !notify.shutting_down.load(Ordering::SeqCst)).then(|| {
+            Box::new(ddea_app::load_live_run_prefix(
+                out_dir,
+                snapshot,
+                run_id,
+                "paused",
+                Some(s),
+                d,
+            ))
+        });
+        notify.push(JobEvent::Paused {
+            run_id: run_id.into(),
+            out_dir: out_dir.to_path_buf(),
+            snapshot: snapshot.clone(),
+            prepared,
+            s,
+            d,
+            time_s,
+            frozen_revision: frozen_revision.clone(),
+        });
+    };
 
     if let Err(e) = session.start(worker_payload) {
         run_error = Some(format!("{e:#}"));
@@ -1082,15 +1114,7 @@ fn drive_session(
                             let s = session.result().last_seen;
                             let d = session.result().durable;
                             let (_, time_s) = commit_tick_and_time(timing, period_s, s);
-                            notify.push(JobEvent::Paused {
-                                run_id: run_id.into(),
-                                out_dir: out_dir.to_path_buf(),
-                                snapshot: snapshot.clone(),
-                                s,
-                                d,
-                                time_s,
-                                frozen_revision: frozen_revision.clone(),
-                            });
+                            send_paused(s, d, time_s);
                         }
                     }
                     JobCommand::Resume => {
@@ -1192,15 +1216,7 @@ fn drive_session(
                 paused = true;
                 let d = session.result().durable;
                 last_reported_d = d;
-                notify.push(JobEvent::Paused {
-                    run_id: run_id.into(),
-                    out_dir: out_dir.to_path_buf(),
-                    snapshot: snapshot.clone(),
-                    s,
-                    d,
-                    time_s,
-                    frozen_revision: frozen_revision.clone(),
-                });
+                send_paused(s, d, time_s);
                 continue 'driver;
             }
 
@@ -1210,14 +1226,25 @@ fn drive_session(
             {
                 last_reported_d = d;
                 last_progress_at = Instant::now();
-                notify.push(JobEvent::Progress {
-                    run_id: run_id.into(),
-                    out_dir: out_dir.to_path_buf(),
-                    snapshot: snapshot.clone(),
-                    s,
-                    d,
-                    time_s,
-                    frozen_revision: frozen_revision.clone(),
+                notify.push(if defer_preview || (timing.is_some() && s == total_steps) {
+                    JobEvent::Running {
+                        run_id: run_id.into(),
+                        out_dir: out_dir.to_path_buf(),
+                        s,
+                        d,
+                        time_s,
+                        frozen_revision: frozen_revision.clone(),
+                    }
+                } else {
+                    JobEvent::Progress {
+                        run_id: run_id.into(),
+                        out_dir: out_dir.to_path_buf(),
+                        snapshot: snapshot.clone(),
+                        s,
+                        d,
+                        time_s,
+                        frozen_revision: frozen_revision.clone(),
+                    }
                 });
             }
         }
@@ -1247,9 +1274,15 @@ fn drive_session(
     }
 
     let (_, time_s) = commit_tick_and_time(timing, period_s, terminal.last_seen);
+    // 长记录的校验与解码在作业线程完成，直接移交结果，不在窗口线程再次读盘。
+    let prepared = (defer_preview
+        && !notify.shutting_down.load(Ordering::SeqCst)
+        && out_dir.join("manifest.json").is_file())
+    .then(|| Box::new(ddea_app::load_run_directory(out_dir)));
     notify.push(JobEvent::Terminal {
         run_id: run_id.into(),
         out_dir: out_dir.to_path_buf(),
+        prepared,
         status: terminal.status.clone(),
         s: terminal.last_seen,
         d: terminal.durable,
@@ -1814,6 +1847,24 @@ mod tests {
     use ddea_app::cblock_build::CBlockToolchain;
     use ddea_app::{load_live_run_prefix, load_run_directory};
     use tempfile::tempdir;
+
+    #[test]
+    fn long_buck_preview_budget_counts_ticks_not_pwm_frames() {
+        let timing = |end, frequency| {
+            ddea_project::BuckTiming::from_model(&json!({"experiment": {
+                "endTime": end, "switchFrequency": frequency
+            }}))
+            .unwrap()
+        };
+        assert!(!long_buck(None));
+        assert!(!long_buck(Some(timing(0.02, 500_000))));
+        let long = timing(0.0200001, 10_000);
+        assert!(long_buck(Some(long)));
+        assert_eq!(
+            commit_tick_and_time(Some(long), 0., long.commits()).0,
+            200_001
+        );
+    }
 
     #[test]
     fn resolve_packaged_and_development_tools() -> Result<()> {

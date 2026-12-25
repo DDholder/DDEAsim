@@ -217,7 +217,7 @@ export function createDemoCircuitDocument(): SchematicDocument {
     ],
     components: [
       { id: 'Vin', type: 'Voltage', p: 'in', n: '0', value: 24 },
-      { id: 'Q1', type: 'Switch', p: 'in', n: 'sw', model: 'buck-model.json', drive: 'duty' },
+      { id: 'Q1', type: 'IGBT', p: 'in', n: 'sw', model: 'buck-model.json', drive: 'duty', thresholdVoltage: 5 },
       { id: 'D1', type: 'Diode', p: '0', n: 'sw', model: 'buck-model.json' },
       { id: 'L1', type: 'L', p: 'sw', n: 'out', value: 0.0001 },
       { id: 'C1', type: 'C', p: 'out', n: '0', value: 0.00022 },
@@ -237,6 +237,7 @@ export function createDemoCircuitDocument(): SchematicDocument {
     experiment: {
       endTime: 0.02,
       switchFrequency: buckPwmFrequency.default,
+      gateVoltage: 15,
       workload: { kind: 'buck-g1', mode: 'pi' },
     },
   });
@@ -795,6 +796,7 @@ export function renameProbeInWorkbench(
 export interface BuckExperimentTiming {
   endTime: number;
   switchFrequency: number;
+  gateVoltage?: number;
 }
 
 export const buckPwmFrequency = { min: 10000, max: 500000, default: 100000 } as const;
@@ -809,11 +811,12 @@ export function checkBuckFrequency(hz: number): { error: string; nearest?: numbe
   }
 }
 
-export function timingError({ endTime, switchFrequency }: Partial<BuckExperimentTiming>): string | undefined {
+export function timingError({ endTime, switchFrequency, gateVoltage }: Partial<BuckExperimentTiming>): string | undefined {
+  if (gateVoltage !== undefined && (!Number.isFinite(gateVoltage) || gateVoltage < 0)) return '高电平电压须为非负有限数值（V）。';
   if (endTime !== undefined) {
     const ticks = endTime * 1e7;
-    if (!(endTime >= 1e-7 && endTime <= 0.1) || Math.abs(ticks - Math.round(ticks)) > 1e-8) {
-      return '停止时间须为 100 ns 的整数倍，范围为 0.0000001 至 0.1 s。';
+    if (!(endTime >= 1e-7 && endTime <= 1) || Math.abs(ticks - Math.round(ticks)) > 1e-8) {
+      return '停止时间须为 100 ns 的整数倍，范围为 0.0000001 至 1 s。';
     }
   }
   if (switchFrequency !== undefined) return checkBuckFrequency(switchFrequency)?.error;
@@ -829,9 +832,10 @@ export function applyBuckTiming(state: WorkbenchState, timing: Partial<BuckExper
   if (timing.switchFrequency !== undefined && timing.switchFrequency !== experiment.switchFrequency) {
     patch.switchFrequency = timing.switchFrequency;
   }
+  if (timing.gateVoltage !== undefined && timing.gateVoltage !== experiment.gateVoltage) patch.gateVoltage = timing.gateVoltage;
   if (!Object.keys(patch).length) return state;
   return applyCanvasCommand(state, {
-    label: patch.endTime === undefined ? '调整 PWM 开关频率' :
+    label: patch.gateVoltage !== undefined ? '调整 PWM 电压源参数' : patch.endTime === undefined ? '调整 PWM 开关频率' :
       patch.switchFrequency === undefined ? '调整仿真停止时间' : '调整仿真停止时间和 PWM 开关频率',
     category: 'model',
     apply: doc => ({ ...doc, experiment: { ...doc.experiment, ...patch } }),
@@ -847,6 +851,7 @@ export function canApplyBuckTuning(state: WorkbenchState): boolean {
     !isJobActive(state.job.status) && !state.externalDiff?.breaking &&
     state.projectDiagnostics.length === 0 && doc.kind === 'circuit' &&
     workload?.kind === 'buck-g1' && workload.mode === 'pi' && doc.experiment?.fixedDuty === undefined &&
+    doc.experiment?.dutySource === undefined &&
     doc.instances?.length === 1 && controller?.instanceId === 'ctrl_pi' &&
     controller.targetProjectId === 'buck-pi' && controller.fidelity === 'L1' &&
     // A higher-priority path override could silently mask the exported coefficients.

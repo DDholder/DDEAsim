@@ -15,6 +15,7 @@ import {
 } from '@ddea/canvas';
 import { componentLabel } from './ComponentLibrary.js';
 import { ComponentParameters } from './ComponentParameters.js';
+import { changeResistance, initialResistance } from '../resistance.js';
 import './parameters.css';
 
 export interface InspectorPanelProps {
@@ -48,6 +49,35 @@ function createUpdatePathOverridesCommand(
   };
 }
 
+function ResistanceControls({ doc, part, disabled, execute }: {
+  doc: SchematicDocument; part: ComponentDecl; disabled: boolean; execute: (command: CanvasCommand) => void;
+}) {
+  const resistance = initialResistance(doc, part);
+  const [fixed, setFixed] = useState(String(resistance ?? ''));
+  const driver = doc.components?.find(c => c.id === part.resistanceSource);
+  if (part.type === 'R') return <section className="inspector-section">
+    <div className="empty-hint">普通电阻的阻值在仿真中保持不变。切换类型时保留两端接线。</div>
+    <div className="toolbar-group">
+      <button className="btn" data-testid="resistor-variable" disabled={disabled} onClick={() =>
+        execute(changeResistance(part.id, 'variable', 0))}>改为可变电阻</button>
+      <button className="btn" data-testid="resistor-step" disabled={disabled || !resistance || resistance <= 0} onClick={() =>
+        execute(changeResistance(part.id, 'step', resistance!))}>添加阶跃 · 5 ms 时阻值减半</button>
+    </div>
+  </section>;
+  return <section className="inspector-section">
+    <div className="panel-title">阻值输入（Ω）</div>
+    {driver ? <><div className="empty-hint">{componentLabel(driver.type)} · {driver.id}　修改将影响该信号连接的所有元件。</div>
+      <ComponentParameters component={driver} resistanceDrive endTime={Number(doc.experiment?.endTime)} readOnly={disabled} onExecuteCommand={execute} /></>
+      : <div className="empty-hint">请将数值信号源的输出端接到阻值输入端，信号值必须始终大于 0 Ω。</div>}
+    <div className="toolbar-group">
+      <label>固定阻值（Ω） <input type="number" className="a3-input" data-testid="resistor-fixed-value" value={fixed}
+        min="0" step="any" disabled={disabled} onChange={e => setFixed(e.target.value)} /></label>
+      <button className="btn" data-testid="resistor-fixed" disabled={disabled || !(Number(fixed) > 0 && Number.isFinite(Number(fixed)))}
+        onClick={() => execute(changeResistance(part.id, 'fixed', Number(fixed)))}>改回普通电阻</button>
+    </div>
+  </section>;
+}
+
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   document,
   selectedIds,
@@ -75,6 +105,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   if (selectedComp) {
     const label = componentLabel(selectedComp.type);
+    const igbt = selectedComp.type === 'IGBT' || selectedComp.type === 'Switch';
     return (
       <div className="inspector-panel component-inspector" data-testid="inspector-component">
         <div className="parameter-heading">
@@ -84,8 +115,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         </div>
         {(['p', 'n', 'gnd', 'drive'] as const).map(key => selectedComp[key] && (
           <div className="inspector-kv" key={key}>
-            <span>{{ p: '正端 p', n: '负端 n', gnd: '接地', drive: '驱动' }[key]}</span>
-            <code>{selectedComp[key]}</code>
+            <span>{igbt ? { p: '集电极 C', n: '发射极 E', gnd: '接地', drive: '栅极 G' }[key]
+              : { p: '正端 p', n: '负端 n', gnd: '接地', drive: '驱动' }[key]}</span>
+            <code>{igbt && key === 'drive' && selectedComp.drive === 'duty'
+              ? document.view?.buckDrive?.gate === false ? '未连接' : document.view?.buckDrive?.pwm ?? 'BuckPWM'
+              : selectedComp[key]}</code>
           </div>
         ))}
         {selectedComp.clockId && (
@@ -95,9 +129,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         )}
 
+        {document.kind === 'circuit' && (document.experiment?.workload as { kind?: string })?.kind === 'buck-g1' &&
+          ['R', 'VariableResistor'].includes(selectedComp.type) && <ResistanceControls
+            key={JSON.stringify([selectedComp.id, selectedComp.type, initialResistance(document, selectedComp)])}
+            doc={document} part={selectedComp} disabled={readOnly} execute={onExecuteCommand} />}
         <ComponentParameters
           component={selectedComp}
+          resistanceDrive={document.components?.some(c => c.type === 'VariableResistor' && c.resistanceSource === selectedComp.id)}
           fixedDrive={document.experiment?.fixedDuty !== undefined && document.view?.buckDrive?.source === selectedComp.id}
+          dynamicDrive={document.experiment?.dutySource !== undefined && document.view?.buckDrive?.source === selectedComp.id}
+          endTime={Number(document.experiment?.endTime)}
           readOnly={readOnly}
           onExecuteCommand={onExecuteCommand}
         />
@@ -124,7 +165,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           const l2Cfg: L2DeviceConfig = selectedComp.l2Config ?? {};
           const isDiode = selectedComp.type.toLowerCase() === 'diode';
           const defaultPins = getDefaultL2Pins(selectedComp.type);
-          const schematicPins = isDiode ? ['p', 'n'] : ['p', 'n', 'drive'];
+          const schematicPins = isDiode ? ['p', 'n'] : ['p', 'drive', 'n'];
           const pinMap = l2Cfg.pinMap ?? {};
           const updateL2Cfg = (patch: Partial<L2DeviceConfig>) => {
             onExecuteCommand(
@@ -139,7 +180,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="empty-hint">以下参数用于差异检查。运行器件仿真请在「仿真设置」中选择 L2，并指定 P4 器件卡。</div>
               <div className="inspector-kv">
                 <span>L1 模型</span>
-                <code>{selectedComp.model ?? '—'}</code>
+                <code>{selectedComp.type === 'IGBT' ? '理想 IGBT（反向阻断）' : selectedComp.model ?? '—'}</code>
               </div>
               <label className="inspector-field">
                 <span>L2 模型卡 / SPICE（.json / .lib）</span>
@@ -148,7 +189,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className="a3-input a3-input-sm"
                   disabled={readOnly}
                   data-testid="inspector-l2-model-input"
-                  placeholder="例如：sic_mosfet_1200v.model.json"
+                  placeholder={igbt ? '例如：igbt_1200v.model.json' : '例如：sic_mosfet_1200v.model.json'}
                   value={selectedComp.l2Model ?? ''}
                   onChange={(e) =>
                     onExecuteCommand(
@@ -166,7 +207,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className="a3-input a3-input-sm"
                   disabled={readOnly}
                   data-testid="inspector-l2-subckt-input"
-                  placeholder="例如：SIC_MOS_1200V"
+                  placeholder={selectedComp.type === 'IGBT' ? '例如：IGBT_1200V' : '例如：SIC_MOS_1200V'}
                   value={l2Cfg.subckt ?? ''}
                   onChange={(e) => updateL2Cfg({ subckt: e.target.value })}
                 />
@@ -179,7 +220,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     className="a3-input a3-input-sm"
                     disabled={readOnly}
                     data-testid="inspector-l2-driveref-input"
-                    placeholder="例如：S 或 sw"
+                    placeholder={igbt ? '例如：E 或 sw' : '例如：S 或 sw'}
                     value={l2Cfg.driveRef ?? ''}
                     onChange={(e) => updateL2Cfg({ driveRef: e.target.value })}
                   />
@@ -217,7 +258,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
               <div className="inline-add-row">
                 <label className="inspector-field" style={{ flex: 1 }}>
-                  <span>Vgs,on (V)</span>
+                  <span>{igbt ? 'VGE,on' : 'Vgs,on'} (V)</span>
                   <input
                     type="number"
                     step="any"
@@ -231,7 +272,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   />
                 </label>
                 <label className="inspector-field" style={{ flex: 1 }}>
-                  <span>Vgs,off (V)</span>
+                  <span>{igbt ? 'VGE,off' : 'Vgs,off'} (V)</span>
                   <input
                     type="number"
                     step="any"

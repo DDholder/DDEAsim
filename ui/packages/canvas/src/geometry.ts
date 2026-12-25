@@ -194,17 +194,37 @@ export function pointInRect(pt: Point, rect: Rect, padding = 0): boolean {
   );
 }
 
-export function distancePointToSegment(pt: Point, a: Point, b: Point): number {
+function projection(pt: Point, a: Point, b: Point): Point {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
   const lenSq = dx * dx + dy * dy;
   if (lenSq <= 1e-12) {
-    return Math.hypot(pt.x - a.x, pt.y - a.y);
+    return a;
   }
   const t = Math.max(0, Math.min(1, ((pt.x - a.x) * dx + (pt.y - a.y) * dy) / lenSq));
-  const projX = a.x + t * dx;
-  const projY = a.y + t * dy;
-  return Math.hypot(pt.x - projX, pt.y - projY);
+  return { x: a.x + t * dx, y: a.y + t * dy };
+}
+
+export function distancePointToSegment(pt: Point, a: Point, b: Point): number {
+  const p = projection(pt, a, b);
+  return Math.hypot(pt.x - p.x, pt.y - p.y);
+}
+
+/** 选线、吸附和重绘使用同一投影。距离相同时优先后画的支路。 */
+export function nearestPath<T extends { path: readonly Point[] }>(paths: Iterable<T>, at: Point, tolerance = Infinity) {
+  let best: { target: T; tap: Point; distance: number; horizontal: boolean } | undefined;
+  for (const target of paths) {
+    const { path } = target;
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1], b = path[i];
+      const tap = projection(at, a, b);
+      const distance = Math.hypot(at.x - tap.x, at.y - tap.y);
+      if (distance > tolerance) continue;
+      tolerance = distance;
+      best = { target, tap, distance, horizontal: a.y === b.y };
+    }
+  }
+  return best;
 }
 
 export type CanvasHitTarget =
@@ -215,19 +235,31 @@ export type CanvasHitTarget =
   | { kind: 'wire'; connectionId: string; index: number }
   | { kind: 'none' };
 
+/** 点击和悬停共用最近端口。重叠端子优先命中可接线的那个，不跨过更近的端子误接。 */
+export function hitTestPort(ports: readonly WorldPortInfo[], point: Point, radius = 10,
+  compatible?: (port: WorldPortInfo) => boolean): WorldPortInfo | undefined {
+  let closest: WorldPortInfo | undefined;
+  let distance = radius;
+  for (const p of ports) {
+    const d = Math.hypot(point.x - p.position.x, point.y - p.position.y);
+    if (d > distance || d > (p.hitRadius ?? radius)) continue;
+    if (closest && d === distance && (!compatible || compatible(closest) || !compatible(p))) continue;
+    closest = p;
+    distance = d;
+  }
+  return closest;
+}
+
 export function hitTestDocument(
   doc: SchematicDocument,
   worldPoint: Point,
   wirePaths: ReadonlyMap<string, readonly Point[]>,
   portHitRadius = 10,
   wireHitTolerance = 7,
+  compatible?: (port: WorldPortInfo) => boolean,
 ): CanvasHitTarget {
-  const worldPorts = resolveAllWorldPorts(doc);
-  for (const wp of worldPorts) {
-    if (Math.hypot(worldPoint.x - wp.position.x, worldPoint.y - wp.position.y) <= Math.min(portHitRadius, wp.hitRadius ?? portHitRadius)) {
-      return { kind: 'port', port: wp };
-    }
-  }
+  const port = hitTestPort(resolveAllWorldPorts(doc), worldPoint, portHitRadius, compatible);
+  if (port) return { kind: 'port', port };
 
   // Instances (reverse render order)
   const instances = doc.instances ?? [];
@@ -269,17 +301,11 @@ export function hitTestDocument(
   }
 
   // Wires
-  const conns = doc.connections ?? [];
-  for (let i = conns.length - 1; i >= 0; i -= 1) {
-    const connId = getConnectionId(conns[i], i);
-    const pts = wirePaths.get(connId);
-    if (!pts || pts.length < 2) continue;
-    for (let s = 0; s < pts.length - 1; s += 1) {
-      if (distancePointToSegment(worldPoint, pts[s], pts[s + 1]) <= wireHitTolerance) {
-        return { kind: 'wire', connectionId: connId, index: i };
-      }
-    }
-  }
+  const hit = nearestPath((doc.connections ?? []).map((c, index) => {
+    const connectionId = getConnectionId(c, index);
+    return { connectionId, index, path: wirePaths.get(connectionId) ?? [] };
+  }), worldPoint, wireHitTolerance);
+  if (hit) return { kind: 'wire', connectionId: hit.target.connectionId, index: hit.target.index };
 
   return { kind: 'none' };
 }

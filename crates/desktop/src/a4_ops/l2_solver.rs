@@ -405,10 +405,11 @@ fn solve(req: &Request, dir: &Path, l1: Option<&L1>, cancel: &AtomicBool) -> Res
             ensure!(
                 replay["source"]["runId"] == source.id
                     && replay["source"]["digest"] == source.digest
+                    && replay["source"]["loads"].is_array()
                     && ["startTick", "endTick", "preRunTicks"]
                         .iter()
                         .all(|&k| replay[k] == selection[k]),
-                "P4 重放来源或窗口与本次请求不一致"
+                "P4 缺少冻结负载记录，或重放来源、窗口与本次请求不一致"
             );
         }
     }

@@ -1,12 +1,16 @@
 import { useId, useState } from 'react';
 import { createUpdateComponentPropsCommand, type CanvasCommand, type ComponentDecl } from '@ddea/canvas';
-import { isSignalSource, sampleSignal, signalDefaults, validateSignal } from '../signals.js';
+import { defaultGateVoltage, defaultThresholdVoltage, isSignalSource, sampleSignal, signalDefaults, validateSignal } from '../signals.js';
 import { buckPwmFrequency, checkBuckFrequency } from '../workbenchState.js';
 import { StudioDialog } from './StudioTools.js';
+import { resistanceError } from '../resistance.js';
 
 interface ParameterProps {
   component: ComponentDecl;
   fixedDrive?: boolean;
+  dynamicDrive?: boolean;
+  endTime?: number;
+  resistanceDrive?: boolean;
   readOnly: boolean;
   onExecuteCommand: (command: CanvasCommand) => void;
 }
@@ -20,6 +24,7 @@ const values: Record<string, Caption> = {
 };
 
 const captions: Record<string, Caption> = {
+  gateVoltage: ['高电平电压', 'V'], thresholdVoltage: ['栅射阈值 VGE(th)', 'V'],
   value: ['数值'], initialCurrent: ['初始电流', 'A'], initialVoltage: ['初始电压', 'V'],
   kp: ['比例增益 Kp'], ki: ['积分增益 Ki'], kd: ['微分增益 Kd'], filterRadS: ['微分滤波角频率', 'rad/s'],
   gain: ['增益'], tau: ['时间常数', 's'], bias: ['偏置'], initialIntegral: ['积分初值'],
@@ -53,6 +58,7 @@ export function parameterDraft(component: ComponentDecl): Draft {
       if (typeof value === 'number' && !listKeys.has(key)) draft[key] = String(value);
       if (Array.isArray(value) && (key === 'num' || key === 'den')) draft[key] = value.join(', ');
     }
+    if (component.type === 'IGBT' || component.type === 'Switch') draft.thresholdVoltage ??= String(defaultThresholdVoltage);
     if (component.type === 'Sum') {
       const weights = component.weights as Record<string, number> | undefined;
       const signs = Array.isArray(component.signs) ? component.signs : [];
@@ -100,7 +106,7 @@ export function parseParameters(component: ComponentDecl, draft: Draft): Parsed 
       const value = decimal(text);
       if (!Number.isFinite(value)) return { field: key, error: `${name}须为有限数值。` };
       const positive = (key === 'value' && ['R', 'L', 'C'].includes(type))
-        || ['filterRadS', 'tau', 'l', 'c', 'rLoad', 'switchingHz', 'switchFrequency'].includes(key)
+        || ['filterRadS', 'tau', 'l', 'c', 'rLoad', 'switchingHz', 'switchFrequency', 'thresholdVoltage'].includes(key)
         || (type === 'BuckAveragePlant' && key === 'vin');
       if (positive && value <= 0) return { field: key, error: `${name}必须大于 0。` };
       if (key === 'duty' && type === 'BuckAveragePlant' && (value <= 0 || value >= 1)) {
@@ -206,10 +212,14 @@ function SignalPreview({ source }: { source: ComponentDecl }) {
   );
 }
 
-export function BuckPwmParameters({ frequency, fixedDuty, driveProblem, onApply, onClose }: {
-  frequency: number; fixedDuty?: number; driveProblem?: string; onApply: (hz: number) => void; onClose: () => void;
+export function BuckPwmParameters({ frequency, gateVoltage = defaultGateVoltage, threshold = defaultThresholdVoltage, fixedDuty, modulation, driveProblem, onApply, onClose }: {
+  frequency: number; gateVoltage?: number; threshold?: number; fixedDuty?: number; modulation?: string; driveProblem?: string;
+  onApply: (hz: number, volts: number) => void; onClose: () => void;
 }) {
   const [draft, setDraft] = useState(String(frequency));
+  const [high, setHigh] = useState(String(gateVoltage));
+  const voltage = decimal(high);
+  const badVoltage = !Number.isFinite(voltage) || voltage < 0;
   const hz = decimal(draft);
   const problem = checkBuckFrequency(hz);
   const nearest = problem?.nearest;
@@ -217,22 +227,29 @@ export function BuckPwmParameters({ frequency, fixedDuty, driveProblem, onApply,
   return <StudioDialog title="PWM 参数" onClose={onClose}>
     <form className="simulation-form" noValidate onSubmit={event => {
       event.preventDefault();
-      if (!problem) onApply(hz);
+      if (!problem && !badVoltage) onApply(hz, voltage);
     }}>
       <label>开关频率（Hz）<input type="number" className="a3-input" data-testid="simulation-switch-frequency"
         min={buckPwmFrequency.min} max={buckPwmFrequency.max} step="any" value={draft}
         aria-invalid={!!problem} aria-describedby={problem ? errorId : undefined}
         onChange={event => setDraft(event.target.value)} /></label>
       {problem ? <div className="sev-error" id={errorId} role="alert">{problem.error}</div>
-        : <div className="empty-hint">PWM 周期 {(1e6 / hz).toFixed(1)} µs。{driveProblem || (fixedDuty !== undefined
+        : <div className="empty-hint">PWM 周期 {(1e6 / hz).toFixed(1)} µs。{driveProblem || (modulation
+          ? `开环 · ${modulation}。周期起点采样，占空比限幅至 0～1。`
+          : fixedDuty !== undefined
           ? `开环固定占空比 ${Number((fixedDuty * 100).toFixed(5))}%，双击接入的常量修改。`
-          : 'PI 每周期采样一次。将常量（0 至 1）接到 PWM 输入端可切换为固定占空比。')}</div>}
+          : 'PI 每周期采样一次。将阶跃、斜坡等数值信号接到输入端可替换 PI。')}</div>}
+      <label>高电平电压（V）<input type="number" className="a3-input" data-testid="pwm-gate-voltage"
+        min={0} step="any" value={high} aria-invalid={badVoltage} onChange={event => setHigh(event.target.value)} /></label>
+      {badVoltage ? <div className="sev-error" role="alert">高电平电压须为非负有限数值。</div>
+        : <div className="parameter-note">理想电压源：低电平 0 V，高电平 {voltage} V。正端接 IGBT 栅极 G，负端接发射极 E。</div>}
+      {!badVoltage && voltage <= threshold && <div className="sev-error" role="status">高电平未超过 {threshold} V 阈值，IGBT 将保持关断。</div>}
       {nearest !== undefined && <button className="btn" type="button" data-testid="pwm-nearest"
         onClick={() => setDraft(String(nearest))}>使用最近可用频率：{Number(nearest.toFixed(3))} Hz</button>}
       <footer className="settings-actions">
-        <button className="btn" type="button" data-testid="pwm-reset" onClick={() => setDraft(String(buckPwmFrequency.default))}>恢复默认</button>
+        <button className="btn" type="button" data-testid="pwm-reset" onClick={() => { setDraft(String(buckPwmFrequency.default)); setHigh(String(defaultGateVoltage)); }}>恢复默认</button>
         <button className="btn" type="button" onClick={onClose}>取消</button>
-        <button className="btn btn-primary" type="submit" data-testid="pwm-apply" disabled={!!problem}>应用</button>
+        <button className="btn btn-primary" type="submit" data-testid="pwm-apply" disabled={!!problem || badVoltage}>应用</button>
       </footer>
     </form>
   </StudioDialog>;
@@ -246,16 +263,20 @@ export function ComponentParameters(props: ParameterProps) {
   return <ParameterForm key={key} {...props} initial={initial} />;
 }
 
-function ParameterForm({ component, fixedDrive, readOnly, onExecuteCommand, initial }: ParameterProps & { initial: Draft }) {
+function ParameterForm({ component, fixedDrive, dynamicDrive, endTime, resistanceDrive, readOnly, onExecuteCommand, initial }: ParameterProps & { initial: Draft }) {
   const [draft, setDraft] = useState(initial);
   const errorId = useId();
   const keys = Object.keys(initial);
   const source = isSignalSource(component.type);
   if (!keys.length && !source) return null;
 
-  const parsed = fixedDrive && (Number(draft.value) < 0 || Number(draft.value) > 1)
+  let parsed: Parsed = fixedDrive && (Number(draft.value) < 0 || Number(draft.value) > 1)
     ? { field: 'value', error: '占空比须在 0 至 1 之间，例如 0.4 表示 40%。' }
     : parseParameters(component, draft);
+  if (resistanceDrive && parsed.error === null) {
+    const error = resistanceError({ ...component, ...parsed.patch }, endTime);
+    if (error) parsed = { error };
+  }
   const edited = keys.filter(key => draft[key] !== initial[key]);
   const dirty = edited.length > 0;
   const patch = parsed.error === null ? parameterChanges(initial, draft, parsed.patch) : {};
@@ -263,11 +284,14 @@ function ParameterForm({ component, fixedDrive, readOnly, onExecuteCommand, init
   return (
     <form className="parameter-form" data-testid="component-parameters" onSubmit={event => {
       event.preventDefault();
-      if (canApply) onExecuteCommand(createUpdateComponentPropsCommand(component.id, patch));
+      if (canApply) onExecuteCommand(createUpdateComponentPropsCommand(component.id,
+        component.type === 'Switch' && 'thresholdVoltage' in patch ? { ...patch, type: 'IGBT' } : patch));
     }}>
       {keys.length > 0 && <div className="parameter-fields">
         {keys.map(key => {
-          const [name, unit] = caption(component.type, key);
+          const [name, originalUnit] = caption(component.type, key);
+          const unit = resistanceDrive && ['value', 'initialValue', 'finalValue', 'amplitude', 'bias'].includes(key) ? 'Ω'
+            : resistanceDrive && key === 'slope' ? 'Ω/s' : originalUnit;
           const list = listKeys.has(key);
           const invalid = parsed.error !== null && (parsed.field ? parsed.field === key : edited.includes(key));
           return (
@@ -281,6 +305,12 @@ function ParameterForm({ component, fixedDrive, readOnly, onExecuteCommand, init
         })}
       </div>}
       {fixedDrive && <div className="parameter-note">此常量直接控制 Buck 的 PWM 占空比，0.4 表示 40%。</div>}
+      {resistanceDrive && <div className="parameter-note">每 100 ns 取一次阻值，整个仿真过程中必须大于 0 Ω。</div>}
+      {dynamicDrive && <div className="parameter-note">PWM 每个开关周期开始时采样，占空比限幅到 0～1。0.4 表示 40%。</div>}
+      {dynamicDrive && endTime !== undefined && Number(draft.stepTime) >= endTime &&
+        <div className="sev-error">阶跃时刻不早于停止时间（{endTime} s），请提前阶跃或延长仿真时间。</div>}
+      {component.type === 'PWM' && <div className="parameter-note">输入为占空比。理想电压源正负端之间输出 0 V 或设定的高电平电压。</div>}
+      {'thresholdVoltage' in draft && <div className="parameter-note">理想 IGBT：栅极 G 相对发射极 E 的电压超过阈值时允许从 C 向 E 导通。{component.type === 'Switch' && '修改阈值后按 IGBT 保存。'}</div>}
       {('num' in draft || 'den' in draft) && <div className="parameter-note">按降幂排列，系数之间用逗号分隔。</div>}
       {'signs' in draft && <div className="parameter-note">按输入顺序填写 1（相加）或 -1（相减），用逗号分隔。</div>}
       {'weights' in draft && <div className="parameter-note">按输入顺序填写两个权重，用逗号分隔。</div>}

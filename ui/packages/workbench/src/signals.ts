@@ -1,7 +1,9 @@
-import { isLocalSignalBlock, type ComponentDecl, type ConnectionEndpoint, type SchematicDocument } from '@ddea/canvas';
+import { isPwmTerminal, isLocalSignalBlock, isNumericSource, type ComponentDecl, type ConnectionEndpoint, type SchematicDocument } from '@ddea/canvas';
 import type { SignalSeries, WaveformDataset } from '@ddea/scope';
 
 export const defaultPwmFrequency = 100;
+export const defaultGateVoltage = 15;
+export const defaultThresholdVoltage = 5;
 const periodic = { amplitude: 1, frequency: 2, phase: 0, bias: 0 };
 const traceColors = ['#38bdf8', '#4ade80', '#facc15', '#f472b6', '#a78bfa', '#fb923c', '#2dd4bf', '#ef9b9b'];
 const defaults: Record<string, Record<string, number>> = {
@@ -15,12 +17,10 @@ const defaults: Record<string, Record<string, number>> = {
   Clock: {},
 };
 
-export function isSignalSource(type: string): boolean {
-  return Object.hasOwn(defaults, type);
-}
+export const isSignalSource = (type: string): boolean => isNumericSource(type);
 
 export function signalDefaults(type: string): Record<string, number> {
-  if (type === 'PWM') return { switchFrequency: defaultPwmFrequency };
+  if (type === 'PWM') return { switchFrequency: defaultPwmFrequency, gateVoltage: defaultGateVoltage };
   return isSignalSource(type) ? { ...defaults[type] } : {};
 }
 
@@ -63,8 +63,8 @@ export function measuredOutputs(
     if (!/^in[1-4]$/.test(port)) throw new Error(`示波器 ${target} 的输入端口 ${port} 无效。`);
     if (inputs.has(port)) throw new Error(`示波器 ${target}.${port} 存在多个驱动。`);
     const component = components.get(source);
-    const id = component && (doc.kind === 'control' || isLocalSignalBlock(component.type)) && outputPort(component.type, wire.from.portId)
-      ? `${source}.out` : nativeSignal?.(wire.from);
+    const id = nativeSignal?.(wire.from) ?? (component && (doc.kind === 'control' || isLocalSignalBlock(component.type)) && outputPort(component.type, wire.from.portId)
+      ? `${source}.out` : undefined);
     if (!id) throw new Error(`示波器 ${target}.${port} 不支持测量 ${source}.${wire.from.portId}，请选择可测信号。`);
     inputs.set(port, id);
   }
@@ -94,6 +94,7 @@ function parameters(component: ComponentDecl): Record<string, number> {
   }
   if (p.frequency <= 0) throw new Error(`${component.id} 的频率必须大于 0 Hz。`);
   if (p.switchFrequency <= 0) throw new Error(`${component.id} 的开关频率必须大于 0 Hz。`);
+  if (p.gateVoltage < 0) throw new Error(`${component.id} 的高电平电压不能小于 0 V。`);
   if (p.period <= 0) throw new Error(`${component.id} 的周期必须大于 0 s。`);
   if (p.pulseWidth < 0 || p.pulseWidth > 100) throw new Error(`${component.id} 的脉宽必须在 0% 至 100% 之间。`);
   return p;
@@ -106,6 +107,12 @@ export function validateSignal(component: ComponentDecl): string | null {
   } catch (error) {
     return error instanceof Error ? error.message : '信号源参数无效。';
   }
+}
+
+/** 数值信号源进入求解模型时只复制已注册参数，不夹带布局或任意字段。 */
+export function freezeSource(component: ComponentDecl): ComponentDecl {
+  if (!isSignalSource(component.type)) throw new Error(`${component.id} 不是可求值的数值信号源。`);
+  return { id: component.id, type: component.type, ...parameters(component) };
 }
 
 // 整数拍和脉冲边沿可能因十进制时间相除而偏离几个浮点末位。
@@ -162,14 +169,23 @@ function compile(component: ComponentDecl, inputs: Block[], stepS: number): Bloc
   const input = (index: number, port = 0) => inputs[port].series.samples[index].value;
   switch (type) {
     case 'PWM': {
-      const { switchFrequency } = parameters(component);
+      const { switchFrequency, gateVoltage } = parameters(component);
       if (stepS * switchFrequency > 0.5) throw new Error(`${id} 的 PWM 每周期至少需要两个采样点，请减小步长或降低开关频率。`);
+      let lastCycle = -1, duty = 0;
       return (time, i) => {
-        const duty = input(i);
-        if (duty <= 0) return 0;
-        if (duty >= 1) return 1;
         const cycles = time * switchFrequency;
-        return Math.floor(snapInteger(cycles - duty, cycles)) < Math.floor(snapInteger(cycles)) ? 1 : 0;
+        const cycle = Math.floor(snapInteger(cycles));
+        if (cycle !== lastCycle) {
+          // 连续数值源在周期起点直接求值，离散控制图使用该时刻最近一拍的保持值。
+          const start = cycle / switchFrequency;
+          const index = stepS ? Math.min(i, Math.floor(snapInteger(start / stepS))) : 0;
+          duty = isSignalSource(inputs[0].component.type) ? inputs[0].sample(start, index) : input(index);
+          if (!Number.isFinite(duty)) throw new Error(`${id} 在 ${start} s 的占空比不是有限数值。`);
+          lastCycle = cycle;
+        }
+        if (duty <= 0) return 0;
+        if (duty >= 1) return gateVoltage;
+        return Math.floor(snapInteger(cycles - duty, cycles)) < cycle ? gateVoltage : 0;
       };
     }
     case 'Gain': {
@@ -236,7 +252,8 @@ function plan(doc: SchematicDocument, stepS: number): { blocks: Block[]; order: 
       color: traceColors[byId.size % traceColors.length],
       descriptor: {
         id: `${id}.out`, name: id,
-        quantity: type === 'Clock' ? 'time' : 'dimensionless', unit: type === 'Clock' ? 's' : '1',
+        quantity: type === 'PWM' ? 'voltage' : type === 'Clock' ? 'time' : 'dimensionless',
+        unit: type === 'PWM' ? 'V' : type === 'Clock' ? 's' : '1',
         kind: ['Step', 'PulseGenerator', 'Constant', 'UnitDelay', 'PWM'].includes(type) ? 'discrete' : 'analog',
       },
       samples: [],
@@ -250,6 +267,9 @@ function plan(doc: SchematicDocument, stepS: number): { blocks: Block[]; order: 
     const source = byId.get(endpointId(from));
     const target = byId.get(endpointId(to));
     if (!source || !target) throw new Error('接线引用了不存在的元件。');
+    if (isPwmTerminal(source.component.type, from.portId) || (source.component.type === 'PWM' && from.portId === 'gate')) {
+      throw new Error('PWM 的电气输出不能接入数值输入，请接电气端子或示波器。');
+    }
     const port = target.component.type === 'PWM' && to.portId === 'duty' ? 0 : target.ports.indexOf(to.portId);
     if (!outputPort(source.component.type, from.portId) || port < 0) {
       throw new Error(`接线端口无效：${source.component.id}.${from.portId} → ${target.component.id}.${to.portId}。`);

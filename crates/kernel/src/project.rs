@@ -1,6 +1,7 @@
 //! Frozen circuit adapter. Never reopen model files after digest verification.
 use crate::{Device, DeviceKind, Element, Kind, Network};
 use anyhow::{Result, anyhow, bail, ensure};
+use ddea_project::{BuckLoad, BuckPlant};
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -35,6 +36,18 @@ fn fields(item: &Value, allowed: &[&str]) -> Result<()> {
 /// Compile only the circuit. Input ports identify drives, not an executable
 /// experiment, controller or script.
 pub fn network_from_snapshot(snapshot: &Value, root: &Path) -> Result<Network> {
+    compile_network(snapshot, root, &[])
+}
+
+/// 从同一份冻结输入生成初始网络与后续调阻计划。模型卡仍对原始快照验签，
+/// 不把可变电阻改写成普通电阻后再尝试授权或重新计算摘要。
+pub fn buck_network_from_snapshot(snapshot: &Value, root: &Path) -> Result<(Network, BuckPlant)> {
+    let plant = BuckPlant::from_model(&snapshot["model"])?;
+    let network = compile_network(snapshot, root, &plant.loads)?;
+    Ok((network, plant))
+}
+
+fn compile_network(snapshot: &Value, root: &Path, loads: &[BuckLoad]) -> Result<Network> {
     let bytes = ddea_project::read_verified_models(snapshot, root)?;
     let doc = &snapshot["model"];
     ensure!(
@@ -73,6 +86,16 @@ pub fn network_from_snapshot(snapshot: &Value, root: &Path) -> Result<Network> {
             text(item, "n")?,
         );
         ensure!(p != n, "{id}: identical terminals");
+        if ty == "VariableResistor" {
+            fields(item, &["resistanceSource"])?;
+            let load = loads
+                .iter()
+                .find(|load| load.id == id)
+                .ok_or_else(|| anyhow!("{id}：可变电阻须绑定已编译的 Buck 信号源。"))?;
+            net.linear
+                .push(Element::new(Kind::R, id, p, n, load.initial));
+            continue;
+        }
         let kind = match ty {
             "R" => Some(Kind::R),
             "L" => Some(Kind::L),
@@ -112,10 +135,44 @@ pub fn network_from_snapshot(snapshot: &Value, root: &Path) -> Result<Network> {
         }
         let kind = match ty {
             "Switch" => DeviceKind::Switch,
+            "IGBT" => DeviceKind::Igbt,
             "Mosfet" => DeviceKind::Mosfet,
             "Diode" => DeviceKind::Diode,
             _ => bail!("{id}: unsupported component type {ty}"),
         };
+        let mut d = Device::new(kind, id, p, n, "");
+        if kind != DeviceKind::Diode {
+            if matches!(kind, DeviceKind::Igbt | DeviceKind::Switch) {
+                fields(item, &["model", "drive", "thresholdVoltage"])?;
+                if item.get("thresholdVoltage").is_some() {
+                    ensure!(
+                        number(item, "thresholdVoltage", id)? > 0.,
+                        "{id}：门极阈值须为有限正数。"
+                    );
+                }
+            } else {
+                fields(item, &["model", "drive"])?;
+            }
+            let drive = text(item, "drive")?;
+            ensure!(
+                gates.contains(drive),
+                "{id}: expected scalar dimensionless signal input: {drive}"
+            );
+            d.drive = drive.into();
+        } else {
+            fields(item, &["model"])?;
+        }
+        if kind == DeviceKind::Igbt {
+            // 旧卡引用仍须验签，但理想 IGBT 不采用 MOS 的漏电、导通电阻或体二极管。
+            if item.get("model").is_some() {
+                ensure!(
+                    cards.contains_key(text(item, "model")?),
+                    "{id}：找不到已验证的模型卡。"
+                );
+            }
+            net.devices.push(d);
+            continue;
+        }
         let name = text(item, "model")?;
         let card = cards
             .get(name)
@@ -127,19 +184,9 @@ pub fn network_from_snapshot(snapshot: &Value, root: &Path) -> Result<Network> {
             ensure!(value >= 0., "{path}: negative {key}");
             Ok(value)
         };
-        let mut d = Device::new(kind, id, p, n, "");
         if kind != DeviceKind::Diode {
-            fields(item, &["model", "drive"])?;
-            let drive = text(item, "drive")?;
-            ensure!(
-                gates.contains(drive),
-                "{id}: expected scalar dimensionless signal input: {drive}"
-            );
-            d.drive = drive.into();
             d.on_resistance = parameter("switch", "onResistance")?;
             d.off_conductance = parameter("switch", "offConductance")?;
-        } else {
-            fields(item, &["model"])?;
         }
         if kind != DeviceKind::Switch {
             d.forward_voltage = parameter("diode", "forwardVoltage")?;

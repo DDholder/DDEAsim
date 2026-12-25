@@ -32,6 +32,14 @@ pub fn signals(ds: &WaveformDataset, shared: bool) -> Vec<Value> {
         .collect()
 }
 
+// 直接从原生事件切片序列化，长波形无需再构建几十万个 JSON 对象。
+#[derive(serde::Serialize)]
+pub struct RunLoaded<'a> {
+    #[serde(flatten)]
+    pub data: Value,
+    pub events: &'a [DiscreteEventRecord],
+}
+
 pub fn run(path: &Path, result: &RunDirectoryResult) -> Value {
     let m = &result.manifest;
     let mut data = json!({"runId":m.run_id,"format":m.format,"sourcePath":path,"status":m.status,
@@ -306,6 +314,34 @@ pub fn cblock_build_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn run_loaded_serializes_all_events_without_changing_fields() {
+        let events = [DiscreteEventRecord {
+            key: EventKey {
+                tick: 3,
+                time_s: 3e-7,
+                ..Default::default()
+            },
+            source: "gate".into(),
+            state_changes: [("left".into(), json!(0)), ("right".into(), json!(1))].into(),
+            ..Default::default()
+        }];
+        for slice in [&events[..], &events[..0]] {
+            let data = json!({"runId":"r", "signals":[], "isComplete":false});
+            let mut expected = data.clone();
+            expected["events"] = json!(slice);
+            let serialized = serde_json::to_string(&RunLoaded {
+                data,
+                events: slice,
+            })
+            .unwrap();
+            assert_eq!(
+                serde_json::from_str::<Value>(&serialized).unwrap(),
+                expected
+            );
+        }
+    }
+
     #[test]
     fn descriptor_only_on_shared_channel() {
         let mut dataset = WaveformDataset::default();

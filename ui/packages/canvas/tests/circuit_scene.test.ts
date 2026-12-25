@@ -31,7 +31,7 @@ describe('降压电路的模型投影', () => {
     expect(net('out').junctions).toEqual([{ x: 520, y: 100 }]);
     expect(net('0').ground).toEqual({ x: 320, y: 260 });
     expect(net('0').junctions).toEqual([{ x: 320, y: 260 }, { x: 520, y: 260 }]);
-    expect(view.signals.find(s => s.role === 'drive')?.path).toEqual([{ x: 200, y: 364 }, { x: 200, y: 134 }]);
+    expect(view.signals.find(s => s.role === 'legacyPwm')?.path).toEqual([{ x: 200, y: 364 }, { x: 200, y: 134 }]);
     expect(view.signals.find(s => s.role === 'sample')?.path).toEqual([
       { x: 660, y: 100 }, { x: 780, y: 100 }, { x: 780, y: 364 },
     ]);
@@ -89,7 +89,7 @@ describe('降压电路的模型投影', () => {
     ]));
     expect(view.networks.find(n => n.netId === 'in')!.branches).toHaveLength(0);
     expect(view.networks.find(n => n.netId === 'sw')!.branches).toHaveLength(1);
-    expect(view.signals.some(s => s.role === 'drive')).toBe(false);
+    expect(view.signals.some(s => s.role === 'legacyPwm')).toBe(false);
   });
 
   it('编辑器移动及自定义旋转后仍能命中，视口不裁剪导入图', () => {

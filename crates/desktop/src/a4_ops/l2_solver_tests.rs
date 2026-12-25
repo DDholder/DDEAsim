@@ -127,6 +127,73 @@ fn explicit_library_cannot_supply_its_own_hash_or_bypass_the_worker_grant() {
 }
 
 #[test]
+fn desktop_replay_uses_frozen_parallel_stage_and_real_step() {
+    if resolve_worker_executable().is_err() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let path = project(tmp.path()).root_path.unwrap();
+    let mut model = read_json(&path).unwrap();
+    let exp = &mut model["experiment"];
+    exp.as_object_mut().unwrap().remove("step");
+    exp["endTime"] = json!(4e-5);
+    exp["switchFrequency"] = json!(50_000);
+    exp["signals"] =
+        json!([{"id":"s","type":"Step","stepTime":1.5e-5,"initialValue":12,"finalValue":8}]);
+    let parts = model["components"].as_array_mut().unwrap();
+    parts[0]["value"] = json!(28);
+    parts[1]["id"] = json!("high");
+    parts[3]["initialCurrent"] = json!(0.75);
+    parts[3]["value"] = json!(2e-4);
+    parts[5] =
+        json!({"id":"r1","type":"VariableResistor","p":"out","n":"0","resistanceSource":"s"});
+    parts.extend([
+        json!({"id":"L2","type":"L","p":"sw","n":"out","value":2e-4,"initialCurrent":0.75}),
+        json!({"id":"r2","type":"R","p":"0","n":"out","value":8}),
+    ]);
+    fs::write(&path, model.to_string()).unwrap();
+    let mut ops = ProjectOps::default();
+    assert!(!ops.open_path(&path).2);
+    assert_eq!(ops.grant_trust("native")["trustGranted"], true);
+    let mut jobs = JobRunner::default();
+    let run = json!({"sourcePath":path,"frozenDocument":ops.root_document,"frozenRevision":1});
+    let initial = jobs.start_job(&mut ops, None, &run).initial_job_status;
+    assert_eq!(initial["status"], "accepted", "{initial}");
+    let JobEvent::Terminal {
+        out_dir,
+        status,
+        error,
+        ..
+    } = terminal(&jobs)
+    else {
+        panic!("缺少 L1 终态")
+    };
+    assert_eq!(status, "completed", "{error}");
+    let extract = |start| {
+        ddea_runtime::window::extract(
+            &out_dir,
+            &json!({"startTick":start,"endTick":300,"preRunTicks":20}),
+        )
+    };
+    assert!(extract(169).unwrap_err().to_string().contains("r1"));
+    let replay = extract(170).unwrap();
+    assert_eq!(replay["source"]["switchId"], "high");
+    assert_eq!(replay["source"]["endTick"], 400);
+    assert_eq!(replay["initial"]["busV"], 28.);
+    assert_eq!(replay["initial"]["inductanceH"], 1e-4);
+    assert_eq!(replay["initial"]["loadOhm"], 4.);
+    let card = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/platform/p4/double.json");
+    let plan = ddea_runtime::device::prepare(
+        &read_json(&card).unwrap(),
+        card.parent().unwrap(),
+        Some(&replay),
+    )
+    .unwrap();
+    let net = plan["netlist"].as_str().unwrap();
+    assert!(net.contains("Vbus bus 0 2.8e1\n") && net.contains("Rload out 0 4e0\n"));
+}
+
+#[test]
 fn desktop_buck_l1_binds_replay_to_the_latest_verified_record() {
     if resolve_worker_executable().is_err() {
         return;

@@ -1,4 +1,5 @@
 import { isBuckPwm } from './buckView.js';
+import { classifyPort } from './portRules.js';
 import type {
   ComponentDecl,
   InstanceDecl,
@@ -42,6 +43,25 @@ export interface ComponentTypeDescriptor {
   l2Pins?: string[];
 }
 
+const resistorPins: ComponentPortTemplate[] = [
+  { portId: 'p', name: '1', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
+  { portId: 'n', name: '2', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
+];
+
+function transistor(type: 'Switch' | 'IGBT' | 'MOSFET'): ComponentTypeDescriptor {
+  const mos = type === 'MOSFET';
+  return {
+    type, domain: 'circuit', width: 96, height: 68, isNonlinear: true, supportsL2Model: true,
+    // Switch 沿用已有器件模型的 D/G/S 绑定，仅按 IGBT 符号显示。
+    l2Pins: type === 'IGBT' ? ['C', 'G', 'E'] : ['D', 'G', 'S'],
+    ports: [
+      { portId: 'p', name: mos ? 'D' : 'C', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
+      { portId: 'n', name: mos ? 'S' : 'E', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
+      { portId: 'drive', name: 'G', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'bottom' },
+    ],
+  };
+}
+
 const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
   Voltage: {
     type: 'Voltage',
@@ -69,9 +89,16 @@ const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
     domain: 'circuit',
     width: 88,
     height: 52,
+    ports: resistorPins,
+  },
+  VariableResistor: {
+    type: 'VariableResistor',
+    domain: 'circuit',
+    width: 88,
+    height: 80,
     ports: [
-      { portId: 'p', name: '1', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
-      { portId: 'n', name: '2', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
+      ...resistorPins,
+      { portId: 'resistance', name: '电阻值', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: 'Ω', side: 'top' },
     ],
   },
   L: {
@@ -107,34 +134,9 @@ const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
       { portId: 'n', name: 'K', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
     ],
   },
-  Switch: {
-    type: 'Switch',
-    domain: 'circuit',
-    width: 96,
-    height: 68,
-    isNonlinear: true,
-    supportsL2Model: true,
-    l2Pins: ['D', 'G', 'S'],
-    ports: [
-      { portId: 'p', name: 'D', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
-      { portId: 'n', name: 'S', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
-      { portId: 'drive', name: 'Gate', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'bottom' },
-    ],
-  },
-  MOSFET: {
-    type: 'MOSFET',
-    domain: 'circuit',
-    width: 96,
-    height: 68,
-    isNonlinear: true,
-    supportsL2Model: true,
-    l2Pins: ['D', 'G', 'S'],
-    ports: [
-      { portId: 'p', name: 'D', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'left' },
-      { portId: 'n', name: 'S', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right' },
-      { portId: 'drive', name: 'Gate', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'bottom' },
-    ],
-  },
+  Switch: transistor('Switch'),
+  IGBT: transistor('IGBT'),
+  MOSFET: transistor('MOSFET'),
   Ground: {
     type: 'Ground',
     domain: 'circuit',
@@ -198,7 +200,7 @@ const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
 
 // Clock 输出仿真时间数值；只有 ClockSource 产生离散触发事件。
 export const COMPONENT_DRAG_TYPE = 'application/x-ddea-component';
-const SIGNAL_SOURCE_TYPES = [
+export const SIGNAL_SOURCE_TYPES: readonly string[] = [
   'Constant', 'Step', 'Ramp', 'SineWave', 'PulseGenerator', 'TriangleWave', 'Sawtooth', 'Clock',
 ];
 
@@ -358,11 +360,13 @@ const CONTROL_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
   PWM: {
     type: 'PWM',
     domain: 'control',
+    isIdealVoltageSource: true,
     width: 112,
     height: 66,
     ports: [
       { portId: 'in', name: '占空比', direction: 'input', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'left' },
-      { portId: 'out', name: '脉冲', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: '1', side: 'right', directFeedthrough: true },
+      { portId: 'out', name: '正端（+）', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right', offsetRatio: 0.25 },
+      { portId: 'ref', name: '负端（−）', direction: 'inout', kind: 'physical', dtype: 'double', width: 1, unit: 'V', side: 'right', offsetRatio: 0.75 },
     ],
   },
   ADC: {
@@ -419,11 +423,19 @@ export function isLocalSignalBlock(type: string): boolean {
   return type === 'Scope' || type === 'PWM' || SIGNAL_SOURCE_TYPES.includes(type);
 }
 
+export function isResistanceInput(type: string | undefined, portId: string): boolean {
+  return type === 'VariableResistor' && portId === 'resistance';
+}
+
+export function isNumericSource(type: string | undefined, portId = 'out'): boolean {
+  return portId === 'out' && type !== undefined && SIGNAL_SOURCE_TYPES.includes(type);
+}
+
 export function isSwitchingDeviceType(type: string): boolean {
   const desc = getComponentTypeDescriptor(type);
   if (desc?.supportsL2Model) return true;
   const lower = type.toLowerCase();
-  return lower === 'switch' || lower === 'diode' || lower === 'mosfet';
+  return lower === 'switch' || lower === 'diode' || lower === 'mosfet' || lower === 'igbt';
 }
 
 export function getDefaultL2Pins(type: string): string[] {
@@ -540,7 +552,7 @@ export function resolveComponentPorts(
 
   // 2. Explicit ports[] on the component
   if (Array.isArray(comp.ports) && comp.ports.length > 0) {
-    return layoutPortList('component', comp.id, comp.ports, getComponentBaseSize(comp));
+    return layoutPortList('component', comp.id, comp.ports, getComponentBaseSize(comp), comp.type);
   }
 
   // 3. Built-in descriptor templates
@@ -579,11 +591,13 @@ export function resolveComponentPorts(
       };
       const side = buck ? tpl.direction === 'input' ? 'bottom' : 'top' : tpl.side;
       return {
+        ...classifyPort(comp.type, port),
         ownerKind: 'component',
         ownerId: comp.id,
         port,
         side,
-        localOffset: computeSideOffset(size.width, size.height, side, tpl.offsetRatio ?? 0.5),
+        localOffset: buck ? { x: tpl.portId === 'ref' ? 48 : 0, y: (side === 'top' ? -1 : 1) * size.height / 2 }
+          : computeSideOffset(size.width, size.height, side, tpl.offsetRatio ?? 0.5),
       };
     });
   }
@@ -630,6 +644,7 @@ export function resolveProjectPort(port: PortDecl): ResolvedPortInstance {
   const size = getProjectPortSize();
   const side: PortSide = port.direction === 'input' ? 'right' : 'left';
   return {
+    ...classifyPort(undefined, port),
     ownerKind: 'projectPort',
     ownerId: 'self',
     port,
@@ -659,6 +674,7 @@ function layoutPortList(
   ownerId: string,
   ports: readonly PortDecl[],
   size: { width: number; height: number },
+  type?: string,
 ): ResolvedPortInstance[] {
   const leftPorts = ports.filter((p) => p.direction === 'input');
   const rightPorts = ports.filter((p) => p.direction === 'output');
@@ -668,6 +684,7 @@ function layoutPortList(
   leftPorts.forEach((port, idx) => {
     const ratio = (idx + 1) / (leftPorts.length + 1);
     resolved.push({
+      ...classifyPort(type, port),
       ownerKind,
       ownerId,
       port,
@@ -678,6 +695,7 @@ function layoutPortList(
   rightPorts.forEach((port, idx) => {
     const ratio = (idx + 1) / (rightPorts.length + 1);
     resolved.push({
+      ...classifyPort(type, port),
       ownerKind,
       ownerId,
       port,
@@ -690,6 +708,7 @@ function layoutPortList(
     const ratio =
       Math.floor(idx / 2 + 1) / (Math.ceil((topBottomPorts.length + (idx % 2 === 0 ? 1 : 0)) / 2) + 1);
     resolved.push({
+      ...classifyPort(type, port),
       ownerKind,
       ownerId,
       port,

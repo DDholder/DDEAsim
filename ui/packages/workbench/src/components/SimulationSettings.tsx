@@ -24,7 +24,7 @@ export const defaultRun: RunSettings = {
   method: 'zoh', lower: '1', upper: '100000', points: '121',
 };
 
-export function settingsError(s: RunSettings, local: boolean, channels: number) {
+export function settingsError(s: RunSettings, local: boolean, channels: number, doc?: SchematicDocument) {
   if (local) {
     const step = Number(s.step), stop = Number(s.stop);
     if (![step, stop].every(n => Number.isFinite(n) && n > 0) || step > stop) return '停止时间和步长须为正数，步长不能超过停止时间。';
@@ -34,7 +34,7 @@ export function settingsError(s: RunSettings, local: boolean, channels: number) 
     if (!(Number(s.lower) > 0 && Number(s.upper) > Number(s.lower) && Number.isFinite(Number(s.upper)))) return '角频率范围须满足 0 < 起点 < 终点。';
     if (!Number.isInteger(Number(s.points)) || Number(s.points) < 3 || Number(s.points) > 2000) return '频点数须为 3 至 2000 的整数。';
   } else if (s.level === 'L2') {
-    const request = deviceRequest(s.device, 'check');
+    const request = deviceRequest(s.device, 'check', doc);
     if (typeof request === 'string') return request;
   } else if (s.breakpoint.trim() && !(Number.isSafeInteger(Number(s.breakpoint)) && Number(s.breakpoint) > 0)) {
     return '断点拍数须为正整数，不设断点请留空。';
@@ -66,7 +66,7 @@ export function SimulationSettings({ document: doc, local, settings, selection, 
     }
     else update({ ...s, device: defaultDevice });
   };
-  const error = clockError ?? settingsError(s, local, doc.components?.length ?? 0);
+  const error = clockError ?? settingsError(s, local, doc.components?.length ?? 0, doc);
   const field = (key: 'step' | 'stop' | 'lower' | 'upper' | 'points' | 'breakpoint', label: string) => (
     <label>{label}<input type="number" className="a3-input" value={s[key]} step="any" min="0"
       placeholder={key === 'breakpoint' ? '留空连续运行' : undefined}
@@ -95,8 +95,9 @@ export function SimulationSettings({ document: doc, local, settings, selection, 
           </select></label>
         </div> : s.level === 'L2' ? <DeviceControls settings={s.device} selection={selection} busy={false} onChange={device => update({ ...s, device })} /> : <>
           {timing && <>
-            <label>停止时间（s）<input type="number" className="a3-input" data-testid="simulation-end-time" min="0.0000001" max="0.1" step="any" value={end} onChange={e => setEnd(e.target.value)} /></label>
-            {!clockError && <div className="empty-hint">仿真分辨率 100 ns。{timing.endTime < 0.005 && '本次仿真在 5 ms 负载阶跃前结束。'}</div>}
+            <label>停止时间（s）<input type="number" className="a3-input" data-testid="simulation-end-time" min="0.0000001" max="1" step="any" value={end} onChange={e => setEnd(e.target.value)} /></label>
+            {!clockError && <div className="empty-hint">仿真分辨率 100 ns，共 {Math.round(timing.endTime * 1e7).toLocaleString('zh-CN')} 步。
+              {timing.endTime > 0.02 && '长时仿真占用更多内存和磁盘空间，运行中只显示进度，暂停或完成后加载波形。'}</div>}
           </>}
           <div className="settings-grid">{field('breakpoint', '断点拍数')}{display}</div>
         </>}

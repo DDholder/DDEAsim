@@ -6,21 +6,25 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceKind {
     Switch,
+    Igbt,
     Mosfet,
     Diode,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     Off,
+    /// IGBT 门极已使能，但集电极低于发射极，器件反向阻断。
+    Blocking,
     Channel,
     Diode,
 }
 impl Mode {
     pub(crate) fn toggle(self) -> Self {
-        if self == Self::Off {
-            Self::Diode
-        } else {
-            Self::Off
+        match self {
+            Self::Off => Self::Diode,
+            Self::Diode => Self::Off,
+            Self::Blocking => Self::Channel,
+            Self::Channel => Self::Blocking,
         }
     }
 }
@@ -54,7 +58,12 @@ impl Device {
         ensure!(
             !matches!(
                 (self.kind, m),
-                (DeviceKind::Switch, Mode::Diode) | (DeviceKind::Diode, Mode::Channel)
+                (DeviceKind::Switch | DeviceKind::Igbt, Mode::Diode)
+                    | (DeviceKind::Diode, Mode::Channel)
+                    | (
+                        DeviceKind::Switch | DeviceKind::Diode | DeviceKind::Mosfet,
+                        Mode::Blocking
+                    )
             ),
             "{}: invalid device kind or mode",
             self.id
@@ -105,7 +114,7 @@ impl Default for ModeOptions {
 }
 impl ModeOptions {
     pub(crate) fn tolerance(self, m: Mode) -> f64 {
-        if m == Mode::Off {
+        if matches!(m, Mode::Off | Mode::Blocking) {
             self.voltage_tolerance
         } else {
             self.current_tolerance
@@ -145,7 +154,7 @@ pub fn assemble(net: &Network, modes: &[Mode]) -> Result<CircuitPlan> {
     }
     for (d, &m) in net.devices.iter().zip(modes) {
         d.validate(m)?;
-        if m == Mode::Off {
+        if matches!(m, Mode::Off | Mode::Blocking) {
             elements.push(
                 Element::new(Kind::VCCS, &d.id, &d.p, &d.n, d.off_conductance)
                     .voltage_control(&d.p, &d.n),
@@ -191,12 +200,12 @@ pub fn observe(plan: &CircuitPlan, state: &State, d: &Device, m: Mode) -> Result
     } else {
         1.
     };
-    let (current, margin) = if m == Mode::Off {
+    let (current, margin) = if matches!(m, Mode::Off | Mode::Blocking) {
         let v = |s: &str| -> Result<f64> { Ok(plan.node(s)?.map_or(0., |j| state.x[j])) };
         let voltage = v(&d.p)? - v(&d.n)?;
         (
             d.off_conductance * voltage,
-            if d.kind == DeviceKind::Switch {
+            if d.kind == DeviceKind::Switch || (d.kind == DeviceKind::Igbt && m == Mode::Off) {
                 0.
             } else {
                 sign * voltage - d.forward_voltage
@@ -204,7 +213,14 @@ pub fn observe(plan: &CircuitPlan, state: &State, d: &Device, m: Mode) -> Result
         )
     } else {
         let i = state.x[plan.branch(&d.id)?];
-        (i, if m == Mode::Diode { -sign * i } else { 0. })
+        (
+            i,
+            if m == Mode::Diode || d.kind == DeviceKind::Igbt {
+                -sign * i
+            } else {
+                0.
+            },
+        )
     };
     ensure!(
         current.is_finite() && margin.is_finite(),
@@ -235,7 +251,18 @@ pub fn resolve(
     ensure!(seed.len() == net.devices.len(), "seed mode count mismatch");
     let mut free = vec![];
     for (i, d) in net.devices.iter().enumerate() {
-        if d.kind != DeviceKind::Diode && gates.get(&d.drive) == Some(&true) {
+        let high = gates.get(&d.drive) == Some(&true);
+        if d.kind == DeviceKind::Igbt {
+            // 使能只允许 C → E 的正向电流；关断后两个方向都阻断，不引入体二极管。
+            if high {
+                if seed[i] != Mode::Channel {
+                    seed[i] = Mode::Blocking;
+                }
+                free.push(i);
+            } else {
+                seed[i] = Mode::Off;
+            }
+        } else if d.kind != DeviceKind::Diode && high {
             seed[i] = Mode::Channel;
         } else if d.kind == DeviceKind::Switch {
             seed[i] = Mode::Off;

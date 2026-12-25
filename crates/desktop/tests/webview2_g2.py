@@ -53,11 +53,13 @@ def execution_plan(editor):
     return {'connections': editor['connections'], 'instances': instances}
 
 
-def exercise(entry, *, demo=False, drive=False):
+def exercise(entry, *, demo=False, drive=False, load=False, pwm_step='', igbt_voltage=0, branch=False, series=''):
     # Restrict the loopback origin to the bundle and test driver only.
     assets = {'/assets/' + p.name: p for p in (UI / 'assets').iterdir() if p.is_file()}
     html = (UI / 'index.html').read_text(encoding='utf8').replace(
-        '<head>', f'<head><script src="/driver.js" data-drive="{int(drive)}"></script>')
+        '<head>', f'<head><script src="/driver.js" data-drive="{int(drive)}" data-load="{int(load)}" '
+                  f'data-pwm-step="{pwm_step}" data-igbt-voltage="{igbt_voltage}" data-branch="{int(branch)}" '
+                  f'data-series="{series}"></script>')
     assets['/driver.js'] = Path(__file__).with_suffix('.js')
     evidence = {}
 
@@ -85,8 +87,8 @@ def exercise(entry, *, demo=False, drive=False):
                 return self.send_error(404)
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             if self.path == '/diagram':
-                if body['name'] not in ('circuit', 'control', 'demo', 'scope-drawer', 'scope',
-                                        'scope-zoom', 'scope-solo', 'scope-expanded'):
+                if body['name'] not in ('circuit', 'control', 'demo', 'segment-selected', 'segment-open', 'scope-drawer', 'scope',
+                                        'scope-zoom', 'scope-solo', 'scope-expanded', 'series-rewired'):
                     return self.send_error(400)
                 if target := os.getenv('DDEA_DIAGRAM_DIR'):
                     folder = Path(target)
@@ -118,6 +120,77 @@ def exercise(entry, *, demo=False, drive=False):
 
 
 class WebView2G2(unittest.TestCase):
+    def test_series_rewire(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / 'example'
+            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            root = folder / 'buck_coupled.ddec'
+            model = read(root)
+            del model['experiment']['step']
+            model['experiment'].update(fixedDuty=0.4, gateVoltage=15, endTime=0.001)
+            q1 = next(c for c in model['components'] if c['id'] == 'Q1')
+            q1.update(type='IGBT', thresholdVoltage=5)
+            root.write_text(json.dumps(model), encoding='utf8')
+
+            # 同一电路、初值和门极驱动，先用未串入电阻的原生仿真作对照。
+            reference = Path(work) / 'reference'
+            cli('run', folder / 'buck_circuit_entry.ddec', '--out', reference)
+            before = list(probes(reference))
+            result, _ = exercise(root, series='create')
+            saved = read(root)
+            parts = {c['id']: c for c in saved['components']}
+            vin, q1, resistor = parts['Vin'], parts['Q1'], parts[result['id']]
+            self.assertEqual(q1['type'], 'IGBT')
+            self.assertNotEqual(vin['p'], q1['p'])
+            self.assertEqual(resistor, dict(id=result['id'], type='R', value=10, p=vin['p'], n=q1['p']))
+            self.assertEqual(saved['experiment']['fixedDuty'], 0.4)
+
+            after = list(probes(Path(result['outDir'])))
+            self.assertEqual(len(after), 101)
+            self.assertEqual([(s, t, d) for s, t, _, d in after], [(s, t, d) for s, t, _, d in before])
+            self.assertTrue(all(d == 0.4 and 0 < v < vin['value'] for _, _, v, d in after))
+            self.assertLess(after[1][2], before[1][2], '串入电阻后首个 PWM 周期的输出电压应降低')
+            self.assertNotAlmostEqual(after[-1][2], before[-1][2], msg='串联电阻未改变仿真输出')
+            if os.getenv('DDEA_DIAGRAM_DIR'):
+                print(f'1 ms 输出电压：直连 {before[-1][2]:.6f} V，串入 10 Ω {after[-1][2]:.6f} V')
+            reopened, _ = exercise(root, series='reopen')
+            self.assertEqual(reopened['id'], result['id'])
+
+    def test_electrical_branches(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / 'example'
+            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            root = folder / 'buck_coupled.ddec'
+            model = read(root)
+            del model['experiment']['step']
+            model['experiment']['fixedDuty'] = 0.4
+            root.write_text(json.dumps(model), encoding='utf8')
+            result, _ = exercise(root, branch=True)
+            self.assertIn(dict(id=result['id'], type='R', value=10, p='out', n='0'), read(root)['components'])
+            reopened, _ = exercise(root, branch=True)
+            self.assertEqual(reopened, result)
+
+    def test_resistance(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / 'example'
+            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            root = folder / 'buck_coupled.ddec'
+            model = read(root)
+            del model['experiment']['step']
+            root.write_text(json.dumps(model), encoding='utf8')
+            result, _ = exercise(root, load=True)
+            saved = read(root)
+            self.assertNotIn('step', saved['experiment'])
+            self.assertEqual(saved['experiment']['signals'], [dict(id='Step_load', type='Step', stepTime=0.0004,
+                                                                   initialValue=12, finalValue=9)])
+            self.assertEqual(saved['components'][-1], dict(id='load', type='VariableResistor', p='out', n='0',
+                                                           resistanceSource='Step_load'))
+            events = [ev for block in (Path(result['outDir']) / 'waves').glob('*.json') if block.stem.isdigit()
+                      for frame in read(block)['frames'] for ev in frame['events'] if ev['source'] == 'load']
+            self.assertEqual(events, [dict(tick=4000, source='load', left=12, right=9)])
+            reopened, _ = exercise(root, load=True)
+            self.assertEqual(reopened['saved'], '0.0004')
+
     def test_fixed_duty(self):
         with tempfile.TemporaryDirectory() as work:
             base = Path(work)
@@ -138,18 +211,95 @@ class WebView2G2(unittest.TestCase):
             frames.sort(key=lambda frame: frame['s'])
             self.assertTrue(all(f['values']['duty'] == 0.35 and f['values']['calls'] == 0 for f in frames))
             trace = [row for frame in frames for row in frame['trace']]
+            self.assertTrue(all(len(row) == 4 for row in trace), '旧 Switch 工程应保留四列轨迹')
             self.assertEqual([row[3] for row in trace[:100]], [1] * 35 + [0] * 65)
             self.assertGreater(abs(trace[-1][1] - trace[0][1]), 0.1)
             self.assertTrue(cli('replay', run, '--out', base / 'replay')['match'])
             reopened, _ = exercise(root, drive=True)
             self.assertEqual(reopened['saved'], '0.35')
 
+    def test_igbt(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / 'example'
+            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            root = folder / 'buck_coupled.ddec'
+            model = read(root)
+            del model['experiment']['step']
+            model['experiment']['fixedDuty'] = 0.4
+            root.write_text(json.dumps(model), encoding='utf8')
+
+            # 首次将旧开关改为 IGBT；第二次重开同一工程，只提高 PWM 电压。
+            for voltage in (4, 12):
+                result, _ = exercise(root, igbt_voltage=voltage)
+                saved = read(root)
+                q1 = next(c for c in saved['components'] if c['id'] == 'Q1')
+                self.assertEqual(q1['type'], 'IGBT')
+                self.assertEqual(q1['thresholdVoltage'], 6)
+                self.assertEqual(saved['experiment']['gateVoltage'], voltage)
+                self.assertEqual(saved['experiment']['fixedDuty'], 0.4)
+                self.assertEqual(saved['experiment']['endTime'], 0.001)
+
+                waves = Path(result['outDir']) / 'waves'
+                frames = [f for block in waves.glob('*.json') if block.stem.isdigit() for f in read(block)['frames']]
+                frames.sort(key=lambda f: f['s'])
+                self.assertEqual(len(frames), 101)
+                self.assertTrue(all(f['values']['duty'] == 0.4 and f['units']['vge'] == 'V' for f in frames))
+                trace = [row for f in frames for row in f['trace']]
+                self.assertEqual(len(trace), 10001)
+                self.assertTrue(all(len(row) == 5 for row in trace))
+                self.assertEqual(trace[-1][3:], [0, 0])
+                for cycle in range(100):
+                    rows = trace[cycle * 100:(cycle + 1) * 100]
+                    label = f'{voltage} V，第 {cycle + 1} 个 PWM 周期'
+                    self.assertEqual([row[4] for row in rows], [voltage] * 40 + [0] * 60, label)
+                    self.assertEqual([row[3] for row in rows], [int(voltage > 6)] * 40 + [0] * 60, label)
+
+    def test_pwm_step(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work) / 'example'
+            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            root = folder / 'buck_coupled.ddec'
+            model = read(root)
+            del model['experiment']['step']
+            root.write_text(json.dumps(model), encoding='utf8')
+
+            result, _ = exercise(root, pwm_step='create')
+            params = dict(id=result['id'], stepTime=0.0004, initialValue=0.2, finalValue=0.7)
+            source = dict(type='Step', **params)
+            experiment = read(root)['experiment']
+            self.assertEqual(experiment['dutySource'], source)
+            self.assertNotIn('fixedDuty', experiment)
+            self.assertEqual(experiment['endTime'], 0.001)
+
+            run = Path(result['outDir'])
+            worker = read(run / 'manifest.json')['worker']
+            self.assertEqual(worker['dutySource'], source)
+            self.assertNotIn('fixedDuty', worker)
+            self.assertNotIn('pi', worker)
+            frames = [frame for block in (run / 'waves').glob('*.json') if block.stem.isdigit()
+                      for frame in read(block)['frames']]
+            frames.sort(key=lambda frame: frame['s'])
+            self.assertEqual([f['values']['duty'] for f in frames], [0.2] * 40 + [0.7] * 61)
+            self.assertTrue(all(f['values']['calls'] == 0 for f in frames))
+            # 每周期 100 个采样点，前 40 周期高 20 点，之后 60 周期高 70 点；末点不启动新周期。
+            gate = [row[3] for frame in frames for row in frame['trace']]
+            self.assertEqual(len(gate), 10001)
+            self.assertEqual(gate[-1], 0)
+            for cycle in range(100):
+                high = 20 if cycle < 40 else 70
+                self.assertEqual(gate[cycle * 100:(cycle + 1) * 100], [1] * high + [0] * (100 - high),
+                                 f'第 {cycle + 1} 个 PWM 周期门极波形不符')
+
+            reopened, _ = exercise(root, pwm_step='reopen')
+            self.assertEqual(reopened['saved'], params)
+            self.assertEqual(reopened['endTime'], 0.001)
+
     def test_component_drafts(self):
         with tempfile.TemporaryDirectory() as work:
             result, _ = exercise(Path(work) / 'demo', demo=True)
             self.assertEqual(result['control'], '0.023')
             self.assertEqual(result['circuit'], '30')
-            self.assertEqual(result['drawing']['netCount'], '4')
+            self.assertEqual(result['drawing']['netCount'], '5')  # 四个功率节点和栅极节点
             self.assertEqual(result['drawing']['wireErrors'], '0')
 
     def test_dual_entry_edit_tune_run_and_replay(self):
@@ -184,7 +334,7 @@ class WebView2G2(unittest.TestCase):
                         self.assertGreater(ev[key]['width'], 350)
                         self.assertGreater(ev[key]['height'], 240)
                         self.assertEqual(ev[key]['diagnostics'], '诊断 (0)')
-                    for key, expected_count in {'netCount': 4, 'junctionCount': 4, 'driveCount': 1,
+                    for key, expected_count in {'netCount': 5, 'junctionCount': 4, 'driveCount': 1,
                                                 'sampleCount': 1, 'wireErrors': 0}.items():
                         self.assertEqual(ev['circuit'][key], str(expected_count))
                     self.assertEqual(Path(ev['peer']['targetPath']), folder / 'buck_pi.ddea')

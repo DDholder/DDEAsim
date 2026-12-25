@@ -37,14 +37,20 @@ fn worker_rechecks_snapshot_resources_authorization_and_wiring() -> Result<()> {
     let mut standalone = model.clone();
     standalone["experiment"]["fixedDuty"] = json!(0.25);
     assert!(BuckRun::start(&freeze(root, &standalone)?, root).is_err());
+    let mut standalone = model.clone();
+    standalone["experiment"]["dutySource"] = json!({"id":"T","type":"Clock"});
+    assert!(BuckRun::start(&freeze(root, &standalone)?, root).is_err());
 
     // These are valid, freshly locked project inputs, not digest failures.
     for (pointer, value) in [
         ("/clocks/0/period", json!(2e-5)),
         ("/ports/1/unit", json!("A")),
-        ("/experiment/step/value", json!(5)),
-        ("/components/3/initialCurrent", json!(2)),
-        ("/components/4/value", json!(1e-6)),
+        ("/experiment/step/value", json!(0)),
+        ("/experiment/step/time", json!(1.5e-7)),
+        ("/experiment/step/component", json!("L1")),
+        ("/components/3/initialCurrent", json!("2")),
+        ("/components/4/value", json!(-1e-6)),
+        ("/components/5/p", json!("sw")),
         (
             "/experiment/workload",
             json!({"kind":"buck-g1", "mode":"pi", "dll":"plugin.dll"}),
@@ -60,6 +66,76 @@ fn worker_rechecks_snapshot_resources_authorization_and_wiring() -> Result<()> {
     }
     fs::write(root.join("model.json"), "{}")?;
     assert!(BuckRun::start(&snapshot, root).is_err());
+    Ok(())
+}
+
+#[test]
+fn igbt_and_switch_drive_voltage_respects_threshold_in_pi_and_open_loop() -> Result<()> {
+    for mode in ["pi", "open"] {
+        let (dir, original) = fixture(mode)?;
+        let root = dir.path();
+        let (mut legacy, _) = BuckRun::start(&freeze(root, &original)?, root)?;
+        let first = legacy.step()?;
+        assert_eq!(first["trace"][0].as_array().unwrap().len(), 4);
+        assert!(first["units"].get("vge").is_none());
+        for (kind, high, threshold, expected) in [
+            ("IGBT", None, None, 1),
+            ("IGBT", Some(0.), None, 0),
+            ("IGBT", Some(5.), None, 0),
+            ("IGBT", Some(6.), Some(7.), 0),
+            ("IGBT", Some(6.), Some(5.), 1),
+            ("Switch", None, Some(15.), 0),
+            ("Switch", Some(12.), None, 1),
+        ] {
+            let mut model = original.clone();
+            let part = &mut model["components"][1];
+            part["type"] = json!(kind);
+            if kind == "IGBT" {
+                part.as_object_mut().unwrap().remove("model");
+            }
+            if let Some(threshold) = threshold {
+                part["thresholdVoltage"] = json!(threshold);
+            }
+            if let Some(high) = high {
+                model["experiment"]["gateVoltage"] = json!(high);
+            }
+            let (mut run, _) = BuckRun::start(&freeze(root, &model)?, root)?;
+            let first = run.step()?;
+            assert_eq!(first["values"]["vge"], high.unwrap_or(15.));
+            assert_eq!(first["values"]["calls"], u64::from(mode == "pi"));
+            assert_eq!(first["values"]["gate"], expected);
+            let period = run.step()?;
+            assert_eq!(period["trace"][49][4], 0.);
+            assert_eq!(period["trace"][49][3], 0);
+            assert_eq!(period["trace"][0][2].as_f64().unwrap() > 1., expected == 1);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn legacy_step_follows_the_named_branch_and_absent_step_is_constant() -> Result<()> {
+    let (dir, mut model) = fixture("open")?;
+    model["experiment"]["endTime"] = json!(1e-5);
+    model["components"][3]["initialCurrent"] = json!(2.);
+    model["components"][4]["value"] = json!(1e-4);
+    model["components"].as_array_mut().unwrap().push(json!(
+        {"id":"extra", "type":"R", "p":"0", "n":"out", "value":15}
+    ));
+    model["experiment"]["step"] = json!({"time":3.7e-6, "component":"extra", "value":5});
+    let run = |model: &Value| -> Result<Value> {
+        let (mut run, _) = BuckRun::start(&freeze(dir.path(), model)?, dir.path())?;
+        assert_eq!(run.step()?["values"]["iL"], 2.);
+        run.step()
+    };
+    let changed = run(&model)?;
+    model["experiment"].as_object_mut().unwrap().remove("step");
+    let constant = run(&model)?;
+    let event = json!({"tick":37,"source":"extra","left":15.,"right":5.});
+    assert!(changed["events"].as_array().unwrap().contains(&event));
+    assert!(!constant["events"].as_array().unwrap().contains(&event));
+    assert_eq!(changed["trace"][36], constant["trace"][36]);
+    assert_ne!(changed["trace"][37][1], constant["trace"][37][1]);
     Ok(())
 }
 
@@ -133,6 +209,93 @@ fn fixed_duty_limits_drive_the_plant_and_pause_without_pi_probes() -> Result<()>
         assert_eq!(run.boundary("resume")?, json!({"s": 2}));
         assert_eq!(run.step()?["values"]["gate"], level);
     }
+    Ok(())
+}
+
+#[test]
+#[cfg(feature = "variants")]
+fn duty_source_zero_time_step_drives_first_tick_and_pauses_without_pi() -> Result<()> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec");
+    let mut project = ddea_project::read_project(path)?;
+    project.document["experiment"]["dutySource"] = json!({
+        "id":"D","type":"Step","stepTime":0,"initialValue":-1,"finalValue":0.257
+    });
+    let (base, snapshot) = ddea_project::prepare_input(&project)?;
+    let (mut run, info) = BuckRun::start(&snapshot, &base)?;
+    assert!(info.get("pi").is_none());
+    let first = run.step()?;
+    assert_eq!(first["values"]["duty"], 0.257);
+    assert_eq!(first["values"]["active"], 26);
+    assert_eq!(first["values"]["gate"], 1);
+    assert_eq!(first["values"]["calls"], 0);
+    let out = tempfile::tempdir()?;
+    let mut recorder = ddea_record::Recorder::new(out.path(), 64, 4)?;
+    recorder.push(first)?;
+    assert_eq!(run.boundary("pause")?, json!({"s":1}));
+    recorder.flush()?;
+    let preview =
+        ddea_app::load_live_run_prefix(out.path(), &snapshot, "step", "paused", Some(1), 1);
+    assert!(preview.ok);
+    assert!(preview.dataset.find_signal("ctrl_pi/p_duty").is_none());
+    assert_eq!(
+        preview.dataset.find_signal("duty").unwrap().samples[0].value,
+        0.257
+    );
+    assert_eq!(run.boundary("resume")?, json!({"s":1}));
+    let next = run.step()?;
+    assert_eq!(next["trace"][24][3], 1);
+    assert_eq!(next["trace"][25][3], 0);
+    Ok(())
+}
+
+#[test]
+fn duty_source_samples_match_workbench_edges_and_phase() -> Result<()> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec");
+    let mut project = ddea_project::read_project(path)?;
+    let mut compile = |source| -> Result<_> {
+        project.document["experiment"]["dutySource"] = source;
+        let (_, snapshot) = ddea_project::prepare_input(&project)?;
+        Ok(ddea_record::authorize_coupled_buck(&snapshot)?
+            .duty_source
+            .unwrap())
+    };
+    let clock = compile(json!({"type":"Clock","id":"T"}))?;
+    assert_eq!(clock.sample(0.025)?, 0.025);
+    let constant = compile(json!({"type":"Constant","id":"D","value":1.01}))?;
+    assert_eq!(constant.sample(0.)?, 1.);
+    let step =
+        compile(json!({"type":"Step","id":"D","stepTime":1e-5,"initialValue":0,"finalValue":0.7}))?;
+    assert_eq!(step.sample(100. * ddea_g1::TICK_SECONDS)?, 0.7);
+    for (kind, expected) in [
+        ("SineWave", [1., 0.5, 0., 0.5]),
+        ("TriangleWave", [0.5, 1., 0.5, 0.]),
+        ("Sawtooth", [0.25, 0.5, 0.75, 0.]),
+    ] {
+        let signal = compile(
+            json!({"type":kind,"id":"D","frequency":2,"amplitude":0.5,"phase":std::f64::consts::FRAC_PI_2,"bias":0.5}),
+        )?;
+        for (i, value) in expected.into_iter().enumerate() {
+            assert!((signal.sample(i as f64 * 0.125)? - value).abs() < 1e-12);
+        }
+    }
+    for (width, expected) in [
+        (0, [0., 0., 0.]),
+        (50, [0.8, 0., 0.8]),
+        (100, [0.8, 0.8, 0.8]),
+    ] {
+        let pulse = compile(
+            json!({"type":"PulseGenerator","id":"D","amplitude":0.8,"period":2e-5,"phaseDelay":0.2,"pulseWidth":width}),
+        )?;
+        assert_eq!(pulse.sample(0.19999)?, 0.);
+        for (i, value) in expected.into_iter().enumerate() {
+            assert_eq!(pulse.sample(0.2 + i as f64 * 1e-5)?, value);
+        }
+    }
+    let overflow =
+        compile(json!({"type":"Ramp","id":"D","initialValue":1e308,"slope":1e308,"startTime":0}))?;
+    assert!(overflow.sample(0.99).is_err());
     Ok(())
 }
 

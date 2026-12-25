@@ -133,6 +133,41 @@ fn replay_import_keeps_l1_time_and_missing_energies_without_local_l1() {
 }
 
 #[test]
+fn replay_uses_recorded_load_profile_and_source_duration() {
+    let (m, _) = fixture(true);
+    let mut r = m["replay"].clone();
+    let windows = &m["metrics"]["windows"];
+    let select = |r: &mut Value, origin: u64| {
+        for (key, time, tick) in [
+            ("originTick", "originSeconds", origin),
+            ("startTick", "startSeconds", origin + 20),
+            ("endTick", "endSeconds", origin + 100),
+        ] {
+            r[key] = json!(tick);
+            r[time] = json!(tick as f64 * BuckTiming::TICK_SECONDS);
+        }
+    };
+    r["source"]["switchId"] = json!("开关2");
+    r["source"]["endTick"] = json!(300_000);
+    r["source"]["loads"] = json!([{"id":"r","initial":6,"step":null}]);
+    select(&mut r, 49_990);
+    check_gate_clock(&r, windows).unwrap();
+    select(&mut r, 299_900);
+    check_gate_clock(&r, windows).unwrap();
+    select(&mut r, 299_901);
+    assert!(check_gate_clock(&r, windows).is_err());
+    r["source"]["loads"][0]["step"] = json!([30000, 4]);
+    select(&mut r, 29_900);
+    assert!(check_gate_clock(&r, windows).is_err());
+    select(&mut r, 30_000);
+    assert!(check_gate_clock(&r, windows).is_err());
+    r["initial"]["loadOhm"] = json!(4);
+    check_gate_clock(&r, windows).unwrap();
+    r["source"]["loads"] = Value::Null;
+    assert!(check_gate_clock(&r, windows).is_err());
+}
+
+#[test]
 fn sw_import_preserves_direct_samples_and_rejects_mismatched_probes() {
     let dir = tempdir().unwrap();
     let req = json!({"recordPath":dir.path()});

@@ -1,5 +1,5 @@
 use super::*;
-use ddea_record::{Recorder, verify_record};
+use ddea_record::{Recorder, verify_record_with};
 
 fn bad(msg: &str) -> Diagnostic {
     Diagnostic::new("run.p2_invalid", msg)
@@ -22,7 +22,7 @@ fn require(condition: bool, msg: &str) -> Result<()> {
 
 /// 初始帧只有一个采样，随后每帧一个开关周期，末帧允许截断。按帧记录的信号不插值。
 pub(crate) fn decode(
-    frames: &[Value],
+    frames: impl Iterator<Item = Value>,
     info: &RunManifestInfo,
     snapshot: &Value,
 ) -> Result<WaveformDataset> {
@@ -30,13 +30,7 @@ pub(crate) fn decode(
     let pi = info.workload == "pi-samples";
     let instances = info.workload == "instance-samples";
     let timing = if buck {
-        let timing =
-            ddea_project::BuckTiming::from_model(&snapshot["model"]).map_err(project_error)?;
-        require(
-            frames.len() as u64 <= timing.commits(),
-            "Buck 帧数超过实验停止时间",
-        )?;
-        Some(timing)
+        Some(ddea_project::BuckTiming::from_model(&snapshot["model"]).map_err(project_error)?)
     } else {
         None
     };
@@ -54,10 +48,12 @@ pub(crate) fn decode(
         },
         ..Default::default()
     };
-    let Some(first) = frames.first() else {
+    let mut frames = frames.peekable();
+    let Some(first) = frames.peek() else {
         return Ok(ds);
     };
-    let units = first["units"]
+    let dictionary = first["units"].clone();
+    let units = dictionary
         .as_object()
         .ok_or_else(|| bad("Missing P2 units"))?;
     let mut probe_names = BTreeMap::new();
@@ -91,8 +87,13 @@ pub(crate) fn decode(
             require(units.len() == if pi { 2 } else { 1 }, "Unexpected channels")?;
         }
     }
-    let mut trace = [0; 3];
+    let has_vge = buck && units.contains_key("vge");
+    if has_vge {
+        require(dictionary["vge"] == "V", "栅射电压的单位必须为 V")?;
+    }
+    let mut trace = vec![0; if has_vge { 4 } else { 3 }];
     let mut periodic = Vec::new();
+    let published = info.published_prefix_seq.unwrap_or_default();
     for (idx, (id, u)) in units.iter().enumerate() {
         let unit = text(u)?;
         require(!id.is_empty(), "Empty channel ID")?;
@@ -107,14 +108,20 @@ pub(crate) fn decode(
             },
             _ => return Err(bad("Invalid P2 signal unit")),
         };
-        let kind = if unit != "1" {
+        let kind = if has_vge && id == "vge" {
+            "discrete"
+        } else if unit != "1" {
             "analog"
         } else if quantity == SignalQuantity::Register {
             "register"
         } else {
             "discrete"
         };
-        let name = if buck {
+        let name = if has_vge && id == "vge" {
+            "栅射电压 VGE".into()
+        } else if has_vge && id == "gate" {
+            "开通指令".into()
+        } else if buck {
             id.clone()
         } else if let Some(label) = probe_names.get(id) {
             format!("{id}: {label} ({}, not simulated)", info.workload)
@@ -122,13 +129,15 @@ pub(crate) fn decode(
             format!("{id} ({}, not simulated)", info.workload)
         };
         let n = if let Some(timing) = timing
-            && let Some(k) = ["vout", "iL", "gate"].iter().position(|&name| id == name)
+            && let Some(k) = ["vout", "iL", "gate", "vge"]
+                .iter()
+                .position(|&name| id == name)
         {
             trace[k] = idx;
-            1 + timing.tick(frames.len() as u64) as usize
+            1 + timing.tick(published) as usize
         } else {
-            periodic.push(idx);
-            frames.len()
+            periodic.push((idx, id.clone()));
+            published.min(4096) as usize
         };
         ds.signals.push(SignalSeries {
             descriptor: SignalDescriptor {
@@ -141,10 +150,43 @@ pub(crate) fn decode(
             samples: Vec::with_capacity(n),
         });
     }
-    for (i, frame) in frames.iter().enumerate() {
+    if buck && snapshot["model"].get("templates").is_some() {
+        // 探针按提交时刻取值，和原始高频通道一起单遍解码，不能替换原始通道。
+        let compiled = ddea_project::compile_coupled_buck(snapshot).map_err(project_error)?;
+        for (instance, channel) in compiled.plan.instances.iter().zip(["vout", "duty"]) {
+            // 开环时仅保留原生 duty 指令，未运行的 PI 没有输出探针。
+            if channel == "duty"
+                && (compiled.fixed_duty.is_some() || compiled.duty_source.is_some())
+            {
+                continue;
+            }
+            let probe = &instance.probes[0];
+            let mut descriptor = ds
+                .find_signal(channel)
+                .ok_or_else(|| bad("Missing Buck commit channel"))?
+                .descriptor
+                .clone();
+            require(
+                descriptor.unit == probe.unit && ds.find_signal(&probe.key).is_none(),
+                "Conflicting Buck commit probe",
+            )?;
+            descriptor.id = probe.key.clone();
+            descriptor.name = probe.name.clone();
+            periodic.push((ds.signals.len(), channel.into()));
+            ds.signals.push(SignalSeries {
+                descriptor,
+                samples: Vec::with_capacity(published.min(4096) as usize),
+            });
+        }
+    }
+    for (i, frame) in frames.enumerate() {
         let values = &frame["values"];
         let time = number(&frame["time"])?;
         let seq_no = i as u64 + 1;
+        require(
+            timing.is_none_or(|b| seq_no <= b.commits()),
+            "Buck 帧数超过实验停止时间",
+        )?;
         let tick = timing.map_or(i as u64, |b| b.tick(seq_no));
         let row_count = timing.map_or(1, |b| b.rows(seq_no));
         let expected = tick as f64 * dt;
@@ -153,13 +195,13 @@ pub(crate) fn decode(
             "P2 frame clock mismatch",
         )?;
         require(
-            frame["units"] == first["units"]
+            frame["units"] == dictionary
                 && values.as_object().is_some_and(|v| v.len() == units.len()),
             "P2 channels changed",
         )?;
-        for &idx in &periodic {
-            let s = &mut ds.signals[idx];
-            let value = number(&values[&s.descriptor.id])?;
+        for (idx, channel) in &periodic {
+            let s = &mut ds.signals[*idx];
+            let value = number(&values[channel])?;
             s.samples.push(WaveformSample {
                 time,
                 value,
@@ -173,7 +215,7 @@ pub(crate) fn decode(
             require(rows.len() == row_count, "Missing Buck trace samples")?;
             for row in rows {
                 require(
-                    row.as_array().is_some_and(|r| r.len() == 4),
+                    row.as_array().is_some_and(|r| r.len() == trace.len() + 1),
                     "Invalid Buck trace row",
                 )?;
                 let time = number(&row[0])?;
@@ -194,7 +236,7 @@ pub(crate) fn decode(
                     });
                 }
             }
-            for idx in trace {
+            for &idx in &trace {
                 let s = &ds.signals[idx];
                 let last = s.samples.last().unwrap();
                 require(
@@ -250,44 +292,34 @@ pub(crate) fn decode(
             });
         }
     }
-    if buck && snapshot["model"].get("templates").is_some() {
-        // Resolve probe IDs and labels from the frozen graph, even in paused
-        // previews. Never replace the original high-rate solver channels.
-        let compiled = ddea_project::compile_coupled_buck(snapshot).map_err(project_error)?;
-        for (instance, channel) in compiled.plan.instances.iter().zip(["vout", "duty"]) {
-            // 开环时仅保留原生 duty 指令，未运行的 PI 没有输出探针。
-            if channel == "duty" && compiled.fixed_duty.is_some() {
-                continue;
+    // 旧耦合记录只含 0/1 门极。只按旧模型的默认电压还原；新记录必须取自第五列，
+    // 否则低于阈值时会把非零栅压误报为零。仅保留跳变两侧，避免长记录复制千万点。
+    if buck && !has_vge && snapshot["model"].get("templates").is_some() {
+        let gate = &ds.signals[trace[2]].samples;
+        let mut samples = Vec::new();
+        for (i, sample) in gate.iter().enumerate() {
+            if i == 0
+                || i + 1 == gate.len()
+                || gate[i - 1].value != sample.value
+                || gate[i + 1].value != sample.value
+            {
+                samples.push(WaveformSample {
+                    time: sample.time,
+                    value: sample.value * 15.,
+                    ..Default::default()
+                });
             }
-            let probe = &instance.probes[0];
-            let mut descriptor = ds
-                .find_signal(channel)
-                .ok_or_else(|| bad("Missing Buck commit channel"))?
-                .descriptor
-                .clone();
-            require(
-                descriptor.unit == probe.unit && ds.find_signal(&probe.key).is_none(),
-                "Conflicting Buck commit probe",
-            )?;
-            descriptor.id = probe.key.clone();
-            descriptor.name = probe.name.clone();
-            // The commit already contains the sampled capacitor voltage and
-            // the resulting command. These are single values, not jump pairs.
-            let samples = frames
-                .iter()
-                .map(|frame| {
-                    Ok(WaveformSample {
-                        time: number(&frame["time"])?,
-                        value: number(&frame["values"][channel])?,
-                        ..Default::default()
-                    })
-                })
-                .collect::<Result<_>>()?;
-            ds.signals.push(SignalSeries {
-                descriptor,
-                samples,
-            });
         }
+        ds.signals.push(SignalSeries {
+            descriptor: SignalDescriptor {
+                id: "vge".into(),
+                name: "栅射电压 VGE（旧模型按 15 V 换算）".into(),
+                quantity: SignalQuantity::Voltage,
+                kind: "discrete".into(),
+                unit: "V".into(),
+            },
+            samples,
+        });
     }
     Ok(ds)
 }
@@ -312,9 +344,18 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
         out.s_known = true;
     }
     let dir = &out.run_dir;
-    let frames = match out.manifest.status.as_str() {
-        "completed" => match verify_record(dir, m, snapshot) {
-            Ok(frames) => frames,
+    let decode_frames = |frames: &mut dyn Iterator<Item = Value>| {
+        let mut count = 0;
+        let mut rms = None;
+        let tracked = frames.inspect(|frame| {
+            count += 1;
+            rms = frame["onlineVoutRms"].as_f64();
+        });
+        decode(tracked, &out.manifest, snapshot).map(|dataset| (dataset, count, rms))
+    };
+    let (dataset, count, rms) = match out.manifest.status.as_str() {
+        "completed" => match verify_record_with(dir, m, snapshot, decode_frames) {
+            Ok(decoded) => decoded?,
             Err(e) => {
                 // Never switch to raw files after an identity, snapshot or metrics failure.
                 let short = e
@@ -325,7 +366,7 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
                     return Err(d);
                 }
                 out.diagnostics.push(d.into());
-                Recorder::read_verified(dir)
+                decode_frames(&mut Recorder::verified_frames(dir))?
             }
         },
         "failed" | "cancelled" => {
@@ -345,16 +386,15 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
                             && (!buck || m["worker"]["mode"] == work["mode"]))),
                 "P2 workload or simulation identity mismatch",
             )?;
-            Recorder::read_verified(dir)
+            decode_frames(&mut Recorder::verified_frames(dir))?
         }
         _ => return Err(bad("Unknown P2 terminal status")),
     };
-    let count = frames.len() as u64;
     require(
         count <= published,
         "P2 verified data exceeds published prefix",
     )?;
-    out.dataset = decode(&frames, &out.manifest, snapshot)?;
+    out.dataset = dataset;
     let waves = dir.join("waves");
     out.events_path = Some(dir.join("events.jsonl"));
     out.metrics_path = Some(dir.join("metrics.json"));
@@ -387,7 +427,7 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
         && out.last_commit_s == Some(count)
         && published == count;
     if buck && out.is_complete {
-        let rms = number(&frames.last().unwrap()["onlineVoutRms"])?;
+        let rms = rms.ok_or_else(|| bad("缺少 Buck 在线有效值"))?;
         out.recorded_metrics = Some(RecordedMetrics {
             schema_version: "1.0".into(),
             statistical_window: default_statistical_window(&out.dataset),

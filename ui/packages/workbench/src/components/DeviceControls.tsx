@@ -22,7 +22,7 @@ export function DeviceControls({ settings, onChange, busy, reason, selection }: 
         {replay && <span className="badge badge-incomplete">{OPEN_LOOP_REPLAY_LABEL}</span>}
       </div>
       {replay ? <>
-        <span className="empty-hint">运行时先按当前工程重新执行 L1，再用该次门极和初态求解 Q1。仅支持标准 24 V、100 kHz Buck。</span>
+        <span className="empty-hint">先运行 L1，再用实际开通指令、初态和等效负载计算短窗。默认 MOSFET 卡只重放通断沿，不代表 IGBT 的器件特性。预运行至短窗终点之间不能发生负载变化。</span>
         <div className="toolbar-group">
           {([['startUs', '起点'], ['endUs', '终点'], ['preRunUs', '预运行']] as const).map(([key, label]) => (
             <label key={key}>{label} (µs) <input type="number" className="a3-input" min="0" step="0.1"

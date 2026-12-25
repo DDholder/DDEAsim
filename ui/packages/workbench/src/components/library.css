@@ -42,6 +42,11 @@
 }
 
 .library-empty { text-align: center; padding-top: 22px; }
+.library-ports { display: flex; flex-wrap: wrap; gap: 4px 10px; padding-bottom: 8px; font-size: 11px; }
+.library-ports span { display: inline-flex; align-items: center; gap: 4px; }
+.library-ports i { width: 8px; height: 8px; }
+.library-ports span:first-child i { background: #086ebe; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+.library-ports span:nth-child(2) i { background: #2a4057; border-radius: 50%; }
 .library-results {
   flex: 1;
   overflow-y: auto;

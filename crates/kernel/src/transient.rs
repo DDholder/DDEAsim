@@ -173,17 +173,31 @@ impl Transient {
         self.active.point.state.time
     }
     pub fn set_resistance(&mut self, id: &str, ohms: f64) -> Result<()> {
-        ensure!(positive(ohms), "invalid resistance: {id}");
+        self.set_resistances([(id, ohms)])
+    }
+    /// 同一时刻的多支路调阻只重建一次网络，避免短暂求解不存在的中间工况。
+    pub fn set_resistances<'a>(
+        &mut self,
+        changes: impl IntoIterator<Item = (&'a str, f64)>,
+    ) -> Result<()> {
         let mut net = self.net.clone();
-        let e = net
-            .linear
-            .iter_mut()
-            .find(|e| e.kind == Kind::R && e.id == id)
-            .ok_or_else(|| anyhow!("unknown resistor: {id}"))?;
-        if e.value == ohms {
+        let mut changed = false;
+        for (id, ohms) in changes {
+            ensure!(
+                positive(ohms) && ohms.recip().is_finite(),
+                "{id}：阻值无效。"
+            );
+            let e = net
+                .linear
+                .iter_mut()
+                .find(|e| e.kind == Kind::R && e.id == id)
+                .ok_or_else(|| anyhow!("找不到电阻：{id}"))?;
+            changed |= e.value != ohms;
+            e.value = ohms;
+        }
+        if !changed {
             return Ok(());
         }
-        e.value = ohms;
         let active = self.active.settle(
             &net,
             &self.active.point.state,

@@ -62,7 +62,9 @@ describe('元件参数草稿', () => {
   it('本地 PWM 的开关频率只写入自身，不受原生 Buck 的时钟限制', () => {
     const pwm = { id: 'pwm', type: 'PWM' };
     const doc = { ...createDemoControlDocument(), components: [pwm] };
-    expect(parameterDraft(pwm)).toEqual({ switchFrequency: '100' });
+    expect(parameterDraft(pwm)).toEqual({ switchFrequency: '100', gateVoltage: '15' });
+    expect(edit(pwm, { gateVoltage: '-1' }).error).toContain('高电平');
+    expect(edit({ id: 'Q', type: 'IGBT' }, { thresholdVoltage: '0' }).error).toContain('阈值');
     const html = render(pwm);
     expect(html).toContain('data-parameter="switchFrequency"');
     expect(html).toContain('开关频率');
@@ -72,7 +74,7 @@ describe('元件参数草稿', () => {
     if (result.error !== null) throw new Error(result.error);
     const cmd = createUpdateComponentPropsCommand(pwm.id, result.patch);
     const applied = cmd.apply(doc);
-    expect(applied.components).toEqual([{ ...pwm, switchFrequency: 25.5 }]);
+    expect(applied.components).toEqual([{ ...pwm, switchFrequency: 25.5, gateVoltage: 15 }]);
     expect(applied.experiment).toEqual(doc.experiment);
     expect(cmd.revert(applied)).toEqual(doc);
   });

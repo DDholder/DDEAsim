@@ -151,6 +151,8 @@ export interface ComponentDecl {
   n?: string;
   gnd?: string;
   drive?: string;
+  /** 可变电阻的源标识；画布通过显式信号线编辑。 */
+  resistanceSource?: string;
   model?: string;
   l2Model?: string;
   l2Config?: L2DeviceConfig;
@@ -185,7 +187,7 @@ export interface NodePlacement {
 
 export interface WireViewLayout {
   waypoints: Point[];
-  /** 测量支线的抽头位置，仅用于在原信号路径上定位，不改变连接端点。 */
+  /** 电气、数值或测量支线的接点。实际连通关系仍由端点决定。 */
   tap?: Point;
 }
 
@@ -204,8 +206,29 @@ export interface CanvasViewState {
   gridSize?: number;
   snapToGrid?: boolean;
   dockLayout?: unknown;
+  /** 已绑定到物理节点的支路在画布上实际接到的同网端子。 */
+  terminalLinks?: ConnectionDecl[];
+  /** 断线中的电气网络草稿，重接后清除，不能直接用于原生求解。 */
+  openNets?: import('./wireSegments.js').WireGraph[];
+  /** 改接时拆分出的节点及其原节点。仅用于识别未接完的编辑图，实际连接取自 p/n。 */
+  splitNodes?: Record<string, string>;
+  /** 编辑中附加的电压源、栅极等电气连接；不改变原生工程的字段。 */
+  voltageLinks?: ConnectionDecl[];
   instruments?: { components: ComponentDecl[]; connections: ConnectionDecl[] };
-  buckDrive?: { source?: string | null; gate?: boolean; sample?: boolean; feedback?: boolean; command?: boolean };
+  buckDrive?: {
+    /** 正在驱动开关的库 PWM，缺省为内置 BuckPWM。 */
+    pwm?: string;
+    /** 库 PWM 接管驱动时，保留内置 BuckPWM 的独立输入。 */
+    standby?: string | null;
+    standbyHz?: number;
+    standbyVoltage?: number;
+    source?: string | null;
+    gate?: boolean;
+    ref?: boolean;
+    sample?: boolean;
+    feedback?: boolean;
+    command?: boolean;
+  };
 }
 
 export interface SchematicDocument {
@@ -313,13 +336,18 @@ export interface SchematicValidationResult {
   control?: ControlValidationResult;
 }
 
-export interface ResolvedPortInstance {
+/** 编辑期的端口分类，不随工程的 PortDecl 序列化。 */
+export type PortClassification =
+  | { domain: 'electrical'; role: 'terminal' }
+  | { domain: 'numeric'; role: 'signal' | 'trigger' | 'measurement' };
+
+export type ResolvedPortInstance = PortClassification & {
   ownerKind: 'component' | 'instance' | 'projectPort';
   ownerId: string;
   port: PortDecl;
   side: PortSide;
   localOffset: Point;
-}
+};
 
 export interface TuningTransferFnSpec {
   num: number[];

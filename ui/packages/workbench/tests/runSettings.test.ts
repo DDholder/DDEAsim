@@ -54,7 +54,8 @@ describe('各仿真档位独立校验', () => {
   it('Buck 允许非整周期停止，不静默舍入无法表示的开关周期或停止时刻', () => {
     const valid = { endTime: 0.000045, switchFrequency: 50000 };
     expect(timingError(valid)).toBeUndefined();
-    for (const endTime of [NaN, 0, 1.5e-7, 0.2]) expect(timingError({ ...valid, endTime })).toContain('停止时间');
+    for (const endTime of [0.2, 1]) expect(timingError({ ...valid, endTime })).toBeUndefined();
+    for (const endTime of [NaN, 0, 1.5e-7, 1.0000001]) expect(timingError({ ...valid, endTime })).toContain('停止时间');
     for (const switchFrequency of [0, 120000, 600000]) expect(timingError({ ...valid, switchFrequency })).toContain('开关');
   });
 

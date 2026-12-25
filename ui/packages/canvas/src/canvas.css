@@ -68,6 +68,8 @@
 .schematic-pwm[data-projected="true"] {
   width: 156px;
   height: 18px;
+  font-size: 12px;
+  gap: 4px;
   box-sizing: border-box;
   justify-content: center;
   padding: 0;
@@ -77,6 +79,7 @@
   touch-action: none;
   overflow: hidden;
 }
+.schematic-pwm[data-projected="true"] svg { flex: 0 1 22px; min-width: 14px; }
 .schematic-pwm[data-projected="true"]:focus-visible { outline: 2px solid #1262e1; }
 
 .schematic-delete-wire {

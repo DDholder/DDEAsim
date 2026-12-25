@@ -3,7 +3,7 @@
 use crate::bridge::Bridge;
 use crate::config::{Launch, Report, origin};
 use anyhow::{Context, Result, bail, ensure};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::{
     cell::RefCell,
     path::PathBuf,
@@ -410,13 +410,28 @@ impl Host {
         Ok(())
     }
     pub fn send(&mut self, kind: &str, payload: Value) -> Result<()> {
+        self.send_serialized(kind, payload)
+    }
+    pub fn send_serialized(&mut self, kind: &str, payload: impl serde::Serialize) -> Result<()> {
+        #[derive(serde::Serialize)]
+        struct Envelope<'a, T> {
+            #[serde(rename = "protocolVersion")]
+            version: &'static str,
+            id: String,
+            #[serde(rename = "type")]
+            kind: &'a str,
+            payload: T,
+        }
         self.seq += 1;
-        let mut envelope =
-            json!({"protocolVersion":"1.0","id":format!("host-{}",self.seq),"type":kind});
-        envelope["payload"] = payload;
+        let envelope = Envelope {
+            version: "1.0",
+            id: format!("host-{}", self.seq),
+            kind,
+            payload,
+        };
         let browser = self.browser.as_ref().context("缺少 WebView2 工作台视图")?;
         unsafe {
-            browser.PostWebMessageAsJson(&HSTRING::from(envelope.to_string()))?;
+            browser.PostWebMessageAsJson(&HSTRING::from(serde_json::to_string(&envelope)?))?;
         }
         Ok(())
     }

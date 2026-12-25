@@ -192,15 +192,18 @@ impl Recorder {
 
     /// Stop at the first missing or invalid block, without retaining frames.
     pub fn recover(dir: &Path) -> u64 {
-        block::scan(dir, None)
+        block::verified_blocks(dir).map(|b| b.len() as u64).sum()
+    }
+
+    /// 按块校验并依次移交帧。遇缺块或坏块即止，不跨越缺口，也不保留已消费的块。
+    pub fn verified_frames(dir: &Path) -> impl Iterator<Item = Value> {
+        block::verified_blocks(dir).flatten()
     }
 
     /// Only the contiguous verified prefix; compare its length against S
     /// before treating this as a complete replay.
     pub fn read_verified(dir: &Path) -> Vec<Value> {
-        let mut frames = Vec::new();
-        block::scan(dir, Some(&mut frames));
-        frames
+        Self::verified_frames(dir).collect()
     }
 }
 

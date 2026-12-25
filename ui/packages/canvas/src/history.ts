@@ -6,6 +6,7 @@ import {
   updateWireWaypoints,
   withUpdatedView,
 } from './model.js';
+import { rewireOpenNets } from './wireSegments.js';
 import type {
   ComponentDecl,
   ConnectionDecl,
@@ -430,10 +431,14 @@ export function createAddConnectionCommand(
   tap?: Point,
 ): CanvasCommand {
   let assignedId: string | undefined = connection.id;
+  let beforeSplit: SchematicDocument | undefined;
   return {
     label: `连接 ${connection.from.instanceId}.${connection.from.portId} -> ${connection.to.instanceId}.${connection.to.portId}`,
     category: 'model',
     apply: (doc) => {
+      const rewired = rewireOpenNets(doc, connection);
+      beforeSplit = rewired === doc ? undefined : doc;
+      doc = rewired;
       const conns = doc.connections ?? [];
       let n = conns.length + 1;
       const nextId = () => `wire_${n++}_${connection.from.instanceId}_${connection.from.portId}`;
@@ -454,6 +459,7 @@ export function createAddConnectionCommand(
         : nextDoc;
     },
     revert: (doc) => {
+      if (beforeSplit) return beforeSplit;
       const filtered = (doc.connections ?? []).filter((c) => c.id !== assignedId);
       return withUpdatedView(
         { ...doc, connections: filtered },

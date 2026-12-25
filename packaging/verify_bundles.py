@@ -269,7 +269,7 @@ class VerifyBundle(unittest.TestCase):
         self.assertTrue(Path(result['childPath']).samefile(project.with_name('buck_pi.ddea')))
         self.assertTrue(Path(result['parentPath']).samefile(project))
         self.assertEqual((result['s'], result['d'], result['verified']), (2001, 2001, 2001))
-        for key, count in {'netCount': 4, 'junctionCount': 4, 'driveCount': 1,
+        for key, count in {'netCount': 5, 'junctionCount': 4, 'driveCount': 1,
                            'sampleCount': 1, 'wireErrors': 0}.items():
             self.assertEqual(result['diagram'][key], str(count))
 
@@ -281,8 +281,40 @@ class VerifyBundle(unittest.TestCase):
         self.assertIs(result['ok'], expected == 0)
         return result
 
+    def test_pwm_example(self):
+        """从解压目录运行占空比阶跃，默认闭环示例不应被改写。"""
+        project = self.bundle / BUCK / 'buck_pwm_step.ddec'
+        source = dict(id='Step_PWM', type='Step', stepTime=0.0004, initialValue=0.2, finalValue=0.7)
+        default = read_json(self.bundle / BUCK / 'buck_coupled.ddec')
+        q1 = next(c for c in default['components'] if c['id'] == 'Q1')
+        self.assertEqual((q1['type'], q1['thresholdVoltage'], default['experiment']['gateVoltage']), ('IGBT', 5, 15))
+        self.assertNotIn('dutySource', default['experiment'])
+        default['experiment'].update(endTime=0.001, dutySource=source)
+        self.assertEqual(read_json(project), default)
+        run = self.cli('run', project, '--out', self.work / '占空比阶跃')
+        self.assertEqual((run['S'], run['D']), (101, 101))
+        self.assertEqual(run['dutySource'], source)
+        self.assertNotIn('pi', run)
+        waves = self.work / '占空比阶跃' / 'waves'
+        frames = sorted((frame for path in waves.glob('*.json') if path.stem.isdigit()
+                         for frame in read_json(path)['frames']), key=lambda item: item['s'])
+        self.assertEqual(frames[0]['units']['vge'], 'V')
+        volts = [row[4] for frame in frames for row in frame['trace']]
+        self.assertEqual(volts[:100], [15] * 20 + [0] * 80)
+        self.assertEqual(volts[4000:4100], [15] * 70 + [0] * 30)
+
     def test_examples(self):
         """从真实解压目录运行双入口闭环和独立控制样例，确认工作进程与模型可定位。"""
+        default = read_json(self.bundle / BUCK / 'buck_coupled.ddec')
+        self.assertNotIn('step', default['experiment'])
+        self.assertNotIn('signals', default['experiment'])
+        self.assertEqual(next(c for c in default['components'] if c['id'] == 'load')['type'], 'R')
+        example = self.bundle / BUCK / 'buck_load_step.ddec'
+        step = read_json(example)
+        self.assertEqual(step['experiment']['signals'], [dict(id='Step_load', type='Step', stepTime=0.005,
+                                                             initialValue=12, finalValue=6)])
+        self.assertEqual(next(c for c in step['components'] if c['id'] == 'load')['resistanceSource'], 'Step_load')
+        self.cli('validate', example)
         digests = set()
         for entry in ('buck_circuit_entry.ddec', 'buck_control_entry.ddea'):
             project = self.bundle / BUCK / entry

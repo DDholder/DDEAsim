@@ -63,8 +63,16 @@ fn components(model: &Value, circuit: bool) -> Result<&[Value]> {
                 "max",
             ],
             (true, Some("Voltage" | "R")) => &["id", "type", "p", "n", "value"],
+            (true, Some("VariableResistor")) if model.get("templates").is_some() => {
+                &["id", "type", "p", "n", "resistanceSource"]
+            }
             (true, Some("L")) => &["id", "type", "p", "n", "value", "initialCurrent"],
             (true, Some("C")) => &["id", "type", "p", "n", "value", "initialVoltage"],
+            (true, Some("Switch" | "IGBT"))
+                if model["experiment"]["workload"]["kind"] == "buck-g1" =>
+            {
+                &["id", "type", "p", "n", "model", "drive", "thresholdVoltage"]
+            }
             (true, Some("Switch")) => &["id", "type", "p", "n", "model", "drive"],
             (true, Some("Diode")) => &["id", "type", "p", "n", "model"],
             (_, None) => {
@@ -94,12 +102,27 @@ fn experiment(model: &Value) -> Result<()> {
             "toolchain",
             "endTime",
             "switchFrequency",
+            "gateVoltage",
             "fixedDuty",
+        ]
+    } else if experiment["workload"]["kind"] == "buck-g1" {
+        &[
+            "seed",
+            "toolchain",
+            "endTime",
+            "switchFrequency",
+            "gateVoltage",
         ]
     } else {
         &["seed", "toolchain", "endTime", "switchFrequency"]
     };
-    fields(experiment, "/experiment", scalars, &["step", "workload"])?;
+    // 仅允许耦合 Buck 的显式负载源与 PWM 源；编译时已按类型拒绝多余字段和悬空引用。
+    let children: &[&str] = if model.get("templates").is_some() {
+        &["step", "workload", "signals", "dutySource"]
+    } else {
+        &["step", "workload"]
+    };
+    fields(experiment, "/experiment", scalars, children)?;
     if let Some(step) = experiment.get("step") {
         fields(
             step,
@@ -219,6 +242,9 @@ pub fn authorize_builtin(snapshot: &Value) -> Result<()> {
     interfaces(model)?;
     if model.get("experiment").is_some() {
         experiment(model)?;
+    }
+    if model["experiment"]["workload"]["kind"] == "buck-g1" {
+        ddea_project::BuckPlant::from_model(model)?;
     }
     Ok(())
 }

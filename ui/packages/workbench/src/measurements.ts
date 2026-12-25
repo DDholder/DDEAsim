@@ -4,7 +4,9 @@ import {
 } from '@ddea/canvas';
 import type { SignalSeries } from '@ddea/scope';
 import { endpointId, measuredOutputs, sampleInstrumentGraph } from './signals.js';
-import { buckPwmId, compileDrive, projectDrive, withFixedSource } from './buckDrive.js';
+import { activePwm, buckPwmId, compileDrive, dutySource, projectDrive, withDriveSource } from './buckDrive.js';
+import { compileLoads, projectLoads, signalSources } from './resistance.js';
+import { bindTerminals, projectTerminals } from './terminalLinks.js';
 
 export { isLocalSignalDiagram } from './signals.js';
 
@@ -16,7 +18,8 @@ function nativeBuck(doc: SchematicDocument): boolean {
 function readInstruments(doc: SchematicDocument) {
   const stored = doc.view?.instruments;
   if (!nativeBuck(doc) || !Array.isArray(stored?.components) || !Array.isArray(stored?.connections)) return;
-  const reserved = new Set(['self', buckPwmId, ...(doc.components ?? []).map(c => c.id), ...(doc.instances ?? []).map(i => i.instanceId)]);
+  const reserved = new Set(['self', buckPwmId, ...signalSources(doc).map(c => c.id),
+    ...(doc.components ?? []).map(c => c.id), ...(doc.instances ?? []).map(i => i.instanceId)]);
   const components = stored.components.filter(c => c?.id && !reserved.has(c.id) && isLocalSignalBlock(c.type));
   const ids = new Set(components.map(c => c.id));
   const connections = stored.connections.filter(w => w?.from && w.to && ids.has(endpointId(w.to)));
@@ -25,11 +28,12 @@ function readInstruments(doc: SchematicDocument) {
 
 /** 仪器只在编辑图中展开一次；保存、校验与原生求解仍使用未经展开的文档。 */
 export function instrumentDiagram(doc: SchematicDocument): SchematicDocument {
+  if (nativeBuck(doc)) doc = projectTerminals(projectLoads(doc));
   const instruments = readInstruments(doc);
-  if (!instruments || !doc.view) return withFixedSource(doc);
+  if (!instruments || !doc.view) return withDriveSource(doc);
   const view = { ...doc.view };
   delete view.instruments;
-  return withFixedSource({
+  return withDriveSource({
     ...doc, view,
     components: [...(doc.components ?? []), ...instruments.components],
     connections: [...(doc.connections ?? []), ...instruments.connections],
@@ -43,17 +47,19 @@ export function scopeSignalIds(doc: SchematicDocument, scopeId?: string): string
   return measuredOutputs(diagram, scopeId, endpoint => {
     if (!stage) return;
     const id = endpointId(endpoint), pin = endpoint.portId;
-    if (id === buckPwmId && pin === 'out') return 'gate';
+    if (id === activePwm(diagram) && pin === 'out') return 'vge';
+    if (id === activePwm(diagram) && pin === 'gate') return 'gate';
+    if (id === buckPwmId) throw new Error('该 PWM 未连接开关，请测量实际驱动开关的 PWM 输出。');
     if (pin === 'duty' || pin === 'vout') {
-      if (pin === 'duty' && diagram.experiment?.fixedDuty !== undefined) {
-        throw new Error('开环时 PI 不输出占空比。请将示波器接到驱动 PWM 的常量线上。');
+      if (pin === 'duty' && (diagram.experiment?.fixedDuty !== undefined || dutySource(diagram))) {
+        throw new Error('开环时 PI 不输出占空比。请将示波器接到 PWM 的数值输入线上。');
       }
       if (id === 'self' && diagram.ports.some(p => p.kind === 'signal' && p.portId === pin)) return pin;
       if (diagram.instances?.some(i => i.instanceId === id && i.targetProjectId === 'buck-pi') &&
           diagram.connections?.some(({ from, to }) => from.portId === pin && to.portId === pin &&
             endpointId(from) === (pin === 'duty' ? id : 'self') && endpointId(to) === (pin === 'duty' ? 'self' : id))) return pin;
     }
-    if (id === stage.gate.id && pin === 'drive' && stage.gate.drive) return 'gate';
+    if (id === stage.gate.id && pin === 'drive' && stage.gate.drive) return 'vge';
     const component = diagram.components?.find(c => c.id === id);
     if ((pin === 'p' || pin === 'n') && component?.[pin] === stage.coil.n) return 'vout';
   });
@@ -68,7 +74,7 @@ function checkInstrumentWire(wire: ConnectionDecl, local: Map<string, ComponentD
   }
   if (target.type === 'Scope' && /^in[1-4]$/.test(wire.to.portId)) return;
   if (target.type === 'PWM' && ['in', 'duty'].includes(wire.to.portId)) {
-    if (!source) throw new Error('本地 PWM 的占空比只能接入独立的本地信号。');
+    if (!source && wire.from.portId !== 'duty') throw new Error('独立 PWM 输入需要数值信号。');
     return;
   }
   throw new Error(`${target.id}.${wire.to.portId} 不是有效的仪器输入。`);
@@ -76,7 +82,8 @@ function checkInstrumentWire(wire: ConnectionDecl, local: Map<string, ComponentD
 
 function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): SchematicDocument {
   const diagram = projectDrive(instrumentDiagram(doc));
-  const edited = compileDrive(doc, ensureDocumentView(command.apply(diagram)));
+  const compiled = compileDrive(doc, ensureDocumentView(command.apply(diagram)));
+  const edited = compileLoads(doc, bindTerminals(doc, compiled));
   const nativeIds = new Set(doc.components?.map(c => c.id));
   const used = new Set(['self', ...(edited.instances ?? []).map(i => i.instanceId)]);
   const local = new Map<string, ComponentDecl>();
@@ -92,9 +99,13 @@ function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): Sc
     }
   }
   const connections: ConnectionDecl[] = [], wires: ConnectionDecl[] = [];
+  const outputs = new Map(local);
+  for (const source of compiled.components ?? []) {
+    if (isLocalSignalBlock(source.type) && !nativeIds.has(source.id)) outputs.set(source.id, source);
+  }
   for (const wire of edited.connections ?? []) {
-    if (local.has(endpointId(wire.from)) || local.has(endpointId(wire.to))) {
-      checkInstrumentWire(wire, local);
+    if (outputs.has(endpointId(wire.from)) || local.has(endpointId(wire.to))) {
+      checkInstrumentWire(wire, outputs);
       wires.push(wire);
     } else {
       connections.push(wire);
@@ -148,7 +159,9 @@ export function localInstrumentSignals(doc: SchematicDocument, stopTimeS: number
       needed.add(endpointId(wire.from));
     }
   }
-  const components = instrumentDiagram(doc).components!.filter(c => needed.has(c.id) && isLocalSignalBlock(c.type));
+  const diagram = instrumentDiagram(doc);
+  const components = diagram.components!.filter(c => needed.has(c.id) && isLocalSignalBlock(c.type));
+  const loadSignals = new Set(diagram.components!.filter(c => c.type === 'VariableResistor').map(c => c.resistanceSource));
   const local: SchematicDocument = {
     schemaVersion: doc.schemaVersion, interfaceVersion: doc.interfaceVersion, projectId: doc.projectId,
     kind: 'control', ports: [], components, connections,
@@ -157,6 +170,20 @@ export function localInstrumentSignals(doc: SchematicDocument, stopTimeS: number
   return selected.map(id => {
     const signal = series.get(id);
     if (!signal) throw new Error(`本地仪器未生成信号 ${id}。`);
+    const source = components.find(c => c.id === id.slice(0, -4));
+    if (source) {
+      if (loadSignals.has(source.id)) signal.descriptor = { ...signal.descriptor, quantity: 'other', unit: 'Ω' };
+      // 占空比和阻值阶跃都保留精确边沿，不舍入到本地预览网格。
+      const t = Number(source.stepTime);
+      if (source.type === 'Step' && t > 0 && t <= stopTimeS && source.initialValue !== source.finalValue) {
+        signal.samples = [
+          { time: 0, side: 'continuous', value: Number(source.initialValue) },
+          { time: t, side: 'left', value: Number(source.initialValue) },
+          { time: t, side: 'right', value: Number(source.finalValue) },
+        ];
+        if (t < stopTimeS) signal.samples.push({ time: stopTimeS, side: 'continuous', value: Number(source.finalValue) });
+      }
+    }
     return signal;
   });
 }

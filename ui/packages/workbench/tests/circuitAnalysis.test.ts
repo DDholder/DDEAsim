@@ -33,7 +33,7 @@ describe('从当前电路生成 Buck L0 分析', () => {
     doc.clocks!.unshift({ clockId: 'other', period: 0.001 });
     expect(circuitAnalysis(doc).request).toMatchObject({
       plant: { vin: 36, l: 0.00015, c: 0.00033, rLoad: 8, switchingHz: 200000, duty: 0.25 },
-      ts: 0.00002,
+      ts: 0.000005,
     });
   });
 
@@ -64,6 +64,7 @@ describe('从当前电路生成 Buck L0 分析', () => {
     ['负载', doc => { doc.components!.find(p => p.type === 'R')!.value = Infinity; }],
     ['初始电压', doc => { delete doc.components!.find(p => p.type === 'C')!.initialVoltage; }],
     ['开关频率', doc => { delete doc.experiment!.switchFrequency; }],
+    ['阈值', doc => { doc.experiment!.gateVoltage = 5; }],
     ['占空比', doc => { doc.components!.find(p => p.type === 'Switch')!.drive = 'other'; }],
     ['采样周期', doc => { doc.clocks = []; }],
     ['唯一时钟', doc => { doc.clocks!.push({ clockId: 'sample', period: 0.00002 }); }],

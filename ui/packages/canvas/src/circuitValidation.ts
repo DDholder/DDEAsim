@@ -3,10 +3,14 @@ import {
   isGroundComponent,
   isIdealVoltageSourceType,
   isMeasurementProbeComponent,
+  isResistanceInput,
+  isNumericSource,
   resolveComponentPorts,
   resolveInstancePorts,
 } from './library.js';
 import { getConnectionId } from './model.js';
+import { splitGraph } from './wireSegments.js';
+import { classifyPort, isPowerSwitch, isPwmTerminal, portMismatch, wiringDirection } from './portRules.js';
 import { buckStage, displayInstance, isBuckPwm, isBuckSample } from './buckView.js';
 import type {
   CanvasDiagnostic,
@@ -113,12 +117,39 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   const nodeNameSet = new Set<string>();
   let hasGroundNode = false;
 
+  // 未接入电路的本地 PWM（可能只接了示波器）不是悬空电源。任一电极并网后，
+  // 两极都纳入普通电气校验，不能漏掉另一极悬空、短路或电压源回路。
+  const wired = new Set<string>();
+  const activePwm = new Set<string>();
+  const splitPins = new Map<string, string>();
+  const splitWires = new Set<string>();
+  for (const graph of doc.view?.openNets ?? []) {
+    for (const [pin, node] of splitGraph(graph).terminals) splitPins.set(pin, node);
+    for (const edge of graph.segments) if (edge.wireId) splitWires.add(edge.wireId);
+    diagnostics.push({ severity: 'error', code: 'circuit.floating_terminal', pointer: '/connections',
+      message: `电气线已断开（${graph.netId}），可接入新元件或接回原线。` });
+  }
+  for (const { from, to } of doc.connections ?? []) {
+    const pins = [from, to];
+    if (!pins.every(ep => lookupEndpointPort(ep, componentPortsMap, instancePortsMap, projectPortsMap)?.kind === 'physical')) continue;
+    for (const ep of pins) {
+      wired.add(endpointTerminalKey(ep));
+      const id = ep.componentId ?? ep.instanceId;
+      if (isPwmTerminal(componentMap.get(id)?.type, ep.portId)) activePwm.add(id);
+    }
+  }
+
   // 1. Register all physical terminals on components and bind implicit node names (e.g. p: "in", n: "0")
   for (const comp of doc.components ?? []) {
     const pMap = componentPortsMap.get(comp.id)!;
     for (const [pinId, port] of pMap.entries()) {
-      if (port.kind !== 'physical') continue;
+      if (classifyPort(comp.type, port).role !== 'terminal') continue;
       const termKey = `term:${comp.id}.${pinId}`;
+      if (isPwmTerminal(comp.type, pinId) && !activePwm.has(comp.id) && !comp.out && !comp.ref) continue;
+      // 旧工程 drive 引用占空比输入，不是名为 duty 的电气节点。展开后只认实际电气连线。
+      const implicitPwm = pinId === 'drive' && isPowerSwitch(comp.type) && typeof comp.drive === 'string' &&
+        projectPortsMap.get(comp.drive)?.kind === 'signal';
+      if (implicitPwm && !wired.has(termKey)) continue;
       uf.add(termKey);
 
       const isGndPin = isGroundComponent(comp) && (pinId === 'gnd' || pinId === '0');
@@ -131,7 +162,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
         isProbePin,
       });
 
-      const explicitNode = comp[pinId];
+      const explicitNode = splitPins.get(termKey) ?? (implicitPwm ? undefined : comp[pinId]);
       if (typeof explicitNode === 'string' && explicitNode.trim().length > 0) {
         const nodeName = explicitNode.trim();
         const nodeKey = `node:${nodeName}`;
@@ -210,7 +241,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   const signalDrivenInputs = new Set<string>();
 
   const connections = doc.connections ?? [];
-  const buck = isBuckPwm(componentMap.get('BuckPWM')) ? buckStage(doc) : undefined;
+  const buck = isBuckPwm(componentMap.get('BuckPWM')) ? buckStage(doc, true) : undefined;
   connections.forEach((conn, index) => {
     // 仪表只读旁路，既不并网也不计为信号驱动；保留其它边的原始下标。
     if (componentMap.get(conn.to.componentId ?? conn.to.instanceId)?.type === 'Scope') return;
@@ -252,25 +283,29 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
       return;
     }
 
-    if (buck && isBuckSample(conn, buck.load.id) && toPort.kind === 'signal' &&
+    if (buck && isBuckSample(conn, buck.load.id, buck.loadPort) && toPort.kind === 'signal' &&
         toPort.direction === 'output' && toPort.unit === 'V') return;
 
-    // Cross-domain power interface enforcement (A3b, AP10):
-    // physical cannot connect directly to signal/trigger.
-    if ((fromPort.kind === 'physical') !== (toPort.kind === 'physical')) {
+    const fromOwner = conn.from.componentId ?? conn.from.instanceId;
+    const toOwner = conn.to.componentId ?? conn.to.instanceId;
+    const source = componentMap.get(fromOwner), target = componentMap.get(toOwner);
+    const fromClass = classifyPort(source?.type, fromPort), toClass = classifyPort(target?.type, toPort);
+    const mismatch = portMismatch(doc.kind, fromClass, toClass);
+    if (mismatch) {
       errorConnectionSet.add(connId);
       diagnostics.push({
         severity: 'error',
-        code: 'connection.kind',
+        code: isResistanceInput(target?.type, conn.to.portId) && (source?.type === 'PWM' || fromPort.kind !== 'physical')
+          ? 'circuit.resistance_source' : 'connection.kind',
         pointer: `${pointer}/to/portId`,
-        message: `已阻止跨域直连：物理端子不能直接连接到 ${fromPort.kind === 'physical' ? toPort.kind : fromPort.kind} 端口，请使用受控源 (VCVS/VCCS) 或测量探针 (MeasurementProbe)。`,
+        message: mismatch,
         connectionIds: [connId],
-        suggestion: '请在电路与控制边界处插入受控源 (VCVS/VCCS) 或测量探针 (MeasurementProbe)。',
       });
       return;
     }
 
-    if (fromPort.kind === 'physical' && toPort.kind === 'physical') {
+    if (fromClass.role === 'terminal' && toClass.role === 'terminal') {
+      if (splitWires.has(connId)) return;
       const fromKey = endpointTerminalKey(conn.from);
       const toKey = endpointTerminalKey(conn.to);
       uf.union(fromKey, toKey);
@@ -288,19 +323,8 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
       return;
     }
 
-    // Non-physical (signal/trigger) connections inside circuit (e.g. duty -> Switch.drive, ControlledSource.ctrl)
-    // 接子工程时，self 是参与组合的电路本身（输出给子工程、输入由子工程驱动）；
-    // 接本地器件时，self 是面向图外的边界（输入可驱动器件、输出可接测量）。
-    const fromIsProjectInput = conn.from.instanceId === 'self' && !conn.from.componentId &&
-      componentMap.has(conn.to.componentId ?? conn.to.instanceId);
-    const toIsProjectOutput = conn.to.instanceId === 'self' && !conn.to.componentId &&
-      componentMap.has(conn.from.componentId ?? conn.from.instanceId);
-    const validFromDir = fromIsProjectInput
-      ? fromPort.direction === 'input'
-      : fromPort.direction === 'output';
-    const validToDir = toIsProjectOutput
-      ? toPort.direction === 'output'
-      : toPort.direction === 'input';
+    const validFromDir = wiringDirection(doc.kind, fromPort, fromOwner === 'self', instancePortsMap.has(toOwner)) === 'output';
+    const validToDir = wiringDirection(doc.kind, toPort, toOwner === 'self', instancePortsMap.has(fromOwner)) === 'input';
 
     if (!validFromDir) {
       errorConnectionSet.add(connId);
@@ -337,16 +361,6 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
       }
     }
 
-    if (fromPort.kind !== toPort.kind) {
-      errorConnectionSet.add(connId);
-      diagnostics.push({
-        severity: 'error',
-        code: 'connection.kind',
-        pointer: `${pointer}/to/portId`,
-        message: `端口类型不匹配（${fromPort.kind} 与 ${toPort.kind}）。`,
-        connectionIds: [connId],
-      });
-    }
     if (fromPort.dtype !== toPort.dtype) {
       errorConnectionSet.add(connId);
       diagnostics.push({
@@ -368,6 +382,23 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
       });
     }
   });
+
+  // 原生模型以标识引用实验信号；展开后以导线为准，断线不能继续沿用旧标识。
+  const signals = doc.experiment?.signals;
+  const nativeSources = new Set(Array.isArray(signals) ? signals.filter(s => isNumericSource(s?.type)).map(s => s.id) : []);
+  for (const part of componentMap.values()) {
+    if (part.type !== 'VariableResistor' || signalDrivenInputs.has(`term:${part.id}.resistance`)) continue;
+    const id = part.resistanceSource;
+    if (id && !componentMap.has(id) && nativeSources.has(id)) continue;
+    errorComponentSet.add(part.id);
+    diagnostics.push({
+      severity: 'error',
+      code: 'circuit.missing_resistance_source',
+      pointer: `/components/${part.id}`,
+      message: `可变电阻「${part.id}」缺少电阻值信号，请将数值输出接至 Ω 输入。`,
+      componentIds: [part.id],
+    });
+  }
 
   // 3. Build merged ElectricalNet objects
   const rootToTerminals = new Map<string, ElectricalTerminalRef[]>();
@@ -516,8 +547,8 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   const vEdges: VEdge[] = [];
   for (const comp of doc.components ?? []) {
     if (!isIdealVoltageSourceType(comp.type)) continue;
-    const netP = terminalToNet[`${comp.id}.p`];
-    const netN = terminalToNet[`${comp.id}.n`];
+    const netP = terminalToNet[`${comp.id}.${comp.type === 'PWM' ? 'out' : 'p'}`];
+    const netN = terminalToNet[`${comp.id}.${comp.type === 'PWM' ? 'ref' : 'n'}`];
     if (!netP || !netN) continue;
     if (netP === netN) {
       errorComponentSet.add(comp.id);

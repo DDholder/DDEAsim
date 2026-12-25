@@ -51,14 +51,14 @@ describe('示波器按实际接线选择测量通道', () => {
     connect('Q1', 'drive', 'S', 'in3');
     connect('ctrl_pi', 'duty', 'S', 'in2');
     connect('self', 'vout');
-    expect(scopeSignalIds(raw())).toEqual(['vout', 'duty', 'gate']);
+    expect(scopeSignalIds(raw())).toEqual(['vout', 'duty', 'vge']);
     expect(() => scopeSignalIds(raw(), 'S2')).toThrow(/未接/);
     connect('load', 'p', 'S2');
     connect('L1', 'n', 'S2', 'in2');
     connect('C1', 'p', 'S2', 'in4');
     expect(scopeSignalIds(instrumentDiagram(raw()), 'S2')).toEqual(['vout']);
-    expect(scopeSignalIds(raw(), 'S')).toEqual(['vout', 'duty', 'gate']);
-    expect(scopeSignalIds(raw())).toEqual(['vout', 'duty', 'gate']);
+    expect(scopeSignalIds(raw(), 'S')).toEqual(['vout', 'duty', 'vge']);
+    expect(scopeSignalIds(raw())).toEqual(['vout', 'duty', 'vge']);
     expect(localInstrumentSignals(raw(), 0.02)).toEqual([]);
   });
 
@@ -145,14 +145,15 @@ describe('原生工程仪器隔离', () => {
     expect(raw().view?.instruments).toEqual({ components: [scope, duty], connections: [] });
   });
 
-  it('在构造命令时拒绝本地输出反向驱动原生电路或子工程，也禁止本地 PWM 借用原生输入', () => {
+  it('禁止数值输出直连门极、越过 PWM 或接入不支持的子工程端子；驱动频率需合法', () => {
     const { raw, edit } = setup();
     edit(createAddComponentCommand(duty));
     edit(createAddComponentCommand(pwm));
-    for (const connection of [wire('D', 'out', 'self', 'duty'), wire('P', 'out', 'Q1', 'drive'),
-      wire('D', 'out', 'ctrl_pi', 'vout'), wire('ctrl_pi', 'duty', 'P', 'in')]) {
+    for (const connection of [wire('D', 'out', 'self', 'duty'), wire('D', 'out', 'Q1', 'drive'),
+      wire('D', 'out', 'ctrl_pi', 'vout')]) {
       expect(() => instrumentCommand(raw(), createAddConnectionCommand(connection))).toThrow(/原生|独立/);
     }
+    expect(() => edit(createAddConnectionCommand(wire('P', 'out', 'Q1', 'drive')))).toThrow(/开关频率/);
     expect(raw().view?.instruments?.connections).toEqual([]);
   });
 
@@ -169,9 +170,10 @@ describe('原生工程仪器隔离', () => {
     const data = localInstrumentSignals(raw(), 0.02);
     expect(data.map(s => s.descriptor.id)).toEqual(['P.out', 'T.out']);
     expect(data[1].samples.at(-1)).toMatchObject({ time: 0.02, value: 0.02 });
-    expect(data[0].samples[0].value).toBe(1);
+    expect(data[0].descriptor.unit).toBe('V');
+    expect(data[0].samples[0].value).toBe(15);
     expect(data[0].samples.some(p => p.value === 0)).toBe(true);
-    expect(localInstrumentSignals(raw(), 0).map(s => s.samples.map(p => p.value))).toEqual([[1], [0]]);
+    expect(localInstrumentSignals(raw(), 0).map(s => s.samples.map(p => p.value))).toEqual([[15], [0]]);
     expect(() => localInstrumentSignals(raw(), 100)).toThrow(/采样点不足/);
   });
 });

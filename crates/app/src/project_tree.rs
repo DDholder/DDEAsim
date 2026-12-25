@@ -238,30 +238,6 @@ fn apply_effective_to_pi(comp: &mut Value, eff: &Effective) {
     }
 }
 
-fn check_buck_profile_shape(model: &Value) -> std::result::Result<(), Diagnostic> {
-    let comps = model["components"]
-        .as_array()
-        .ok_or_else(|| unsupported_topology("Missing Buck components"))?;
-    if comps.len() != 6 {
-        return Err(unsupported_topology(
-            "Custom circuit topology is not supported by built-in Buck-G1 solver",
-        ));
-    }
-    let has = |id: &str, typ: &str| comps.iter().any(|c| c["id"] == id && c["type"] == typ);
-    if !(has("Vin", "Voltage")
-        && has("Q1", "Switch")
-        && has("D1", "Diode")
-        && has("L1", "L")
-        && has("C1", "C")
-        && has("load", "R"))
-    {
-        return Err(unsupported_topology(
-            "Circuit topology does not match supported Buck-G1 template",
-        ));
-    }
-    Ok(())
-}
-
 fn doc_has_l2_annotations(doc: &Value) -> bool {
     doc["components"]
         .as_array()
@@ -415,7 +391,9 @@ pub fn lower_composite_run(project: &Project) -> Result<LoweredRunPayload> {
             let workload_kind = workload_kind.to_owned();
             let buck = workload_kind == "buck-g1";
             if buck {
-                check_buck_profile_shape(root_doc)?;
+                // 与命令行及求解器共享端子校验，不能再按元件标识或固定数量筛选。
+                ddea_project::BuckPlant::from_model(root_doc)
+                    .map_err(|e| unsupported_topology(e.to_string()))?;
             }
             let (base, snapshot, expected_base) = if !any_l2 {
                 let (base, snapshot) = prepare_input(project).map_err(project_error)?;
@@ -592,12 +570,6 @@ pub fn load_live_run_prefix(
         .unwrap_or_default();
     let buck = workload == "buck-g1";
 
-    let mut frames = Recorder::read_verified(dir);
-    if (frames.len() as u64) > verified_prefix_d {
-        frames.truncate(verified_prefix_d as usize);
-    }
-    let count = frames.len() as u64;
-
     let mut out = RunDirectoryResult {
         run_dir: dir.to_path_buf(),
         manifest: RunManifestInfo {
@@ -613,21 +585,34 @@ pub fn load_live_run_prefix(
             simulated: false,
             status: status.to_owned(),
             last_commit_seq: last_commit_s,
-            published_prefix_seq: Some(count),
+            published_prefix_seq: Some(verified_prefix_d),
             ..Default::default()
         },
         snapshot_valid: true,
         is_complete: false,
         s_known: last_commit_s.is_some(),
         last_commit_s,
-        verified_wave_seq: count,
-        verified_event_seq: count,
-        indexed_seq: count,
-        verified_prefix_d: count,
-        has_waveforms: count > 0,
         snapshot_model: model.clone(),
         ..Default::default()
     };
+
+    // 进度消息可能滞后于写入端，只读本次已发布的 D，不追读后续块。
+    let mut count = 0u64;
+    let decoded = {
+        let mut frames = Recorder::verified_frames(dir)
+            .take(usize::try_from(verified_prefix_d).unwrap_or(usize::MAX))
+            .inspect(|_| count += 1);
+        let decoded = p2::decode(&mut frames, &out.manifest, snapshot);
+        // 解码异常时仍按实际校验通过的物理前缀报告 D。
+        frames.for_each(drop);
+        decoded
+    };
+    out.manifest.published_prefix_seq = Some(count);
+    out.verified_wave_seq = count;
+    out.verified_event_seq = count;
+    out.indexed_seq = count;
+    out.verified_prefix_d = count;
+    out.has_waveforms = count > 0;
 
     let waves = dir.join("waves");
     if waves.is_dir() {
@@ -653,7 +638,7 @@ pub fn load_live_run_prefix(
         out.events_path = Some(events_path);
     }
 
-    match p2::decode(&frames, &out.manifest, snapshot) {
+    match decoded {
         Ok(dataset) => {
             out.dataset = dataset;
             out.ok = true;

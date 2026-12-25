@@ -175,20 +175,30 @@ describe('示波器终端和本地 PWM', () => {
   });
 
   it('PWM 根据占空比输入和开关频率逐拍采样，兼容旧占空比和门极端口', () => {
-    expect(signalDefaults('PWM')).toEqual({ switchFrequency: 100 });
+    expect(signalDefaults('PWM')).toEqual({ switchFrequency: 100, gateVoltage: 15 });
     expect(isSignalSource('PWM')).toBe(false);
     const duty = { ...constant, value: 0.3 };
     const doc = control([pwm, scope, duty], [wire('C', 'P'), wire('P', 'S', 'in1')]);
     const [pulse] = simulateSignals(doc, 0.013, 0.001).signals;
     expect(pulse.descriptor).toMatchObject({ id: 'P.out', kind: 'discrete' });
-    expect(pulse.samples.map(p => p.value)).toEqual([1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 0]);
+    expect(pulse.descriptor).toMatchObject({ quantity: 'voltage', unit: 'V' });
+    expect(pulse.samples.map(p => p.value)).toEqual([15, 15, 15, 0, 0, 0, 0, 0, 0, 0, 15, 15, 15, 0]);
+    const zero = simulateSignals({ ...doc, components: [{ ...pwm, gateVoltage: 0 }, scope, duty] }, 0.013, 0.001);
+    expect(zero.signals[0].samples.every(p => p.value === 0)).toBe(true);
     const gate = wire('P', 'S', 'in3');
     gate.from.portId = 'gate';
     const legacy = control([{ id: 'P', type: 'PWM' }, scope, duty], [wire('C', 'P', 'duty'), gate]);
     expect(simulateSignals(legacy, 0.013, 0.001).signals).toEqual([pulse]);
     const step = { id: 'C', type: 'Step', initialValue: -0.5, finalValue: 2, stepTime: 0.002 };
-    expect(simulateSignals({ ...doc, components: [pwm, scope, step] }, 0.003, 0.001).signals[0].samples.map(p => p.value))
-      .toEqual([0, 0, 1, 1]);
+    expect(simulateSignals({ ...doc, components: [{ ...pwm, gateVoltage: 9.5 }, scope, step] }, 0.011, 0.001).signals[0].samples.map(p => p.value))
+      .toEqual([...Array(10).fill(0), 9.5, 9.5]);
+  });
+
+  it('本地模型不能把 PWM 电气输出当作下一级数值信号', () => {
+    for (const type of ['Gain', 'PWM', 'UnitDelay']) {
+      const doc = control([pwm, constant, { id: 'N', type }], [wire('C', 'P'), wire('P', 'N')]);
+      expect(() => simulateSignals(doc)).toThrow(/电气输出/);
+    }
   });
 
   it('拒绝 PWM 缺失输入、非法频率及严重欠采样', () => {

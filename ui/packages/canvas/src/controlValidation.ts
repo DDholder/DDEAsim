@@ -4,6 +4,7 @@ import {
   resolveInstancePorts,
 } from './library.js';
 import { getConnectionId } from './model.js';
+import { classifyPort, controlClock, portMismatch, wiringDirection } from './portRules.js';
 import type {
   AlgebraicLoopInfo,
   CanvasDiagnostic,
@@ -207,17 +208,8 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
     const pMap = new Map<string, PortDecl>();
     const resolved = resolveComponentPorts(comp, defaultClockId, doc.connections);
 
-    // Optional per-side clock override for explicit rate-transition blocks (Hold / ZOH / ADC / PWM)
-    const inputClockOverride = typeof comp.inputClockId === 'string' ? comp.inputClockId : undefined;
-    const outputClockOverride = typeof comp.outputClockId === 'string' ? comp.outputClockId : undefined;
-
     for (const rp of resolved) {
-      let port = rp.port;
-      if (port.direction === 'input' && inputClockOverride) {
-        port = { ...port, clockId: inputClockOverride };
-      } else if (port.direction === 'output' && outputClockOverride) {
-        port = { ...port, clockId: outputClockOverride };
-      }
+      const port = { ...rp.port, clockId: controlClock(comp, rp.port) };
       pMap.set(port.portId, port);
       recordClockBadgeForNode(comp.id, port.clockId);
       if (!seenClockIds.has(port.clockId)) {
@@ -310,26 +302,22 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
       return;
     }
 
-    if (fromPort.kind === 'physical' || toPort.kind === 'physical') {
+    const mismatch = portMismatch(doc.kind, classifyPort(componentMap.get(fromOwner)?.type, fromPort),
+      classifyPort(componentMap.get(toOwner)?.type, toPort));
+    if (mismatch) {
       errorConnectionSet.add(connId);
       diagnostics.push({
         severity: 'error',
         code: 'connection.kind',
         pointer: `${pointer}/to/portId`,
-        message: `有向控制图不能直接连接物理端子（${fromPort.kind} -> ${toPort.kind}），请使用受控源或测量探针。`,
+        message: mismatch,
         connectionIds: [connId],
       });
       return;
     }
 
-    const fromIsProjectPort = fromOwner === 'self';
-    const toIsProjectPort = toOwner === 'self';
-    const validFromDir = fromIsProjectPort
-      ? fromPort.direction === 'input'
-      : fromPort.direction === 'output';
-    const validToDir = toIsProjectPort
-      ? toPort.direction === 'output'
-      : toPort.direction === 'input';
+    const validFromDir = wiringDirection(doc.kind, fromPort, fromOwner === 'self', false) === 'output';
+    const validToDir = wiringDirection(doc.kind, toPort, toOwner === 'self', false) === 'input';
 
     if (!validFromDir) {
       errorConnectionSet.add(connId);
@@ -369,16 +357,6 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
       }
     }
 
-    if (fromPort.kind !== toPort.kind) {
-      errorConnectionSet.add(connId);
-      diagnostics.push({
-        severity: 'error',
-        code: 'connection.kind',
-        pointer: `${pointer}/to/portId`,
-        message: `端口类型不匹配（${fromPort.kind} 与 ${toPort.kind}）。`,
-        connectionIds: [connId],
-      });
-    }
     if (fromPort.dtype !== toPort.dtype) {
       errorConnectionSet.add(connId);
       diagnostics.push({

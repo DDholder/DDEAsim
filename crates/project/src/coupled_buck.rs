@@ -4,11 +4,17 @@ use crate::{Diagnostics, Instance, InstancePlan, Snapshot, instance_plan};
 use anyhow::Result;
 use serde_json::{Value, json};
 
+mod plant;
+mod signal;
+pub use plant::{BuckGateDrive, BuckLoad, BuckPlant, DynamicLoad};
+pub use signal::DutySource;
+
 #[derive(Debug)]
 pub struct CoupledBuck {
     pub plan: InstancePlan,
     /// 仅覆盖 PWM 的驱动源；即使开环也必须校验整个 PI 模板和接线。
     pub fixed_duty: Option<f64>,
+    pub duty_source: Option<DutySource>,
     pub kp: f64,
     pub ki: f64,
     pub bias: f64,
@@ -28,26 +34,28 @@ pub struct BuckTiming {
 
 impl BuckTiming {
     pub const TICK_SECONDS: f64 = 1e-7;
+    pub const MAX_TICK: u64 = 10_000_000;
+
+    fn ticks(n: f64, min: u64, max: u64) -> Option<u64> {
+        let integer = n.round();
+        ((min as f64..=max as f64).contains(&integer) && (integer - n).abs() <= 1e-8)
+            .then_some(integer as u64)
+    }
 
     pub fn from_model(model: &Value) -> Result<Self> {
         let exp = &model["experiment"];
-        let ticks = |n: f64, min: u64, max: u64| {
-            let integer = n.round();
-            ((min as f64..=max as f64).contains(&integer) && (integer - n).abs() <= 1e-8)
-                .then_some(integer as u64)
-        };
         let end = exp["endTime"]
             .as_f64()
-            .and_then(|t| ticks(t / Self::TICK_SECONDS, 1, 1_000_000))
+            .and_then(|t| Self::ticks(t / Self::TICK_SECONDS, 1, Self::MAX_TICK))
             .ok_or_else(|| {
                 invalid(
                     "/experiment/endTime",
-                    "停止时间须为 100 ns 的整数倍，范围为 100 ns 至 0.1 s。",
+                    "停止时间须为 100 ns 的整数倍，范围为 100 ns 至 1 s。",
                 )
             })?;
         let period = exp["switchFrequency"]
             .as_f64()
-            .and_then(|hz| ticks(10_000_000. / hz, 20, 1000))
+            .and_then(|hz| Self::ticks(10_000_000. / hz, 20, 1000))
             .ok_or_else(|| {
                 invalid(
                     "/experiment/switchFrequency",
@@ -125,61 +133,26 @@ fn interface(doc: &Value, instance: &Instance, circuit: bool) -> Result<()> {
     Ok(())
 }
 
-// Preflight the fixed plant before reserving an output directory. The worker
-// independently checks the compiled electrical network and verified card bytes.
+// 执行前同时核对电路与资源锁；工作进程仍从原快照验证并读取模型卡。
 fn plant(model: &Value, resources: &Value) -> Result<()> {
-    BuckTiming::from_model(model)?;
-    let exp = &model["experiment"];
-    let step = &exp["step"];
-    if model["kind"] != "circuit"
-        || exp["workload"]["kind"] != "buck-g1"
-        || exp["workload"]["mode"] != "pi"
-        || step["component"] != "load"
-        || step["time"].as_f64() != Some(0.005)
-        || step["value"].as_f64() != Some(6.)
-    {
+    if model["experiment"]["workload"]["mode"] != "pi" {
         return Err(invalid(
-            "/experiment",
-            "Expected G1 PI experiment and load step",
+            "/experiment/workload/mode",
+            "耦合 Buck 须使用 PI 实验。",
         ));
     }
     let card = &resources[0]["relativePath"];
     if resources.as_array().map(Vec::len) != Some(1)
         || !card.as_str().is_some_and(|v| v.ends_with(".json"))
         || resources[0]["restricted"] != false
-        || model["resources"].as_array().map(Vec::len) != Some(1)
+        || model["resources"][0]["relativePath"] != *card
     {
         return Err(invalid(
             "/resources",
-            "Expected one unrestricted circuit JSON card",
+            "须提供一张与资源锁一致且不受限的 JSON 电路模型卡。",
         ));
     }
-    let parts = model["components"]
-        .as_array()
-        .ok_or_else(|| invalid("/components", "Missing Buck power stage"))?;
-    let part = |id: &str, kind: &str, p: &str, n: &str| {
-        parts
-            .iter()
-            .find(|c| c["id"] == id && c["type"] == kind && c["p"] == p && c["n"] == n)
-    };
-    if parts.len() != 6
-        || !part("Vin", "Voltage", "in", "0").is_some_and(|c| c["value"].as_f64() == Some(24.))
-        || !part("L1", "L", "sw", "out").is_some_and(|c| {
-            c["value"].as_f64() == Some(1e-4) && c["initialCurrent"].as_f64() == Some(1.)
-        })
-        || !part("C1", "C", "out", "0").is_some_and(|c| {
-            c["value"].as_f64() == Some(220e-6) && c["initialVoltage"].as_f64() == Some(12.)
-        })
-        || !part("load", "R", "out", "0").is_some_and(|c| c["value"].as_f64() == Some(12.))
-        || !part("Q1", "Switch", "in", "sw")
-            .is_some_and(|c| c["drive"] == "duty" && c["model"] == *card)
-        || !part("D1", "Diode", "0", "sw").is_some_and(|c| c["model"] == *card)
-    {
-        return Err(invalid(
-            "/components",
-            "Expected the G1 Buck topology and initial state",
-        ));
-    }
+    BuckPlant::from_model(model)?;
     Ok(())
 }
 
@@ -211,6 +184,7 @@ pub fn compile_coupled_buck(snapshot: &Snapshot) -> Result<CoupledBuck> {
                 })
         })
         .transpose()?;
+    let duty_source = DutySource::compile(model)?;
     interface(model, root, true)?;
     interface(doc, ctrl, false)?;
     let connected = |from: &Instance, to: &Instance, port: &str| {
@@ -272,6 +246,7 @@ pub fn compile_coupled_buck(snapshot: &Snapshot) -> Result<CoupledBuck> {
     };
     Ok(CoupledBuck {
         fixed_duty,
+        duty_source,
         kp: gain("kp", 1.)?,
         ki: gain("ki", 100.)?,
         bias: gain("bias", 1.)?,

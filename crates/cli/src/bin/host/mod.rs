@@ -297,7 +297,7 @@ fn execute(
         "digest":snapshot["digest"],"output":portable(out)});
     if buck {
         result["mode"] = info["mode"].clone();
-        for key in ["pi", "fixedDuty"] {
+        for key in ["pi", "fixedDuty", "dutySource"] {
             if let Some(value) = info.get(key) {
                 result[key] = value.clone();
             }

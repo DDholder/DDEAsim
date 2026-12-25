@@ -37,6 +37,10 @@ export function createDefaultView(partial?: Partial<CanvasViewState>): CanvasVie
     gridSize: partial?.gridSize ?? DEFAULT_GRID_SIZE,
     snapToGrid: partial?.snapToGrid ?? true,
     ...(partial?.dockLayout !== undefined ? { dockLayout: partial.dockLayout } : {}),
+    ...(Array.isArray(partial?.terminalLinks) ? { terminalLinks: [...partial.terminalLinks] } : {}),
+    ...(partial?.openNets?.length ? { openNets: [...partial.openNets] } : {}),
+    ...(partial?.splitNodes ? { splitNodes: { ...partial.splitNodes } } : {}),
+    ...(Array.isArray(partial?.voltageLinks) ? { voltageLinks: [...partial.voltageLinks] } : {}),
     ...(partial?.instruments !== undefined ? { instruments: partial.instruments } : {}),
     ...(partial?.buckDrive !== undefined ? { buckDrive: { ...partial.buckDrive } } : {}),
   };

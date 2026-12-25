@@ -1,8 +1,9 @@
 //! 只读接入 P4 发布的器件记录。不执行网表，不从当前工程或样例补齐缺项。
 use super::{OPEN_LOOP_REPLAY_LABEL, payload};
 use anyhow::{Context, Result, ensure};
-use ddea_project::{local_root, read_json};
-use ddea_runtime::switching;
+use ddea_project::{BuckLoad, BuckTiming, local_root, read_json};
+use ddea_runtime::{switching, window};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, absolute};
 
@@ -314,19 +315,18 @@ fn check_replay(m: &Value, wave: &Value, start: f64, end: f64) -> Result<()> {
 fn check_gate_clock(r: &Value, windows: &Value) -> Result<()> {
     let tick = |v: &Value| {
         v.as_u64()
-            .filter(|&t| t <= 200_000)
+            .filter(|&t| t <= BuckTiming::MAX_TICK)
             .context("无效的 G1 时钟计数")
     };
-    let seconds = |t: u64| t as f64 * 1e-7;
+    let seconds = |t: u64| t as f64 * BuckTiming::TICK_SECONDS;
     let origin = tick(&r["originTick"])?;
     let start = tick(&r["startTick"])?;
     let end = tick(&r["endTick"])?;
     ensure!(
         origin < start
             && start < end
-            && (origin >= 50_000 || end < 50_000)
             && tick(&r["preRunTicks"])? == start - origin
-            && number(&r["tickSeconds"])? == 1e-7
+            && number(&r["tickSeconds"])? == BuckTiming::TICK_SECONDS
             && [
                 ("originSeconds", origin),
                 ("startSeconds", start),
@@ -340,6 +340,28 @@ fn check_gate_clock(r: &Value, windows: &Value) -> Result<()> {
                 .is_some_and(|s| (s - seconds(*t)).abs() < 1e-15)),
         "P4 短窗的 L1 时钟与记录不符"
     );
+    let initial = &r["initial"];
+    ensure!(
+        ["busV", "inductanceH", "capacitanceF", "loadOhm"]
+            .iter()
+            .all(|&key| initial[key].as_f64().is_some_and(|v| v > 0.)),
+        "P4 短窗的母线、储能元件或负载无效"
+    );
+    // 旧版离线 P4 记录仅有映射值，不从当前工程推测其工况。新记录须整组复核。
+    let source = &r["source"];
+    if ["loads", "switchId", "endTick"]
+        .iter()
+        .any(|&key| source.get(key).is_some())
+    {
+        let loads =
+            Vec::<BuckLoad>::deserialize(&source["loads"]).context("P4 缺少有效的源负载记录")?;
+        ensure!(
+            text(&source["switchId"]).is_some()
+                && end <= tick(&source["endTick"])?
+                && number(&initial["loadOhm"])? == window::load_ohms(&loads, origin, end)?,
+            "P4 短窗的源开关、停止时间或等效负载与记录不符"
+        );
+    }
     let mut gate = tick(&r["initial"]["gate"])?;
     ensure!(gate <= 1, "P4 预运行起点门极不是二值电平");
     let mut sides = (gate, gate);

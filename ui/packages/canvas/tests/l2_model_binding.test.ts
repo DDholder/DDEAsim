@@ -14,11 +14,13 @@ import {
 describe('canvas L2 device model bindings and digest isolation', () => {
   it('preserves canonical Switch/Diode descriptors and adds MOSFET L2 alias', () => {
     expect(isSwitchingDeviceType('Switch')).toBe(true);
+    expect(isSwitchingDeviceType('IGBT')).toBe(true);
     expect(isSwitchingDeviceType('Diode')).toBe(true);
     expect(isSwitchingDeviceType('MOSFET')).toBe(true);
     expect(isSwitchingDeviceType('R')).toBe(false);
 
     expect(getDefaultL2Pins('Switch')).toEqual(['D', 'G', 'S']);
+    expect(getDefaultL2Pins('IGBT')).toEqual(['C', 'G', 'E']);
     expect(getDefaultL2Pins('Diode')).toEqual(['A', 'K']);
     expect(getDefaultL2Pins('MOSFET')).toEqual(['D', 'G', 'S']);
 

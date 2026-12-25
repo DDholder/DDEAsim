@@ -7,7 +7,7 @@ import {
 } from '../src/index.js';
 
 describe('circuitValidation: electrical nets, ground, floating, voltage loops & power interface', () => {
-  it('merges physical nets cleanly (allowing multiple physical drivers) and validates buck.ddec topology', () => {
+  it('PWM 是两端理想电压源，正端接栅极，负端与发射极共用开关节点', () => {
     const buckDoc: SchematicDocument = {
       schemaVersion: '1.0',
       interfaceVersion: '1.0',
@@ -44,12 +44,23 @@ describe('circuitValidation: electrical nets, ground, floating, voltage loops & 
         { id: 'L1', type: 'L', p: 'sw', n: 'out', value: 0.0001 },
         { id: 'C1', type: 'C', p: 'out', n: '0', value: 0.00022 },
         { id: 'load', type: 'R', p: 'out', n: '0', value: 12 },
+        { id: 'mod', type: 'PWM', switchFrequency: 100000 },
       ],
       connections: [
         {
           id: 'c_duty',
           from: { instanceId: 'self', portId: 'duty' },
+          to: { instanceId: 'mod', portId: 'in' },
+        },
+        {
+          id: 'c_gate',
+          from: { instanceId: 'mod', portId: 'out' },
           to: { instanceId: 'Q1', portId: 'drive' },
+        },
+        {
+          id: 'c_ref',
+          from: { instanceId: 'Q1', portId: 'n' },
+          to: { instanceId: 'mod', portId: 'ref' },
         },
       ],
     };
@@ -65,6 +76,33 @@ describe('circuitValidation: electrical nets, ground, floating, voltage loops & 
     expect(res.terminalToNet['Q1.n']).toBe(res.terminalToNet['L1.p']);
     expect(res.terminalToNet['L1.n']).toBe(res.terminalToNet['C1.p']);
     expect(res.terminalToNet['L1.n']).toBe(res.terminalToNet['load.p']);
+    expect(res.terminalToNet['Q1.drive']).toBeDefined();
+    expect(res.terminalToNet['Q1.drive']).toBe(res.terminalToNet['mod.out']);
+    expect(res.terminalToNet['mod.ref']).toBe('sw');
+    expect(res.terminalToNet['mod.out']).not.toBe('sw');
+    expect(res.terminalToNet.duty).toBeUndefined();
+    const direct = validateCircuitDomain({ ...buckDoc, connections: [{
+      from: buckDoc.connections![0].from, to: buckDoc.connections![1].to,
+    }] });
+    expect(direct.diagnostics.map(d => d.code)).toEqual(['connection.kind']);
+    expect(direct.terminalToNet['mod.out']).toBeUndefined();
+    expect(direct.terminalToNet['Q1.n']).toBe('sw');
+    const short = validateCircuitDomain({ ...buckDoc, connections: [...buckDoc.connections!, {
+      from: { instanceId: 'mod', portId: 'out' }, to: { instanceId: 'Q1', portId: 'n' },
+    }] });
+    expect(short.diagnostics.map(d => d.code)).toContain('circuit.voltage_loop');
+    expect(short.terminalToNet['Q1.drive']).toBe(short.terminalToNet['mod.ref']);
+  });
+
+  it('IGBT 的显式栅极节点和电压源按名称合并，不产生数值驱动', () => {
+    const doc = { ...createEmptyDocument('circuit'), components: [
+      { id: 'Q', type: 'IGBT', drive: 'gateNode', p: 'supply', n: '0' },
+      { id: 'V', type: 'Voltage', p: 'supply', n: '0', value: 24 },
+      { id: 'PWM1', type: 'PWM', switchFrequency: 5000, out: 'gateNode', ref: '0' },
+    ] };
+    expect(validateCircuitDomain(doc)).toMatchObject({ valid: true, terminalToNet: {
+      'Q.drive': 'gateNode', 'PWM1.out': 'gateNode', 'PWM1.ref': '0', 'Q.n': '0', 'Q.p': 'supply',
+    } });
   });
 
   it('merges explicit physical connections without complaining about multiple physical drivers', () => {

@@ -5,6 +5,64 @@ use serde_json::json;
 use std::path::Path;
 
 #[test]
+fn igbt_only_conducts_when_enabled_and_forward_biased() -> Result<()> {
+    let q = Device::new(DeviceKind::Igbt, "Q", "c", "0", "gate");
+    for (high, voltage, expected_mode, expected_current) in [
+        (false, 20., Off, 0.),
+        (false, -20., Off, 0.),
+        (true, 20., Channel, 2.),
+        (true, -20., Blocking, 0.),
+    ] {
+        let net = Network {
+            linear: vec![
+                Element::new(Voltage, "V", "bus", "0", voltage),
+                Element::new(R, "R", "bus", "c", 10.),
+            ],
+            devices: vec![q.clone()],
+            ..Default::default()
+        };
+        let gates = Gates::from([("gate".into(), high)]);
+        for seed in [Off, Blocking, Channel] {
+            let state = resolve(
+                &net,
+                &net.initial,
+                0.,
+                &gates,
+                vec![seed],
+                ModeOptions::default(),
+            )?;
+            assert_eq!(state.modes, [expected_mode]);
+            let observation = observe(&state.plan, &state.state, &q, expected_mode)?;
+            assert!((observation.current - expected_current).abs() < 1e-12);
+        }
+        assert!(assemble(&net, &[Diode]).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn igbt_releases_on_current_reversal_with_gate_still_enabled() -> Result<()> {
+    let net = Network {
+        linear: vec![
+            Element::new(Voltage, "V", "in", "0", 0.).with_signal(|t| 4. - (t / 1e-6 - 5.).powi(2)),
+            Element::new(R, "R", "in", "a", 10.),
+        ],
+        devices: vec![Device::new(DeviceKind::Igbt, "Q", "a", "0", "gate")],
+        ..Default::default()
+    };
+    let mut sim = Transient::new(net, Default::default())?;
+    let high = Gates::from([("gate".into(), true)]);
+    sim.advance(5e-6, &high)?;
+    assert_eq!(sim.sample().modes, [Channel]);
+    assert!((sim.sample().devices["Q"].current - 0.4).abs() < 1e-10);
+    sim.advance(1e-5, &high)?;
+    assert_eq!(sim.stats().roots, 2);
+    assert_eq!(sim.sample().modes, [Blocking]);
+    assert_eq!(sim.sample().devices["Q"].current, 0.);
+    Ok(())
+}
+
+#[test]
 fn device_signs_drops_and_leakage() -> Result<()> {
     let sw = Device::new(DeviceKind::Switch, "S", "x", "0", "g");
     let q = Device {
