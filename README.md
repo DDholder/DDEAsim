@@ -1,4 +1,6 @@
-# DDEAsim · G2 桌面联调版
+# DDEAsim · G3 联调准备版
+
+N4、C4、P4、A4 已合并，**尚未通过 G3 联合验收**。见 [四线交接、复现命令与待验项](docs/G3-prep.md)。目前 PFC 功率级和双环控制分别验证；桌面短窗与批量示例不代表平台实际求解结果。
 
 从电路或控制入口打开同一组合 Buck，在桌面完成 L0 整定并将 PI 参数应用到 L1 开关闭环；也可以运行变频半桥 LLC 扫描，在示波器查看实际装载的门极和开通前电压。见 [G2 示例与验收范围](docs/G2.md)及[合并历史](docs/G2-prep.md)。LLC 使用合成模型，不是样机校准结果。
 
@@ -14,11 +16,11 @@ pnpm -r --if-present build
 cargo build --release --workspace --locked
 ```
 
-只运行仿真、不构建桌面与分析工具：`cargo build --release --locked -p ddea-cli`。请一起保留同目录的 `ddea.exe`、`ddea_worker.exe` 和 `ddea_g1_firmware.dll`。只执行 `cargo run --bin ddea` 不会替你构建工作进程。若部署文件丢失，重新执行构建命令即可，不要混用不同构建的固件与工作进程。
+只运行仿真、不构建桌面与分析工具：`cargo build --release --locked -p ddea-cli`。请一起保留同目录的 `ddea.exe`、`ddea_worker.exe`、`ddea_spice.exe` 和 `ddea_g1_firmware.dll`。器件求解另需[核验并授权外部库](docs/P4-dependencies.md)。只执行 `cargo run --bin ddea` 不会替你构建工作进程。若部署文件丢失，重新执行构建命令即可，不要混用不同构建的固件与工作进程。
 
 ## 试用 G2 双编辑器与 LLC
 
-以下命令复制样例后再打开，避免编辑和保存改动仓库原件。将 `buck_control_entry.ddea` 换成 `buck_circuit_entry.ddec` 可从电路入口打开同一实验。控制入口的 **Tuning → Buck L0 Average + PI → Analyze Bode & Loops → Apply PI to L1** 将当前分析结果写到实例覆盖，再点运行。
+以下命令复制样例后再打开，避免编辑和保存改动仓库原件。将 `buck_control_entry.ddea` 换成 `buck_circuit_entry.ddec` 可从电路入口打开同一实验。控制入口的 **L0 / 波特图整定 → Buck L0 平均模型 + PI → 分析波特图与环路 → 应用 PI 到 L1** 将当前分析结果写到实例覆盖，再点运行。
 
 ```powershell
 $bin = './target/release'
@@ -97,14 +99,14 @@ cargo test --release --locked -p ddea-record --test interop -- --include-ignored
 | Rust 包 | 职责 |
 |---|---|
 | [ddea-project](crates/project) | JSON 解析、校验、跨工程引用、参数覆盖、实例计划与冻结快照 |
-| [ddea-kernel](crates/kernel) | 电路编译、TR-BDF2、开关换流、磁耦合、分段电荷、PFM 与半桥 LLC |
-| [ddea-control](crates/control) | 连续与离散控制、ADC / ISR / PWM、C ABI、多速率调度、Bode 与整定 |
+| [ddea-kernel](crates/kernel) | 电路编译、TR-BDF2、开关换流、磁耦合、分段电荷、PFM、半桥 LLC 与固定门极 PFC |
+| [ddea-control](crates/control) | 连续与离散控制、ADC / ISR / PWM、C ABI、多速率调度、整定、PFC 双环、锁相与扫频 |
 | [ddea-g1](crates/g1) | 组合 Buck 闭环与提交边界、连续控制块接入电路矩阵；`g1_variants` 仅供扰动、细化和背压验证 |
-| [ddea-runtime](crates/runtime) | 进程通道、命令序号、作业状态、授权和受控原生测试 |
+| [ddea-runtime](crates/runtime) | 进程通道、命令序号、作业状态、授权、器件模型、开环短窗与批量调度 |
 | [ddea-record](crates/record) | 有界异步记录、正式发布、记录校验、连续前缀恢复、内置工作负载准入 |
-| [ddea-cli](crates/cli) | `ddea` 宿主、只读 `tune`、实例采样、`ddea_worker`、`ddea_llc` 扫描与测试用 `app_snapshot_seed` |
-| [ddea-app](crates/app) | 工程树、调参、暂停预览、示波器包络、指标、导出与 `ddea_diff` |
-| [ddea-desktop](crates/desktop) | `desktop_host`，双编辑器入口、工程操作、作业控制与 WebView2 共享缓冲区桥接 |
+| [ddea-cli](crates/cli) | `ddea` 宿主、整定、控制回放、扫频、器件与批量入口，`ddea_worker`、`ddea_spice`、`ddea_llc` 与测试用 `app_snapshot_seed` |
+| [ddea-app](crates/app) | 工程树、调参、暂停预览、示波器包络、模型差异、批量分析、扫频叠图、报告与 `ddea_diff` |
+| [ddea-desktop](crates/desktop) | `desktop_host` 双编辑器入口、工程操作、作业控制、WebView2 桥接及 `ddea_cblock_runner` |
 
 Web 工作区：[画布与连线](ui/packages/canvas) · [示波器](ui/packages/scope) · [双编辑器工作台](ui/packages/workbench)。
 

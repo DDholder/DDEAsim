@@ -1,6 +1,6 @@
 # DDEAsim · 电力电子与数字控制联合仿真
 
-当前分支：[Rust 工作区构建与回归](../README.md) · [G2 桌面联调、示例与验收](G2.md) · [G2 合并历史](G2-prep.md)。[C++ G1 基线](G1.md)仅在历史提交 `4a5e647` 中复现。
+当前分支：[G3 四线合并与开工清单](G3-prep.md) · [Rust 工作区构建与回归](../README.md) · [G2 桌面联调、示例与验收](G2.md) · [G2 合并历史](G2-prep.md)。[C++ G1 基线](G1.md)仅在历史提交 `4a5e647` 中复现。
 
 **G1 性能**　[实测报告](G1-performance.md) · [问题与优化待办](G1-optimization-todo.md)
 
@@ -15,6 +15,8 @@
 **P3 工程实例化**　[双端样例、冻结计划与 A3 接入](P3.md)
 
 **P4 器件作业**　[双脉冲、开环短窗、批量调度及平台验证](P4.md) · [Windows 求解库与分发清单](P4-dependencies.md)
+
+**A4 桌面应用**　[工作台](../ui/packages/workbench) · [模型、批量与扫频样例](../tests/app/fixtures/a4) · [桌面联调测试](../crates/desktop/tests/webview2_a4.py) · [双端打包](../packaging)
 
 DDEACircuit 用于设计功率电路，DDEAControl 用于设计和验证控制算法。两端共享模型、原生 C 控制器和无头运行时。工程师可以从平均模型整定参数，切换到开关电路验证闭环，再选取短时间窗检查器件波形。
 
