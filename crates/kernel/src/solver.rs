@@ -2,6 +2,7 @@
 //! matrix; complete pivoting for rectangular and rank-deficient constraints.
 use anyhow::{Result, ensure};
 use std::ops::{Index, IndexMut};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Matrix {
@@ -22,6 +23,15 @@ impl Matrix {
     }
     pub fn row(&self, i: usize) -> &[f64] {
         &self.data[i * self.nc..(i + 1) * self.nc]
+    }
+    /// Validate a backend answer against the unscaled system `self * x = b`.
+    /// Return the normwise backward error, rejecting values over 64 n ε.
+    pub fn check_residual(&self, b: &[f64], x: &[f64]) -> Result<f64> {
+        ensure!(
+            self.nr > 0 && self.nr == self.nc && self.nr == b.len() && self.nc == x.len(),
+            "LU: residual requires a nonempty square matrix and matching RHS and solution"
+        );
+        check_residual(self, self.norm(), b, x)
     }
     pub(crate) fn valid(&self) -> bool {
         finite(&self.data)
@@ -213,6 +223,29 @@ pub struct SolveResult {
     pub row_scale: Vec<f64>,
     pub column_scale: Vec<f64>,
 }
+
+// Only replay instantiates the timed path. Normal solves use the same LU,
+// validation, and cache code without reading clocks or counting nonzeros.
+#[derive(Default)]
+pub(crate) struct DenseMetrics {
+    pub factor: Duration,
+    pub condition: Duration,
+    pub solve: Duration,
+    pub input_nnz: usize,
+    pub factor_nnz: usize,
+    pub peak_factor_bytes: usize,
+}
+
+fn measure<const TIMED: bool, T>(elapsed: &mut Duration, op: impl FnOnce() -> T) -> T {
+    if !TIMED {
+        return op();
+    }
+    let start = Instant::now();
+    let result = op();
+    *elapsed += start.elapsed();
+    result
+}
+
 struct Factor {
     key: FactorKey,
     original: Matrix,
@@ -224,7 +257,11 @@ struct Factor {
     matrix_norm: f64,
 }
 impl Factor {
-    fn compute(a: &Matrix, key: FactorKey) -> Result<Self> {
+    fn compute<const TIMED: bool>(
+        a: &Matrix,
+        key: FactorKey,
+        metrics: &mut DenseMetrics,
+    ) -> Result<Self> {
         let n = a.nr;
         let mut scaled = a.clone();
         let rows: Vec<_> = (0..n)
@@ -251,7 +288,7 @@ impl Factor {
                 .fold(0., f64::max)
         };
         let scaled_norm = one_norm(&scaled);
-        let lu = Lu::factor(scaled, false);
+        let lu = measure::<TIMED, _>(&mut metrics.factor, || Lu::factor(scaled, false));
         let mut k = 0;
         for i in 1..n {
             if lu.lu[(i, i)].abs() < lu.lu[(k, k)].abs() {
@@ -265,11 +302,23 @@ impl Factor {
             lu.rank == n && lu.lu.valid() && min_pivot > roundoff,
             "LU: equation row {row}: singular or unstable pivot = {min_pivot}"
         );
-        let rcond = (scaled_norm * one_norm(&lu.left_inverse())).recip();
+        let rcond = measure::<TIMED, _>(&mut metrics.condition, || {
+            (scaled_norm * one_norm(&lu.left_inverse())).recip()
+        });
         ensure!(
             rcond.is_finite() && rcond > 16. * roundoff,
             "LU: equation row {row}: ill-conditioned scaled matrix, rcond = {rcond}"
         );
+        if TIMED {
+            let nnz = |m: &Matrix| m.data.iter().filter(|&&v| v != 0.).count();
+            metrics.input_nnz += nnz(a);
+            metrics.factor_nnz += nnz(&lu.lu);
+            // Resident factor payload, not temporary workspace or process RSS.
+            let bytes = size_of::<Self>()
+                + (2 * n * n + 2 * n) * size_of::<f64>()
+                + 2 * n * size_of::<usize>();
+            metrics.peak_factor_bytes = metrics.peak_factor_bytes.max(bytes);
+        }
         Ok(Self {
             key,
             original: a.clone(),
@@ -281,32 +330,21 @@ impl Factor {
             matrix_norm: a.norm(),
         })
     }
-    fn solve(&self, b: &[f64]) -> Result<SolveResult> {
+    fn solve<const TIMED: bool>(
+        &self,
+        b: &[f64],
+        metrics: &mut DenseMetrics,
+    ) -> Result<SolveResult> {
         let mut rhs = b.to_vec();
         for (i, v) in rhs.iter_mut().enumerate() {
             *v *= self.rows[i];
             ensure!(v.is_finite(), "LU: equation row {i}: nonfinite scaled RHS");
         }
-        let mut x = self.lu.solve(&rhs);
+        let mut x = measure::<TIMED, _>(&mut metrics.solve, || self.lu.solve(&rhs));
         for (v, s) in x.iter_mut().zip(&self.cols) {
             *v *= s;
         }
-        let (mut worst, mut err) = (0, 0.);
-        for (i, v) in b.iter().enumerate() {
-            let r = (dot(self.original.row(i), &x) - v).abs();
-            ensure!(r.is_finite(), "LU: equation row {i}: nonfinite residual");
-            if r > err {
-                worst = i;
-                err = r;
-            }
-        }
-        let denom = self.matrix_norm * norm(&x) + norm(b);
-        let backward_error = if err == 0. { 0. } else { err / denom };
-        ensure!(
-            (err == 0. || denom.is_finite())
-                && backward_error <= 64. * b.len() as f64 * f64::EPSILON,
-            "LU: equation row {worst}: invalid or excessive backward error = {backward_error}"
-        );
+        let backward_error = check_residual(&self.original, self.matrix_norm, b, &x)?;
         Ok(SolveResult {
             x,
             backward_error,
@@ -316,6 +354,25 @@ impl Factor {
             column_scale: self.cols.clone(),
         })
     }
+}
+
+fn check_residual(a: &Matrix, matrix_norm: f64, b: &[f64], x: &[f64]) -> Result<f64> {
+    let (mut worst, mut err) = (0, 0.);
+    for (i, v) in b.iter().enumerate() {
+        let r = (dot(a.row(i), x) - v).abs();
+        ensure!(r.is_finite(), "LU: equation row {i}: nonfinite residual");
+        if r > err {
+            worst = i;
+            err = r;
+        }
+    }
+    let denom = matrix_norm * norm(x) + norm(b);
+    let backward_error = if err == 0. { 0. } else { err / denom };
+    ensure!(
+        (err == 0. || denom.is_finite()) && backward_error <= 64. * b.len() as f64 * f64::EPSILON,
+        "LU: equation row {worst}: invalid or excessive backward error = {backward_error}"
+    );
+    Ok(backward_error)
 }
 
 pub struct LinearSolver {
@@ -340,6 +397,15 @@ impl LinearSolver {
         self.stats
     }
     pub fn solve(&mut self, a: &Matrix, b: &[f64], key: FactorKey) -> Result<SolveResult> {
+        self.solve_impl::<false>(a, b, key, &mut DenseMetrics::default())
+    }
+    pub(crate) fn solve_impl<const TIMED: bool>(
+        &mut self,
+        a: &Matrix,
+        b: &[f64],
+        key: FactorKey,
+        metrics: &mut DenseMetrics,
+    ) -> Result<SolveResult> {
         ensure!(
             a.nr > 0 && a.nr == a.nc && a.nr == b.len(),
             "LU requires a nonempty square matrix and matching RHS"
@@ -367,7 +433,7 @@ impl LinearSolver {
         if let Some(i) = self.cache.iter().rposition(|f| f.key == key) {
             if self.cache[i].original == *a {
                 self.stats.hits += 1;
-                if let Ok(result) = self.cache[i].solve(b) {
+                if let Ok(result) = self.cache[i].solve::<TIMED>(b, metrics) {
                     self.cache[i..].rotate_left(1);
                     return Ok(result);
                 }
@@ -378,7 +444,8 @@ impl LinearSolver {
         }
         loop {
             self.stats.factorizations += 1;
-            let result = Factor::compute(a, key).and_then(|f| Ok((f.solve(b)?, f)));
+            let result = Factor::compute::<TIMED>(a, key, metrics)
+                .and_then(|f| Ok((f.solve::<TIMED>(b, metrics)?, f)));
             if retry && result.is_err() {
                 retry = false;
                 continue;
