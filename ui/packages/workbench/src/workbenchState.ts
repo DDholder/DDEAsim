@@ -44,6 +44,7 @@ import type {
   TrustStatusPayload,
   TuningAnalyzeResult,
 } from './bridge.js';
+import { prepareDocumentView } from './controlView.js';
 
 export type SurfaceMode = 'scope' | 'circuit' | 'control';
 export type CenterTabId = 'schematic' | 'scope' | 'tuning' | 'l2' | 'sweep' | 'batch';
@@ -83,6 +84,8 @@ export interface ActiveJobState {
 }
 
 export interface WorkbenchState {
+  // 仅用于工作台导航，不写入工程，也不沿用父工程的信任状态。
+  parentProject?: WorkbenchState;
   surfaceMode: SurfaceMode;
   projectLoaded: boolean;
   sourcePath: string | null;
@@ -129,8 +132,8 @@ export const DEFAULT_DOCK_LAYOUT: DockLayoutState = {
   leftOpen: true,
   rightOpen: true,
   bottomOpen: false,
-  leftWidthPx: 270,
-  rightWidthPx: 320,
+  leftWidthPx: 226,
+  rightWidthPx: 274,
   bottomHeightPx: 190,
   centerTab: 'schematic',
   leftTab: 'project',
@@ -239,11 +242,11 @@ export function createDemoCircuitDocument(): SchematicDocument {
   });
 }
 
-export function createDemoControlDocument(): SchematicDocument {
-  return ensureDocumentView({
+export function createDemoControlDocument(includeAveragePlant = true): SchematicDocument {
+  return prepareDocumentView({
     schemaVersion: '1.0',
     interfaceVersion: '1.0',
-    projectId: 'buck-pi-control',
+    projectId: 'buck-pi',
     kind: 'control',
     clocks: [
       { clockId: 'fast_pwm', period: 1e-5 },
@@ -277,8 +280,8 @@ export function createDemoControlDocument(): SchematicDocument {
       },
     ],
     components: [
-      { id: 'PI1', type: 'PI', kp: 0.01, ki: 10, clockId: 'fast_pwm' },
-      {
+      { id: 'PI1', type: 'PI', kp: 0.01, ki: 10, target: 12, bias: 0.5, clockId: 'fast_pwm' },
+      ...(includeAveragePlant ? [{
         id: 'PlantL0',
         type: 'BuckAveragePlant',
         vin: 24,
@@ -288,7 +291,7 @@ export function createDemoControlDocument(): SchematicDocument {
         duty: 0.5,
         switchingHz: 100000,
         clockId: 'fast_pwm',
-      },
+      }] : []),
     ],
     connections: [
       {
@@ -492,6 +495,33 @@ export function isWorkbenchDirty(state: WorkbenchState): boolean {
   return state.history.modelRevision !== state.savedRevision;
 }
 
+export function createDemoWorkspace(kind: 'control' | 'circuit'): WorkbenchState {
+  const doc = kind === 'control' ? createDemoControlDocument(false) : createDemoCircuitDocument();
+  const state = createInitialWorkbenchState(kind, doc);
+  return { ...state, projectLoaded: false, selectedProbeKeys: flattenProbeTreeItems(state.probeTree).map(p => p.key) };
+}
+
+export type Navigation = 'child' | 'back' | 'open';
+
+export function navigateProject(state: WorkbenchState, payload: ProjectLoadedPayload, action: Navigation): WorkbenchState {
+  if (!payload.document) return state;
+  const parent = action === 'back' ? state.parentProject : undefined;
+  const next = applyProjectLoaded(createInitialWorkbenchState(), payload);
+  if (action === 'child') return { ...next, parentProject: state };
+  if (!parent) return next;
+  next.parentProject = parent.parentProject;
+  // 重新读取并校验父工程；不得让历史快照覆盖外部修订或恢复过期的原生信任。
+  if (!isWorkbenchDirty(parent) && parent.sourcePath === next.sourcePath &&
+      computeModelDigest(parent.history.present) === next.savedDigest) {
+    next.history = parent.history;
+    next.savedRevision = parent.savedRevision;
+    next.selectedIds = parent.selectedIds;
+    next.selectedProbeKeys = parent.selectedProbeKeys.filter(key => next.selectedProbeKeys.includes(key));
+    if (parent.treeSummary?.contentDigest === next.treeSummary?.contentDigest) next.job = parent.job;
+  }
+  return next;
+}
+
 export function isJobActive(status: ActiveJobState['status']): boolean {
   return status === 'accepted' || status === 'running' || status === 'paused';
 }
@@ -616,7 +646,7 @@ export function applyProjectLoaded(
 
   // The alias selects an experiment; edits, save and freeze must all use its root.
   const rootPath = payload.tree?.redirectedFromEntry && payload.rootDocument ? payload.tree.rootPath : null;
-  const doc = ensureDocumentView(rootPath && payload.rootDocument ? payload.rootDocument : payload.document);
+  const doc = prepareDocumentView(rootPath && payload.rootDocument ? payload.rootDocument : payload.document);
   const history = new CommandHistory(doc).getState();
   const digest = computeModelDigest(doc);
   const probeTree = payload.probeTree ?? buildFallbackProbeTree(doc);
@@ -625,6 +655,7 @@ export function applyProjectLoaded(
 
   return {
     ...state,
+    parentProject: undefined,
     surfaceMode: nextMode,
     projectLoaded: true,
     sourcePath: rootPath || payload.sourcePath || null,
@@ -971,7 +1002,7 @@ export function applyPeerOpened(
   return {
     ...state,
     peerFallback: null,
-    peerNotice: `已打开${kindLabel}关联编辑器：${targetPath}`,
+    peerNotice: `已定位${kindLabel}子工程：${targetPath}`,
   };
 }
 

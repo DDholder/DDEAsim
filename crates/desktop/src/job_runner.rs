@@ -263,7 +263,16 @@ pub fn resolve_cblock_runner_executable() -> Result<PathBuf> {
 }
 
 fn resolve_sibling_executable(name: &str) -> Result<PathBuf> {
-    let exe = std::env::current_exe().context("Cannot locate current executable")?;
+    let exe = std::env::current_exe().context("无法定位 DDEAsim 的安装路径")?;
+    resolve_tool_at(&exe, name)
+}
+
+fn resolve_tool_at(exe: &Path, name: &str) -> Result<PathBuf> {
+    // 发布包只暴露一个工作台入口。开发构建和旧包仍从宿主同目录加载。
+    let bundled = exe.with_file_name("runtime").join(name);
+    if bundled.is_file() {
+        return Ok(bundled);
+    }
     let direct = exe.with_file_name(name);
     if direct.is_file() {
         return Ok(direct);
@@ -274,7 +283,7 @@ fn resolve_sibling_executable(name: &str) -> Result<PathBuf> {
     {
         return Ok(parent_bin);
     }
-    bail!("{name} not found next to {}", exe.display())
+    bail!("未找到 DDEAsim 运行组件 {name}，请检查程序包是否完整")
 }
 
 fn commit_tick_and_time(is_buck: bool, period_s: f64, s: u64) -> (u64, f64) {
@@ -1794,6 +1803,28 @@ mod tests {
     use ddea_app::cblock_build::CBlockToolchain;
     use ddea_app::{load_live_run_prefix, load_run_directory};
     use tempfile::tempdir;
+
+    #[test]
+    fn resolve_packaged_and_development_tools() -> Result<()> {
+        let root = tempdir()?;
+        let exe = root.path().join("DDEAsim.exe");
+        let runtime = root.path().join("runtime");
+        fs::create_dir(&runtime)?;
+        for name in ["ddea_worker.exe", "ddea_cblock_runner.exe"] {
+            assert!(resolve_tool_at(&exe, name).is_err());
+            let direct = root.path().join(name);
+            fs::write(&direct, b"")?;
+            assert_eq!(resolve_tool_at(&exe, name)?, direct);
+            assert_eq!(
+                resolve_tool_at(&root.path().join("deps/test.exe"), name)?,
+                direct
+            );
+            let bundled = runtime.join(name);
+            fs::write(&bundled, b"")?;
+            assert_eq!(resolve_tool_at(&exe, name)?, bundled);
+        }
+        Ok(())
+    }
 
     fn write_test_buck_project(dir: &Path, mode: &str) -> (PathBuf, Value) {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/platform/fixtures");

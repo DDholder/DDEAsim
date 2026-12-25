@@ -19,6 +19,8 @@ import {
   canApplyBuckTuning,
   createDemoCircuitDocument,
   createDemoControlDocument,
+  createDemoWorkspace,
+  navigateProject,
   createInitialWorkbenchState,
   getJobRunReadiness,
   isWorkbenchDirty,
@@ -29,6 +31,7 @@ import {
   undoWorkbench,
 } from '../src/workbenchState.js';
 import type { ProjectLoadedPayload } from '../src/bridge.js';
+import { diagramFor, prepareDocumentView } from '../src/controlView.js';
 
 function makeLoadedCompositePayload(): ProjectLoadedPayload {
   const doc = createDemoCircuitDocument();
@@ -116,6 +119,43 @@ function makeLoadedCompositePayload(): ProjectLoadedPayload {
 }
 
 describe('workbenchState A3 invariants', () => {
+  it('仅显示有依据的隐式 PI 端口绑定，保存与冻结不加入伪连线', () => {
+    const doc = createDemoControlDocument(false);
+    delete doc.connections;
+    delete doc.view;
+    const before = computeModelDigest(doc);
+    const view = prepareDocumentView(doc);
+    const diagram = diagramFor(view);
+    expect(diagram.connections?.map(c => [c.from.portId, c.to.portId])).toEqual([['vout', 'in'], ['out', 'duty']]);
+    expect(computeModelDigest(view)).toBe(before);
+    expect(prepareJobRun(createInitialWorkbenchState('control', view)).frozenDocument?.connections).toBeUndefined();
+    expect(diagramFor({ ...view, connections: [] }).connections).toEqual([]);
+    expect(diagramFor({ ...view, projectId: 'other' }).connections).toBeUndefined();
+    expect(diagramFor({ ...view, ports: view.ports.map(p => ({ ...p, directInputs: [] })) }).connections).toBeUndefined();
+    expect(createDemoWorkspace('control').history.present.components?.map(c => c.id)).toEqual(['PI1']);
+  });
+
+  it('关联导航失败不丢草稿，返回只恢复相同工程的视图和历史，不继承信任', () => {
+    const root = makeLoadedCompositePayload();
+    const parent = applyDockLayoutChange(navigateProject(createInitialWorkbenchState(), root, 'open'), { leftWidthPx: 296 });
+    parent.trust.trustGranted = true;
+    parent.selectedIds = ['L1'];
+    expect(navigateProject(parent, { ...root, document: null }, 'child')).toBe(parent);
+    const child = navigateProject(parent, { ...root, sourcePath: 'sub.ddea', document: createDemoControlDocument(false), tree: null }, 'child');
+    expect(child.trust.trustGranted).toBe(false);
+    expect(child.sourcePath).toBe('sub.ddea');
+    const back = navigateProject(child, root, 'back');
+    expect(back.history).toBe(parent.history);
+    expect(back.trust.trustGranted).toBe(false);
+    expect(back.selectedIds).toEqual(['L1']);
+    expect(back.parentProject).toBeUndefined();
+    const updated = structuredClone(root);
+    updated.document!.components![0].value = 30;
+    const changed = navigateProject(child, updated, 'back');
+    expect(changed.history).not.toBe(parent.history);
+    expect(changed.history.present.components![0].value).toBe(30);
+  });
+
   it('edits and freezes the resolved root, never the entry or controller template', () => {
     const payload = makeLoadedCompositePayload();
     payload.rootDocument = payload.document;

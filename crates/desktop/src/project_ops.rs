@@ -686,20 +686,32 @@ impl ProjectOps {
     pub fn open_path(&mut self, path: &Path) -> (Value, Value, bool) {
         let abs = absolute(path).unwrap_or_else(|_| path.to_path_buf());
         let report = inspect_composite_project(&abs);
-        let doc_null = report.document.is_null();
+        // 打开失败不切换工作区；可识别但存在校验错误的工程仍可只读检视。
+        if !matches!(
+            report.document["kind"].as_str(),
+            Some("circuit" | "control")
+        ) || report.document["projectId"]
+            .as_str()
+            .is_none_or(|id| id.trim().is_empty())
+        {
+            let mut diagnostics = json!(report.diagnostics);
+            if diagnostics.as_array().is_none_or(Vec::is_empty) {
+                diagnostics = json!([payload::diag_item(
+                    "error",
+                    "project.invalid",
+                    "请选择有效的电路或控制算法工程。",
+                    ""
+                )]);
+            }
+            return self.failed_open(&abs, diagnostics);
+        }
 
         self.entry_path = Some(report.source_path.clone());
         self.root_path = Some(report.root_path.clone());
         self.redirected_from_entry = report.redirected_from_entry;
-        self.current_document = if doc_null {
-            None
-        } else {
-            Some(report.document.clone())
-        };
+        self.current_document = Some(report.document.clone());
         self.entry_digest = self.current_document.as_ref().map(template_digest);
-        self.root_document = if doc_null {
-            None
-        } else if report.redirected_from_entry {
+        self.root_document = if report.redirected_from_entry {
             report.root_document.clone()
         } else {
             Some(report.document.clone())
@@ -720,7 +732,16 @@ impl ProjectOps {
             "knownDigests": report.known_digests,
             "diagnostics": report.diagnostics,
         });
-        (loaded, self.trust.to_status_payload(), doc_null)
+        (loaded, self.trust.to_status_payload(), false)
+    }
+
+    pub fn failed_open(&self, path: &Path, diagnostics: Value) -> (Value, Value, bool) {
+        let loaded = json!({
+            "sourcePath": path, "document": null, "rootDocument": null, "tree": null,
+            "probeTree": null, "normalizedPlan": null, "readOnly": true,
+            "trustGranted": false, "knownDigests": {}, "diagnostics": diagnostics,
+        });
+        (loaded, self.trust.to_status_payload(), true)
     }
 
     /// Save project document (`viewOnly` or full save), updating `known_digests` atomically
@@ -1366,31 +1387,53 @@ impl ProjectOps {
         Ok((project_root, comp_gi))
     }
 
-    pub fn resolve_peer_summary(&self, raw_target_path: &str) -> (PathBuf, bool, Option<String>) {
-        let candidate = Path::new(raw_target_path);
-        let resolved = if candidate.is_absolute() {
-            candidate.to_path_buf()
-        } else if let Some(base) = self
-            .root_path
-            .as_ref()
-            .or(self.entry_path.as_ref())
-            .and_then(|p| p.parent())
-        {
-            absolute(base.join(candidate)).unwrap_or_else(|_| base.join(candidate))
-        } else {
-            absolute(candidate).unwrap_or_else(|_| candidate.to_path_buf())
+    // 仅解析当前工程声明的关联实例。真正切换由工作台确认后另发 project.openPath。
+    pub fn resolve_peer(&self, path: &str, kind: &str) -> Result<(PathBuf, String)> {
+        let label = match kind {
+            "circuit" => "电路",
+            "control" => "控制算法",
+            _ => bail!("请选择电路或控制算法组件"),
         };
-
-        if !resolved.is_file() {
-            return (resolved, false, None);
+        let root = self
+            .root_path
+            .as_deref()
+            .and_then(Path::parent)
+            .context("当前尚未打开工程，请先打开含有关联实例的工程。")?;
+        let candidate = Path::new(path);
+        let relative = candidate.strip_prefix(root).unwrap_or(candidate);
+        if path.trim().is_empty()
+            || path.contains('\0')
+            || !relative
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            bail!("关联工程路径无效。")
         }
-
-        let summary = read_json(&resolved).ok().map(|doc| {
-            let pid = doc["projectId"].as_str().unwrap_or("unknown");
-            let kind = doc["kind"].as_str().unwrap_or("unknown");
-            format!("{pid} ({kind}) — {}", resolved.display())
-        });
-        (resolved, true, summary)
+        let instance = self
+            .root_document
+            .as_ref()
+            .and_then(|doc| doc["instances"].as_array())
+            .and_then(|list| {
+                list.iter()
+                    .find(|inst| inst["relativePath"].as_str().map(Path::new) == Some(relative))
+            })
+            .context("当前工程未声明此关联实例。")?;
+        let target_id = instance["targetProjectId"]
+            .as_str()
+            .context("关联实例缺少目标工程标识。")?;
+        let resolved = root.join(relative);
+        let real = resolved
+            .canonicalize()
+            .with_context(|| format!("未找到关联工程：{}", resolved.display()))?;
+        if !real.starts_with(root.canonicalize()?) || !real.is_file() {
+            bail!("关联工程必须位于当前工程目录内。")
+        }
+        let doc = read_json(&resolved)
+            .map_err(|_| anyhow::anyhow!("无法读取关联工程：{}", resolved.display()))?;
+        if doc["kind"] != kind || doc["projectId"] != target_id {
+            bail!("关联工程与声明的{label}组件 {target_id} 不匹配。")
+        }
+        Ok((resolved, format!("{target_id}（{label}）")))
     }
 }
 
@@ -1510,6 +1553,59 @@ mod tests {
         let mut input = json!({"gains": [10, 4, 2, 3], "added": 7});
         restore_float_kinds(&original, &mut input);
         assert_eq!(input, json!({"gains": [10.0, 4, 2, 3], "added": 7}));
+    }
+
+    #[test]
+    fn peer_resolution_does_not_switch_project_or_transfer_trust() -> Result<()> {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/app/fixtures/a3/v06_buck_coupled");
+        let mut ops = ProjectOps::default();
+        assert!(ops.resolve_peer("buck_pi.ddea", "control").is_err());
+        for name in ["buck_coupled.ddec", "buck_control_entry.ddea"] {
+            let (loaded, _, failed) = ops.open_path(&base.join(name));
+            assert!(!failed, "{loaded}");
+            let entry = ops.entry_path.clone();
+            let (peer, summary) = ops.resolve_peer("buck_pi.ddea", "control")?;
+            assert_eq!(peer, absolute(base.join("buck_pi.ddea"))?);
+            assert!(summary.contains("buck-pi"));
+            assert!(ops.resolve_peer("buck_pi.ddea", "circuit").is_err());
+            assert!(ops.resolve_peer("../buck_pi.ddea", "control").is_err());
+            assert!(ops.resolve_peer("buck-model.json", "control").is_err());
+            assert!(ops.resolve_peer("", "control").is_err());
+            assert_eq!(ops.entry_path, entry);
+            let (child, trust, failed) = ops.open_path(&peer);
+            assert!(!failed);
+            assert_eq!(child["document"]["projectId"], "buck-pi");
+            assert_eq!(trust["trustGranted"], false);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn failed_open_keeps_current_project_and_trust_pin() -> Result<()> {
+        let tmp = tempdir()?;
+        let path = copy_buck_dir(tmp.path(), "native");
+        let mut ops = ProjectOps::default();
+        ops.open_path(&path);
+        let trusted = ops.grant_trust("native");
+        assert_eq!(trusted["trustGranted"], true);
+        let doc = ops.current_document.clone().unwrap();
+        let bad = tmp.path().join("bad.ddec");
+        fs::write(&bad, "{}")?;
+        for invalid in [tmp.path().join("missing.ddea"), bad] {
+            let (error, status, failed) = ops.open_path(&invalid);
+            assert!(failed);
+            assert!(error["document"].is_null());
+            assert!(error["diagnostics"][0]["message"].is_string());
+            assert_eq!(status, trusted);
+            assert_eq!(ops.entry_path.as_ref(), Some(&path));
+            assert_eq!(ops.current_document.as_ref(), Some(&doc));
+        }
+        assert!(ops.verify_trust_for_run(&path, &doc).is_ok());
+        let (_, trust, failed) = ops.open_path(&path);
+        assert!(!failed);
+        assert_eq!(trust["trustGranted"], false);
+        Ok(())
     }
 
     #[test]

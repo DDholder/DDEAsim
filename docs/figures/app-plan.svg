@@ -115,7 +115,7 @@
 <text x="927" y="1119" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">W15–16 · 等 c · 接 C3f</text>
 
 <rect x="1078" y="974" width="212" height="68" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
-<text x="1184" y="1004" font-size="17" fill="#12675f" font-weight="700" text-anchor="middle">A3h  双端联调回归</text>
+<text x="1184" y="1004" font-size="17" fill="#12675f" font-weight="700" text-anchor="middle">A3h  组件联调回归</text>
 <text x="1184" y="1029" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">W17 / V06、V07</text>
 
 <!-- A3 connectors (zero crossing planar layout) -->
@@ -161,7 +161,7 @@
 <text x="190" y="1507" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W20–21</text>
 
 <rect x="60" y="1540" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
-<text x="190" y="1570" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A4c  双端独立安装包</text>
+<text x="190" y="1570" font-size="18" fill="#295ba0" font-weight="700" text-anchor="middle">A4c  统一打包与调试</text>
 <text x="190" y="1595" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W20–21</text>
 
 <rect x="540" y="1364" width="260" height="68" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
@@ -173,7 +173,7 @@
 <text x="670" y="1507" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W22 · 等 b</text>
 
 <rect x="1020" y="1452" width="260" height="68" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
-<text x="1150" y="1482" font-size="18" fill="#12675f" font-weight="700" text-anchor="middle">A4f  安装与对照验证</text>
+<text x="1150" y="1482" font-size="18" fill="#12675f" font-weight="700" text-anchor="middle">A4f  部署与对照验证</text>
 <text x="1150" y="1507" font-size="15" fill="#425e72" font-weight="400" text-anchor="middle">W23 / V09、V11、R12</text>
 
 <path d="M320 1398H538" stroke="#295ba0" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a2)"/>

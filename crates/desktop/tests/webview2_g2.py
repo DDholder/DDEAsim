@@ -1,8 +1,9 @@
 """Windows: build Release CLI, worker, desktop and UI, then run this file with -v.
 
 Serve the actual Workbench bundle with a DOM driver; exercise both entry points,
-the peer process, committed records and independent CLI replay on temporary copies.
+same-window navigation, committed records and independent CLI replay on temporary copies.
 """
+import base64
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -52,7 +53,7 @@ def execution_plan(editor):
     return {'connections': editor['connections'], 'instances': instances}
 
 
-def exercise(entry):
+def exercise(entry, *, demo=False):
     # Restrict the loopback origin to the bundle and test driver only.
     assets = {'/assets/' + p.name: p for p in (UI / 'assets').iterdir() if p.is_file()}
     html = (UI / 'index.html').read_text(encoding='utf8').replace(
@@ -80,9 +81,19 @@ def exercise(entry):
             self.wfile.write(data)
 
         def do_POST(self):
-            if self.path not in ('/peer', '/result'):
+            if self.path not in ('/peer', '/result', '/diagram'):
                 return self.send_error(404)
-            evidence[self.path] = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            if self.path == '/diagram':
+                if body['name'] not in ('circuit', 'control', 'demo'):
+                    return self.send_error(400)
+                if target := os.getenv('DDEA_DIAGRAM_DIR'):
+                    folder = Path(target)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    (folder / (body['name'] + '.png')).write_bytes(base64.b64decode(body['png'], validate=True))
+                    print(body['info'], flush=True)
+            else:
+                evidence[self.path] = body
             self.send_response(204)
             self.end_headers()
 
@@ -93,7 +104,8 @@ def exercise(entry):
         try:
             proc = subprocess.run([
                 HOST, '--smoke', '--smoke-timeout-ms', '70000', '--smoke-report', report,
-                '--dev-url', f'http://127.0.0.1:{server.server_port}/', '--project', entry,
+                '--dev-url', f'http://127.0.0.1:{server.server_port}/',
+                *(['--mode', 'control'] if demo else ['--project', entry]),
             ], timeout=80)
         finally:
             server.shutdown()
@@ -105,6 +117,14 @@ def exercise(entry):
 
 
 class WebView2G2(unittest.TestCase):
+    def test_component_drafts(self):
+        with tempfile.TemporaryDirectory() as work:
+            result, _ = exercise(Path(work) / 'demo', demo=True)
+            self.assertEqual(result['control'], '0.023')
+            self.assertEqual(result['circuit'], '30')
+            self.assertEqual(result['drawing']['netCount'], '4')
+            self.assertEqual(result['drawing']['wireErrors'], '0')
+
     def test_dual_entry_edit_tune_run_and_replay(self):
         with tempfile.TemporaryDirectory() as work:
             base = Path(work)
@@ -126,6 +146,13 @@ class WebView2G2(unittest.TestCase):
                 self.assertEqual(execution_plan(ev['plan']), cli('validate', CASE / entry.name)['plan'])
                 if mode == 'circuit':
                     plan = ev['plan']
+                    for key in ('circuit', 'control'):
+                        self.assertGreater(ev[key]['width'], 350)
+                        self.assertGreater(ev[key]['height'], 240)
+                        self.assertEqual(ev[key]['diagnostics'], '诊断 (0)')
+                    for key, expected_count in {'netCount': 4, 'junctionCount': 4, 'driveCount': 1,
+                                                'sampleCount': 1, 'wireErrors': 0}.items():
+                        self.assertEqual(ev['circuit'][key], str(expected_count))
                     self.assertEqual(Path(ev['peer']['targetPath']), folder / 'buck_pi.ddea')
                     self.assertEqual(peer['sourcePath'], ev['peer']['targetPath'])
                     self.assertEqual(peer['receipt']['projectId'], 'buck-pi')

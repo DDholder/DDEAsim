@@ -54,7 +54,7 @@
 <rect x="40" y="436" width="600" height="148" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
 <text x="340" y="470" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">04a  联动调试与探针观察</text>
 <text x="340" y="502" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">调试器附加至隔离仿真进程，命中 C 断点时查看变量与层级探针</text>
-<text x="340" y="530" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">暂停在安全提交边界生效；双击引用块跨端跳转（缺对端给出提示）</text>
+<text x="340" y="530" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">暂停在安全提交边界生效；双击引用在工作台内定位，缺文件时提示</text>
 <text x="340" y="558" font-size="14" fill="#425e72" font-weight="400" text-anchor="middle">始终保留外部强停取消入口，故障不拖垮编辑器</text>
 
 <rect x="700" y="436" width="600" height="148" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>

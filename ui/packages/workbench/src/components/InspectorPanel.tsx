@@ -97,11 +97,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
     );
     return (
       <div className="inspector-panel" data-testid="inspector-component">
-        <div className="panel-title">器件：{selectedComp.id}</div>
+        <div className="panel-title">{document.kind === 'control' ? '控制模块' : '器件'}：{selectedComp.id}</div>
         <div className="inspector-kv">
           <span>类型</span>
           <code>{selectedComp.type}</code>
         </div>
+        {(['p', 'n', 'gnd', 'drive'] as const).map(key => selectedComp[key] && (
+          <div className="inspector-kv" key={key}>
+            <span>{{ p: '正端 p', n: '负端 n', gnd: '接地', drive: '驱动' }[key]}</span>
+            <code>{selectedComp[key]}</code>
+          </div>
+        ))}
         {selectedComp.clockId && (
           <div className="inspector-kv">
             <span>时钟</span>
@@ -118,6 +124,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               className="a3-input"
               disabled={readOnly}
               value={Number(selectedComp[key])}
+              data-parameter={key}
               onChange={(e) => {
                 const parsed = Number(e.target.value);
                 if (Number.isFinite(parsed)) {
@@ -543,7 +550,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             onClick={() => onOpenPeerEditor(selectedInst)}
             data-testid="open-peer-editor-btn"
           >
-            打开关联编辑器 ({selectedInst.relativePath})
+            打开关联工程 ({selectedInst.relativePath})
           </button>
         </div>
       </div>
@@ -561,7 +568,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
       <div className="inspector-kv">
         <span>领域类型</span>
-        <code>{document.kind === 'control' ? '控制 (control)' : '电路 (circuit)'}</code>
+          <code>{document.kind === 'control' ? '控制算法' : '电路'}</code>
       </div>
       <div className="inspector-kv">
         <span>端口 / 实例数</span>
@@ -683,7 +690,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       </div>
 
       <div className="empty-hint">
-        请在画布中选择器件或子工程实例以检视参数或打开关联编辑器。
+        单击元件查看参数，双击子工程在当前窗口打开。
       </div>
     </div>
   );

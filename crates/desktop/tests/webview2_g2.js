@@ -47,20 +47,66 @@
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
   });
 
+  async function diagram(name) {
+    const canvas = await until(() => test('schematic-canvas'), name);
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const {width, height} = canvas.getBoundingClientRect();
+    const info = { ...canvas.dataset, width, height, project: test('active-project').textContent,
+      diagnostics: test('dock-tab-diagnostics').textContent, viewport: [innerWidth, innerHeight] };
+    await send('/diagram', { name, info, png: canvas.toDataURL('image/png').split(',')[1] });
+    return info;
+  }
+
   async function run() {
-    const loaded = await reply('project.loaded');
-    const receipt = await until(() => rendered?.payload, 'React render');
-    if (loaded.document.projectId === 'buck-pi') {
-      await until(() => find('.comp-chip-list')?.textContent.includes('PI1'), 'child editor PI1');
-      await send('/peer', { sourcePath: loaded.sourcePath, receipt });
+    if (new URLSearchParams(location.search).get('surface') === 'control') {
+      const edit = async (component, key, value) => {
+        (await until(() => find(`[data-component-id="${component}"]`), component)).click();
+        setInput(await until(() => find(`[data-parameter="${key}"]`), key), value);
+        await until(() => test('active-project').textContent.includes('*'), '示例草稿');
+      };
+      await edit('PI1', 'kp', '0.023');
+      await click('mode-btn-circuit');
+      await edit('Vin', 'value', '30');
+      await click('mode-btn-control');
+      const control = (await until(() => find('[data-parameter="kp"]'), '恢复控制参数')).value;
+      await click('mode-btn-scope');
+      await until(() => !test('active-project'), '查看波形');
+      await click('mode-btn-circuit');
+      const circuit = (await until(() => find('[data-parameter="value"]'), '恢复输入电压')).value;
+      const drawing = await diagram('demo');
+      await send('/result', {control, circuit, drawing});
       return;
     }
+    const loaded = await reply('project.loaded');
+    const receipt = await until(() => rendered?.payload, 'React render');
     const evidence = { receipt, plan: loaded.normalizedPlan };
     const circuit = loaded.document.kind === 'circuit';
     if (circuit) {
       const card = await until(() => find('[data-instance-id="ctrl_pi"]'), 'PI instance');
+      evidence.circuit = await diagram('circuit');
       card.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
       evidence.peer = await reply('editor.peerOpened');
+      const child = await reply('project.loaded', 0, p => p.document?.projectId === 'buck-pi');
+      const childReceipt = await until(() => rendered?.payload?.projectId === 'buck-pi' && rendered.payload, '控制算法回执');
+      await send('/peer', { sourcePath: child.sourcePath, receipt: childReceipt });
+      evidence.control = await diagram('control');
+      if (!test('implicit-pi') || !test('job-run-btn').disabled) throw Error('PI 模板视图或运行状态错误');
+      find('[data-component-id="PI1"]').click();
+      const kp = await until(() => find('[data-parameter="kp"]'), 'PI 比例系数');
+      setInput(kp, '0.018');
+      await until(() => test('active-project').textContent.includes('*'), '控制草稿');
+      await click('mode-btn-circuit');
+      await click('stay-btn');
+      if (kp.value !== '0.018' || !kp.isConnected) throw Error('取消切换丢失 PI 草稿');
+      await click('mode-btn-circuit');
+      const from = replies.length;
+      await click('discard-btn');
+      await reply('project.loaded', from, p => p.sourcePath === loaded.sourcePath);
+      await until(() => find('[data-instance-id="ctrl_pi"]') && !test('project-back-btn'), '返回电路');
+      await click('mode-btn-control');
+      await until(() => test('implicit-pi'), '顶部入口进入子工程');
+      await click('project-back-btn');
+      await until(() => find('[data-instance-id="ctrl_pi"]') && !test('project-back-btn'), '再次返回电路');
     }
 
     const bp = test('job-breakpoint-input');
@@ -69,6 +115,7 @@
     evidence.pause = await reply('job.status', 0, p => p.status === 'paused');
     evidence.preview = await reply('run.loaded', 0, p => p.D === 50);
     await until(() => test('job-status-badge')?.textContent.includes('已暂停'), 'paused UI');
+    if (!test('mode-btn-control').disabled) throw Error('暂停期间仍允许切换工程');
     test('dock-tab-probes').click();
     const row = await until(() => find('[data-probe-key="p_vout"]'), 'root probe');
     row.querySelector('button').click();

@@ -12,13 +12,13 @@
 
 **C4 控制算法**　[PFC 双环参考轨迹、逐频注入与实测对照](C4.md)
 
-**P3 工程实例化**　[双端样例、冻结计划与 A3 接入](P3.md)
+**P3 工程实例化**　[双入口样例、冻结计划与 A3 接入](P3.md)
 
 **P4 器件作业**　[双脉冲、开环短窗、批量调度及平台验证](P4.md) · [Windows 求解库与分发清单](P4-dependencies.md)
 
-**A4 桌面应用**　[工作台](../ui/packages/workbench) · [模型、批量与扫频样例](../tests/app/fixtures/a4) · [桌面联调测试](../crates/desktop/tests/webview2_a4.py) · [双端打包](../packaging)
+**A4 桌面应用**　[工作台](../ui/packages/workbench) · [模型、批量与扫频样例](../tests/app/fixtures/a4) · [桌面联调测试](../crates/desktop/tests/webview2_a4.py) · [统一打包](../packaging)
 
-DDEACircuit 用于设计功率电路，DDEAControl 用于设计和验证控制算法。两端共享模型、原生 C 控制器和无头运行时。工程师可以从平均模型整定参数，切换到开关电路验证闭环，再选取短时间窗检查器件波形。
+DDEAsim 在一个工作台内提供**电路**（`.ddec`）和**控制算法**（`.ddea`）两个功能组件，共享模型、原生 C 控制器、示波器和无头运行时。两类工程都能作为组合实验入口。历史报告中的分包记录仅说明当时的测试范围，不代表当前发行方式。
 
 | 阅读入口 | 解决的问题 |
 |---|---|
@@ -30,7 +30,7 @@ DDEACircuit 用于设计功率电路，DDEAControl 用于设计和验证控制�
 | [06 数值内核详细设计](06_数值内核详细设计.md) | N1–N4 的子需求、求解与换流框架、模块契约和集成证据 |
 | [07 控制算法详细设计](07_控制算法详细设计.md) | C1–C4 的控制图、固件与外设、算法整定、双环与扫频如何实现和验证 |
 | [08 平台运行时详细设计](08_平台运行时详细设计.md) | P1–P4 如何锁定工程、隔离执行、保存与恢复记录、调度器件和批量作业 |
-| [09 桌面应用详细设计](09_桌面应用详细设计.md) | A1–A4 如何实现波形与差异回归、双端共用画布与互引联动、模型扫频对照与独立打包 |
+| [09 桌面应用详细设计](09_桌面应用详细设计.md) | A1–A4 如何实现波形与差异回归、共用画布与工程互引、模型扫频对照与统一打包 |
 
 ![系统框架与进程边界](figures/system.svg)
 
@@ -42,6 +42,6 @@ DDEACircuit 用于设计功率电路，DDEAControl 用于设计和验证控制�
 
 **平台运行时**　[功能结构](figures/platform-structure.svg) · [进程与接口](figures/platform-modules.svg) · [作业生命周期](figures/platform-runtime.svg) · [记录与恢复](figures/platform-recording.svg) · [子任务依赖](figures/platform-plan.svg) · [分工与排期](04_实施计划.md#平台运行时子计划)
 
-**桌面应用**　[功能结构](figures/app-structure.svg) · [模块与接口](figures/app-modules.svg) · [交互闭环](figures/app-runtime.svg) · [双端与对照](figures/app-workbench.svg) · [子任务依赖](figures/app-plan.svg) · [分工与排期](04_实施计划.md#桌面应用子计划)
+**桌面应用**　[功能结构](figures/app-structure.svg) · [模块与接口](figures/app-modules.svg) · [交互闭环](figures/app-runtime.svg) · [工程互引与对照](figures/app-workbench.svg) · [子任务依赖](figures/app-plan.svg) · [分工与排期](04_实施计划.md#桌面应用子计划)
 
 **追踪规则**　产品需求用 R 编号，数值、控制、平台、应用子需求分别用 K、CA、RT、AP 编号，实施用工作包编号，集成用 G 编号，验收用 V 编号。产品范围以 01 为准，接口与执行语义分别由 02、03 定义，工期只在 04 维护，判定阈值只在 05 维护。文档描述产品目标，当前可独立执行的数值基准见 [TR-BDF2 算例](../crates/kernel/tests/trbdf2_reference.rs)。

@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { buildCircuitScene, fitDiagram } from './circuitScene.js';
+import { drawNetLayer, drawPartLabel, hasCircuitGlyph } from './electricalSymbols.js';
 import {
   distancePointToSegment,
   findWorldPortForEndpoint,
@@ -122,89 +124,111 @@ function drawRoundedRect(
 function drawCircuitGlyph(
   ctx: CanvasRenderingContext2D,
   comp: ComponentDecl,
-  cx: number,
-  cy: number,
+  placement: NodePlacement,
 ): void {
   ctx.save();
-  ctx.strokeStyle = '#cbd5e1';
-  ctx.lineWidth = 1.6;
+  ctx.translate(placement.x, placement.y);
+  ctx.rotate((placement.rotation ?? 0) * Math.PI / 180);
+  ctx.strokeStyle = COLORS.text;
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const size = getComponentSize(comp);
+  const x = size.width / 2, y = size.height / 2;
+  const line = (x1: number, y1: number, x2: number, y2: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  };
   const t = comp.type;
   if (t === 'Voltage' || t === 'Current' || t === 'VCVS' || t === 'VCCS' || t === 'ControlledSource') {
+    line(0, -y, 0, -16);
+    line(0, y, 0, 16);
     if (t === 'VCVS' || t === 'VCCS' || t === 'ControlledSource') {
+      line(-x, 0, -16, 0);
       ctx.beginPath();
-      ctx.moveTo(cx, cy - 16);
-      ctx.lineTo(cx + 16, cy);
-      ctx.lineTo(cx, cy + 16);
-      ctx.lineTo(cx - 16, cy);
+      ctx.moveTo(0, -16);
+      ctx.lineTo(16, 0);
+      ctx.lineTo(0, 16);
+      ctx.lineTo(-16, 0);
       ctx.closePath();
       ctx.stroke();
     } else {
       ctx.beginPath();
-      ctx.arc(cx, cy, 14, 0, Math.PI * 2);
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
       ctx.stroke();
     }
-    ctx.fillStyle = '#e2e8f0';
-    ctx.font = 'bold 11px ui-monospace, Consolas, monospace';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(t === 'Current' || t === 'VCCS' ? 'I' : '±', cx, cy);
+    ctx.lineWidth = 1.6;
+    if (t === 'Current' || t === 'VCCS') {
+      line(0, -8, 0, 8);
+      line(-4, 3, 0, 8);
+      line(4, 3, 0, 8);
+    } else {
+      line(-4, -6, 4, -6);
+      line(0, -10, 0, -2);
+      line(-4, 6, 4, 6);
+    }
   } else if (t === 'R') {
+    line(-x, 0, -22, 0);
+    line(x, 0, 22, 0);
     ctx.beginPath();
-    ctx.moveTo(cx - 22, cy);
-    ctx.lineTo(cx - 15, cy - 6);
-    ctx.lineTo(cx - 9, cy + 6);
-    ctx.lineTo(cx - 3, cy - 6);
-    ctx.lineTo(cx + 3, cy + 6);
-    ctx.lineTo(cx + 9, cy - 6);
-    ctx.lineTo(cx + 15, cy + 6);
-    ctx.lineTo(cx + 22, cy);
+    ctx.moveTo(-22, 0);
+    for (let i = 0; i < 6; i++) ctx.lineTo(-15 + i * 6, i % 2 ? 6 : -6);
+    ctx.lineTo(22, 0);
     ctx.stroke();
   } else if (t === 'L') {
+    line(-x, 0, -24, 0);
+    line(x, 0, 24, 0);
     ctx.beginPath();
     for (let k = -2; k < 2; k += 1) {
-      const ax = cx + k * 10 + 5;
-      ctx.arc(ax, cy, 5, Math.PI, 0, false);
+      ctx.arc(k * 12 + 6, 0, 6, Math.PI, 0, false);
     }
     ctx.stroke();
   } else if (t === 'C') {
-    ctx.beginPath();
-    ctx.moveTo(cx - 14, cy - 4);
-    ctx.lineTo(cx + 14, cy - 4);
-    ctx.moveTo(cx - 14, cy + 4);
-    ctx.lineTo(cx + 14, cy + 4);
-    ctx.stroke();
+    line(0, -y, 0, -4);
+    line(0, y, 0, 4);
+    line(-14, -4, 14, -4);
+    line(-14, 4, 14, 4);
   } else if (t === 'Diode') {
+    line(-x, 0, -10, 0);
+    line(x, 0, 8, 0);
     ctx.beginPath();
-    ctx.moveTo(cx - 10, cy - 9);
-    ctx.lineTo(cx + 8, cy);
-    ctx.lineTo(cx - 10, cy + 9);
+    ctx.moveTo(-10, -9);
+    ctx.lineTo(8, 0);
+    ctx.lineTo(-10, 9);
     ctx.closePath();
     ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(cx + 8, cy - 9);
-    ctx.lineTo(cx + 8, cy + 9);
-    ctx.stroke();
+    line(8, -9, 8, 9);
   } else if (t === 'Ground') {
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - 12);
-    ctx.lineTo(cx, cy);
-    ctx.moveTo(cx - 14, cy);
-    ctx.lineTo(cx + 14, cy);
-    ctx.moveTo(cx - 9, cy + 5);
-    ctx.lineTo(cx + 9, cy + 5);
-    ctx.moveTo(cx - 4, cy + 10);
-    ctx.lineTo(cx + 4, cy + 10);
-    ctx.stroke();
-  } else if (t === 'Switch') {
-    ctx.beginPath();
-    ctx.moveTo(cx - 18, cy);
-    ctx.lineTo(cx - 6, cy);
-    ctx.lineTo(cx + 10, cy - 10);
-    ctx.moveTo(cx + 10, cy);
-    ctx.lineTo(cx + 18, cy);
-    ctx.stroke();
+    line(0, -y, 0, 0);
+    line(-14, 0, 14, 0);
+    line(-9, 5, 9, 5);
+    line(-4, 10, 4, 10);
+  } else if (t === 'Switch' || t === 'MOSFET') {
+    line(-x, 0, -14, 0);
+    line(x, 0, 14, 0);
+    if (t === 'Switch') {
+      line(-14, 0, 12, -14);
+      for (const vx of [-14, 14]) {
+        ctx.beginPath();
+        ctx.arc(vx, 0, 2.7, 0, Math.PI * 2);
+        ctx.fillStyle = COLORS.text;
+        ctx.fill();
+      }
+      ctx.setLineDash([3, 4]);
+      ctx.strokeStyle = COLORS.wireSignal;
+      line(0, y, 0, -5);
+    } else {
+      line(-14, 0, -14, 6);
+      line(14, 0, 14, 6);
+      for (const vx of [-14, 0, 14]) line(vx - 4, 6, vx + 4, 6);
+      line(-16, 11, 16, 11);
+      line(0, y, 0, 11);
+    }
   }
   ctx.restore();
+  drawPartLabel(ctx, comp, placement, COLORS);
 }
 
 export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
@@ -225,6 +249,15 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
   const sizeRef = useRef<{ width: number; height: number }>({ width: 900, height: 600 });
+  // 首次构图后保留边界，避免拖动元件时画布追随鼠标漂移。
+  const frameRef = useRef<{ key: string; rects: Rect[] } | null>(null);
+  const viewportFor = (doc: SchematicDocument): ViewportState => {
+    const viewport = doc.view?.viewport ?? DEFAULT_VIEWPORT;
+    if (viewport.zoom !== 1 || viewport.panX || viewport.panY) return viewport;
+    const key = `${doc.kind}:${doc.projectId}`;
+    if (frameRef.current?.key !== key) frameRef.current = { key, rects: getDocumentObstacleRects(doc) };
+    return fitDiagram(frameRef.current.rects, sizeRef.current.width, sizeRef.current.height);
+  };
 
   const validation = useMemo(
     () => externalValidation ?? validateSchematic(document),
@@ -236,7 +269,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const dragRef = useRef<
     | { mode: 'none' }
-    | { mode: 'pan'; startScreen: Point; startViewport: ViewportState }
+    | { mode: 'pan'; startScreen: Point; startViewport: ViewportState; original: ViewportState }
     | {
         mode: 'moveNode';
         ownerKind: 'component' | 'instance' | 'port';
@@ -255,10 +288,10 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
   >({ mode: 'none' });
 
+  const worldPorts = useMemo(() => resolveAllWorldPorts(document), [document]);
   // Compute routed paths for all connections
   const wirePaths = useMemo(() => {
     const map = new Map<string, Point[]>();
-    const worldPorts = resolveAllWorldPorts(document);
     const conns = document.connections ?? [];
     const gridSize = document.view?.gridSize ?? DEFAULT_GRID_SIZE;
     const snap = document.view?.snapToGrid !== false;
@@ -294,7 +327,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       map.set(connId, routed);
     });
     return map;
-  }, [document]);
+  }, [document, worldPorts]);
+
+  const scene = useMemo(() => validation.circuit
+    ? buildCircuitScene(document, validation.circuit, worldPorts, wirePaths)
+    : undefined, [document, validation.circuit, worldPorts, wirePaths]);
 
   // Determine net highlight set
   const activeNetIds = useMemo(() => {
@@ -318,6 +355,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   const latestRef = useRef({
     document,
+    scene,
+    worldPorts,
     validation,
     selectedIds,
     wirePaths,
@@ -327,6 +366,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   });
   latestRef.current = {
     document,
+    scene,
+    worldPorts,
     validation,
     selectedIds,
     wirePaths,
@@ -355,6 +396,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
     const {
       document: doc,
+      scene: currentScene,
+      worldPorts: pins,
       validation: val,
       selectedIds: selIds,
       wirePaths: wPaths,
@@ -363,7 +406,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       hoverPointWorld: hoverWorld,
     } = latestRef.current;
 
-    const viewport = doc.view?.viewport ?? DEFAULT_VIEWPORT;
+    const viewport = viewportFor(doc);
     const gridSize = doc.view?.gridSize ?? DEFAULT_GRID_SIZE;
     const selectedSet = new Set(selIds);
     const errorNodeSet = new Set([
@@ -409,7 +452,6 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
     }
 
-    const worldPorts = resolveAllWorldPorts(doc);
     const conns = doc.connections ?? [];
 
     // 3. Wires
@@ -418,7 +460,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const pts = wPaths.get(connId);
       if (!pts || pts.length < 2) return;
 
-      const fromWp = findWorldPortForEndpoint(worldPorts, conn.from);
+      const fromWp = findWorldPortForEndpoint(pins, conn.from);
       const kind: PortKind = fromWp?.resolved.port.kind ?? 'signal';
       const isSelected = selectedSet.has(connId);
       const isError = errorConnSet.has(connId);
@@ -461,14 +503,18 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         const pEnd = pts[pts.length - 1];
         const pPrev = pts[pts.length - 2];
         const angle = Math.atan2(pEnd.y - pPrev.y, pEnd.x - pPrev.x);
+        const length = Math.hypot(pEnd.x - pPrev.x, pEnd.y - pPrev.y);
+        // 长直段的方向标放在线段中间，不让连接端子的圆点遮挡箭头。
+        const inset = length >= 72 ? length / 2 - 6 : length > 20 ? 6 : 0;
+        const arrow = length >= 24 ? 13 : 8;
         ctx.save();
         ctx.fillStyle = isLoop ? COLORS.loop : isError ? COLORS.error : portKindColor(kind);
         ctx.translate(pEnd.x, pEnd.y);
         ctx.rotate(angle);
         ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(-8, -3.5);
-        ctx.lineTo(-8, 3.5);
+        ctx.moveTo(-inset, 0);
+        ctx.lineTo(-inset - arrow, -arrow * 0.45);
+        ctx.lineTo(-inset - arrow, arrow * 0.45);
         ctx.closePath();
         ctx.fill();
         ctx.restore();
@@ -488,6 +534,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         }
       }
     });
+
+    if (currentScene) drawNetLayer(ctx, currentScene, netSet, COLORS);
 
     // 4. Live pending wire preview
     if (wireStart && hoverWorld) {
@@ -523,6 +571,20 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const isLoop = loopNodeSet.has(comp.id);
       const isCBlock = comp.type === 'CBlock';
 
+      if (doc.kind === 'circuit' && hasCircuitGlyph(comp)) {
+        if (isSelected || isError) {
+          ctx.save();
+          drawRoundedRect(ctx, rect.x - 4, rect.y - 4, rect.width + 8, rect.height + 8, 5);
+          ctx.strokeStyle = isError ? COLORS.error : COLORS.selected;
+          ctx.lineWidth = 1.5;
+          ctx.setLineDash([5, 4]);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawCircuitGlyph(ctx, comp, placement);
+        continue;
+      }
+
       ctx.save();
       drawRoundedRect(ctx, rect.x, rect.y, rect.width, rect.height, 7);
       ctx.fillStyle = isCBlock ? COLORS.cblockBg : COLORS.panel;
@@ -542,17 +604,22 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Draw glyph for circuit elements or header label for control blocks
-      if (doc.kind === 'circuit') {
-        drawCircuitGlyph(ctx, comp, placement.x, placement.y - 4);
-      }
-
       // Component ID & type label
       ctx.fillStyle = COLORS.text;
       ctx.font = 'bold 11px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillText(comp.id, placement.x, rect.y + 6);
+
+      if (comp.type === 'PI' && !comp.ports?.length && rect.width >= 110 &&
+          typeof comp.kp === 'number' && Number.isFinite(comp.kp) &&
+          typeof comp.ki === 'number' && Number.isFinite(comp.ki)) {
+        ctx.font = '11px Consolas, monospace';
+        ctx.fillStyle = '#7dd3fc';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(`Kp = ${+comp.kp.toPrecision(5)}`, placement.x, placement.y - 6, rect.width - 54);
+        ctx.fillText(`Ki = ${+comp.ki.toPrecision(5)}`, placement.x, placement.y + 7, rect.width - 54);
+      }
 
       ctx.fillStyle = isCBlock ? '#c4b5fd' : COLORS.muted;
       ctx.font = '10px Segoe UI, sans-serif';
@@ -602,14 +669,14 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.stroke();
 
       ctx.fillStyle = '#7dd3fc';
-      ctx.font = 'bold 11px ui-monospace, Consolas, monospace';
+      ctx.font = 'bold 13px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillText(inst.instanceId, placement.x, rect.y + 10);
 
       ctx.fillStyle = COLORS.text;
-      ctx.font = '10px Segoe UI, sans-serif';
-      ctx.fillText(`→ ${inst.targetProjectId}`, placement.x, rect.y + 26);
+      ctx.font = '12px Segoe UI, sans-serif';
+      ctx.fillText(inst.targetProjectId, placement.x, rect.y + 32, 80);
 
       ctx.fillStyle = COLORS.muted;
       ctx.font = '10px ui-monospace, Consolas, monospace';
@@ -643,19 +710,22 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.stroke();
 
       ctx.fillStyle = COLORS.text;
-      ctx.font = 'bold 10px ui-monospace, Consolas, monospace';
+      ctx.font = 'bold 13px ui-monospace, Consolas, monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(p.portId, placement.x, placement.y);
+      ctx.fillText(p.portId, placement.x, placement.y, rect.width - 18);
       ctx.restore();
     }
 
     // 8. Port Pins
-    for (const wp of worldPorts) {
+    for (const wp of pins) {
       const isStart =
         wireStart &&
         wireStart.resolved.ownerId === wp.resolved.ownerId &&
         wireStart.resolved.port.portId === wp.resolved.port.portId;
+      const glyph = wp.resolved.ownerKind === 'component' && doc.kind === 'circuit' &&
+        doc.components?.some(c => c.id === wp.resolved.ownerId && hasCircuitGlyph(c));
+      if (!isStart && currentScene?.connected.has(wp) && !selectedSet.has(wp.resolved.ownerId)) continue;
       ctx.save();
       ctx.fillStyle = isStart ? COLORS.selected : portKindColor(wp.resolved.port.kind);
       ctx.strokeStyle = '#0b1018';
@@ -669,7 +739,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.fillStyle = COLORS.muted;
       ctx.font = '9px ui-monospace, Consolas, monospace';
       ctx.textBaseline = 'middle';
-      if (wp.resolved.ownerKind !== 'projectPort') {
+      if (!glyph && wp.resolved.ownerKind !== 'projectPort') {
         if (wp.side === 'left') {
           ctx.textAlign = 'left';
           ctx.fillText(wp.resolved.port.portId, wp.position.x + 7, wp.position.y);
@@ -739,7 +809,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return { x: 0, y: 0 };
     const rect = canvas.getBoundingClientRect();
-    const viewport = document.view?.viewport ?? DEFAULT_VIEWPORT;
+    const viewport = viewportFor(document);
     return screenToWorld({ x: e.clientX - rect.left, y: e.clientY - rect.top }, viewport);
   };
 
@@ -750,9 +820,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const rect = canvas.getBoundingClientRect();
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
-    const viewport = document.view?.viewport ?? DEFAULT_VIEWPORT;
+    const viewport = viewportFor(document);
     const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
-    const nextZoom = Math.max(0.2, Math.min(4, viewport.zoom * factor));
+    const nextZoom = Math.max(0.05, Math.min(4, viewport.zoom * factor));
     const worldX = (sx - viewport.panX) / viewport.zoom;
     const worldY = (sy - viewport.panY) / viewport.zoom;
     const nextViewport: ViewportState = {
@@ -760,7 +830,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       panY: sy - worldY * nextZoom,
       zoom: nextZoom,
     };
-    onExecuteCommand(createSetViewportCommand(viewport, nextViewport));
+    onExecuteCommand(createSetViewportCommand(document.view?.viewport ?? DEFAULT_VIEWPORT, nextViewport));
   };
 
   const handlePointerDown: React.PointerEventHandler<HTMLCanvasElement> = (e) => {
@@ -768,14 +838,15 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
     const screenPt: Point = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    const viewport = document.view?.viewport ?? DEFAULT_VIEWPORT;
+    const viewport = viewportFor(document);
     const worldPt = screenToWorld(screenPt, viewport);
     const gridSize = document.view?.gridSize ?? DEFAULT_GRID_SIZE;
     const snap = document.view?.snapToGrid !== false;
 
     // Middle mouse or Alt+click -> Pan
     if (e.button === 1 || e.altKey) {
-      dragRef.current = { mode: 'pan', startScreen: screenPt, startViewport: { ...viewport } };
+      dragRef.current = { mode: 'pan', startScreen: screenPt, startViewport: viewport,
+        original: document.view?.viewport ?? DEFAULT_VIEWPORT };
       canvas.setPointerCapture(e.pointerId);
       return;
     }
@@ -878,7 +949,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
 
     onSelectionChange?.([]);
-    dragRef.current = { mode: 'pan', startScreen: screenPt, startViewport: { ...viewport } };
+    dragRef.current = { mode: 'pan', startScreen: screenPt, startViewport: viewport,
+      original: document.view?.viewport ?? DEFAULT_VIEWPORT };
     canvas.setPointerCapture(e.pointerId);
   };
 
@@ -899,7 +971,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const dx = screenPt.x - drag.startScreen.x;
       const dy = screenPt.y - drag.startScreen.y;
       onExecuteCommand(
-        createSetViewportCommand(drag.startViewport, {
+        createSetViewportCommand(drag.original, {
           ...drag.startViewport,
           panX: drag.startViewport.panX + dx,
           panY: drag.startViewport.panY + dy,
@@ -908,7 +980,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
 
-    const viewport = document.view?.viewport ?? DEFAULT_VIEWPORT;
+    const viewport = viewportFor(document);
     const worldPt = screenToWorld(screenPt, viewport);
     const gridSize = document.view?.gridSize ?? DEFAULT_GRID_SIZE;
     const snap = document.view?.snapToGrid !== false;
@@ -1023,6 +1095,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     >
       <canvas
         ref={canvasRef}
+        data-testid="schematic-canvas"
+        data-net-count={scene?.networks.length}
+        data-junction-count={scene?.networks.reduce((n, net) => n + net.junctions.length, 0)}
+        data-drive-count={scene?.signals.filter(s => s.role === 'drive').length}
+        data-sample-count={scene?.signals.filter(s => s.role === 'sample').length}
+        data-wire-errors={validation.circuit?.errorConnectionIds.length}
         onWheel={handleWheel}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}

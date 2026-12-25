@@ -49,7 +49,13 @@ impl Launch {
                 "--fixture" => config.fixture = Some(value()?.into()),
                 "--run-dir" => config.run = Some(value()?.into()),
                 "--shm" => config.shm = Some(value()?),
-                "--project" => config.project = Some(value()?.into()),
+                "--project" => {
+                    let path = value()?;
+                    if path.trim().is_empty() {
+                        bail!("--project 需要非空的工程路径")
+                    }
+                    config.project = Some(path.into());
+                }
                 "--mode" => {
                     config.mode = value()?;
                     config.mode_explicit = true;
@@ -102,6 +108,13 @@ impl Launch {
                     self.mode = bundle_mode.to_owned();
                 }
             }
+        }
+        // 只加载程序包内的默认示例。不要从工作目录或其上级自动打开同名文件。
+        let has_data = self.fixture.is_some() || self.run.is_some() || self.shm.is_some();
+        if !has_data && self.project.is_none() && self.mode == "circuit" {
+            self.project = exe_dir
+                .map(|dir| dir.join("fixtures/a3/v06_buck_coupled/buck_coupled.ddec"))
+                .filter(|path| path.is_file());
         }
         if let Some(project) = &mut self.project {
             *project = absolute(&*project)?;
@@ -161,17 +174,33 @@ impl Launch {
             }
             self.ui = None;
         }
-        let end = self.url.find('#').unwrap_or(self.url.len());
-        let has_mode = self.url[..end]
-            .split_once('?')
-            .is_some_and(|(_, query)| query.split('&').any(|param| param.starts_with("mode=")));
-        if self.mode == "control" && !has_mode {
+        // 工程或波形必须等宿主发出加载结果，不能先用演示画布完成冒烟验证。
+        let demo = !has_data && self.project.is_none();
+        if demo || self.mode == "control" {
+            let end = self.url.find('#').unwrap_or(self.url.len());
             let sep = if self.url[..end].contains('?') {
                 '&'
             } else {
                 '?'
             };
-            self.url.insert_str(end, &format!("{sep}mode=control"));
+            let query = self.url[..end].split_once('?').map_or("", |(_, q)| q);
+            let requested = query.split('&').find_map(|arg| arg.strip_prefix("mode="));
+            let mut extra = Vec::new();
+            if requested.is_none() {
+                extra.push(format!("mode={}", self.mode));
+            }
+            if demo && !query.split('&').any(|arg| arg.starts_with("surface=")) {
+                let surface = if requested == Some("control") {
+                    "control"
+                } else {
+                    &self.mode
+                };
+                extra.push(format!("surface={surface}"));
+            }
+            if !extra.is_empty() {
+                self.url
+                    .insert_str(end, &format!("{sep}{}", extra.join("&")));
+            }
         }
         Ok(())
     }
@@ -384,6 +413,7 @@ mod tests {
     #[test]
     fn project_flag_infers_mode_and_peer_unavailable() -> Result<()> {
         assert!(parse("--project").is_err());
+        assert!(Launch::parse(["--project".into(), "  ".into()].into_iter()).is_err());
 
         let mut ddea = parse(
             "--dev-url http://127.0.0.1:5173/ --smoke --project ctrl.ddea --peer-unavailable",
@@ -403,6 +433,46 @@ mod tests {
             parse("--dev-url http://127.0.0.1:5173/ --smoke --project ctrl.ddea --mode circuit")?;
         explicit.resolve()?;
         assert_eq!(explicit.mode, "circuit");
+        Ok(())
+    }
+
+    #[test]
+    fn launch_uses_bundled_buck_only_without_explicit_input() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let package = tmp.path();
+        let ui = package.join("ui");
+        fs::create_dir(&ui)?;
+        fs::write(ui.join("index.html"), "<html></html>")?;
+        let resolve = |args: &str| -> Result<Launch> {
+            let mut cfg = parse(args)?;
+            cfg.ui = Some(ui.clone());
+            cfg.profile = package.join("profile");
+            cfg.resolve_with_bundle_dir(Some(package))?;
+            Ok(cfg)
+        };
+        let bare = resolve("")?;
+        assert_eq!(bare.mode, "circuit");
+        assert!(bare.url.ends_with("?mode=circuit&surface=circuit"));
+        let sample = package.join("fixtures/a3/v06_buck_coupled/buck_coupled.ddec");
+        fs::create_dir_all(sample.parent().unwrap())?;
+        fs::write(&sample, "{}")?;
+        for flags in ["", "--smoke", "--mode circuit"] {
+            let cfg = resolve(flags)?;
+            assert_eq!(cfg.project.as_ref(), Some(&sample));
+            assert!(!cfg.url.contains("surface="));
+        }
+        let control = resolve("--mode control")?;
+        assert!(control.project.is_none());
+        assert!(control.url.ends_with("?mode=control&surface=control"));
+        for flags in ["--fixture a.json", "--run-dir run", "--shm local"] {
+            let cfg = resolve(flags)?;
+            assert!(cfg.project.is_none());
+            assert!(!cfg.url.contains("surface="));
+        }
+        let cfg = resolve("--project sub.ddea")?;
+        assert_eq!(cfg.project, Some(absolute("sub.ddea")?));
+        assert_eq!(cfg.mode, "control");
+        assert!(!cfg.url.contains("surface="));
         Ok(())
     }
 

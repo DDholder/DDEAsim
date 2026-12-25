@@ -1,0 +1,17 @@
+DDEAsim · Windows x64 便携版
+
+1. 请先将整个压缩包解压到可写目录，保留所有子目录。系统需要 Microsoft Edge WebView2 Runtime。
+2. 双击 DDEAsim.exe，默认打开 Buck 闭环电路。电路和控制在同一工作台中切换，无需另装程序。
+3. 选择“打开工程”，可打开以下示例：
+   电路：fixtures\a3\v06_buck_coupled\buck_coupled.ddec
+   同一闭环的控制入口：fixtures\a3\v06_buck_coupled\buck_control_entry.ddea
+   独立 PI 控制采样：fixtures\pi.ddea
+   若要修改示例，请连同引用的工程和模型一起复制到工作目录。
+
+进阶：在本目录打开 PowerShell，用以下命令保存 PFC 暖态逐拍结果：
+   .\runtime\ddea.exe g3-pfc .\fixtures\pfc\warm.json > warm-result.json
+将 warm.json 改成 cold.json 或 fault.json 可检查零态启动或跨零封波。
+
+runtime 目录中的文件是命令行和内部工作进程，不是独立桌面应用。
+本包不含 ngspice 动态库，实际器件求解需另行准备经授权的库。C-Block 编译和调试需可用的本机或随附工具链。
+示例仅供软件联调，不代表实物校准或工程验收放行。

@@ -1,239 +1,132 @@
 [CmdletBinding()]
 param(
     [switch]$SkipBuild,
-    [string]$OutDir = "",
-    [string]$LlvmMingwDir = ""
+    [Alias('OutputDir')][string]$OutDir = '',
+    [string]$LlvmMingwDir = ''
 )
 
-$ErrorActionPreference = "Stop"
-
-$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$ErrorActionPreference = 'Stop'
+$RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 if ([string]::IsNullOrWhiteSpace($OutDir)) {
-    $OutDir = Join-Path $RepoRoot "target\packages"
+    $OutDir = Join-Path $RepoRoot 'target\packages'
+}
+$OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
+$Name = 'DDEAsim-win-x64'
+$Bundle = Join-Path $OutDir $Name
+$Archive = Join-Path $OutDir "$Name.zip"
+# 不清空输出目录；保留历史包及用户可能在解压目录中保存的工程。
+if ((Test-Path -LiteralPath $Bundle) -or (Test-Path -LiteralPath $Archive)) {
+    throw "目标已存在：$Bundle 或 $Archive。请用 -OutDir 指定新的输出目录。"
 }
 
-$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-
-function Invoke-Checked {
-    param(
-        [string]$FilePath,
-        [string[]]$Arguments,
-        [string]$WorkingDirectory
-    )
-    Push-Location $WorkingDirectory
+function Invoke-Checked([string]$FilePath, [string[]]$Arguments) {
+    Push-Location -LiteralPath $RepoRoot
     try {
         & $FilePath @Arguments
         if ($LASTEXITCODE -ne 0) {
-            throw "Command failed with exit code ${LASTEXITCODE}: $FilePath $($Arguments -join ' ')"
+            throw "命令执行失败（退出码 ${LASTEXITCODE}）：$FilePath $($Arguments -join ' ')"
         }
-    }
-    finally {
+    } finally {
         Pop-Location
     }
 }
 
-function Find-Executable {
-    param(
-        [string]$Name,
-        [string[]]$Fallbacks = @()
-    )
-    $cmd = Get-Command $Name -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($cmd -and (Test-Path $cmd.Source)) {
-        return $cmd.Source
-    }
-    foreach ($candidate in $Fallbacks) {
-        if ($candidate -and (Test-Path $candidate)) {
-            return (Resolve-Path $candidate).Path
-        }
-    }
-    return $null
+function Write-Manifest([string]$Path, $Value) {
+    $json = ($Value | ConvertTo-Json -Depth 5) + "`n"
+    [System.IO.File]::WriteAllText($Path, $json, [System.Text.UTF8Encoding]::new($false))
 }
 
 if (-not $SkipBuild) {
-    Write-Host "[packaging] Building UI workspace (pnpm -r --if-present build)..."
-    Invoke-Checked -FilePath "pnpm" -Arguments @("-r", "--if-present", "build") -WorkingDirectory $RepoRoot
-
-    Write-Host "[packaging] Building Rust release workspace (cargo build --release --workspace --locked)..."
-    Invoke-Checked -FilePath "cargo" -Arguments @("build", "--release", "--workspace", "--locked") -WorkingDirectory $RepoRoot
+    Write-Host '[打包] 构建工作台与原生发布程序…'
+    Invoke-Checked 'pnpm' @('-r', '--if-present', 'build')
+    Invoke-Checked 'cargo' @('build', '--release', '--workspace', '--locked')
 }
 
-$ReleaseDir = Join-Path $RepoRoot "target\release"
-$UiDistDir = Join-Path $RepoRoot "ui\packages\workbench\dist"
-$FixturesDir = Join-Path $RepoRoot "tests\app\fixtures"
-
-$RequiredBinaries = @(
-    "desktop_host.exe",
-    "ddea.exe",
-    "ddea_worker.exe",
-    "ddea_spice.exe",
-    "ddea_diff.exe",
-    "ddea_llc.exe",
-    "ddea_cblock_runner.exe",
-    "ddea_g1_firmware.dll"
+$Release = Join-Path $RepoRoot 'target\release'
+$Ui = Join-Path $RepoRoot 'ui\packages\workbench\dist'
+$Fixtures = Join-Path $RepoRoot 'tests\app\fixtures'
+$Tools = @(
+    'ddea.exe', 'ddea_worker.exe', 'ddea_spice.exe', 'ddea_diff.exe',
+    'ddea_llc.exe', 'ddea_cblock_runner.exe', 'ddea_g1_firmware.dll'
 )
+foreach ($file in @('desktop_host.exe') + $Tools) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Release $file) -PathType Leaf)) {
+        throw "发布目录 $Release 缺少 $file，请先构建完整工作区。"
+    }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $Ui 'index.html') -PathType Leaf)) {
+    throw "未找到工作台构建产物：$Ui。"
+}
+$Loader = Join-Path $Release 'WebView2Loader.dll'
+$HasLoader = Test-Path -LiteralPath $Loader -PathType Leaf
 
-foreach ($bin in $RequiredBinaries) {
-    $binPath = Join-Path $ReleaseDir $bin
-    if (-not (Test-Path $binPath)) {
-        throw "Required release binary missing: $binPath. Run cargo build --release --workspace --locked first."
+$DefaultLlvm = Join-Path $PSScriptRoot 'toolchain\llvm-mingw'
+if (-not $LlvmMingwDir -and (Test-Path -LiteralPath $DefaultLlvm -PathType Container)) {
+    $LlvmMingwDir = $DefaultLlvm
+}
+if ($LlvmMingwDir) {
+    $LlvmMingwDir = (Resolve-Path -LiteralPath $LlvmMingwDir).Path
+    if (-not (Test-Path -LiteralPath (Join-Path $LlvmMingwDir 'bin\clang.exe') -PathType Leaf)) {
+        throw "指定的 LLVM-MinGW 工具链缺少 bin\clang.exe：$LlvmMingwDir。"
     }
 }
 
-if (-not (Test-Path (Join-Path $UiDistDir "index.html"))) {
-    throw "UI dist missing: $(Join-Path $UiDistDir 'index.html'). Run pnpm -r --if-present build first."
+Write-Host "[打包] 准备统一工作台：$Bundle"
+New-Item -ItemType Directory -Path $Bundle | Out-Null
+$Runtime = Join-Path $Bundle 'runtime'
+New-Item -ItemType Directory -Path $Runtime | Out-Null
+Copy-Item -LiteralPath (Join-Path $Release 'desktop_host.exe') -Destination (Join-Path $Bundle 'DDEAsim.exe')
+foreach ($file in $Tools) {
+    Copy-Item -LiteralPath (Join-Path $Release $file) -Destination $Runtime
 }
-
-if (-not (Test-Path $FixturesDir)) {
-    throw "Fixtures directory missing: $FixturesDir"
+if ($HasLoader) {
+    Copy-Item -LiteralPath $Loader -Destination $Bundle
 }
-
-$OptionalWebView2Loader = Join-Path $ReleaseDir "WebView2Loader.dll"
-$HasWebView2Loader = Test-Path $OptionalWebView2Loader
-
-$BundledLlvmMingwSource = $null
-if (-not [string]::IsNullOrWhiteSpace($LlvmMingwDir)) {
-    if (-not (Test-Path $LlvmMingwDir)) {
-        throw "Specified -LlvmMingwDir does not exist: $LlvmMingwDir"
-    }
-    $BundledLlvmMingwSource = (Resolve-Path $LlvmMingwDir).Path
-} elseif (Test-Path (Join-Path $PSScriptRoot "toolchain\llvm-mingw")) {
-    $BundledLlvmMingwSource = (Resolve-Path (Join-Path $PSScriptRoot "toolchain\llvm-mingw")).Path
+Copy-Item -LiteralPath $Ui -Destination (Join-Path $Bundle 'ui') -Recurse
+Copy-Item -LiteralPath $Fixtures -Destination (Join-Path $Bundle 'fixtures') -Recurse
+Copy-Item -LiteralPath (Join-Path $RepoRoot 'tests\platform\fixtures\pi.ddea') -Destination (Join-Path $Bundle 'fixtures')
+$Pfc = Join-Path $Bundle 'fixtures\pfc'
+New-Item -ItemType Directory -Path $Pfc | Out-Null
+foreach ($case in 'warm', 'cold', 'fault') {
+    Copy-Item -LiteralPath (Join-Path $RepoRoot "tests\g3\pfc\$case.json") -Destination $Pfc
 }
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '使用说明.txt') -Destination $Bundle
+Write-Manifest (Join-Path $Bundle 'bundle.json') ([ordered]@{
+    name = 'DDEAsim'
+    mode = 'circuit'
+    standalone = $false
+    peerUnavailable = $false
+})
 
-$HostClang = Find-Executable -Name "clang.exe" -Fallbacks @("C:\Program Files\LLVM\bin\clang.exe")
-$HostLldb = Find-Executable -Name "lldb.exe" -Fallbacks @("C:\Program Files\LLVM\bin\lldb.exe")
-$HostMsvcCl = Find-Executable -Name "cl.exe"
-
-$DetectedToolchain = if ($BundledLlvmMingwSource) {
-    "clang-mingw-bundled"
-} elseif ($HostClang) {
-    "clang"
-} elseif ($HostMsvcCl) {
-    "msvc"
-} else {
-    "none"
+# 便携包不能固化打包机的绝对路径。没有随包工具链时，在目标机器上探测。
+$Toolchain = Join-Path $Bundle 'toolchain'
+New-Item -ItemType Directory -Path $Toolchain | Out-Null
+$Bundled = [bool]$LlvmMingwDir
+if ($Bundled) {
+    Copy-Item -LiteralPath $LlvmMingwDir -Destination (Join-Path $Toolchain 'llvm-mingw') -Recurse
 }
+$ToolchainPath = Join-Path $Toolchain 'toolchain.json'
+Write-Manifest $ToolchainPath ([ordered]@{
+    schemaVersion = '1.0'
+    bundled = $Bundled
+    llvmMingwPresent = $Bundled
+    detectedToolchain = if ($Bundled) { 'clang-mingw-bundled' } else { 'host-auto' }
+    clangPath = if ($Bundled) { 'toolchain/llvm-mingw/bin/clang.exe' } else { $null }
+    lldbPath = if (Test-Path -LiteralPath (Join-Path $Toolchain 'llvm-mingw\bin\lldb.exe')) { 'toolchain/llvm-mingw/bin/lldb.exe' } else { $null }
+    msvcClPath = $null
+    profiles = [ordered]@{ debug = @('-O0', '-g'); release = @('-O2') }
+})
 
-New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
+$GenArgs = @(
+    '-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'generate_licenses.py'),
+    '--repo-root', $RepoRoot, '--out-dir', $Bundle, '--toolchain-json', $ToolchainPath
+)
+if ($HasLoader) { $GenArgs += '--webview2-loader-bundled' }
+if ($Bundled) { $GenArgs += '--llvm-mingw-bundled' }
+Invoke-Checked 'python' $GenArgs
+
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-
-$Bundles = @(
-    @{
-        Name = "DDEACircuit"
-        Mode = "circuit"
-        CmdName = "DDEACircuit.cmd"
-    },
-    @{
-        Name = "DDEAControl"
-        Mode = "control"
-        CmdName = "DDEAControl.cmd"
-    }
+[System.IO.Compression.ZipFile]::CreateFromDirectory(
+    $Bundle, $Archive, [System.IO.Compression.CompressionLevel]::Optimal, $true, [System.Text.Encoding]::UTF8
 )
-
-foreach ($bundle in $Bundles) {
-    $bundleFolderName = "$($bundle.Name)-win-x64"
-    $bundleDir = Join-Path $OutDir $bundleFolderName
-    $zipPath = Join-Path $OutDir "$bundleFolderName.zip"
-
-    Write-Host "[packaging] Staging $bundleFolderName..."
-    if (Test-Path $bundleDir) {
-        Remove-Item -Recurse -Force $bundleDir
-    }
-    if (Test-Path $zipPath) {
-        Remove-Item -Force $zipPath
-    }
-    New-Item -ItemType Directory -Force -Path $bundleDir | Out-Null
-
-    # 1. Runtime binaries
-    foreach ($bin in $RequiredBinaries) {
-        Copy-Item -Path (Join-Path $ReleaseDir $bin) -Destination (Join-Path $bundleDir $bin) -Force
-    }
-    if ($HasWebView2Loader) {
-        Copy-Item -Path $OptionalWebView2Loader -Destination (Join-Path $bundleDir "WebView2Loader.dll") -Force
-    }
-
-    # 2. Launcher .cmd + standalone single-editor bundle.json
-    $cmdContent = "@echo off`r`nsetlocal`r`n`"%~dp0desktop_host.exe`" --mode $($bundle.Mode) --peer-unavailable %*`r`n"
-    [System.IO.File]::WriteAllText((Join-Path $bundleDir $bundle.CmdName), $cmdContent, $Utf8NoBom)
-
-    $bundleJsonObj = [ordered]@{
-        mode = $bundle.Mode
-        standalone = $true
-        peerUnavailable = $true
-    }
-    $bundleJson = ($bundleJsonObj | ConvertTo-Json -Depth 4) + "`n"
-    [System.IO.File]::WriteAllText((Join-Path $bundleDir "bundle.json"), $bundleJson, $Utf8NoBom)
-
-    # 3. Web UI dist -> ui/
-    $targetUiDir = Join-Path $bundleDir "ui"
-    New-Item -ItemType Directory -Force -Path $targetUiDir | Out-Null
-    Copy-Item -Path (Join-Path $UiDistDir "*") -Destination $targetUiDir -Recurse -Force
-
-    # 4. Built-in fixtures -> fixtures/
-    $targetFixturesDir = Join-Path $bundleDir "fixtures"
-    New-Item -ItemType Directory -Force -Path $targetFixturesDir | Out-Null
-    Copy-Item -Path (Join-Path $FixturesDir "*") -Destination $targetFixturesDir -Recurse -Force
-
-    # 5. C Toolchain config -> toolchain/toolchain.json (plus optional bundled llvm-mingw)
-    $targetToolchainDir = Join-Path $bundleDir "toolchain"
-    New-Item -ItemType Directory -Force -Path $targetToolchainDir | Out-Null
-
-    $llvmBundled = $false
-    $bundledRelClang = $null
-    $bundledRelLldb = $null
-    if ($BundledLlvmMingwSource) {
-        $targetLlvmDir = Join-Path $targetToolchainDir "llvm-mingw"
-        Copy-Item -Path $BundledLlvmMingwSource -Destination $targetLlvmDir -Recurse -Force
-        $llvmBundled = $true
-        if (Test-Path (Join-Path $targetLlvmDir "bin\clang.exe")) {
-            $bundledRelClang = "toolchain/llvm-mingw/bin/clang.exe"
-        }
-        if (Test-Path (Join-Path $targetLlvmDir "bin\lldb.exe")) {
-            $bundledRelLldb = "toolchain/llvm-mingw/bin/lldb.exe"
-        }
-    }
-
-    $toolchainConfig = [ordered]@{
-        schemaVersion = "1.0"
-        bundled = $llvmBundled
-        llvmMingwPresent = $llvmBundled
-        detectedToolchain = $DetectedToolchain
-        clangPath = if ($bundledRelClang) { $bundledRelClang } else { $HostClang }
-        lldbPath = if ($bundledRelLldb) { $bundledRelLldb } else { $HostLldb }
-        msvcClPath = $HostMsvcCl
-        profiles = [ordered]@{
-            debug = @("-O0", "-g")
-            release = @("-O2")
-        }
-    }
-    $toolchainJsonPath = Join-Path $targetToolchainDir "toolchain.json"
-    $toolchainJson = ($toolchainConfig | ConvertTo-Json -Depth 5) + "`n"
-    [System.IO.File]::WriteAllText($toolchainJsonPath, $toolchainJson, $Utf8NoBom)
-
-    # 6. Third-party license inventory
-    $genArgs = @(
-        "-B",
-        (Join-Path $PSScriptRoot "generate_licenses.py"),
-        "--repo-root", $RepoRoot,
-        "--out-dir", $bundleDir,
-        "--toolchain-json", $toolchainJsonPath
-    )
-    if ($HasWebView2Loader) {
-        $genArgs += "--webview2-loader-bundled"
-    }
-    if ($llvmBundled) {
-        $genArgs += "--llvm-mingw-bundled"
-    }
-    Invoke-Checked -FilePath "python" -Arguments $genArgs -WorkingDirectory $RepoRoot
-
-    # 7. Portable zip archive
-    Write-Host "[packaging] Archiving $zipPath..."
-    [System.IO.Compression.ZipFile]::CreateFromDirectory(
-        $bundleDir,
-        $zipPath,
-        [System.IO.Compression.CompressionLevel]::Optimal,
-        $true
-    )
-}
-
-Write-Host "[packaging] Done. Packages generated under $OutDir"
+Write-Host "[打包] 已生成 $Archive"

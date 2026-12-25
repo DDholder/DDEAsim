@@ -16,6 +16,9 @@ describe('workbench A3 components, IPC bridge, and tuning compiler adapter', () 
     const html = renderToStaticMarkup(React.createElement(App));
     expect(html).toContain('DDEAsim 工作台');
     expect(html).toContain('浏览器回退模式');
+    expect(html).toContain('控制算法');
+    expect(html).toContain('电路原理图');
+    expect(html).not.toMatch(/DDEACircuit|DDEAControl|SHM 映射名称/);
     expect(html).not.toContain('Browser Fallback');
   });
 
@@ -128,7 +131,7 @@ describe('workbench A3 components, IPC bridge, and tuning compiler adapter', () 
       }),
     );
     expect(inspHtml).toContain('fidelity.unavailable');
-    expect(inspHtml).toContain('打开关联编辑器');
+    expect(inspHtml).toContain('打开关联工程');
     expect(inspHtml).not.toContain('Open Peer Editor');
 
     const diffHtml = renderToStaticMarkup(

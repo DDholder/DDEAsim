@@ -1,18 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="870" viewBox="0 0 1200 870" role="img" aria-labelledby="title desc">
-<title id="title">系统框架与进程边界</title><desc id="desc">三个入口共用模型编译链。单个高频闭环由同一运行时推进，界面异步读取已提交结果。</desc>
+<title id="title">系统框架与进程边界</title><desc id="desc">工作台的两个组件与 CLI 共用模型编译链。单个高频闭环由同一运行时推进，界面异步读取已提交结果。</desc>
 <style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style>
 <defs><marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#123047" d="M0 0L10 5L0 10Z"/></marker><marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#12675f" d="M0 0L10 5L0 10Z"/></marker><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#295ba0" d="M0 0L10 5L0 10Z"/></marker><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#904918" d="M0 0L10 5L0 10Z"/></marker><marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path fill="#654594" d="M0 0L10 5L0 10Z"/></marker></defs>
 <rect x="0" y="0" width="1200" height="870" rx="0" fill="#f6f9fb" stroke="none"/>
 <rect x="0" y="0" width="10" height="108" rx="0" fill="#12675f" stroke="none"/>
 <text x="36" y="45" font-size="30" fill="#123047" font-weight="700" text-anchor="start">系统框架与进程边界</text>
-<text x="36" y="82" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">三个入口共用模型编译链。单个高频闭环由同一运行时推进，界面异步读取已提交结果。</text>
+<text x="36" y="82" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">工作台的两个组件与 CLI 共用模型编译链。单个高频闭环由同一运行时推进，界面异步读取已提交结果。</text>
 <text x="1164" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim   /   01</text>
 <rect x="30" y="114" width="1140" height="216" rx="18" fill="white" stroke="#cbd9e3"/>
 <rect x="55" y="132" width="340" height="76" rx="12" fill="#e9f1ff" stroke="none"/>
-<text x="225" y="166" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">DDEACircuit</text>
+<text x="225" y="166" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">电路组件</text>
 <text x="225" y="193" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">电路画布 · 器件库 · .ddec</text>
 <rect x="430" y="132" width="340" height="76" rx="12" fill="#e9f1ff" stroke="none"/>
-<text x="600" y="166" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">DDEAControl</text>
+<text x="600" y="166" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">控制算法组件</text>
 <text x="600" y="193" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">控制框图 · 参数整定 · .ddea</text>
 <rect x="805" y="132" width="340" height="76" rx="12" fill="#e9f1ff" stroke="none"/>
 <text x="975" y="166" font-size="21" fill="#295ba0" font-weight="700" text-anchor="middle">ddea CLI</text>

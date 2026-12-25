@@ -32,6 +32,7 @@ import {
 import {
   WorkbenchBridge,
   isWebViewHostAvailable,
+  triggerBrowserDownload,
   toCBlockHeaderSpec,
   type BatchCaseResult,
   type CBlockHeaderSpec,
@@ -54,16 +55,15 @@ import {
   applyDockLayoutChange,
   applyExternalDiff,
   applyJobStatus,
-  applyPeerOpened,
   applyPeerUnavailable,
-  applyProjectLoaded,
+  navigateProject,
+  type Navigation,
   applyProjectSaved,
   applyProjectTreeValidated,
   applyTrustStatus,
   canApplyBuckTuning,
   convertTuningResultToSweepCurve,
-  createDemoCircuitDocument,
-  createDemoControlDocument,
+  createDemoWorkspace,
   createInitialWorkbenchState,
   flattenProbeTreeItems,
   getJobRunReadiness,
@@ -90,6 +90,7 @@ import { TuningBodePanel } from './components/TuningBodePanel.js';
 import { ModelL2Panel } from './components/ModelL2Panel.js';
 import { SweepOverlayPanel } from './components/SweepOverlayPanel.js';
 import { BatchPanel } from './components/BatchPanel.js';
+import { diagramFor } from './controlView.js';
 
 function getInitialMode(): AppMode {
   if (typeof window === 'undefined') return 'circuit';
@@ -158,7 +159,7 @@ function formatSurfaceMode(mode: SurfaceMode | AppMode): string {
     case 'circuit':
       return '电路';
     case 'control':
-      return '控制';
+      return '控制算法';
   }
 }
 
@@ -312,7 +313,17 @@ export const App: React.FC = () => {
   const [lastStats, setLastStats] = useState<ScopeRenderStats | null>(null);
 
   // A3 Workbench State
-  const [wb, setWb] = useState<WorkbenchState>(() => createInitialWorkbenchState('scope'));
+  const [wb, setWb] = useState<WorkbenchState>(() => {
+    const surface = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('surface');
+    // 带文件启动时等待实际工程或波形，不要提前发送示例的渲染回执。
+    return !hostAvailable || surface === 'circuit' || surface === 'control'
+      ? createDemoWorkspace(mode) : createInitialWorkbenchState('scope');
+  });
+  const demoTabs = useRef<Partial<Record<AppMode, WorkbenchState>>>({});
+  const navigation = useRef<Navigation>('open');
+  const [navigating, setNavigating] = useState(false);
+  const [choices, setChoices] = useState<InstanceDecl[]>([]);
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null);
   const [breakpointInput, setBreakpointInput] = useState<string>('');
   const [scopeSelectionMode, setScopeSelectionMode] = useState<ScopeSelectionMode>('pan');
   const [l2OverlayActive, setL2OverlayActive] = useState<boolean>(false);
@@ -325,11 +336,14 @@ export const App: React.FC = () => {
   const lastL2RequestKindRef = useRef<'shortWindow' | 'dpt'>('shortWindow');
 
   const doc = wb.history.present;
+  const diagram = useMemo(() => diagramFor(doc), [doc]);
   const dockLayout = useMemo(() => resolveDockLayout(doc), [doc]);
-  const schematicValidation = useMemo(() => validateSchematic(doc), [doc]);
+  const schematicValidation = useMemo(() => validateSchematic(diagram), [diagram]);
+  const showScopeControls = wb.surfaceMode === 'scope' || dockLayout.centerTab === 'scope';
   const dirty = isWorkbenchDirty(wb);
   const jobActive = isJobActive(wb.job.status);
   const runReadiness = useMemo(() => getJobRunReadiness(wb), [wb]);
+  const canRun = hostAvailable && wb.projectLoaded && !!doc.experiment && runReadiness.allowed;
 
   const applyLoadedDataset = (loaded: WaveformDataset): void => {
     const b = computeDatasetBounds(loaded);
@@ -469,8 +483,9 @@ export const App: React.FC = () => {
       },
       // A3 handlers
       onProjectLoaded: (payload) => {
-        setL2OverlayActive(false);
-        setWb((prev) => applyProjectLoaded(prev, payload));
+        const action = navigation.current;
+        navigation.current = 'open';
+        setNavigating(false);
         if (!payload.document) {
           const msg =
             payload.diagnostics?.[0]?.message ??
@@ -483,9 +498,13 @@ export const App: React.FC = () => {
           setStatusMessage(`工程加载失败：${msg}`);
           return;
         }
+        setWb((prev) => navigateProject(prev, payload, action));
+        setChoices([]);
+        setPendingLeave(null);
+        setL2OverlayActive(false);
         setErrorBanner(null);
         setStatusMessage(
-          `已加载工程 ${payload.document.projectId}（${formatSurfaceMode(payload.document.kind)}）· ${payload.trustGranted ? '已授信' : '只读'}`,
+          `已打开${formatSurfaceMode(payload.document.kind)}工程 · ${payload.document.projectId}`,
         );
       },
       onProjectSaved: (payload) => {
@@ -551,14 +570,14 @@ export const App: React.FC = () => {
         );
       },
       onPeerOpened: (payload) => {
-        setWb((prev) => applyPeerOpened(prev, payload.targetPath, payload.targetKind));
-        setStatusMessage(
-          `已打开${formatSurfaceMode(payload.targetKind)}关联编辑器：${payload.targetPath}`,
-        );
+        if (navigation.current !== 'child') return;
+        bridge.openProjectPath(payload.targetPath);
       },
       onPeerUnavailable: (payload) => {
+        navigation.current = 'open';
+        setNavigating(false);
         setWb((prev) => applyPeerUnavailable(prev, payload));
-        setStatusMessage(`关联编辑器不可用（${payload.targetPath}）：${payload.reason}`);
+        setStatusMessage(`无法打开子工程（${payload.targetPath}）：${payload.reason}`);
       },
       // A4 handlers
       onModelDiffResult: (payload) => {
@@ -683,10 +702,6 @@ export const App: React.FC = () => {
     bridgeRef.current = bridge;
     bridge.connect(mode);
 
-    if (!hostAvailable) {
-      bridge.loadBuiltin('b0_buck');
-    }
-
     return () => {
       bridge.disconnect();
       bridgeRef.current = null;
@@ -790,23 +805,50 @@ export const App: React.FC = () => {
 
   // ---------- Handlers ----------
 
-  const handleSwitchSurfaceMode = (nextMode: SurfaceMode) => {
-    setWb((prev) => {
-      if (nextMode === 'scope') {
-        return { ...prev, surfaceMode: 'scope' };
-      }
-      if (!prev.projectLoaded && prev.history.modelRevision === 0) {
-        const demoDoc =
-          nextMode === 'control' ? createDemoControlDocument() : createDemoCircuitDocument();
-        const nextState = createInitialWorkbenchState(nextMode, demoDoc);
-        return {
-          ...nextState,
-          projectLoaded: false,
-          selectedProbeKeys: flattenProbeTreeItems(nextState.probeTree).map((p) => p.key),
-        };
-      }
-      return { ...prev, surfaceMode: nextMode };
+  const guardNavigation = (go: () => void) => {
+    if (navigating || navigation.current !== 'open') return;
+    if (jobActive || wb.batchSummary?.running) {
+      setStatusMessage('请先结束当前作业或批量运行，再切换工程。');
+      return;
+    }
+    if (dirty) setPendingLeave(() => go);
+    else go();
+  };
+
+  const returnToParent = () => {
+    const parent = wb.parentProject;
+    const path = parent?.treeSummary?.entryPath || parent?.sourcePath;
+    if (!path) return;
+    guardNavigation(() => {
+      navigation.current = 'back';
+      setNavigating(true);
+      bridgeRef.current?.openProjectPath(path);
     });
+  };
+
+  const handleSwitchSurfaceMode = (nextMode: SurfaceMode) => {
+    setChoices([]);
+    if (nextMode === 'scope') {
+      setWb(prev => ({ ...prev, surfaceMode: 'scope' }));
+    } else if (!wb.projectLoaded) {
+      if (doc.components?.length || wb.history.modelRevision > 0) demoTabs.current[doc.kind] = wb;
+      const next = demoTabs.current[nextMode] ?? createDemoWorkspace(nextMode);
+      setWb({ ...next, surfaceMode: nextMode });
+    } else if (nextMode === doc.kind) {
+      setWb(prev => ({ ...(dockLayout.centerTab === 'schematic' ? prev : applyDockLayoutChange(prev, { centerTab: 'schematic' })), surfaceMode: nextMode }));
+    } else if (wb.parentProject?.history.present.kind === nextMode) {
+      returnToParent();
+    } else {
+      const linked = doc.instances?.filter(inst => inst.relativePath.toLowerCase().endsWith(
+        nextMode === 'circuit' ? '.ddec' : '.ddea',
+      )) ?? [];
+      if (linked.length === 1) handleOpenPeerInstance(linked[0]);
+      else if (linked.length) setChoices(linked);
+      else {
+        setStatusMessage(`当前工程未关联${formatSurfaceMode(nextMode)}，请选择要打开的工程。`);
+        handleOpenProjectClick();
+      }
+    }
   };
 
   const handleToggleSignal = (signalId: string): void => {
@@ -839,11 +881,10 @@ export const App: React.FC = () => {
   };
 
   const handleOpenProjectClick = (): void => {
-    if (hostAvailable) {
-      bridgeRef.current?.openProjectDialog();
-    } else {
-      fileInputRef.current?.click();
-    }
+    guardNavigation(() => {
+      if (hostAvailable) bridgeRef.current?.openProjectDialog();
+      else fileInputRef.current?.click();
+    });
   };
 
   const handleSaveProject = (viewOnly = false): void => {
@@ -855,15 +896,17 @@ export const App: React.FC = () => {
       });
     } else {
       const digest = computeModelDigest(doc);
+      const filename = `${doc.projectId}.${doc.kind === 'control' ? 'ddea' : 'ddec'}`;
+      triggerBrowserDownload(filename, JSON.stringify(doc, null, 2), 'application/json');
       setWb((prev) =>
         applyProjectSaved(prev, {
-          sourcePath: prev.sourcePath ?? `${doc.projectId}.${doc.kind === 'control' ? 'ddea' : 'ddec'}`,
+          sourcePath: prev.sourcePath ?? filename,
           digest,
           viewOnly,
           savedRevision: prev.history.modelRevision,
         }),
       );
-      setStatusMessage(`已在本地保存（摘要 ${digest.slice(0, 8)}…）`);
+      setStatusMessage(`已请求下载工程副本 ${filename}`);
     }
   };
 
@@ -1004,15 +1047,22 @@ export const App: React.FC = () => {
   };
 
   const handleOpenPeerInstance = (inst: InstanceDecl) => {
-    const targetKind = inst.relativePath.endsWith('.ddec') ? 'circuit' : 'control';
-    if (hostAvailable) {
-      bridgeRef.current?.openPeerEditor(inst.relativePath, targetKind);
+    const targetKind = inst.relativePath.toLowerCase().endsWith('.ddec') ? 'circuit' : 'control';
+    if (!wb.projectLoaded) {
+      handleSwitchSurfaceMode(targetKind);
+    } else if (hostAvailable) {
+      guardNavigation(() => {
+        setChoices([]);
+        navigation.current = 'child';
+        setNavigating(true);
+        bridgeRef.current?.openPeerEditor(inst.relativePath, targetKind);
+      });
     } else {
       setWb((prev) =>
         applyPeerUnavailable(prev, {
           targetPath: inst.relativePath,
           targetKind,
-          reason: '浏览器回退模式：未连接关联桌面编辑器。',
+          reason: '浏览器无法访问相对路径，请在 DDEAsim 桌面工作台中打开。',
           targetSummary: `${inst.instanceId} -> ${inst.targetProjectId}`,
         }),
       );
@@ -1445,16 +1495,18 @@ export const App: React.FC = () => {
   );
 
   return (
-    <div className="workbench-shell">
+    <div className="workbench-shell" aria-busy={navigating}>
       <header className="toolbar">
-        <div className="toolbar-group">
+        <div className="toolbar-group product-header">
           <span className="brand-title">DDEAsim 工作台</span>
-          <div className="mode-switcher" role="group" aria-label="工作台模式">
-            {(['scope', 'circuit', 'control'] as SurfaceMode[]).map((m) => (
+          <div className="mode-switcher" role="group" aria-label="功能组件">
+            {(['circuit', 'control'] as const).map((m) => (
               <button
                 key={m}
                 type="button"
-                className={`btn btn-xs ${wb.surfaceMode === m ? 'btn-primary' : ''}`}
+                className="btn"
+                aria-pressed={wb.surfaceMode !== 'scope' && doc.kind === m}
+                disabled={navigating || (m !== doc.kind && (jobActive || wb.batchSummary?.running))}
                 onClick={() => handleSwitchSurfaceMode(m)}
                 data-testid={`mode-btn-${m}`}
               >
@@ -1462,11 +1514,17 @@ export const App: React.FC = () => {
               </button>
             ))}
           </div>
-          <span className="badge badge-mode">{formatSurfaceMode(mode)}</span>
-          <span className={`badge ${hostAvailable ? 'badge-host' : 'badge-browser'}`}>
-            {hostAvailable ? 'WebView2 宿主' : '浏览器回退模式'}
-          </span>
-          {runMeta && (
+          <button type="button" className="btn btn-secondary" data-testid="mode-btn-scope"
+            aria-pressed={wb.surfaceMode === 'scope'} onClick={() => handleSwitchSurfaceMode('scope')}>
+            示波器
+          </button>
+          {wb.parentProject && <button type="button" className="btn" disabled={jobActive || navigating}
+            data-testid="project-back-btn" onClick={returnToParent}>← 返回 {wb.parentProject.history.present.projectId}</button>}
+          {wb.surfaceMode !== 'scope' && <span className="current-project" data-testid="active-project" title={wb.sourcePath ?? undefined}>
+            {!wb.projectLoaded && '内置示例 · '}{doc.projectId}{dirty && ' *'}
+          </span>}
+          {!hostAvailable && <span className="badge badge-browser">浏览器回退模式</span>}
+          {runMeta && showScopeControls && (
             <span
               className={`badge ${runMeta.isComplete ? 'badge-complete' : 'badge-incomplete'}`}
             >
@@ -1486,7 +1544,7 @@ export const App: React.FC = () => {
         {/* Project / Undo / Save / Trust / Job Controls in A3 Modes */}
         {wb.surfaceMode !== 'scope' && (
           <div className="toolbar-group">
-            <button type="button" className="btn" onClick={handleOpenProjectClick}>
+            <button type="button" className="btn" data-testid="open-project-btn" disabled={jobActive || navigating} onClick={handleOpenProjectClick}>
               打开工程…
             </button>
             <button
@@ -1508,32 +1566,36 @@ export const App: React.FC = () => {
             <button
               type="button"
               className={`btn ${dirty ? 'btn-primary' : ''}`}
+              disabled={hostAvailable && !wb.sourcePath}
               onClick={() => handleSaveProject(false)}
               data-testid="save-project-btn"
-              title="保存当前草稿（运行或暂停期间保存不会解冻活动作业）"
+              title={hostAvailable && !wb.sourcePath ? '内置示例仅供体验，请先打开工程文件' : '保存当前草稿，不改变已冻结的仿真快照'}
             >
-              保存{dirty ? '*' : ''} (r{wb.history.modelRevision}/s{wb.savedRevision})
+              保存{dirty ? ' *' : ''}
             </button>
             <button
               type="button"
               className="btn"
               onClick={() => handleSaveProject(true)}
+              disabled={!hostAvailable || !wb.sourcePath}
               title="仅保存视图与停靠区布局元数据，不改变模型摘要"
             >
-              仅保存视图
+              保存视图
             </button>
             <button
               type="button"
               className="btn"
+              disabled={!hostAvailable || !wb.sourcePath}
               onClick={() =>
                 bridgeRef.current?.validateProjectTree({ path: wb.sourcePath, document: doc })
               }
             >
-              校验工程树
+              校验工程
             </button>
             <button
               type="button"
               className="btn"
+              disabled={!hostAvailable || !wb.sourcePath}
               onClick={() =>
                 bridgeRef.current?.checkExternalDiff({ path: wb.sourcePath, document: doc })
               }
@@ -1545,11 +1607,12 @@ export const App: React.FC = () => {
 
         {wb.surfaceMode !== 'scope' && (
           <div className="toolbar-group" data-testid="run-trust-bar">
+            {wb.projectLoaded && <div className="toolbar-group" data-testid="trust-gate-banner" title={wb.trust.readOnlyReason ?? undefined}>
             <span
               className={`badge ${wb.trust.trustGranted ? 'badge-complete' : 'badge-incomplete'}`}
               data-testid="trust-badge"
             >
-              {wb.trust.trustGranted ? '已授信（原生）' : '只读（未授信）'}
+              {wb.trust.trustGranted ? '原生代码已授信' : '原生代码未授信'}
             </span>
             {!wb.trust.trustGranted ? (
               <button
@@ -1570,6 +1633,7 @@ export const App: React.FC = () => {
                 撤销信任
               </button>
             )}
+            </div>}
 
             <input
               type="number"
@@ -1583,9 +1647,11 @@ export const App: React.FC = () => {
             <button
               type="button"
               className="btn btn-primary"
-              disabled={!runReadiness.allowed}
+              disabled={!canRun || navigating}
               title={
-                runReadiness.allowed
+                !hostAvailable || !wb.projectLoaded ? '请在桌面工作台打开带实验的工程'
+                  : !doc.experiment ? '当前模板不含实验，请返回组合工程运行'
+                  : runReadiness.allowed
                   ? '冻结当前快照并运行仿真'
                   : runReadiness.reasons.join('；')
               }
@@ -1648,6 +1714,9 @@ export const App: React.FC = () => {
           </div>
         )}
 
+        <input ref={fileInputRef} type="file" accept=".json,.raw.json,.ddec,.ddea"
+          onChange={handleFileInputChange} style={{ display: 'none' }} />
+        {showScopeControls && <>
         <div className="toolbar-group">
           <button type="button" className="btn" onClick={() => handleSelectBuiltin('b0_buck')}>
             B0 Buck
@@ -1666,13 +1735,6 @@ export const App: React.FC = () => {
               打开运行目录…
             </button>
           )}
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,.raw.json,.ddec,.ddea"
-            onChange={handleFileInputChange}
-            style={{ display: 'none' }}
-          />
         </div>
 
         {hostAvailable && (
@@ -1757,32 +1819,30 @@ export const App: React.FC = () => {
             导出原始 CSV
           </button>
         </div>
+        </>}
       </header>
 
-      {/* Read-only TrustGate Notice in A3 mode */}
-      {wb.surfaceMode !== 'scope' && !wb.trust.trustGranted && (
-        <div className="trust-banner" data-testid="trust-gate-banner">
-          <span>
-            <strong>只读检视模式：</strong>
-            {wb.trust.readOnlyReason ??
-              '工程默认以未授信只读状态打开。原生 C-Block 编译或执行需要显式授予信任。'}
-          </span>
-          <button
-            type="button"
-            className="btn btn-xs btn-primary"
-            onClick={() => bridgeRef.current?.grantTrust('native')}
-          >
-            授予原生信任
-          </button>
+      {choices.length > 0 && <div className="trust-banner">
+        选择要打开的子工程：
+        {choices.map(inst => <button key={inst.instanceId} className="btn" onClick={() => handleOpenPeerInstance(inst)}>
+          {inst.instanceId} · {inst.targetProjectId}
+        </button>)}
+        <button className="btn" onClick={() => setChoices([])}>取消</button>
+      </div>}
+      {pendingLeave && <div className="navigation-guard">
+        <div className="trust-banner" role="alertdialog" aria-modal="true" data-testid="navigation-guard">
+          <span>当前工程有未保存的修改。要保留修改，请先取消切换并保存工程。</span>
+          <button className="btn btn-primary" autoFocus onClick={() => setPendingLeave(null)} data-testid="stay-btn">取消切换</button>
+          <button className="btn btn-danger" onClick={() => { setPendingLeave(null); pendingLeave(); }} data-testid="discard-btn">放弃修改并切换</button>
         </div>
-      )}
+      </div>}
 
       {/* Peer Editor Unavailable Inline Fallback */}
       {wb.peerFallback && (
         <div className="incomplete-banner" role="status" data-testid="peer-unavailable-banner">
           <div className="incomplete-banner-main">
             <span className="incomplete-banner-title">
-              关联{formatSurfaceMode(wb.peerFallback.targetKind)}编辑器不可用
+              无法打开关联{formatSurfaceMode(wb.peerFallback.targetKind)}工程
             </span>
             <span className="incomplete-banner-meta">
               目标={wb.peerFallback.targetPath} · {wb.peerFallback.reason}
@@ -1900,21 +1960,22 @@ export const App: React.FC = () => {
         renderScopeExperience(false)
       ) : (
         <DockLayout
+          key={wb.sourcePath ?? doc.projectId}
+          diagramLabel={doc.kind === 'control' ? '控制框图' : '电路原理图'}
           layout={dockLayout}
           onLayoutChange={(patch) => setWb((prev) => applyDockLayoutChange(prev, patch))}
           probeCount={allProbeItems.length}
           diagnosticCount={combinedDiagnostics.length}
           leftProjectContent={
             <div className="project-dock-panel">
-              <div className="panel-title">组合工程树</div>
+              <div className="panel-title">{formatSurfaceMode(doc.kind)}工程</div>
               <div className="inspector-kv">
                 <span>工程</span>
                 <code>{doc.projectId}</code>
               </div>
-              <div className="inspector-kv">
-                <span>摘要</span>
-                <code>{computeModelDigest(doc).slice(0, 12)}…</code>
-              </div>
+              {diagram !== doc && <div className="empty-hint" data-testid="implicit-pi">
+                连线显示 PI 模板的内置绑定。修改模板不会覆盖父工程中单独指定的参数。
+              </div>}
               {wb.entryProjectId && (
                 <div className="empty-hint">入口：{wb.entryProjectId} · 正在编辑与保存 {wb.sourcePath}</div>
               )}
@@ -1946,12 +2007,13 @@ export const App: React.FC = () => {
               )}
 
               <div className="panel-title" style={{ marginTop: 8 }}>
-                器件 ({(doc.components ?? []).length})
+                {doc.kind === 'circuit' ? '器件' : '控制模块'} ({(doc.components ?? []).length})
               </div>
               <div className="comp-chip-list">
                 {(doc.components ?? []).map((c) => (
                   <button
                     key={c.id}
+                    data-component-id={c.id}
                     type="button"
                     className={`btn btn-xs ${wb.selectedIds.includes(c.id) ? 'btn-primary' : ''}`}
                     onClick={() => setWb((prev) => ({ ...prev, selectedIds: [c.id] }))}
@@ -1993,7 +2055,7 @@ export const App: React.FC = () => {
           leftLibraryContent={
             <div className="library-dock-panel">
               <div className="panel-title">
-                {doc.kind === 'circuit' ? 'DDEACircuit 元件库' : 'DDEAControl 控制块'}
+                {doc.kind === 'circuit' ? '电路元件库' : '控制算法模块'}
               </div>
               <div className="empty-hint">
                 点击元件类型后，在画布上点击即可放置。
@@ -2020,7 +2082,7 @@ export const App: React.FC = () => {
           }
           centerSchematicContent={
             <SchematicCanvas
-              document={doc}
+              document={diagram}
               validation={schematicValidation}
               selectedIds={wb.selectedIds}
               readOnly={jobActive}

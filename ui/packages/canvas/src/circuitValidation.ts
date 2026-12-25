@@ -7,6 +7,7 @@ import {
   resolveInstancePorts,
 } from './library.js';
 import { getConnectionId } from './model.js';
+import { displayInstance } from './buckView.js';
 import type {
   CanvasDiagnostic,
   CircuitValidationResult,
@@ -101,7 +102,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   const instancePortsMap = new Map<string, Map<string, PortDecl>>();
   for (const inst of doc.instances ?? []) {
     const pMap = new Map<string, PortDecl>();
-    for (const rp of resolveInstancePorts(inst)) {
+    for (const rp of resolveInstancePorts(displayInstance(doc, inst))) {
       pMap.set(rp.port.portId, rp.port);
     }
     instancePortsMap.set(inst.instanceId, pMap);
@@ -282,8 +283,12 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
     }
 
     // Non-physical (signal/trigger) connections inside circuit (e.g. duty -> Switch.drive, ControlledSource.ctrl)
-    const fromIsProjectInput = conn.from.instanceId === 'self' && !conn.from.componentId;
-    const toIsProjectOutput = conn.to.instanceId === 'self' && !conn.to.componentId;
+    // 接子工程时，self 是参与组合的电路本身（输出给子工程、输入由子工程驱动）；
+    // 接本地器件时，self 是面向图外的边界（输入可驱动器件、输出可接测量）。
+    const fromIsProjectInput = conn.from.instanceId === 'self' && !conn.from.componentId &&
+      componentMap.has(conn.to.componentId ?? conn.to.instanceId);
+    const toIsProjectOutput = conn.to.instanceId === 'self' && !conn.to.componentId &&
+      componentMap.has(conn.from.componentId ?? conn.from.instanceId);
     const validFromDir = fromIsProjectInput
       ? fromPort.direction === 'input'
       : fromPort.direction === 'output';

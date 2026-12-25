@@ -74,8 +74,8 @@
 <text x="704" y="574" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">独立状态槽、命名空间与重命名</text>
 <rect x="691" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
 <text x="704" y="645" font-size="17" fill="#654594" font-weight="700" text-anchor="start">RT12</text>
-<text x="769" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">两端一致</text>
-<text x="704" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">双入口等价计划、单端独立运行</text>
+<text x="769" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">双入口一致</text>
+<text x="704" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">两类工程计划等价、支持无头运行</text>
 <path d="M1150 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
 <rect x="1000" y="232" width="300" height="482" rx="12" fill="#fdf0e3" stroke="none" stroke-width="1.5"/>
 <rect x="1000" y="232" width="300" height="56" rx="12" fill="#904918" stroke="none" stroke-width="1.5"/>

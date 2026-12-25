@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1060" viewBox="0 0 1340 1060" role="img" aria-labelledby="title desc">
-<title id="title">桌面应用  /  模块与跨线接口框架</title><desc id="desc">双独立桌面端与无界面回归共用画布、互引、示波器与分析核心，通过统一契约总线对接平台宿主、记录服务及数值控制内核。</desc>
+<title id="title">桌面应用  /  模块与跨线接口框架</title><desc id="desc">工作台的电路与控制算法组件共用画布、互引服务和示波器，与无界面回归共用分析核心，通过统一契约总线对接平台宿主、记录服务及数值控制内核。</desc>
 <style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
 <marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
 <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
@@ -14,13 +14,13 @@
 <text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">应用层只持有编辑历史与视图状态，编译隔离与落盘归平台线。虚线箭头表示只读读取或结果回传。</text>
 <text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  09.2</text>
 
-<!-- Row 1: Three App Entry Points -->
+<!-- 编辑组件与无界面回归 -->
 <rect x="40" y="116" width="390" height="92" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
-<text x="235" y="150" font-size="20" fill="#654594" font-weight="700" text-anchor="middle">DDEACircuit  /  CircuitEditor</text>
+<text x="235" y="150" font-size="20" fill="#654594" font-weight="700" text-anchor="middle">电路组件  /  CircuitEditor</text>
 <text x="235" y="182" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">电气网表合并、受控源转换、器件模型卡绑定</text>
 
 <rect x="475" y="116" width="390" height="92" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
-<text x="670" y="150" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">DDEAControl  /  ControlEditor</text>
+<text x="670" y="150" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">控制算法组件  /  ControlEditor</text>
 <text x="670" y="182" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">有向信号校验、L0/离散化、C-Block 端口表</text>
 
 <rect x="910" y="116" width="390" height="92" rx="12" fill="#fdf0e3" stroke="#904918" stroke-width="1.5"/>
@@ -40,7 +40,7 @@
 <rect x="60" y="298" width="376" height="120" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
 <text x="248" y="330" font-size="19" fill="#654594" font-weight="700" text-anchor="middle">WorkbenchShell / CommandBus</text>
 <text x="248" y="360" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">撤销/重做、未保存编辑态冻结版本</text>
-<text x="248" y="386" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">版本化控制命令、单端探测与跨端跳转</text>
+<text x="248" y="386" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">版本化控制命令、组件切换与工程跳转</text>
 
 <rect x="462" y="298" width="396" height="120" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
 <text x="660" y="330" font-size="19" fill="#295ba0" font-weight="700" text-anchor="middle">SchematicCanvas / LinkSync</text>
@@ -101,6 +101,6 @@
 
 <!-- Row 5: Independent Packaging Footer -->
 <rect x="40" y="918" width="1260" height="106" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
-<text x="670" y="954" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">PackagingSuite  /  Windows x64 两端独立安装与调试交付（R12）</text>
-<text x="670" y="988" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">DDEACircuit 与 DDEAControl 各自携带公共运行时、内置 C 编译与带符号调试配置、逐项登记许可证清单；单端环境独立运行并支持只读检查</text>
+<text x="670" y="954" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">PackagingSuite  /  Windows x64 统一交付与调试（R12）</text>
+<text x="670" y="988" font-size="16" fill="#123047" font-weight="400" text-anchor="middle">DDEAsim.exe 启动工作台；两个组件共用运行时、C 编译与带符号调试配置；逐项登记许可证，外部工程默认只读检查</text>
 </svg>

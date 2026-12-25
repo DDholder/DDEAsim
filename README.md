@@ -1,5 +1,11 @@
 # DDEAsim · G3 首轮联调版
 
+**DDEAsim 是一个软件，电路和控制算法是同一工作台里的两个功能组件。** 在装有 WebView2 Runtime 的 Windows x64 上，将 `DDEAsim-win-x64.zip` 完整解压到可写目录，双击根目录的 `DDEAsim.exe`。请保留随包的界面资源、示例和 `runtime/`，不要只复制主程序。
+
+1. 默认打开组合 Buck。沿输入源、开关、电感和负载查看功率回路；点选元件可核对端子对应的节点。控制信号与电气导线分开显示。
+2. 点顶部「控制算法」或双击 `ctrl_pi`，在当前窗口查看 PI 子工程。点「电路」返回组合工程。子模板参数可能被父工程的实例覆盖；要整定当前实验，请在组合工程里应用参数。切换前请保存修改，或明确放弃修改。
+3. 点「运行」查看闭环波形。普通内置 PI 仿真无需授予原生代码信任；仅对已审查的原生代码授权。示例就在解压目录内，保存会修改文件，建议先备份整份示例目录。
+
 `ddea g3-pfc` 已接通四路实际门极与 PFC 双环。桌面支持读取平台求解的批次、双脉冲、开环短窗和控制侧扫频记录。见 [G3 联调与复现](docs/G3.md)及[四线合并基线](docs/G3-prep.md)。**尚未通过 G3 工程验收**。
 
 从电路或控制入口打开同一组合 Buck，在桌面完成 L0 整定并将 PI 参数应用到 L1 开关闭环；也可以运行变频半桥 LLC 扫描，在示波器查看实际装载的门极和开通前电压。见 [G2 示例与验收范围](docs/G2.md)及[合并历史](docs/G2-prep.md)。LLC 使用合成模型，不是样机校准结果。
@@ -18,9 +24,11 @@ cargo build --release --workspace --locked
 
 只运行仿真、不构建桌面与分析工具：`cargo build --release --locked -p ddea-cli`。请一起保留同目录的 `ddea.exe`、`ddea_worker.exe`、`ddea_spice.exe` 和 `ddea_g1_firmware.dll`。器件求解另需[核验并授权外部库](docs/P4-dependencies.md)。只执行 `cargo run --bin ddea` 不会替你构建工作进程。若部署文件丢失，重新执行构建命令即可，不要混用不同构建的固件与工作进程。
 
-## 试用 G2 双编辑器与 LLC
+生成统一便携包：完成上述构建后执行 `./packaging/build_bundles.ps1 -SkipBuild`，然后用 `python -B -X utf8 packaging/verify_bundles.py -v` 检查从压缩包解压的实际文件。默认输出目录为 `target/packages/`。
 
-以下命令复制样例后再打开，避免编辑和保存改动仓库原件。将 `buck_control_entry.ddea` 换成 `buck_circuit_entry.ddec` 可从电路入口打开同一实验。控制入口的 **L0 / 波特图整定 → Buck L0 平均模型 + PI → 分析波特图与环路 → 应用 PI 到 L1** 将当前分析结果写到实例覆盖，再点运行。
+## 试用组合工程与 LLC
+
+以下命令复制样例后再打开，避免编辑和保存改动仓库原件。将 `buck_control_entry.ddea` 换成 `buck_circuit_entry.ddec` 可从电路入口打开同一实验。使用 **波特图整定 → Buck L0 平均模型 + PI → 分析波特图与环路 → 应用 PI 到 L1** 将当前分析结果写到实例覆盖，再点运行。
 
 ```powershell
 $bin = './target/release'
@@ -106,8 +114,8 @@ cargo test --release --locked -p ddea-record --test interop -- --include-ignored
 | [ddea-record](crates/record) | 有界异步记录、正式发布、记录校验、连续前缀恢复、内置工作负载准入 |
 | [ddea-cli](crates/cli) | `ddea` 宿主、整定、控制回放、扫频、器件与批量入口，`ddea_worker`、`ddea_spice`、`ddea_llc` 与测试用 `app_snapshot_seed` |
 | [ddea-app](crates/app) | 工程树、调参、暂停预览、示波器包络、模型差异、批量分析、扫频叠图、报告与 `ddea_diff` |
-| [ddea-desktop](crates/desktop) | `desktop_host` 双编辑器入口、工程操作、作业控制、WebView2 桥接及 `ddea_cblock_runner` |
+| [ddea-desktop](crates/desktop) | `desktop_host` 统一工作台宿主、工程操作、作业控制、WebView2 桥接及 `ddea_cblock_runner` |
 
-Web 工作区：[画布与连线](ui/packages/canvas) · [示波器](ui/packages/scope) · [双编辑器工作台](ui/packages/workbench)。
+Web 工作区：[画布与连线](ui/packages/canvas) · [示波器](ui/packages/scope) · [统一工作台](ui/packages/workbench)。
 
 固定 Buck 工况、验收阈值和[产品范围](docs/README.md)不因语言迁移而改变；本阶段不提供任意 DLL 沙箱或生产安装包。

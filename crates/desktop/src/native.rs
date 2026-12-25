@@ -99,16 +99,10 @@ fn create_window(config: &Launch) -> Result<Window> {
             "RegisterClassW: {}",
             windows::core::Error::from_thread()
         );
-        let mode_label = if config.mode == "control" {
-            "控制"
-        } else {
-            "电路"
-        };
-        let title = HSTRING::from(format!("DDEAsim 工作台 [{mode_label}]"));
         let hwnd = CreateWindowExW(
             Default::default(),
             class.lpszClassName,
-            &title,
+            w!("DDEAsim · 电路与控制算法工作台"),
             WS_OVERLAPPEDWINDOW,
             CW_USEDEFAULT,
             CW_USEDEFAULT,
@@ -326,8 +320,8 @@ impl Host {
     }
     fn navigate(&mut self, config: &Launch, notify: Notify) -> Result<()> {
         self.resize()?;
-        let controller = self.controller.as_ref().context("Missing controller")?;
-        let env = self.env.as_ref().context("Missing environment")?;
+        let controller = self.controller.as_ref().context("缺少 WebView2 控制器")?;
+        let env = self.env.as_ref().context("缺少 WebView2 运行环境")?;
         unsafe {
             controller.SetIsVisible(true)?;
             let web = controller.CoreWebView2()?;
@@ -406,7 +400,7 @@ impl Host {
         let mut envelope =
             json!({"protocolVersion":"1.0","id":format!("host-{}",self.seq),"type":kind});
         envelope["payload"] = payload;
-        let browser = self.browser.as_ref().context("Missing browser")?;
+        let browser = self.browser.as_ref().context("缺少 WebView2 工作台视图")?;
         unsafe {
             browser.PostWebMessageAsJson(&HSTRING::from(envelope.to_string()))?;
         }
@@ -474,6 +468,15 @@ impl Host {
             Some(CoTaskMemPWSTR::from(path).to_string().into())
         }
     }
+    pub fn pick_project(&self) -> Option<PathBuf> {
+        self.run_file_dialog(
+            w!("打开 DDEAsim 工程"),
+            w!("DDEAsim 工程\0*.ddec;*.ddea\0电路工程\0*.ddec\0控制算法工程\0*.ddea\0所有文件\0*.*\0"),
+            PCWSTR::null(),
+            "",
+            false,
+        )
+    }
     pub fn pick_file(&self, save_format: Option<&str>) -> Option<PathBuf> {
         let (filter, ext, name) = match save_format {
             Some("csv") => (
@@ -507,10 +510,16 @@ impl Host {
                 "",
             ),
         };
-        self.run_file_dialog(filter, ext, name, save_format.is_some())
+        let title = match save_format {
+            Some("markdown" | "md" | "html" | "report_json") => w!("导出 DDEAsim 对比报告"),
+            Some(_) => w!("导出 DDEAsim 原始波形"),
+            None => w!("打开 DDEAsim 文件"),
+        };
+        self.run_file_dialog(title, filter, ext, name, save_format.is_some())
     }
     pub fn pick_header_file(&self) -> Option<PathBuf> {
         self.run_file_dialog(
+            w!("导入 C-Block 头文件"),
             w!("C 头文件\0*.h\0所有文件\0*.*\0"),
             PCWSTR::null(),
             "",
@@ -519,6 +528,7 @@ impl Host {
     }
     pub fn pick_sweep_file(&self) -> Option<PathBuf> {
         self.run_file_dialog(
+            w!("导入扫频数据"),
             w!("扫频数据文件\0*.json;*.csv\0所有文件\0*.*\0"),
             PCWSTR::null(),
             "",
@@ -527,6 +537,7 @@ impl Host {
     }
     pub fn pick_batch_file(&self) -> Option<PathBuf> {
         self.run_file_dialog(
+            w!("打开批量清单或摘要"),
             w!("批量清单文件\0*.json\0所有文件\0*.*\0"),
             PCWSTR::null(),
             "",
@@ -535,6 +546,7 @@ impl Host {
     }
     fn run_file_dialog(
         &self,
+        title: PCWSTR,
         filter: PCWSTR,
         ext: PCWSTR,
         name: &str,
@@ -547,6 +559,7 @@ impl Host {
         let mut dialog = OPENFILENAMEW {
             lStructSize: std::mem::size_of::<OPENFILENAMEW>() as u32,
             hwndOwner: self.hwnd,
+            lpstrTitle: title,
             lpstrFilter: filter,
             lpstrDefExt: ext,
             lpstrFile: PWSTR(path.as_mut_ptr()),

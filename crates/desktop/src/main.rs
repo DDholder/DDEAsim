@@ -19,7 +19,7 @@ fn main() -> std::process::ExitCode {
     let mut config = match Launch::parse(std::env::args().skip(1)) {
         Ok(c) => c,
         Err(e) => {
-            eprintln!("[desktop_host] 命令行参数错误：{e:#}");
+            eprintln!("[DDEAsim] 命令行参数错误：{e:#}");
             return 1.into();
         }
     };
@@ -30,13 +30,13 @@ fn main() -> std::process::ExitCode {
         report.finish(4, format!("{e:#}"));
     }
     if report.code != 0 {
-        eprintln!("[desktop_host] {}：{}", report.stage, report.message);
+        eprintln!("[DDEAsim] {}：{}", report.stage, report.message);
         if !config.smoke {
             unsafe {
                 MessageBoxW(
                     None,
                     &HSTRING::from(&report.message),
-                    w!("DDEAsim 桌面宿主错误"),
+                    w!("DDEAsim 工作台错误"),
                     MB_ICONERROR,
                 );
             }
@@ -45,7 +45,7 @@ fn main() -> std::process::ExitCode {
     if config.smoke
         && let Err(e) = report.write(&config)
     {
-        eprintln!("[desktop_host] 无法写入冒烟报告：{e:#}");
+        eprintln!("[DDEAsim] 无法写入冒烟报告：{e:#}");
         return 4.into();
     }
     report.code.into()
@@ -53,6 +53,6 @@ fn main() -> std::process::ExitCode {
 
 #[cfg(not(windows))]
 fn main() {
-    eprintln!("desktop_host 需要在已安装 WebView2 运行时的 Windows 上运行");
+    eprintln!("DDEAsim 需要在已安装 WebView2 运行时的 Windows 上运行");
     std::process::exit(4);
 }

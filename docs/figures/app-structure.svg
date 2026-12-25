@@ -14,7 +14,7 @@
 <text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">四组职责对应 A1–A4。每项 AP 子需求均可追踪到实施子任务与验收用例，连线表示职责包含关系。</text>
 <text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  09.1</text>
 <rect x="339" y="114" width="662" height="66" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
-<text x="670" y="155" font-size="24" fill="#ffffff" font-weight="700" text-anchor="middle">桌面应用（DDEACircuit  ·  DDEAControl）</text>
+<text x="670" y="155" font-size="24" fill="#ffffff" font-weight="700" text-anchor="middle">DDEAsim 工作台（电路 · 控制算法）</text>
 <path d="M670 180V206 M190 206H1150" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
 <path d="M190 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
 <rect x="40" y="232" width="300" height="482" rx="12" fill="#e9f1fc" stroke="none" stroke-width="1.5"/>
@@ -75,7 +75,7 @@
 <rect x="691" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
 <text x="704" y="645" font-size="17" fill="#654594" font-weight="700" text-anchor="start">AP12</text>
 <text x="769" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">联动调试与只读</text>
-<text x="704" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">跨端跳转、断点观察与禁用代码</text>
+<text x="704" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">工程跳转、断点观察与禁用代码</text>
 <path d="M1150 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
 <rect x="1000" y="232" width="300" height="482" rx="12" fill="#fdf0e3" stroke="none" stroke-width="1.5"/>
 <rect x="1000" y="232" width="300" height="56" rx="12" fill="#904918" stroke="none" stroke-width="1.5"/>
@@ -94,13 +94,13 @@
 <text x="1024" y="574" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">L0/L1/样机叠加与无效频点标</text>
 <rect x="1011" y="609" width="278" height="91" rx="12" fill="#ffffff" stroke="none" stroke-width="1.5"/>
 <text x="1024" y="645" font-size="17" fill="#904918" font-weight="700" text-anchor="start">AP16</text>
-<text x="1089" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">批量视图与安装包</text>
-<text x="1024" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">工况看板与双端独立编译调试</text>
+<text x="1089" y="645" font-size="19" fill="#123047" font-weight="700" text-anchor="start">批量视图与发行包</text>
+<text x="1024" y="677" font-size="16" fill="#425e72" font-weight="400" text-anchor="start">工况看板与共用编译调试配置</text>
 <rect x="40" y="742" width="1260" height="62" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
 <text x="62" y="781" font-size="21" fill="#ffffff" font-weight="700" text-anchor="start">共用底线</text>
 <text x="1275" y="781" font-size="18" fill="#ffffff" font-weight="400" text-anchor="end">布局不改求解摘要　 /　 打开不执行代码　 /　 界面不推仿真时钟　 /　 残缺显式标注</text>
 <text x="44" y="861" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">输入</text>
 <text x="104" y="861" font-size="18" fill="#123047" font-weight="400" text-anchor="start">工程文档、覆盖配置、已提交记录与样机数据</text>
 <text x="670" y="861" font-size="19" fill="#12675f" font-weight="700" text-anchor="start">输出</text>
-<text x="730" y="861" font-size="18" fill="#123047" font-weight="400" text-anchor="start">冻结输入、包络视图、分歧扫频报告与独立安装包</text>
+<text x="730" y="861" font-size="18" fill="#123047" font-weight="400" text-anchor="start">冻结输入、包络视图、分歧扫频报告与统一发行包</text>
 </svg>

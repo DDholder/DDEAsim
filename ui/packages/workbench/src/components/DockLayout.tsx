@@ -8,6 +8,7 @@ import type {
 
 export interface DockLayoutProps {
   layout: DockLayoutState;
+  diagramLabel?: string;
   onLayoutChange: (patch: Partial<DockLayoutState>) => void;
   leftTitle?: string;
   rightTitle?: string;
@@ -28,6 +29,7 @@ export interface DockLayoutProps {
 }
 
 export const DockLayout: React.FC<DockLayoutProps> = ({
+  diagramLabel = '原理图',
   layout,
   onLayoutChange,
   leftProjectContent,
@@ -175,7 +177,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('schematic')}
                 data-testid="tab-schematic"
               >
-                原理图 / 控制画布
+                {diagramLabel}
               </button>
               <button
                 type="button"
@@ -183,7 +185,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('scope')}
                 data-testid="tab-scope"
               >
-                嵌入式示波器
+                示波器
               </button>
               <button
                 type="button"
@@ -191,7 +193,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('tuning')}
                 data-testid="tab-tuning"
               >
-                L0 / 波特图整定
+                波特图整定
               </button>
               <button
                 type="button"
@@ -199,7 +201,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('l2')}
                 data-testid="tab-l2"
               >
-                L1/L2 模型与短窗
+                模型与短窗
               </button>
               <button
                 type="button"
@@ -207,7 +209,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('sweep')}
                 data-testid="tab-sweep"
               >
-                多源扫频叠加
+                扫频
               </button>
               <button
                 type="button"
@@ -215,7 +217,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 onClick={() => setCenterTab('batch')}
                 data-testid="tab-batch"
               >
-                批量运行与指标
+                批量运行
               </button>
             </div>
             <div className="dock-tabs-right">
@@ -224,7 +226,7 @@ export const DockLayout: React.FC<DockLayoutProps> = ({
                 className={`dock-tab ${layout.bottomOpen ? 'active' : ''}`}
                 onClick={() => onLayoutChange({ bottomOpen: !layout.bottomOpen })}
               >
-                控制台 / 输出
+                输出
               </button>
             </div>
           </div>

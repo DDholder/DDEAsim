@@ -26,7 +26,7 @@ from typing import Any
 def load_cargo_lock(repo_root: pathlib.Path) -> list[dict[str, Any]]:
     lock_path = repo_root / "Cargo.lock"
     if not lock_path.is_file():
-        raise FileNotFoundError(f"Cargo.lock not found at {lock_path}")
+        raise FileNotFoundError(f"未找到依赖锁定文件：{lock_path}")
     data = tomllib.loads(lock_path.read_text(encoding="utf-8"))
     return list(data.get("package", []))
 
@@ -68,7 +68,7 @@ def load_cargo_metadata(repo_root: pathlib.Path) -> dict[tuple[str, str], dict[s
             return mapping
         except (subprocess.CalledProcessError, FileNotFoundError) as exc:
             last_err = exc
-    raise RuntimeError(f"Failed to query cargo metadata: {last_err}")
+    raise RuntimeError(f"读取 Cargo 元数据失败：{last_err}")
 
 
 def collect_rust_entries(repo_root: pathlib.Path) -> list[dict[str, Any]]:
@@ -108,7 +108,7 @@ def collect_rust_entries(repo_root: pathlib.Path) -> list[dict[str, Any]]:
 
 def parse_pnpm_lock(lock_path: pathlib.Path) -> tuple[dict[str, dict[str, Any]], set[str]]:
     if not lock_path.is_file():
-        raise FileNotFoundError(f"pnpm-lock.yaml not found at {lock_path}")
+        raise FileNotFoundError(f"未找到依赖锁定文件：{lock_path}")
     text = lock_path.read_text(encoding="utf-8")
     lines = text.splitlines()
 
@@ -273,12 +273,8 @@ def collect_runtime_entries(
             "repository": "https://developer.microsoft.com/en-us/microsoft-edge/webview2/",
             "bundled": True,
             "notes": (
-                "Statically linked into desktop_host.exe via webview2-com-sys; "
-                + (
-                    "WebView2Loader.dll also bundled."
-                    if webview2_loader_present
-                    else "requires Microsoft Edge WebView2 Runtime on target Windows host."
-                )
+                "通过 webview2-com-sys 静态链接到 DDEAsim.exe。目标系统需安装 Microsoft Edge WebView2 Runtime。"
+                + ("另附 WebView2Loader.dll。" if webview2_loader_present else "")
             ),
         }
     ]
@@ -286,24 +282,24 @@ def collect_runtime_entries(
     if llvm_mingw_bundled:
         entries.append(
             {
-                "name": "LLVM-MinGW C Toolchain (clang / lld / mingw-w64)",
+                "name": "LLVM-MinGW C 工具链（clang / lld / mingw-w64）",
                 "version": "bundled",
                 "license": "Apache-2.0 WITH LLVM-exception AND ZPL-2.1 AND MIT",
                 "repository": "https://github.com/mstorsjo/llvm-mingw",
                 "bundled": True,
-                "notes": "Bundled under toolchain/llvm-mingw for C-Block compilation and LLDB debugging.",
+                "notes": "位于 toolchain/llvm-mingw，供 C-Block 编译使用；调试还需 LLDB。",
             }
         )
     else:
         detected = (toolchain_info or {}).get("detectedToolchain") or "host-auto"
         entries.append(
             {
-                "name": "External Host C/C++ Toolchain (LLVM Clang / LLDB or MSVC)",
+                "name": "外部 C/C++ 工具链（LLVM Clang / LLDB 或 MSVC）",
                 "version": str(detected),
                 "license": "Apache-2.0 WITH LLVM-exception (LLVM) / Proprietary (MSVC)",
                 "repository": "https://llvm.org/",
                 "bundled": False,
-                "notes": "Not bundled inside archive; resolved at runtime via toolchain/toolchain.json or host PATH.",
+                "notes": "未随包提供，使用运行环境中的工具链。",
             }
         )
 
@@ -313,24 +309,23 @@ def collect_runtime_entries(
 
 def render_markdown(payload: dict[str, Any]) -> str:
     lines: list[str] = [
-        "# Third-Party Licenses & Notices",
+        "# 第三方许可与声明",
         "",
-        "This document lists the third-party open-source packages, runtime components, "
-        "and toolchain notices included in or used to build DDEAsim standalone Windows x64 bundles.",
+        "本清单列出 DDEAsim Windows x64 便携包运行和构建涉及的第三方依赖及工具链。",
         "",
-        "## Summary",
+        "## 汇总",
         "",
-        f"- Rust crates (`Cargo.lock`): {payload['summary']['rustCount']}",
-        f"- JavaScript / TypeScript packages (`pnpm-lock.yaml`, win32-x64): {payload['summary']['npmCount']}",
-        f"- Runtime & Toolchain notices: {payload['summary']['runtimeCount']}",
+        f"- Rust 依赖（`Cargo.lock`）：{payload['summary']['rustCount']}",
+        f"- JavaScript / TypeScript 依赖（`pnpm-lock.yaml`，win32-x64）：{payload['summary']['npmCount']}",
+        f"- 运行时及工具链：{payload['summary']['runtimeCount']}",
         "",
-        "## 1. Runtime & Toolchain Components",
+        "## 1. 运行时及工具链",
         "",
-        "| Component | Version | License | Bundled | Notes |",
+        "| 组件 | 版本 | 许可 | 随包提供 | 说明 |",
         "| --- | --- | --- | --- | --- |",
     ]
     for item in payload["runtime"]:
-        bundled = "yes" if item["bundled"] else "no"
+        bundled = "是" if item["bundled"] else "否"
         lines.append(
             f"| {item['name']} | {item['version']} | {item['license']} | {bundled} | {item['notes']} |"
         )
@@ -338,9 +333,9 @@ def render_markdown(payload: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## 2. Rust Crates (`Cargo.lock`)",
+            "## 2. Rust 依赖（`Cargo.lock`）",
             "",
-            "| Crate | Version | License | Repository |",
+            "| 依赖 | 版本 | 许可 | 仓库 |",
             "| --- | --- | --- | --- |",
         ]
     )
@@ -353,16 +348,17 @@ def render_markdown(payload: dict[str, Any]) -> str:
     lines.extend(
         [
             "",
-            "## 3. JavaScript / TypeScript Packages (`pnpm-lock.yaml`)",
+            "## 3. JavaScript / TypeScript 依赖（`pnpm-lock.yaml`）",
             "",
-            "| Package | Version | Scope | License | Repository |",
+            "| 依赖 | 版本 | 用途 | 许可 | 仓库 |",
             "| --- | --- | --- | --- | --- |",
         ]
     )
     for item in payload["npm"]:
         repo = item["repository"] or "-"
+        scope = "运行时" if item["scope"] == "runtime" else "开发与构建"
         lines.append(
-            f"| {item['name']} | {item['version']} | {item['scope']} | {item['license']} | {repo} |"
+            f"| {item['name']} | {item['version']} | {scope} | {item['license']} | {repo} |"
         )
 
     lines.append("")
@@ -371,35 +367,35 @@ def render_markdown(payload: dict[str, Any]) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Generate deterministic THIRD_PARTY_LICENSES.md and licenses.json."
+        description="生成第三方依赖清单 THIRD_PARTY_LICENSES.md 和 licenses.json。"
     )
     parser.add_argument(
         "--repo-root",
         type=pathlib.Path,
         default=pathlib.Path(__file__).resolve().parent.parent,
-        help="Repository root directory (defaults to parent of packaging/).",
+        help="仓库根目录，默认为 packaging 的上级目录。",
     )
     parser.add_argument(
         "--out-dir",
         type=pathlib.Path,
         required=True,
-        help="Directory where THIRD_PARTY_LICENSES.md and licenses.json will be written.",
+        help="第三方依赖清单输出目录。",
     )
     parser.add_argument(
         "--webview2-loader-bundled",
         action="store_true",
-        help="Mark WebView2Loader.dll as bundled in the target directory.",
+        help="标记已随包提供 WebView2Loader.dll。",
     )
     parser.add_argument(
         "--llvm-mingw-bundled",
         action="store_true",
-        help="Mark toolchain/llvm-mingw as bundled in the target directory.",
+        help="标记已随包提供 toolchain/llvm-mingw。",
     )
     parser.add_argument(
         "--toolchain-json",
         type=pathlib.Path,
         default=None,
-        help="Optional path to toolchain/toolchain.json to enrich runtime notices.",
+        help="可选的工具链配置文件，用于补充运行时声明。",
     )
     args = parser.parse_args(argv)
 

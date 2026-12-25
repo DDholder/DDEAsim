@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1340" height="1040" viewBox="0 0 1340 1040" role="img" aria-labelledby="title desc">
-<title id="title">桌面应用  /  双端联动与跨档位对照</title><desc id="desc">上半部分展示 DDEACircuit 与 DDEAControl 的双向互引、实例覆盖、端口迁移与调试联动；下半部分展示 L0、L1、L2 与样机数据的统一时域/频域对照流。</desc>
+<title id="title">桌面应用  /  工程互引与跨档位对照</title><desc id="desc">上半部分展示工作台内电路与控制工程的双向互引、实例覆盖、端口迁移与调试联动；下半部分展示 L0、L1、L2 与样机数据的统一时域/频域对照流。</desc>
 <style>text{font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",Arial,sans-serif}</style><defs>
 <marker id="a0" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#123047"/></marker>
 <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#12675f"/></marker>
@@ -10,22 +10,22 @@
 </defs>
 <rect x="0" y="0" width="1340" height="1040" rx="0" fill="#f5f8fb" stroke="none" stroke-width="1.5"/>
 <rect x="0" y="0" width="10" height="100" rx="0" fill="#12675f" stroke="none" stroke-width="1.5"/>
-<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">桌面应用  /  双端联动与跨档位对照</text>
-<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">双端可独立安装并互引同一组合；跨档位对照强制标明开环重放属性与曲线来源，严禁混用。</text>
+<text x="38" y="44" font-size="30" fill="#123047" font-weight="700" text-anchor="start">桌面应用  /  工程互引与跨档位对照</text>
+<text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">同一工作台内可从两类工程打开同一组合；跨档位对照强制标明开环重放属性与曲线来源，严禁混用。</text>
 <text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  09.4</text>
 
 <!-- ==================== Top Half: Dual-Editor Sync & Linking ==================== -->
 <rect x="40" y="116" width="1260" height="410" rx="12" fill="#ffffff" stroke="#c9d8e2" stroke-width="1.5"/>
-<text x="64" y="150" font-size="19" fill="#123047" font-weight="700" text-anchor="start">一、双桌面端互引、实例覆盖与调试联动（R06 / R12）</text>
+<text x="64" y="150" font-size="19" fill="#123047" font-weight="700" text-anchor="start">一、工程互引、实例覆盖与调试联动（R06 / R12）</text>
 
-<!-- Left: DDEACircuit -->
+<!-- 左侧：电路组件 -->
 <rect x="64" y="172" width="356" height="236" rx="12" fill="#f1edfa" stroke="#654594" stroke-width="1.5"/>
-<text x="242" y="206" font-size="20" fill="#654594" font-weight="700" text-anchor="middle">DDEACircuit（.ddec）</text>
+<text x="242" y="206" font-size="20" fill="#654594" font-weight="700" text-anchor="middle">电路组件（.ddec）</text>
 <text x="242" y="238" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">电气端子按网络合并，配置源与探针</text>
 <text x="242" y="266" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">跨工程功率接口显式转受控源与测量</text>
 <text x="242" y="294" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">同图切换 L1/L2 器件模型卡并预览差异</text>
 <text x="242" y="322" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">框选 L1 门极短窗发起 L2 器件校验</text>
-<text x="242" y="356" font-size="14" fill="#654594" font-weight="700" text-anchor="middle">独立安装包 · 缺控制端仍可运行与查看</text>
+<text x="242" y="356" font-size="14" fill="#654594" font-weight="700" text-anchor="middle">可单独运行电路或引用控制工程</text>
 
 <!-- Center: LinkSync & P3 Hub -->
 <rect x="488" y="172" width="364" height="236" rx="12" fill="#e1f3ee" stroke="#12675f" stroke-width="1.5"/>
@@ -34,16 +34,16 @@
 <text x="670" y="266" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">按实例路径覆盖参数/保真度，不改模板</text>
 <text x="670" y="294" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">文件监听仅提示差异，按稳定 ID 迁移</text>
 <text x="670" y="322" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">删端口/破时钟阻断运行并高亮受影响线</text>
-<text x="670" y="356" font-size="14" fill="#12675f" font-weight="700" text-anchor="middle">探针更名保绑 · 双击联动（缺对端提示）</text>
+<text x="670" y="356" font-size="14" fill="#12675f" font-weight="700" text-anchor="middle">探针更名保绑 · 双击引用在工作台内定位</text>
 
-<!-- Right: DDEAControl -->
+<!-- 右侧：控制算法组件 -->
 <rect x="920" y="172" width="356" height="236" rx="12" fill="#e9f1fc" stroke="#295ba0" stroke-width="1.5"/>
-<text x="1098" y="206" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">DDEAControl（.ddea）</text>
+<text x="1098" y="206" font-size="20" fill="#295ba0" font-weight="700" text-anchor="middle">控制算法组件（.ddea）</text>
 <text x="1098" y="238" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">有向信号图校验宽度、单位、驱动与时钟</text>
 <text x="1098" y="266" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">配置 L0、连续/离散块、多速率与 Bode</text>
 <text x="1098" y="294" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">端口表生成头文件；导入先显字段差异</text>
 <text x="1098" y="322" font-size="15" fill="#123047" font-weight="400" text-anchor="middle">核对 ADC 读数、限幅、影子装载与封波</text>
-<text x="1098" y="356" font-size="14" fill="#295ba0" font-weight="700" text-anchor="middle">独立安装包 · 缺电路端仍可运行与查看</text>
+<text x="1098" y="356" font-size="14" fill="#295ba0" font-weight="700" text-anchor="middle">可单独运行控制算法或引用电路工程</text>
 
 <!-- Bidirectional arrows between Left <-> Center <-> Right -->
 <path d="M420 264H486" stroke="#654594" stroke-width="2.5" fill="none" stroke-linejoin="round" marker-end="url(#a4)"/>
@@ -54,7 +54,7 @@
 <!-- C-Block Debug & Read-Only Strip -->
 <rect x="64" y="432" width="1212" height="72" rx="10" fill="#123047" stroke="none"/>
 <text x="90" y="474" font-size="18" fill="#ffffff" font-weight="700" text-anchor="start">C-Block 调试与只读边界</text>
-<text x="1252" y="474" font-size="15" fill="#e1f3ee" font-weight="400" text-anchor="end">两端内置编译与带符号调试，附加至隔离进程且断点不推时钟　｜　外部工程在禁用代码模式下仍可完整检查</text>
+<text x="1252" y="474" font-size="15" fill="#e1f3ee" font-weight="400" text-anchor="end">共用编译与带符号调试配置，附加至隔离进程且断点不推时钟　｜　外部工程在禁用代码模式下仍可完整检查</text>
 
 <!-- ==================== Bottom Half: Multi-Fidelity Comparison Flow ==================== -->
 <rect x="40" y="554" width="1260" height="456" rx="12" fill="#ffffff" stroke="#c9d8e2" stroke-width="1.5"/>

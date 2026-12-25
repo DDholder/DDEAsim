@@ -14,7 +14,7 @@
 <text x="38" y="80" font-size="18" fill="#425e72" font-weight="400" text-anchor="start">四组功能对应 C1–C4。每项 CA 子需求均可追踪到实施任务与验收用例，连线表示职责包含关系。</text>
 <text x="1300" y="44" font-size="18" fill="#12675f" font-weight="700" text-anchor="end">DDEAsim  /  07.1</text>
 <rect x="389" y="114" width="562" height="66" rx="12" fill="#123047" stroke="none" stroke-width="1.5"/>
-<text x="670" y="155" font-size="25" fill="#ffffff" font-weight="700" text-anchor="middle">DDEAControl  /  控制算法</text>
+<text x="670" y="155" font-size="25" fill="#ffffff" font-weight="700" text-anchor="middle">DDEAsim  /  控制算法</text>
 <path d="M670 180V206 M190 206H1150" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
 <path d="M190 206V232" stroke="#123047" stroke-width="2.5" fill="none" stroke-linejoin="round"/>
 <rect x="40" y="232" width="300" height="482" rx="12" fill="#e9f1fc" stroke="none" stroke-width="1.5"/>

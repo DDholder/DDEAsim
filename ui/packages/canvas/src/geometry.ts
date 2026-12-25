@@ -1,3 +1,4 @@
+import { displayInstance } from './buckView.js';
 import {
   getComponentSize,
   getInstanceSize,
@@ -149,7 +150,7 @@ export function resolveAllWorldPorts(doc: SchematicDocument): WorldPortInfo[] {
   for (const inst of doc.instances ?? []) {
     const placement = resolveNodePlacement(doc, 'instance', inst.instanceId);
     const rot = placement.rotation ?? 0;
-    for (const resolved of resolveInstancePorts(inst)) {
+    for (const resolved of resolveInstancePorts(displayInstance(doc, inst))) {
       const off = rotateLocalPoint(resolved.localOffset, rot);
       list.push({
         resolved,

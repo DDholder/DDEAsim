@@ -1978,7 +1978,7 @@ export class WorkbenchBridge {
   }
 }
 
-function triggerBrowserDownload(filename: string, content: string, mimeType: string): void {
+export function triggerBrowserDownload(filename: string, content: string, mimeType: string): void {
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

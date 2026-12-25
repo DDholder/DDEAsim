@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 需要支持 Files 的 WiX 5 或更高版本；从仓库根目录构建，指定 -arch x64。 -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <?ifndef BundleDir?>
+  <?define BundleDir = "target\packages\DDEAsim-win-x64"?>
+  <?endif?>
+  <Package Name="DDEAsim" Manufacturer="DDEAsim" Version="0.1.0.0"
+           UpgradeCode="B4A1E9D2-5C3F-4A88-9F11-2D7A0B1C4E03"
+           Language="2052" Codepage="936" Scope="perMachine">
+    <SummaryInformation Description="DDEAsim 电路与控制仿真工作台" Codepage="936" />
+    <MajorUpgrade DowngradeErrorMessage="已安装更高版本的 DDEAsim。" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <StandardDirectory Id="ProgramFiles64Folder">
+      <Directory Id="INSTALLFOLDER" Name="DDEAsim" />
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
+    <Feature Id="MainFeature" Title="DDEAsim 工作台" Level="1">
+      <ComponentGroupRef Id="WorkbenchFiles" />
+    </Feature>
+    <ComponentGroup Id="WorkbenchFiles" Directory="INSTALLFOLDER">
+      <Files Include="$(var.BundleDir)\**" />
+      <Component Id="StartMenuShortcut" Directory="ProgramMenuFolder" Guid="91A4C030-6D7B-4102-A844-300000000010">
+        <Shortcut Id="Workbench" Name="DDEAsim" Target="[INSTALLFOLDER]DDEAsim.exe" WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\DDEAsim" Name="installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+  </Package>
+</Wix>

@@ -21,7 +21,6 @@ use serde_json::{Value, json};
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 #[derive(Default)]
@@ -497,10 +496,23 @@ impl Bridge {
         path: &Path,
     ) -> Result<bool> {
         report.stage = "loading_project";
-        let (loaded, trust_status, doc_null) = self.project_ops.open_path(path);
+        let (loaded, trust_status, doc_null) =
+            if self.job_runner.is_active() || self.a4_state.batch_coordinator.is_active() {
+                self.project_ops.failed_open(
+                    path,
+                    json!([payload::diag_item(
+                        "error",
+                        "project.busy",
+                        "请先完成或停止仿真与批量任务，再切换工程。",
+                        "",
+                    )]),
+                )
+            } else {
+                self.project_ops.open_path(path)
+            };
         host.send("project.loaded", loaded.clone())?;
         host.send("trust.status", trust_status)?;
-        if doc_null && config.smoke {
+        if doc_null && config.smoke && self.project_ops.current_document.is_none() {
             let message = loaded["diagnostics"][0]["message"]
                 .as_str()
                 .unwrap_or("工程加载失败");
@@ -520,64 +532,22 @@ impl Bridge {
         target_path: &str,
         target_kind: &str,
     ) -> Result<()> {
-        if !matches!(target_kind, "circuit" | "control") {
-            host.send(
-                "editor.peerUnavailable",
-                json!({
-                    "targetPath": target_path,
-                    "targetKind": target_kind,
-                    "reason": "targetKind 仅支持 'circuit' 或 'control'",
-                }),
-            )?;
-            return Ok(());
-        }
-        let (resolved, exists, target_summary) = self.project_ops.resolve_peer_summary(target_path);
+        // 只回传已确认的关联路径。工作台负责未保存编辑检查和返回导航，
+        // 通过 project.openPath 在当前窗口打开，不启动第二个宿主进程。
+        let peer = self.project_ops.resolve_peer(target_path, target_kind);
         if config.peer_unavailable {
-            host.send(
+            return host.send(
                 "editor.peerUnavailable",
                 json!({
                     "targetPath": target_path,
                     "targetKind": target_kind,
-                    "reason": "关联编辑器已禁用（--peer-unavailable）",
-                    "targetSummary": target_summary.unwrap_or_else(|| resolved.display().to_string()),
+                    "reason": "工作台的关联组件导航已禁用（--peer-unavailable）",
+                    "targetSummary": peer.map(|(_, summary)| summary).unwrap_or_else(|_| target_path.to_owned()),
                 }),
-            )?;
-            return Ok(());
+            );
         }
-        if target_path.trim().is_empty() || !exists {
-            host.send(
-                "editor.peerUnavailable",
-                json!({
-                    "targetPath": target_path,
-                    "targetKind": target_kind,
-                    "reason": format!("未找到目标工程文件：{}", resolved.display()),
-                    "targetSummary": target_summary.unwrap_or_else(|| resolved.display().to_string()),
-                }),
-            )?;
-            return Ok(());
-        }
-        let launch_result = (|| -> Result<()> {
-            let exe = std::env::current_exe().context("无法解析 desktop_host.exe 路径")?;
-            let mut cmd = Command::new(exe);
-            cmd.arg("--project")
-                .arg(&resolved)
-                .arg("--mode")
-                .arg(target_kind);
-            // A smoke session must never open an interactive window or reuse the
-            // user's WebView profile when it follows an instance into its editor.
-            if config.smoke {
-                cmd.arg("--smoke");
-            }
-            if let Some(ui) = &config.ui {
-                cmd.arg("--ui-dir").arg(ui);
-            } else if !config.url.is_empty() {
-                cmd.arg("--dev-url").arg(strip_mode_query(&config.url));
-            }
-            cmd.spawn().context("启动关联桌面宿主进程失败")?;
-            Ok(())
-        })();
-        match launch_result {
-            Ok(()) => host.send(
+        match peer {
+            Ok((resolved, _)) => host.send(
                 "editor.peerOpened",
                 json!({
                     "targetPath": resolved,
@@ -589,8 +559,8 @@ impl Bridge {
                 json!({
                     "targetPath": target_path,
                     "targetKind": target_kind,
-                    "reason": format!("{e:#}"),
-                    "targetSummary": target_summary.unwrap_or_else(|| resolved.display().to_string()),
+                    "reason": e.to_string(),
+                    "targetSummary": target_path,
                 }),
             ),
         }
@@ -643,11 +613,8 @@ impl Bridge {
                 } else if let Some(project_path) = &config.project {
                     return self.open_project_path(host, config, report, project_path);
                 } else {
-                    if config.smoke {
-                        report.finish(0, "冒烟验证通过");
-                        report.details = json!({"fixtureId":format!("none({})",config.mode),"signalCount":0,"rawSampleCount":0,"renderedVertexCount":0});
-                    }
-                    return Ok(config.smoke);
+                    report.stage = "waiting_a3_rendered";
+                    return Ok(false);
                 }
             }
             "project.openDialog" => {
@@ -660,7 +627,7 @@ impl Bridge {
                     )
                     .send(host, config, report);
                 }
-                let Some(path) = host.pick_file(None) else {
+                let Some(path) = host.pick_project() else {
                     return Ok(false);
                 };
                 return self.open_project_path(host, config, report, &path);
@@ -1098,11 +1065,7 @@ impl Bridge {
                 return Ok(false);
             }
             "a3.rendered" => {
-                if !config.smoke
-                    || (config.project.is_none()
-                        && (self.dataset.is_some()
-                            || !matches!(config.mode.as_str(), "circuit" | "control")))
-                {
+                if !config.smoke || Input::target(config).is_some() {
                     return Ok(false);
                 }
                 report.stage = "a3.rendered";
@@ -1304,7 +1267,7 @@ impl Bridge {
             "previewSkippedFrames":data["previewSkippedFrames"].as_u64().unwrap_or(0)});
     }
     fn send_run(&self, host: &mut Host, mut data: Value) -> Result<()> {
-        let ds = self.dataset.as_ref().context("No run data")?;
+        let ds = self.dataset.as_ref().context("尚未加载运行记录")?;
         data["timescale"] = json!(ds.timescale);
         data["events"] = json!(ds.events);
         data["signals"] = Value::Array(payload::signals(ds, host.supports_shared()));
@@ -1351,7 +1314,7 @@ impl Bridge {
     }
     fn read_preview(&mut self, host: &mut Host, report: &mut Report, initial: bool) -> Result<()> {
         let poll = self.consumer.poll();
-        let ds = self.dataset.as_mut().context("Missing SHM dataset")?;
+        let ds = self.dataset.as_mut().context("缺少共享内存波形数据")?;
         let got_blocks = !poll.blocks.is_empty();
         for block in poll.blocks {
             for p in block.samples {
@@ -1456,25 +1419,6 @@ impl Bridge {
                 }),
             ),
         }
-    }
-}
-
-fn strip_mode_query(url: &str) -> String {
-    let (before_hash, hash) = match url.find('#') {
-        Some(idx) => (&url[..idx], &url[idx..]),
-        None => (url, ""),
-    };
-    let Some((base, query)) = before_hash.split_once('?') else {
-        return url.to_owned();
-    };
-    let kept: Vec<&str> = query
-        .split('&')
-        .filter(|param| !param.is_empty() && !param.starts_with("mode="))
-        .collect();
-    if kept.is_empty() {
-        format!("{base}{hash}")
-    } else {
-        format!("{base}?{}{hash}", kept.join("&"))
     }
 }
 

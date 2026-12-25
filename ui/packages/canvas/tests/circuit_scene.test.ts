@@ -1,0 +1,122 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import {
+  computeModelDigest, ensureDocumentView, findWorldPortForEndpoint, getDocumentObstacleRects,
+  hitTestDocument, isOrthogonalPath, resolveAllWorldPorts, screenToWorld, updateNodePlacement,
+  validateCircuitDomain, worldToScreen, type Point, type SchematicDocument,
+} from '../src/index.js';
+import { buildCircuitScene, fitDiagram } from '../src/circuitScene.js';
+import { engineeringLabel } from '../src/electricalSymbols.js';
+
+function fixture(): SchematicDocument {
+  return JSON.parse(readFileSync(new URL('../../../../tests/app/fixtures/a3/v06_buck_coupled/buck_coupled.ddec', import.meta.url), 'utf8'));
+}
+
+function scene(doc: SchematicDocument, paths = new Map<string, Point[]>()) {
+  return buildCircuitScene(doc, validateCircuitDomain(doc), resolveAllWorldPorts(doc), paths);
+}
+
+describe('降压电路的模型投影', () => {
+  it('从工程真实端子绘制母线、结点、采样、驱动和地，不改变模型摘要', () => {
+    const source = fixture();
+    const digest = computeModelDigest(source);
+    const doc = ensureDocumentView(source);
+    const view = scene(doc);
+    const net = (id: string) => view.networks.find(n => n.netId === id)!;
+    expect(validateCircuitDomain(doc).diagnostics).toEqual([]);
+    expect(view.networks).toHaveLength(4);
+    expect(view.connected.size).toBe(12);
+    expect(net('in').branches).toHaveLength(2);
+    expect(net('sw').junctions).toEqual([{ x: 320, y: 100 }]);
+    expect(net('out').junctions).toEqual([{ x: 520, y: 100 }]);
+    expect(net('0').ground).toEqual({ x: 320, y: 260 });
+    expect(net('0').junctions).toEqual([{ x: 320, y: 260 }, { x: 520, y: 260 }]);
+    expect(view.signals.find(s => s.role === 'drive')?.path).toEqual([{ x: 200, y: 364 }, { x: 200, y: 134 }]);
+    expect(view.signals.find(s => s.role === 'sample')?.path).toEqual([
+      { x: 660, y: 100 }, { x: 780, y: 100 }, { x: 780, y: 364 },
+    ]);
+    expect(doc.instances?.[0].ports).toBeUndefined();
+    expect(doc.connections).toHaveLength(2);
+    expect(computeModelDigest(doc)).toBe(digest);
+    expect(computeModelDigest(source)).toBe(digest);
+  });
+
+  it('内置图自带接地元件时不再补画接地；调换元件顺序不影响布局和闭环方向', () => {
+    const source = fixture();
+    source.components!.push({ id: 'GND', type: 'Ground', gnd: '0' });
+    source.components!.reverse();
+    const doc = ensureDocumentView(source);
+    const view = scene(doc);
+    expect(view.networks.find(n => n.netId === '0')?.ground).toBeUndefined();
+    expect(view.connected.size).toBe(13);
+    const ports = resolveAllWorldPorts(doc);
+    for (const c of doc.connections!) {
+      const from = findWorldPortForEndpoint(ports, c.from)!;
+      const to = findWorldPortForEndpoint(ports, c.to)!;
+      expect(from.side).toBe('left');
+      expect(to.side).toBe('right');
+      expect(from.position.y).toBe(to.position.y);
+      expect(from.position.x).toBeGreaterThan(to.position.x);
+    }
+    expect(findWorldPortForEndpoint(ports, { instanceId: 'D1', portId: 'n' })!.side).toBe('top');
+    expect(findWorldPortForEndpoint(ports, { instanceId: 'load', portId: 'n' })!.side).toBe('bottom');
+  });
+
+  it('没有可靠采样证据、没有端子绑定或指定其它引脚时不猜测连线', () => {
+    const doc = ensureDocumentView(fixture());
+    doc.probes = [];
+    doc.components!.find(c => c.id === 'Q1')!.drive = 'unknown';
+    expect(scene(doc).signals).toEqual([]);
+    doc.instances![0].ports = [];
+    expect(validateCircuitDomain(doc).errorConnectionIds).toHaveLength(2);
+    const source = fixture();
+    source.components!.find(c => c.id === 'L1')!.n = 'other';
+    const broken = ensureDocumentView(source);
+    expect(scene(broken).signals.some(s => s.role === 'sample')).toBe(false);
+    expect(validateCircuitDomain(broken).valid).toBe(false);
+  });
+
+  it('显式连线覆盖物理路径和驱动，保留尚未连通的同名支路', () => {
+    const doc = ensureDocumentView(fixture());
+    doc.connections!.push(
+      { id: 'i', from: { instanceId: 'Vin', portId: 'p' }, to: { instanceId: 'Q1', portId: 'p' } },
+      { id: 's', from: { instanceId: 'Q1', portId: 'n' }, to: { instanceId: 'L1', portId: 'p' } },
+      { id: 'd', from: { instanceId: 'self', portId: 'duty' }, to: { instanceId: 'Q1', portId: 'drive' } },
+    );
+    const view = scene(doc, new Map([
+      ['i', [{ x: 80, y: 145 }, { x: 80, y: 100 }, { x: 152, y: 100 }]],
+      ['s', [{ x: 248, y: 100 }, { x: 376, y: 100 }]],
+    ]));
+    expect(view.networks.find(n => n.netId === 'in')!.branches).toHaveLength(0);
+    expect(view.networks.find(n => n.netId === 'sw')!.branches).toHaveLength(1);
+    expect(view.signals.some(s => s.role === 'drive')).toBe(false);
+  });
+
+  it('编辑器移动及自定义旋转后仍能命中，视口不裁剪导入图', () => {
+    const original = ensureDocumentView(fixture());
+    const moved = ensureDocumentView(updateNodePlacement(original, 'component', 'L1', { x: 440, y: 60, rotation: 180 }));
+    expect(moved.view!.components.L1).toEqual({ x: 440, y: 60, rotation: 180 });
+    const point = { x: 484, y: 60 };
+    const branch = scene(moved).networks.find(n => n.netId === 'sw')!.branches;
+    expect(branch.every(path => isOrthogonalPath(path))).toBe(true);
+    expect(branch.flat()).toContainEqual(point);
+    const viewport = fitDiagram(getDocumentObstacleRects(moved), 620, 360);
+    for (const p of resolveAllWorldPorts(moved)) {
+      const screen = worldToScreen(p.position, viewport);
+      expect(screen.x).toBeGreaterThan(0);
+      expect(screen.x).toBeLessThan(620);
+      expect(screen.y).toBeGreaterThan(0);
+      expect(screen.y).toBeLessThan(360);
+      const hit = hitTestDocument(moved, screenToWorld(screen, viewport), new Map());
+      expect(hit.kind).toBe('port');
+    }
+  });
+
+  it('只改变参数显示，反向驱动仍报错', () => {
+    const doc = ensureDocumentView(fixture());
+    expect(doc.components!.map(engineeringLabel)).toEqual(['24 V', '', '', '100 µH', '220 µF', '12 Ω']);
+    const c = doc.connections![0];
+    [c.from, c.to] = [c.to, c.from];
+    expect(validateCircuitDomain(doc).diagnostics.map(d => d.code)).toContain('connection.direction');
+  });
+});
