@@ -1,0 +1,37 @@
+{
+  "componentId": "Q1",
+  "model": {
+    "path": "demo.lib",
+    "version": "1.0",
+    "sha256": "38775a0c5ce6643994c6212a5e5616e6bb1f29615e3f7bfe763df2f2062a7bfa",
+    "subcircuit": "DemoNMOS",
+    "pins": ["D", "G", "S"],
+    "compatibility": "ngspice"
+  },
+  "temperatureC": 25,
+  "drive": {
+    "reference": "S",
+    "lowV": 0,
+    "highV": 10,
+    "resistanceOhm": 5,
+    "riseS": 1e-8,
+    "fallS": 1e-8
+  },
+  "parasitics": {
+    "drainL": { "policy": "keep", "valueH": 5e-9 },
+    "shuntC": { "policy": "open", "valueF": 5e-11 }
+  },
+  "probes": ["Vds", "Ids", "Vgs"],
+  "stepS": 2e-9,
+  "doublePulse": {
+    "busV": 24,
+    "loadH": 1e-4,
+    "delayS": 1e-6,
+    "firstS": 8e-6,
+    "gapS": 3e-6,
+    "secondS": 3e-6,
+    "tailS": 2e-6,
+    "beforeS": 2e-7,
+    "afterS": 1e-6
+  }
+}

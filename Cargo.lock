@@ -89,10 +89,14 @@ dependencies = [
  "ddea-project",
  "ddea-record",
  "ddea-runtime",
+ "libloading",
  "same-file",
+ "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -181,9 +185,11 @@ dependencies = [
  "cc",
  "ddea-project",
  "ddea-record",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",
+ "uuid",
  "windows-sys 0.61.2",
 ]
 
