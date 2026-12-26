@@ -43,7 +43,10 @@ def drive(folder, mode, entry='buck_coupled.ddec', **options):
         (destination / (mode + '.json')).write_text(
             json.dumps(result, ensure_ascii=False, indent=2), encoding='utf8')
         for key, raw in shots.items():
-            if key not in {'v09-current', 't01-pair', 'v07-pair', 'eka-top', 'eka-schematic', 'eka-thermal', 'eka-feedback'}:
+            if key not in {'v09-current', 't01-pair', 'v07-pair', 'eka-top', 'eka-schematic', 'eka-thermal', 'eka-feedback',
+                           'eka-3d', 'eka-3d-back', 'eka-3d-part', 'eka-thermal-3d', 'eka-frame-3d', 'eka-stack-3d',
+                           'eka-overlay-volume', 'eka-overlay-cloud', 'eka-overlay-slice',
+                           'eka-overlay-heat', 'eka-overlay-both'}:
                 raise AssertionError('不支持的画布证据标识')
             (destination / (key + '.png')).write_bytes(base64.b64decode(raw, validate=True))
     return result
@@ -83,6 +86,106 @@ class WebView2Pcb(unittest.TestCase):
         self.assertCountEqual([row['source'] for row in data['checks']], ids)
         self.assertCountEqual([row['target'] for row in data['checks']], ids)
         self.assertEqual(source.read_bytes(), entry.read_bytes())
+
+    def test_board3d(self):
+        data = drive(self.folder, 'board3d')['data']
+        self.assertEqual(data['demo']['demoCase'], 't04-gnd-a')
+        self.assertEqual(data['count'], 105)
+        self.assertEqual(data['selected'], 'Q101')
+        for name in ('top', 'hidden', 'back', 'iso', 'detail'):
+            self.assertGreater(data[name]['colors'], 24)
+            self.assertGreater(data[name]['opaque'], 0)
+
+    def test_board_overlay(self):
+        # 同一工作台重开反馈，随后由桌面宿主实算传导。两份原始记录独立核对。
+        folder = self.folder / '整板反馈'
+        source = os.getenv('DDEA_PCB_RECORD_FEEDBACK')
+        if source:
+            shutil.copytree(Path(source), folder)
+        else:
+            subprocess.run([CLI, 'pcb', 'analyze', 'eka', '--preset', 'feedback', '--out', folder],
+                           timeout=600, check=True, capture_output=True)
+        result = drive(self.folder, 'overlay', experimentHistory=folder.name)
+        data = result['data']
+        thermal = read(folder / 'manifest.json')['record']
+        emi_dir = Path(data['emi']['dir'])
+        emi = read(emi_dir / 'manifest.json')['record']
+        self.assertEqual(thermal['runId'], data['thermal']['runId'])
+        self.assertEqual(emi['runId'], data['emi']['runId'])
+        self.assertEqual(emi['kind'], 'emi')
+        self.assertEqual(emi['boardSha256'], thermal['boardSha256'])
+        self.assertEqual(emi['studyDigest'], thermal['studyDigest'])
+        self.assertEqual(emi['boardSha256'], read(PCB / 'studies/t04-gnd-a.json')['boardSha256'])
+        excitation = read(emi_dir / 'experiment.json')['settings']['excitation']
+        self.assertEqual(excitation['frequencyHz'], 250000)
+        self.assertEqual(len(read(emi_dir / 'result.json')['source']), excitation['samples'])
+        for field, height in [('magnetic', 3), ('electric', 6)]:
+            self.assertEqual(data[field]['height'], height)
+            self.assertEqual(data[field]['samples'], 20)
+            peak = data[field]['peak']
+            self.assertGreater(peak, 0)
+            self.assertAlmostEqual(data[field]['point'], peak, delta=peak*1e-6)
+        self.assertGreaterEqual(data['pair']['field'], 0)
+
+        output = read(folder / 'result.json')
+        cells = output['cells']
+        top = [c for c in cells if c['layer'] == 0]
+        self.assertAlmostEqual(data['steady'], max(c['temperatureC'] for c in top), delta=1e-6)
+        self.assertAlmostEqual(data['rise'], max(c['riseK'] for c in top), delta=1e-6)
+        self.assertAlmostEqual(data['area'], 1e6*sum(c['areaM2'] for c in top if c['temperatureC'] > 55), delta=1e-5)
+        frame = output['transient']['frames'][1]['temperatureC']
+        self.assertAlmostEqual(data['transient'], max(frame[i] for i, c in enumerate(cells) if c['layer'] == 1),
+                               delta=1e-6)
+        dx, dy = output['levels'][-1]['cellSizeM']
+        center = [c['temperatureC'] for c in top if abs(c['centerM'][0] - 0.142) <= dx/2 + 1e-10
+                  and abs(c['centerM'][1] - 0.087125) <= dy/2 + 1e-10]
+        for value in (data['center'], data['pair']['heat']):
+            self.assertTrue(any(abs(t-value) < 1e-6 for t in center), (value, center))
+        for name in ('volumeSlice', 'volumeCloud', 'sliceCloud', 'cloud', 'slice', 'heat', 'both'):
+            self.assertGreater(data['changes'][name], 8)
+
+    def test_thermal3d(self):
+        # 复用同一份真实双向反馈归档，比较稳态和第 2 个瞬态帧。
+        folder = self.folder / '分层热场'
+        source = os.getenv('DDEA_PCB_RECORD_FEEDBACK')
+        if source:
+            shutil.copytree(Path(source), folder)
+        else:
+            subprocess.run([CLI, 'pcb', 'analyze', 'eka', '--preset', 'feedback', '--out', folder],
+                           timeout=600, check=True, capture_output=True)
+        output = read(folder / 'result.json')
+        cells = output['cells']
+        frame = output['transient']['frames'][1]['temperatureC']
+        data = drive(self.folder, 'thermal3d', experimentHistory=folder.name)['data']
+        self.assertEqual(data['opened']['runId'], read(folder / 'manifest.json')['record']['runId'])
+        for key, layer in [('steady', 0), ('transient', 1)]:
+            row = data[key]
+            self.assertEqual(row['layer'], layer)
+            values = [(c, c['temperatureC'] if key == 'steady' else frame[i])
+                      for i, c in enumerate(cells) if c['layer'] == layer]
+            lo = min(t for _, t in values)
+            hi = max(t for _, t in values)
+            self.assertAlmostEqual(row['range']['min'], lo, delta=1e-5)
+            self.assertAlmostEqual(row['range']['max'], hi, delta=1e-5)
+            self.assertAlmostEqual(row['peak'], hi, delta=1e-5)
+            area = sum(c['areaM2'] for c, t in values if t > row['limit'])
+            self.assertAlmostEqual(row['area'], area * 1e6, delta=1e-5)
+            # EKA 板中心 (142, 87.125) mm 位于相邻列的公共边上，点选读原始单元，颜色取中间值。
+            dx, dy = output['levels'][-1]['cellSizeM']
+            center = [t for c, t in values if abs(c['centerM'][0] - 0.142) <= dx/2 + 1e-10
+                      and abs(c['centerM'][1] - 0.087125) <= dy/2 + 1e-10]
+            self.assertTrue(any(abs(t - row['point']) < 1e-5 for t in center), (row['point'], center))
+            palette = ['112a66', '205fa6', '18a3aa', '77cd8f', 'f8e266', 'ff8e38', 'be2436']
+            pos = 6 * (sum(center)/len(center) - lo) / (hi - lo)
+            index = min(5, int(pos))
+            a, b = (bytes.fromhex(palette[i]) for i in (index, index + 1))
+            for j in range(3):
+                expected = a[j] + (b[j] - a[j]) * (pos - index)
+                self.assertAlmostEqual(row['shot']['center'][j], expected, delta=12)
+        self.assertAlmostEqual(data['range']['min'], min(frame), delta=1e-5)
+        self.assertAlmostEqual(data['range']['max'], max(frame), delta=1e-5)
+        self.assertAlmostEqual(data['bottom'], max(frame[i] for i, c in enumerate(cells) if c['layer'] == 3),
+                               delta=1e-5)
 
     def test_workbench(self):
         source = prepare(self.folder, 'v09')

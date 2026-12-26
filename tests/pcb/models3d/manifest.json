@@ -1,0 +1,918 @@
+{
+  "board": {
+    "path": "tests/pcb/EKA-Buck-ab8d1e7/KiCad/MCU_PSU/MCU_PSU.kicad_pcb",
+    "bytes": 1400323,
+    "sha256": "9c8e646190f567f59145975109ab07edf2fc128313b1f4cb57f714d6be2194b0"
+  },
+  "kicadLicense": "CC-BY-SA-4.0",
+  "licenseFile": "LICENSE.md",
+  "versions": {
+    "6": {
+      "tag": "6.0.11",
+      "commit": "417c4ea884a0d1501061f511730604890bbb0a35"
+    },
+    "9": {
+      "tag": "9.0.5",
+      "commit": "8d4d448a87af2e1faa832284e17fc0d40aac489c"
+    },
+    "step": {
+      "commit": "66be7f6b0b52a8040093d67767ea82512ebe2c10"
+    }
+  },
+  "mmPerWrlUnit": 2.54,
+  "models": [
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Capacitor_SMD.3dshapes/C_0402_1005Metric.wrl",
+      "refs": [
+        "C2",
+        "C3"
+      ],
+      "key": "Capacitor_SMD.3dshapes/C_0402_1005Metric.wrl",
+      "bytes": 18013,
+      "sha256": "edd1de5a07b3b6d903024aab93512280b5ae5ecc564adc079876b8d80168afc0",
+      "triangles": 380,
+      "boundsMm": [
+        [
+          -0.50038,
+          -0.24892,
+          0.0
+        ],
+        [
+          0.50038,
+          0.24892,
+          0.50038
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Capacitor_SMD.3dshapes/C_0402_1005Metric.wrl"
+    },
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Capacitor_SMD.3dshapes/C_0603_1608Metric.wrl",
+      "refs": [
+        "C1",
+        "C102",
+        "C11",
+        "C13",
+        "C202",
+        "C301",
+        "C4",
+        "C401",
+        "C6",
+        "C7",
+        "C8",
+        "C9"
+      ],
+      "key": "Capacitor_SMD.3dshapes/C_0603_1608Metric.wrl",
+      "bytes": 18011,
+      "sha256": "d8b095ab562bf44b3a6bcb4059c87775c51b7c5672480f3b2fdc796f165c8505",
+      "triangles": 380,
+      "boundsMm": [
+        [
+          -0.8001,
+          -0.39878,
+          0.0
+        ],
+        [
+          0.8001,
+          0.39878,
+          0.8001
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Capacitor_SMD.3dshapes/C_0603_1608Metric.wrl"
+    },
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Capacitor_SMD.3dshapes/C_0805_2012Metric.wrl",
+      "refs": [
+        "C106",
+        "C107",
+        "C108",
+        "C15",
+        "C16",
+        "C206",
+        "C207",
+        "C208"
+      ],
+      "key": "Capacitor_SMD.3dshapes/C_0805_2012Metric.wrl",
+      "bytes": 18015,
+      "sha256": "840481a5fd6d54a48d7a634404a9848de662816075c4569d2484b192c3fb2801",
+      "triangles": 380,
+      "boundsMm": [
+        [
+          -1.00076,
+          -0.62484,
+          0.0
+        ],
+        [
+          1.00076,
+          0.62484,
+          1.24968
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Capacitor_SMD.3dshapes/C_0805_2012Metric.wrl"
+    },
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Capacitor_SMD.3dshapes/C_1206_3216Metric.wrl",
+      "refs": [
+        "C101",
+        "C103",
+        "C104",
+        "C105",
+        "C12",
+        "C201",
+        "C203",
+        "C204",
+        "C205"
+      ],
+      "key": "Capacitor_SMD.3dshapes/C_1206_3216Metric.wrl",
+      "bytes": 18015,
+      "sha256": "c8ce7903eeaceb189976a04f0f67070ad0fe21a7bbcd6605fe60786704368afd",
+      "triangles": 380,
+      "boundsMm": [
+        [
+          -1.6002,
+          -0.8001,
+          0.0
+        ],
+        [
+          1.6002,
+          0.8001,
+          1.6002
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Capacitor_SMD.3dshapes/C_1206_3216Metric.wrl"
+    },
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Package_QFP.3dshapes/LQFP-48_7x7mm_P0.5mm.wrl",
+      "refs": [
+        "U1"
+      ],
+      "key": "Package_QFP.3dshapes/LQFP-48_7x7mm_P0.5mm.wrl",
+      "bytes": 344050,
+      "sha256": "d9bb166b76d34470d09eb349a5bd00e7245217d1d912c9edd9b1bd6656cc2f04",
+      "triangles": 6978,
+      "boundsMm": [
+        [
+          -4.50088,
+          -4.50088,
+          -0.0
+        ],
+        [
+          4.50088,
+          4.50088,
+          1.50114
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Package_QFP.3dshapes/LQFP-48_7x7mm_P0.5mm.wrl"
+    },
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Package_SO.3dshapes/HTSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.4x3.2mm.wrl",
+      "refs": [
+        "U101",
+        "U201"
+      ],
+      "key": "Package_SO.3dshapes/HTSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.4x3.2mm.wrl",
+      "bytes": 77193,
+      "sha256": "2549f4b489ea99c8fcf5e0354d462025a6b932758364ec8ca5244271b27ca241",
+      "triangles": 1524,
+      "boundsMm": [
+        [
+          -3.1496,
+          -2.4511,
+          0.0
+        ],
+        [
+          3.1496,
+          2.4511,
+          1.09982
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Package_SO.3dshapes/HTSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.4x3.2mm.wrl"
+    },
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Package_TO_SOT_SMD.3dshapes/SOT-223.wrl",
+      "refs": [
+        "U2"
+      ],
+      "key": "Package_TO_SOT_SMD.3dshapes/SOT-223.wrl",
+      "bytes": 32823,
+      "sha256": "adce3dcc852de8acd2c9b8273dadd095f7567509e51f1408cfce124f91c4e9f1",
+      "triangles": 564,
+      "boundsMm": [
+        [
+          -3.50012,
+          -3.2512,
+          0.0
+        ],
+        [
+          3.50012,
+          3.2512,
+          1.69926
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Package_TO_SOT_SMD.3dshapes/SOT-223.wrl"
+    },
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Package_TO_SOT_SMD.3dshapes/SOT-23-6.wrl",
+      "refs": [
+        "U301",
+        "U401"
+      ],
+      "key": "Package_TO_SOT_SMD.3dshapes/SOT-23-6.wrl",
+      "bytes": 56359,
+      "sha256": "01fe842f8ca8534456b365e2a38b77b8c61a07e4133d79187d0df9d46037051b",
+      "triangles": 1188,
+      "boundsMm": [
+        [
+          -1.39954,
+          -1.45034,
+          0.0
+        ],
+        [
+          1.39954,
+          1.45034,
+          1.5494
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Package_TO_SOT_SMD.3dshapes/SOT-23-6.wrl"
+    },
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Package_TO_SOT_SMD.3dshapes/SOT-23.wrl",
+      "refs": [
+        "D6",
+        "Q1",
+        "Q2"
+      ],
+      "key": "Package_TO_SOT_SMD.3dshapes/SOT-23.wrl",
+      "bytes": 34049,
+      "sha256": "4a113d4d6a5f3b22024559dc16d03361e7d8154db3dc74fcd7d6736091a0bda7",
+      "triangles": 696,
+      "boundsMm": [
+        [
+          -1.24968,
+          -1.50114,
+          0.0
+        ],
+        [
+          1.24968,
+          1.50114,
+          1.19888
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Package_TO_SOT_SMD.3dshapes/SOT-23.wrl"
+    },
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_0603_1608Metric.wrl",
+      "refs": [
+        "R1",
+        "R10",
+        "R101",
+        "R102",
+        "R11",
+        "R12",
+        "R13",
+        "R14",
+        "R15",
+        "R16",
+        "R17",
+        "R18",
+        "R19",
+        "R2",
+        "R20",
+        "R201",
+        "R202",
+        "R21",
+        "R22",
+        "R23",
+        "R24",
+        "R25",
+        "R26",
+        "R28",
+        "R29",
+        "R3",
+        "R301",
+        "R302",
+        "R303",
+        "R4",
+        "R401",
+        "R402",
+        "R403",
+        "R5",
+        "R6",
+        "R7",
+        "R8",
+        "R9"
+      ],
+      "key": "Resistor_SMD.3dshapes/R_0603_1608Metric.wrl",
+      "bytes": 14831,
+      "sha256": "eadfec9e71c67b1dd3910c72b45d811a06f0ab5397d0609354b10e9a3a4c1fdd",
+      "triangles": 276,
+      "boundsMm": [
+        [
+          -0.8001,
+          -0.39878,
+          0.0
+        ],
+        [
+          0.8001,
+          0.39878,
+          0.44958
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Resistor_SMD.3dshapes/R_0603_1608Metric.wrl"
+    },
+    {
+      "reference": "${KICAD6_3DMODEL_DIR}/Resistor_SMD.3dshapes/R_1206_3216Metric.wrl",
+      "refs": [
+        "R103",
+        "R203"
+      ],
+      "key": "Resistor_SMD.3dshapes/R_1206_3216Metric.wrl",
+      "bytes": 14807,
+      "sha256": "fd1e45a3ad518b96159257b98228b98775f69cf56040c56fb9725bf700f4b34b",
+      "triangles": 276,
+      "boundsMm": [
+        [
+          -1.6002,
+          -0.8001,
+          0.0
+        ],
+        [
+          1.6002,
+          0.8001,
+          0.55118
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Resistor_SMD.3dshapes/R_1206_3216Metric.wrl"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/Button_Switch_THT.3dshapes/SW_PUSH_6mm.wrl",
+      "refs": [
+        "SW1"
+      ],
+      "key": "Button_Switch_THT.3dshapes/SW_PUSH_6mm.wrl",
+      "bytes": 83618,
+      "sha256": "e3d5eea48da9007e521edffe043c2dfedb7fb7c57c1607d650a90b69c2a48341",
+      "triangles": 1524,
+      "boundsMm": [
+        [
+          -0.435861,
+          -5.249977,
+          -3.499993
+        ],
+        [
+          6.735851,
+          0.749999,
+          4.299991
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Button_Switch_THT.3dshapes/SW_PUSH_6mm.wrl"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/Capacitor_SMD.3dshapes/CP_Elec_5x5.4.wrl",
+      "refs": [
+        "C14"
+      ],
+      "key": "Capacitor_SMD.3dshapes/CP_Elec_5x5.4.wrl",
+      "bytes": 117404,
+      "sha256": "fd548b7d3bbabb5eacf08865fd24ead86adece84f18c24d9055e6d93e2fb8459",
+      "triangles": 4218,
+      "boundsMm": [
+        [
+          -3.2512,
+          -2.64922,
+          0.0
+        ],
+        [
+          3.2512,
+          2.64922,
+          5.40004
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Capacitor_SMD.3dshapes/CP_Elec_5x5.4.wrl"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/Capacitor_SMD.3dshapes/CP_Elec_8x10.5.wrl",
+      "refs": [
+        "C10",
+        "C5"
+      ],
+      "key": "Capacitor_SMD.3dshapes/CP_Elec_8x10.5.wrl",
+      "bytes": 111143,
+      "sha256": "ea7fae2d1cf66c1b060644a47c0dde31da5a03a1fcbc3e3e38e9581444e75712",
+      "triangles": 3974,
+      "boundsMm": [
+        [
+          -4.7498,
+          -4.15036,
+          0.0
+        ],
+        [
+          4.7498,
+          4.15036,
+          10.50036
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Capacitor_SMD.3dshapes/CP_Elec_8x10.5.wrl"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/Connector_PinHeader_1.27mm.3dshapes/PinHeader_2x06_P1.27mm_Vertical.wrl",
+      "refs": [
+        "J5"
+      ],
+      "key": "Connector_PinHeader_1.27mm.3dshapes/PinHeader_2x06_P1.27mm_Vertical.wrl",
+      "bytes": 68517,
+      "sha256": "b5d15aad3f2e64533b210d9495d27f8edd2beedd964a3017a3572258714c4252",
+      "triangles": 724,
+      "boundsMm": [
+        [
+          -1.06426,
+          -6.985,
+          -2.30124
+        ],
+        [
+          2.33426,
+          0.635,
+          4.0005
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Connector_PinHeader_1.27mm.3dshapes/PinHeader_2x06_P1.27mm_Vertical.wrl"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x04_P2.54mm_Vertical.wrl",
+      "refs": [
+        "J6",
+        "J8"
+      ],
+      "key": "Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x04_P2.54mm_Vertical.wrl",
+      "bytes": 28321,
+      "sha256": "3b81133ef90dcd96495f3c112fa779566c9142ebbb346d62f887bc76dfd84141",
+      "triangles": 292,
+      "boundsMm": [
+        [
+          -1.27,
+          -8.89,
+          -2.99974
+        ],
+        [
+          1.27,
+          1.27,
+          8.53948
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x04_P2.54mm_Vertical.wrl"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x05_P2.54mm_Vertical.wrl",
+      "refs": [
+        "J7"
+      ],
+      "key": "Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x05_P2.54mm_Vertical.wrl",
+      "bytes": 34775,
+      "sha256": "f99ddc405bd6fafac3897483beb766c7f9ff9a4bf72ac1530dbb7026191ab5af",
+      "triangles": 364,
+      "boundsMm": [
+        [
+          -1.27,
+          -11.43,
+          -2.99974
+        ],
+        [
+          1.27,
+          1.27,
+          8.53948
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x05_P2.54mm_Vertical.wrl"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/Crystal.3dshapes/Crystal_SMD_2016-4Pin_2.0x1.6mm.wrl",
+      "refs": [
+        "Y1"
+      ],
+      "key": "Crystal.3dshapes/Crystal_SMD_2016-4Pin_2.0x1.6mm.wrl",
+      "bytes": 242726,
+      "sha256": "2835edab1340eb34deaddae6a8985e8b80c5f212af2da9c46bfb70240c46993c",
+      "triangles": 5328,
+      "boundsMm": [
+        [
+          -1.0,
+          -0.8,
+          0.0
+        ],
+        [
+          1.0,
+          0.8,
+          0.93
+        ]
+      ],
+      "kind": "stepConversion",
+      "script": "convert_crystal.py",
+      "source": "Crystal.3dshapes/Crystal_SMD_2016-4Pin_2.0x1.6mm.step"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/Fuse.3dshapes/Fuseholder_Clip-5x20mm_Keystone_3517_Inline_P23.11x6.76mm_D1.70mm_Horizontal.wrl",
+      "refs": [
+        "F1"
+      ],
+      "kind": "parametric",
+      "key": "Keystone-3517",
+      "script": "ui/packages/pcb/scripts/build3d.mjs",
+      "drawing": "https://beta.keyelco.com/userAssets/file/M65-fuse-mountinglayout.pdf#page=1",
+      "product": "https://www.keyelco.com/product.cfm/product_id/354"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/Inductor_SMD.3dshapes/L_Coilcraft_XAL1010-XXX.wrl",
+      "refs": [
+        "L101",
+        "L201"
+      ],
+      "key": "Inductor_SMD.3dshapes/L_Coilcraft_XAL1010-XXX.wrl",
+      "bytes": 72631,
+      "sha256": "de223b2b8f102b20fe434400b0ce2126aee71e3aecc67268bb5d18d4e4b8856a",
+      "triangles": 2560,
+      "boundsMm": [
+        [
+          -5.25018,
+          -5.90042,
+          0.0
+        ],
+        [
+          5.25018,
+          5.90042,
+          9.99998
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Inductor_SMD.3dshapes/L_Coilcraft_XAL1010-XXX.wrl"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/Inductor_SMD.3dshapes/L_Wuerth_MAPI-3015.wrl",
+      "refs": [
+        "L301",
+        "L401"
+      ],
+      "key": "Inductor_SMD.3dshapes/L_Wuerth_MAPI-3015.wrl",
+      "bytes": 19406,
+      "sha256": "3be8e2973141693dce0980d05e4beeda52d284254427c101ac751b01ce59fc50",
+      "triangles": 452,
+      "boundsMm": [
+        [
+          -1.50114,
+          -1.50114,
+          0.0
+        ],
+        [
+          1.50114,
+          1.50114,
+          1.50114
+        ]
+      ],
+      "kind": "wrl",
+      "source": "Inductor_SMD.3dshapes/L_Wuerth_MAPI-3015.wrl"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/LED_SMD.3dshapes/LED_0603_1608Metric.wrl",
+      "refs": [
+        "D1",
+        "D2",
+        "D3",
+        "D4",
+        "D5"
+      ],
+      "key": "LED_SMD.3dshapes/LED_0603_1608Metric.wrl",
+      "bytes": 21674,
+      "sha256": "2ae6364ec5c5c4c39cb54e3edac681674f0bf0ce1d6c8b0b7e659ae0066c1ee8",
+      "triangles": 360,
+      "boundsMm": [
+        [
+          -0.8001,
+          -0.39878,
+          0.0
+        ],
+        [
+          0.8001,
+          0.39878,
+          1.09982
+        ]
+      ],
+      "kind": "wrl",
+      "source": "LED_SMD.3dshapes/LED_0603_1608Metric.wrl"
+    },
+    {
+      "reference": "${KICAD9_3DMODEL_DIR}/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1,5-2-5.0-H_1x02_P5.00mm_Horizontal.wrl",
+      "refs": [
+        "J1",
+        "J4"
+      ],
+      "key": "TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1,5-2-5.0-H_1x02_P5.00mm_Horizontal.wrl",
+      "bytes": 76471,
+      "sha256": "c354cd56156c1db828425b1de1574eb1970f7070a01f9c2fa211d1ed60c58b14",
+      "triangles": 1760,
+      "boundsMm": [
+        [
+          -2.49936,
+          -5.00126,
+          -3.59918
+        ],
+        [
+          8.06958,
+          4.0005,
+          11.39952
+        ]
+      ],
+      "kind": "wrl",
+      "source": "TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1,5-2-5.0-H_1x02_P5.00mm_Horizontal.wrl"
+    }
+  ],
+  "originals": [
+    {
+      "path": "Capacitor_SMD.3dshapes/C_0402_1005Metric.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Capacitor_SMD.3dshapes/C_0402_1005Metric.wrl",
+      "bytes": 18013,
+      "sha256": "edd1de5a07b3b6d903024aab93512280b5ae5ecc564adc079876b8d80168afc0"
+    },
+    {
+      "path": "Capacitor_SMD.3dshapes/C_0603_1608Metric.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Capacitor_SMD.3dshapes/C_0603_1608Metric.wrl",
+      "bytes": 18011,
+      "sha256": "d8b095ab562bf44b3a6bcb4059c87775c51b7c5672480f3b2fdc796f165c8505"
+    },
+    {
+      "path": "Capacitor_SMD.3dshapes/C_0805_2012Metric.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Capacitor_SMD.3dshapes/C_0805_2012Metric.wrl",
+      "bytes": 18015,
+      "sha256": "840481a5fd6d54a48d7a634404a9848de662816075c4569d2484b192c3fb2801"
+    },
+    {
+      "path": "Capacitor_SMD.3dshapes/C_1206_3216Metric.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Capacitor_SMD.3dshapes/C_1206_3216Metric.wrl",
+      "bytes": 18015,
+      "sha256": "c8ce7903eeaceb189976a04f0f67070ad0fe21a7bbcd6605fe60786704368afd"
+    },
+    {
+      "path": "Package_QFP.3dshapes/LQFP-48_7x7mm_P0.5mm.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Package_QFP.3dshapes/LQFP-48_7x7mm_P0.5mm.wrl",
+      "bytes": 344050,
+      "sha256": "d9bb166b76d34470d09eb349a5bd00e7245217d1d912c9edd9b1bd6656cc2f04"
+    },
+    {
+      "path": "Package_SO.3dshapes/HTSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.4x3.2mm.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Package_SO.3dshapes/HTSOP-8-1EP_3.9x4.9mm_P1.27mm_EP2.4x3.2mm.wrl",
+      "bytes": 77193,
+      "sha256": "2549f4b489ea99c8fcf5e0354d462025a6b932758364ec8ca5244271b27ca241"
+    },
+    {
+      "path": "Package_TO_SOT_SMD.3dshapes/SOT-223.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Package_TO_SOT_SMD.3dshapes/SOT-223.wrl",
+      "bytes": 32823,
+      "sha256": "adce3dcc852de8acd2c9b8273dadd095f7567509e51f1408cfce124f91c4e9f1"
+    },
+    {
+      "path": "Package_TO_SOT_SMD.3dshapes/SOT-23-6.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Package_TO_SOT_SMD.3dshapes/SOT-23-6.wrl",
+      "bytes": 56359,
+      "sha256": "01fe842f8ca8534456b365e2a38b77b8c61a07e4133d79187d0df9d46037051b"
+    },
+    {
+      "path": "Package_TO_SOT_SMD.3dshapes/SOT-23.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Package_TO_SOT_SMD.3dshapes/SOT-23.wrl",
+      "bytes": 34049,
+      "sha256": "4a113d4d6a5f3b22024559dc16d03361e7d8154db3dc74fcd7d6736091a0bda7"
+    },
+    {
+      "path": "Resistor_SMD.3dshapes/R_0603_1608Metric.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Resistor_SMD.3dshapes/R_0603_1608Metric.wrl",
+      "bytes": 14831,
+      "sha256": "eadfec9e71c67b1dd3910c72b45d811a06f0ab5397d0609354b10e9a3a4c1fdd"
+    },
+    {
+      "path": "Resistor_SMD.3dshapes/R_1206_3216Metric.wrl",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Resistor_SMD.3dshapes/R_1206_3216Metric.wrl",
+      "bytes": 14807,
+      "sha256": "fd1e45a3ad518b96159257b98228b98775f69cf56040c56fb9725bf700f4b34b"
+    },
+    {
+      "path": "Button_Switch_THT.3dshapes/SW_PUSH_6mm.wrl",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Button_Switch_THT.3dshapes/SW_PUSH_6mm.wrl",
+      "bytes": 83618,
+      "sha256": "e3d5eea48da9007e521edffe043c2dfedb7fb7c57c1607d650a90b69c2a48341"
+    },
+    {
+      "path": "Capacitor_SMD.3dshapes/CP_Elec_5x5.4.wrl",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Capacitor_SMD.3dshapes/CP_Elec_5x5.4.wrl",
+      "bytes": 117404,
+      "sha256": "fd548b7d3bbabb5eacf08865fd24ead86adece84f18c24d9055e6d93e2fb8459"
+    },
+    {
+      "path": "Capacitor_SMD.3dshapes/CP_Elec_8x10.5.wrl",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Capacitor_SMD.3dshapes/CP_Elec_8x10.5.wrl",
+      "bytes": 111143,
+      "sha256": "ea7fae2d1cf66c1b060644a47c0dde31da5a03a1fcbc3e3e38e9581444e75712"
+    },
+    {
+      "path": "Connector_PinHeader_1.27mm.3dshapes/PinHeader_2x06_P1.27mm_Vertical.wrl",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Connector_PinHeader_1.27mm.3dshapes/PinHeader_2x06_P1.27mm_Vertical.wrl",
+      "bytes": 68517,
+      "sha256": "b5d15aad3f2e64533b210d9495d27f8edd2beedd964a3017a3572258714c4252"
+    },
+    {
+      "path": "Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x04_P2.54mm_Vertical.wrl",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x04_P2.54mm_Vertical.wrl",
+      "bytes": 28321,
+      "sha256": "3b81133ef90dcd96495f3c112fa779566c9142ebbb346d62f887bc76dfd84141"
+    },
+    {
+      "path": "Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x05_P2.54mm_Vertical.wrl",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Connector_PinHeader_2.54mm.3dshapes/PinHeader_1x05_P2.54mm_Vertical.wrl",
+      "bytes": 34775,
+      "sha256": "f99ddc405bd6fafac3897483beb766c7f9ff9a4bf72ac1530dbb7026191ab5af"
+    },
+    {
+      "path": "Crystal.3dshapes/Crystal_SMD_2016-4Pin_2.0x1.6mm.step",
+      "version": "step",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/66be7f6b0b52a8040093d67767ea82512ebe2c10/Crystal.3dshapes/Crystal_SMD_2016-4Pin_2.0x1.6mm.step",
+      "bytes": 157317,
+      "sha256": "eea7262e5781943394ac3ed4f9d076ea60a9856fdf5911f6ab502d1fcc1b0836"
+    },
+    {
+      "path": "Inductor_SMD.3dshapes/L_Coilcraft_XAL1010-XXX.wrl",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Inductor_SMD.3dshapes/L_Coilcraft_XAL1010-XXX.wrl",
+      "bytes": 72631,
+      "sha256": "de223b2b8f102b20fe434400b0ce2126aee71e3aecc67268bb5d18d4e4b8856a"
+    },
+    {
+      "path": "Inductor_SMD.3dshapes/L_Wuerth_MAPI-3015.wrl",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Inductor_SMD.3dshapes/L_Wuerth_MAPI-3015.wrl",
+      "bytes": 19406,
+      "sha256": "3be8e2973141693dce0980d05e4beeda52d284254427c101ac751b01ce59fc50"
+    },
+    {
+      "path": "LED_SMD.3dshapes/LED_0603_1608Metric.wrl",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/LED_SMD.3dshapes/LED_0603_1608Metric.wrl",
+      "bytes": 21674,
+      "sha256": "2ae6364ec5c5c4c39cb54e3edac681674f0bf0ce1d6c8b0b7e659ae0066c1ee8"
+    },
+    {
+      "path": "TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1,5-2-5.0-H_1x02_P5.00mm_Horizontal.wrl",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/TerminalBlock_Phoenix.3dshapes/TerminalBlock_Phoenix_PT-1%2C5-2-5.0-H_1x02_P5.00mm_Horizontal.wrl",
+      "bytes": 76471,
+      "sha256": "c354cd56156c1db828425b1de1574eb1970f7070a01f9c2fa211d1ed60c58b14"
+    },
+    {
+      "path": "credits/6/Capacitor_SMD.3dshapes/CREDITS.md",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Capacitor_SMD.3dshapes/CREDITS.md",
+      "bytes": 1506,
+      "sha256": "749a2fbbe13b9cafb6d7d6121038ee058449131a06da43d9caa6a153db2f34d1"
+    },
+    {
+      "path": "credits/6/Package_QFP.3dshapes/CREDITS.md",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Package_QFP.3dshapes/CREDITS.md",
+      "bytes": 836,
+      "sha256": "b5f7469f2bf745d51b705412b902e63120287c3c5a320b53d09aebec60989a3f"
+    },
+    {
+      "path": "credits/6/Package_SO.3dshapes/CREDITS.md",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Package_SO.3dshapes/CREDITS.md",
+      "bytes": 3231,
+      "sha256": "ff7fb784334afb2484f97e59e893f0ae27303021553a913293acdb02fce889cf"
+    },
+    {
+      "path": "credits/6/Package_TO_SOT_SMD.3dshapes/CREDITS.md",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Package_TO_SOT_SMD.3dshapes/CREDITS.md",
+      "bytes": 2136,
+      "sha256": "fb337f517417c67fb415999e24a0a401711e38dca7f5c72ecb484c8f1dd8a51a"
+    },
+    {
+      "path": "credits/6/Resistor_SMD.3dshapes/CREDITS.md",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/Resistor_SMD.3dshapes/CREDITS.md",
+      "bytes": 1927,
+      "sha256": "86fa5243c028fe7df41eb3dd1795d2714bb352633861e1311d8fdb945df021ed"
+    },
+    {
+      "path": "credits/9/Button_Switch_THT.3dshapes/CREDITS.md",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Button_Switch_THT.3dshapes/CREDITS.md",
+      "bytes": 3082,
+      "sha256": "1f9a98957e4eb4878c9c489b353b4186aafc95871a27084c12806b72a422f4e9"
+    },
+    {
+      "path": "credits/9/Capacitor_SMD.3dshapes/CREDITS.md",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Capacitor_SMD.3dshapes/CREDITS.md",
+      "bytes": 1506,
+      "sha256": "749a2fbbe13b9cafb6d7d6121038ee058449131a06da43d9caa6a153db2f34d1"
+    },
+    {
+      "path": "credits/9/Connector_PinHeader_1.27mm.3dshapes/CREDITS.md",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Connector_PinHeader_1.27mm.3dshapes/CREDITS.md",
+      "bytes": 10863,
+      "sha256": "d2d30909a0733003355db01a52284feaf10e89bd2d7841a0b557c305a4d04cc0"
+    },
+    {
+      "path": "credits/9/Connector_PinHeader_2.54mm.3dshapes/CREDITS.md",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Connector_PinHeader_2.54mm.3dshapes/CREDITS.md",
+      "bytes": 10863,
+      "sha256": "ade826b0bb2159aa1b488020aa4134dd97b05656f32de842f342998beba3cb79"
+    },
+    {
+      "path": "credits/9/Inductor_SMD.3dshapes/CREDITS.md",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/Inductor_SMD.3dshapes/CREDITS.md",
+      "bytes": 1553,
+      "sha256": "feb1af7a644e4bd5c5185e84573ed9297792287401538fa73b5c18c7225d9deb"
+    },
+    {
+      "path": "credits/9/LED_SMD.3dshapes/CREDITS.md",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/LED_SMD.3dshapes/CREDITS.md",
+      "bytes": 564,
+      "sha256": "2c0d3e320e6c9d709f578cce2070faff165b7fc71e136293dac675fe6cdfad2f"
+    },
+    {
+      "path": "CREDITS.md",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/CREDITS.md",
+      "bytes": 421,
+      "sha256": "febbe915dc56e177644ee9f34cd118477e00740f6e602fffa7321aa7dbc2852a"
+    },
+    {
+      "path": "CREDITS.md",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/CREDITS.md",
+      "bytes": 421,
+      "sha256": "febbe915dc56e177644ee9f34cd118477e00740f6e602fffa7321aa7dbc2852a"
+    },
+    {
+      "path": "CREDITS.md",
+      "version": "step",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/66be7f6b0b52a8040093d67767ea82512ebe2c10/CREDITS.md",
+      "bytes": 421,
+      "sha256": "febbe915dc56e177644ee9f34cd118477e00740f6e602fffa7321aa7dbc2852a"
+    },
+    {
+      "path": "LICENSE.md",
+      "version": "6",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/417c4ea884a0d1501061f511730604890bbb0a35/LICENSE.md",
+      "bytes": 2101,
+      "sha256": "45d2bce75e5a4208f5afb01b8fb2c406e700371c4fe2b5f5cd5c443d46db4d8f"
+    },
+    {
+      "path": "LICENSE.md",
+      "version": "9",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/8d4d448a87af2e1faa832284e17fc0d40aac489c/LICENSE.md",
+      "bytes": 2101,
+      "sha256": "45d2bce75e5a4208f5afb01b8fb2c406e700371c4fe2b5f5cd5c443d46db4d8f"
+    },
+    {
+      "path": "LICENSE.md",
+      "version": "step",
+      "url": "https://gitlab.com/kicad/libraries/kicad-packages3D/-/raw/66be7f6b0b52a8040093d67767ea82512ebe2c10/LICENSE.md",
+      "bytes": 2101,
+      "sha256": "45d2bce75e5a4208f5afb01b8fb2c406e700371c4fe2b5f5cd5c443d46db4d8f"
+    }
+  ]
+}

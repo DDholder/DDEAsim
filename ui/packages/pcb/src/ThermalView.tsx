@@ -6,6 +6,8 @@ import { Info } from './Results.js';
 import { Scalar } from './Setup.js';
 import { Plot } from './Plot.js';
 import { boardBounds, projection } from './geometry.js';
+import { Board3D } from './Board3D.js';
+import { thermalGrid, thermalTexture } from './thermal3d.js';
 import type { HeatHistory, ThermalCell, ThermalOutput, ThermalSettings } from './experiment.js';
 import type { Lab } from './lab.js';
 
@@ -14,20 +16,32 @@ export const measures={
   fluxWpm2:['面内热流密度','W/mm²'], throughW:['向下热流','mW'], sourceW:['单元发热','mW'],
 };
 type Measure=keyof typeof measures;
-export function heatValues(cells:ThermalCell[],layer:number,measure:Measure,threshold:number,frame?:number[]) {
-  let min=Infinity,max=-Infinity,peak=-1,area=0;
-  const data=new Float64Array(cells.length);
+function heatField(cells:ThermalCell[],layer:number|undefined,measure:Measure,frame?:number[]) {
+  let min=Infinity,max=-Infinity,peak=-1;
+  const data=new Float64Array(cells.length).fill(NaN);
   for (let i=0;i<cells.length;i++) {
     const c=cells[i];
-    if (c.layer!==layer) continue;
-    const value=measure==='temperatureC'?(frame?.[i]??c.temperatureC):measure==='riseK'?c.riseK:
+    if ((layer!==undefined&&c.layer!==layer) || !(c.areaM2>0)) continue;
+    const value=measure==='temperatureC'?(frame?frame[i]:c.temperatureC):measure==='riseK'?c.riseK:
       measure==='gradientKpm'?Math.hypot(...c.gradientKpm)*1e-3:measure==='fluxWpm2'?Math.hypot(...c.fluxWpm2)*1e-6:c[measure]*1000;
+    if (!Number.isFinite(value)) continue;
     if (value>max) {peak=i;max=value;}
     if (value<min) min=value;
-    if ((frame?.[i]??c.temperatureC)>threshold) area+=c.areaM2;
     data[i]=value;
   }
-  return {min,max,peak,area:area*1e6,data};
+  return {min,max,peak,data};
+}
+
+// 调整阈值只重算面积，避免每次键入数字都重新上传三维纹理。
+function hotArea(cells:ThermalCell[],layer:number,threshold:number,frame?:number[]) {
+  let area=0;
+  cells.forEach((c,i)=>{
+    if (c.layer===layer && c.areaM2>0 && (frame?frame[i]:c.temperatureC)>threshold) area+=c.areaM2;
+  });
+  return area*1e6;
+}
+export function heatValues(cells:ThermalCell[],layer:number,measure:Measure,threshold:number,frame?:number[]) {
+  return {...heatField(cells,layer,measure,frame),area:hotArea(cells,layer,threshold,frame)};
 }
 
 // 与热求解器一致，在相邻已提交温度之间用线性插值确定阈值交点。
@@ -50,8 +64,8 @@ export function overThreshold(samples:Point[],limit:number) {
 }
 
 function HeatCanvas({board,layer,grid,cells,values,choose,selected,devices,showCopper}:{
-  board:Board;layer:number;grid:Point;cells:ThermalCell[];values:ReturnType<typeof heatValues>;
-  choose(i:number):void;selected:number;devices:ThermalOutput['levels'][number]['devices'];showCopper:boolean;
+  board:Board;layer:number;grid:Point;cells:ThermalCell[];values:ReturnType<typeof heatField>;
+  choose(point:Point):void;selected:number;devices:ThermalOutput['levels'][number]['devices'];showCopper:boolean;
 }) {
   const ref=useRef<HTMLCanvasElement>(null);
   useEffect(()=>{
@@ -72,7 +86,7 @@ function HeatCanvas({board,layer,grid,cells,values,choose,selected,devices,showC
       });
       if (board.outline.length) ctx.clip('evenodd');
       cells.forEach((cell,i)=>{
-        if (cell.layer!==layer) return;
+        if (cell.layer!==layer||!Number.isFinite(values.data[i])) return;
         const v=values.max===values.min?0.5:(values.data[i]-values.min)/(values.max-values.min);
         ctx.fillStyle=colors[Math.round(v*240)];
         const [x,y]=t.fromBoard(cell.centerM);
@@ -111,9 +125,7 @@ function HeatCanvas({board,layer,grid,cells,values,choose,selected,devices,showC
     onClick={e=>{
       const extent=boardBounds(board),r=e.currentTarget.getBoundingClientRect();
       const t=projection(extent,r.width,r.height,{zoom:1,center:extent.center});
-      const [x,y]=t.toBoard([e.clientX-r.left,e.clientY-r.top]);
-      const ix=cells.findIndex(c=>c.layer===layer&&Math.abs(c.centerM[0]-x)<=grid[0]/2&&Math.abs(c.centerM[1]-y)<=grid[1]/2);
-      choose(ix);
+      choose(t.toBoard([e.clientX-r.left,e.clientY-r.top]));
     }}/>;
 }
 
@@ -190,19 +202,58 @@ function TimeCurves({history,other,reference,threshold,initial,frameTime}:{
   </>;
 }
 
+// 工作台切页会卸载热视图。按工作台持有的运行对象保存轻量选择，记录释放时可一并回收。
+const displayByRun=new WeakMap<NonNullable<Lab['selected']>,{
+  spatial:boolean;expanded:boolean;layer:number;ix:number;reference:string;threshold:number;quantity:Measure;wire:boolean;
+}>();
+
 export function ThermalView({lab,other}:{lab:Lab;other?:ThermalOutput}) {
   const {selected,heat,w,c}=lab;
   const out=selected!.output as ThermalOutput,settings=selected!.experiment.settings as ThermalSettings;
   const level=out.levels.at(-1)!, transient=out.transient;
-  const [layer,setLayer]=useState(0),[ix,select]=useState(-1);
-  const [reference,choose]=useState(level.devices[0]?.reference??'');
-  const [threshold,setThreshold]=useState(settings.thresholdC);
-  const [quantity,measure]=useState<Measure>('temperatureC');
-  const [wire,showCopper]=useState(true);
+  const previous=displayByRun.get(selected!);
+  const [layer,setLayer]=useState(previous?.layer??0),[ix,select]=useState(previous?.ix??-1);
+  const [reference,choose]=useState(previous?.reference??level.devices[0]?.reference??'');
+  const [threshold,setThreshold]=useState(previous?.threshold??settings.thresholdC);
+  const [quantity,measure]=useState<Measure>(previous?.quantity??'temperatureC');
+  const [wire,showCopper]=useState(previous?.wire??true);
+  const [spatial,setSpatial]=useState(previous?.spatial??false);
+  const [expanded,setExpanded]=useState(previous?.expanded??false);
+  useEffect(()=>{
+    if (selected) displayByRun.set(selected,{spatial,expanded,layer,ix,reference,threshold,quantity,wire});
+  },[selected,spatial,expanded,layer,ix,reference,threshold,quantity,wire]);
+  const stacked=spatial&&expanded;
   const [frame,setFrame]=useState(heat?.frame??0);
   const view=heat?.temperature?'temperatureC':quantity;
-  const values=useMemo(()=>heat&&heatValues(heat.cells,layer,view,threshold,heat.temperature),[heat,layer,threshold,view]);
-  const cell=heat?.cells[ix];
+  const board=selected!.board;
+  const values=useMemo(()=>heat&&heatField(heat.cells,layer,view,heat.temperature),[heat,layer,view]);
+  const area=useMemo(()=>heat&&hotArea(heat.cells,layer,threshold,heat.temperature),[heat,layer,threshold]);
+  // 展开时所有切片共享场量数组和色域，切换当前层或选点不会重建整叠纹理。
+  const slices=useMemo(()=>{
+    if (!stacked||!heat) return;
+    const range=heatField(heat.cells,undefined,view,heat.temperature);
+    const grids=out.layers.map((_,i)=>thermalGrid(board,i,level.cellSizeM,heat.cells,range));
+    return {range,grids,textures:grids.map(g=>thermalTexture(g,960))};
+  },[stacked,heat,view,board,level.cellSizeM,out.layers]);
+  const legend=slices?.range??values;
+  const grid=useMemo(()=>slices?slices.grids[layer]:heat&&values&&thermalGrid(board,layer,level.cellSizeM,heat.cells,values),
+    [slices,board,layer,level.cellSizeM,heat,values]);
+  const texture=useMemo(()=>slices?slices.textures[layer]:spatial&&grid&&values&&values.peak>=0?thermalTexture(grid):undefined,
+    [slices,layer,spatial,grid,values]);
+  const cell=values&&Number.isFinite(values.data[ix])?heat?.cells[ix]:undefined;
+  const pick=(point:Point)=>inspect(grid?.pick(point)??-1);
+  function sample(i:number,point:Point) {
+    const source=slices?slices.grids[i]:i===layer?grid:undefined;
+    if (!source) return '';
+    const index=source.pick(point);
+    if (index<0) return '';
+    const v=source.field.data[index];
+    return Number.isFinite(v)?fmt(v)+' '+measures[view][1]:'';
+  }
+  const stack=slices&&{textures:slices.textures,names:out.layers,pick(i:number,point:Point) {
+    if (!slices.grids[i]) return;
+    setLayer(i);inspect(slices.grids[i].pick(point));
+  }};
   function inspect(i:number) {
     select(i);
     const cell=heat?.cells[i];
@@ -217,13 +268,18 @@ export function ThermalView({lab,other}:{lab:Lab;other?:ThermalOutput}) {
     <div className="pcb-plot-title"><b>{heat?.frame===undefined?'稳态热场':'瞬态热场 · '+fmt(transient!.frames[heat.frame].timeS)+' s'}</b>
       <button disabled={w.busy} data-testid="pcb-heat-read" onClick={()=>void lab.readHeat()}>读取稳态场</button></div>
     <div className="pcb-plot-controls">
+      <button data-testid="pcb-heat-2d" aria-pressed={!spatial} onClick={()=>setSpatial(false)}>二维热场</button>
+      <button data-testid="pcb-heat-3d" aria-pressed={spatial} disabled={w.busy&&!heat}
+        onClick={()=>{setSpatial(true);if (!heat) void lab.readHeat();}}>三维热云图</button>
+      {spatial&&<button data-testid="pcb-heat-stack" aria-pressed={expanded}
+        onClick={()=>setExpanded(!expanded)}>分层展开</button>}
       <select data-testid="pcb-heat-layer" aria-label="热场图层" value={layer} onChange={e=>{setLayer(+e.target.value);select(-1);}}>
         {out.layers.map((l,i)=><option key={l} value={i}>{l}</option>)}
       </select>
       <select data-testid="pcb-heat-quantity" aria-label="热场物理量" value={view} disabled={!!heat?.temperature} onChange={e=>measure(e.target.value as Measure)}>
         {(Object.keys(measures) as Measure[]).map(k=><option key={k} value={k}>{measures[k][0]}</option>)}
       </select>
-      <label className="pcb-check"><input type="checkbox" checked={wire} onChange={e=>showCopper(e.target.checked)}/>铜轮廓</label>
+      {!spatial&&<label className="pcb-check"><input type="checkbox" data-testid="pcb-heat-copper" checked={wire} onChange={e=>showCopper(e.target.checked)}/>铜轮廓</label>}
       {values && values.peak>=0 && <button data-testid="pcb-heat-peak" onClick={()=>inspect(values.peak)}>定位峰值</button>}
     </div>
     {transient && transient.frames.length>0 && <div className="pcb-plot-controls">
@@ -232,13 +288,23 @@ export function ThermalView({lab,other}:{lab:Lab;other?:ThermalOutput}) {
       </select></label>
       <button data-testid="pcb-heat-frame-read" disabled={w.busy} onClick={()=>void lab.readHeat(frame)}>切换时刻</button>
     </div>}
-    {values && heat && values.peak>=0?<><HeatCanvas board={selected!.board} cells={heat.cells} values={values}
-      layer={layer} grid={level.cellSizeM} choose={inspect} selected={ix} devices={level.devices} showCopper={wire}/>
-      <div className="pcb-legend"><span>{measures[view].join(' · ')}</span><span>{fmt(values.min)}</span>
-        <div style={{background:'linear-gradient(to right,'+colorStops.join(',')+')'}}/><span>{fmt(values.max)}</span></div>
+    {values && legend && heat && values.peak>=0?<>{texture?<div className="pcb-heat-stage" data-testid="pcb-heat-stage"
+        data-layer={layer} data-slices={slices?.textures.length??1}>
+        <Board3D board={board} thermal={{
+          layer,texture,stack,onPick:pick,sample,selected:cell?.centerM,label:measures[view][0]+' · '+out.layers[layer],
+          scale:{min:fmt(legend.min),max:fmt(legend.max),unit:measures[view][1]},
+        }}/>
+      </div>:<HeatCanvas board={board} cells={heat.cells} values={values}
+        layer={layer} grid={level.cellSizeM} choose={pick} selected={cell?ix:-1} devices={level.devices} showCopper={wire}/>}
+
+      <div className="pcb-legend"><span>{measures[view].join(' · ')}{stacked?' · 全层同色标':''}</span>
+        <span data-testid="pcb-heat-min">{fmt(legend.min)}</span>
+        <div style={{background:'linear-gradient(to right,'+colorStops.join(',')+')'}}/>
+        <span data-testid="pcb-heat-max">{fmt(legend.max)}</span></div>
       <div className="pcb-values">
+        {texture&&<small>相邻完整单元间按场量插值。选点读数与超温面积均取原始热单元。</small>}
         <Scalar label="温度阈值 ℃" test="heat-limit" value={threshold} onChange={setThreshold}/>
-        <Info name="超温面积" test="pcb-hot-area">{Number.isFinite(threshold)?fmt(values.area)+' mm²':'—'}</Info>
+        <Info name={stacked?'当前层超温面积':'超温面积'} test="pcb-hot-area">{Number.isFinite(threshold)&&area!==undefined?fmt(area)+' mm²':'—'}</Info>
         {cell?.layer===layer && <>
           <Info name="命中图层">{out.layers[layer]}</Info>
           {selectedDevice?.layer===layer&&<Info name="最近热源">{selectedDevice.reference} · {fmt(Math.hypot(

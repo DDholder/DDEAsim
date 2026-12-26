@@ -184,6 +184,9 @@ function ExperimentPage({lab,available}:{lab:Lab;available:boolean}) {
         <button disabled={blocked} data-testid="pcb-lab-plan" onClick={()=>void preview()}>核验工况</button>
         <button disabled={blocked||!!missing} className="pcb-primary" data-testid="pcb-lab-run" onClick={async()=>{await lab.run();showPlan(false);}}>
           {selected?'复算':'运行'}</button>
+        {selected&&(group==='thermal'||group==='emi')&&<button data-testid="pcb-lab-3d"
+          title="在整板中打开已归档的当前记录" disabled={disabled||raw||w.board?.sha256!==selected.board.sha256}
+          onClick={()=>{lab.setOverlay(group==='thermal'?'heat':'emi');c.navigate('3d');}}>在 3D 整板查看</button>}
         {lab.transient&&!lab.transient.finished&&<button data-testid="pcb-lab-resume" disabled={blocked||!lab.canResume||!!missing}
           onClick={async()=>{await lab.run(true);showPlan(false);}}>从 {fmt(lab.transient.checkpointTimeS)} s 续算</button>}
         <button disabled={!w.busy} className="pcb-stop" data-testid="pcb-lab-cancel" onClick={w.cancel}>取消</button>

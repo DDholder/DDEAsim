@@ -377,6 +377,290 @@
     }
     return {first,checks};
   }
+  async function threeReady(layer) {
+    const root=await wait(()=>{
+      const el=test('pcb-3d');
+      return el?.dataset.ready==='true'&&(layer===undefined||+el.dataset.layer===layer)&&el;
+    },'三维场景加载');
+    await paint();
+    return root;
+  }
+  async function webglShot(key,layer) {
+    await threeReady(layer);
+    const canvas=test('pcb-3d-canvas'),gl=canvas.getContext('webgl2');
+    assert(gl&&!gl.isContextLost()&&gl.getContextAttributes().preserveDrawingBuffer,'无法读取三维场景');
+    const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+    assert(w>80&&h>80,'三维画布尺寸异常');
+    const pixels=new Uint8Array(w*h*4);
+    gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+    const colors=new Set();
+    let opaque=0,signature=0;
+    for (let i=0;i<pixels.length;i+=28) {
+      if (pixels[i+3]<200) continue;
+      const rgb=(pixels[i]<<16)|(pixels[i+1]<<8)|pixels[i+2];
+      colors.add(rgb);opaque++;signature=(Math.imul(signature,31)+rgb)>>>0;
+    }
+    assert(colors.size>24&&opaque>w*h/700,'三维板面为空或没有实际渲染');
+    const i=4*(Math.floor(h/2)*w+Math.floor(w/2));
+    if (key) shots[key]=canvas.toDataURL('image/png').split(',')[1];
+    return {w,h,colors:colors.size,opaque,signature,center:Array.from(pixels.slice(i,i+4))};
+  }
+  async function board3d() {
+    const demo=await request('pcb-demo','demo');
+    await click('pcb-page-3d');
+    const root=await threeReady();
+    const count=Number(root.dataset.count);
+    assert(count===105,'EKA 三维元件数不完整');
+    await click('pcb-3d-top');
+    const top=await webglShot();
+    await click('pcb-3d-components');
+    const hidden=await webglShot();
+    assert(top.signature!==hidden.signature,'切换元件可见性没有改变画面');
+    await click('pcb-3d-components');
+    await click('pcb-3d-back');
+    const back=await webglShot('eka-3d-back');
+    await click('pcb-3d-iso');
+    await click('pcb-3d-fit');
+    const iso=await webglShot('eka-3d');
+    assert(new Set([top,back,iso].map(v=>v.signature)).size===3,'正面、背面和轴测视图未区分');
+    await change('pcb-3d-search','Q101');
+    await click('pcb-3d-part-Q101');
+    const selected=await wait(()=>test('pcb-3d')?.dataset.selected==='Q101'&&'Q101','定位 Q101');
+    const detail=await webglShot('eka-3d-part');
+    assert(detail.signature!==iso.signature,'选择 Q101 后没有定位或高亮');
+    return {demo,count,top,hidden,back,iso,selected,detail};
+  }
+  async function thermal3d() {
+    await request('pcb-demo','demo');
+    await click('pcb-page-thermal');
+    const opened=await request('pcb-lab-open','experimentHistory');
+    assert(test('pcb-heat-2d')?.getAttribute('aria-pressed')==='true','热场没有默认使用二维');
+    await request('pcb-heat-read','experimentPart');
+    if (test('pcb-heat-copper').checked) await click('pcb-heat-copper');
+    const reading=id=>parseFloat(test('pcb-'+id).textContent);
+    const limits=()=>({min:reading('heat-min'),max:reading('heat-max')});
+    async function verifyField(layer,limit,key) {
+      await change('pcb-heat-limit',String(limit));
+      const map=test('pcb-heat-map');
+      assert(+map.dataset.layer===layer,'二维热场层号错误');
+      const flat=Array.from(map.getContext('2d').getImageData(Math.floor(map.width/2),Math.floor(map.height/2),1,1).data);
+      const range=limits(),area=reading('hot-area');
+      await click('pcb-heat-3d');
+      await threeReady(layer);
+      await click('pcb-3d-top');
+      const shot=await webglShot(key,layer);
+      assert(shot.center[3]>240&&flat.slice(0,3).every((v,j)=>Math.abs(v-shot.center[j])<=20),
+        '三维与二维板中心色阶不一致 '+JSON.stringify([shot.center,flat]));
+      const canvas=test('pcb-3d-canvas'),box=canvas.getBoundingClientRect();
+      const event={bubbles:true,pointerId:1,clientX:box.left+box.width/2,clientY:box.top+box.height/2};
+      for (const type of ['pointerdown','pointerup','click']) canvas.dispatchEvent(new PointerEvent(type,event));
+      await wait(()=>test('pcb-heat-value'),'点选三维板面');
+      const point=reading('heat-value');
+      const value=()=>parseFloat(test('pcb-3d-reading')?.querySelector('strong')?.textContent);
+      assert(Math.abs(value()-point)<1e-5,'三维选点浮窗与热单元读数不一致');
+      await click('pcb-3d-expand');
+      const scale=test('pcb-3d-scale')?.textContent;
+      assert(test('pcb-3d-expand').getAttribute('aria-pressed')==='true'&&scale?.includes('℃')&&
+        scale.includes(String(range.min))&&scale.includes(String(range.max)),'大图没有保留当前场量色标');
+      assert(Math.abs(value()-point)<1e-5,'大图丢失选点读数');
+      await click('pcb-3d-expand');
+      await click('pcb-heat-peak');
+      const peak=reading('heat-value');
+      assert(Number.isFinite(peak)&&peak>=point&&area===reading('hot-area'),'三维热点或超温面积异常');
+      await click('pcb-heat-2d');
+      assert(test('pcb-heat-map')&&reading('heat-value')===peak&&reading('hot-area')===area,'二维与三维选点不一致');
+      assert(range.min===limits().min&&range.max===limits().max,'切换视图改变了色标');
+      return {layer,limit,range,area,flat,shot,point,peak};
+    }
+    const steady=await verifyField(0,55,'eka-thermal-3d');
+    await change('pcb-heat-layer','1');
+    await change('pcb-heat-frame','1');
+    await request('pcb-heat-frame-read','experimentPart');
+    assert(test('pcb-heat-quantity').disabled,'瞬态热场允许显示未存储的场量');
+    const transient=await verifyField(1,26,'eka-frame-3d');
+    await click('pcb-heat-3d');
+    await threeReady(1);
+    await click('pcb-heat-stack');
+    assert(test('pcb-heat-stage').dataset.slices==='4','分层展开未包含四个铜层');
+    const range=limits();
+    await click('pcb-3d-iso');
+    const stack=await webglShot('eka-stack-3d',1);
+    await change('pcb-heat-layer','3');
+    await threeReady(3);
+    assert(limits().min===range.min&&limits().max===range.max,'分层展开切换选中层时改变色标');
+    await click('pcb-heat-peak');
+    const bottom=reading('heat-value');
+    await click('pcb-page-dc');
+    await click('pcb-page-thermal');
+    await threeReady(3);
+    assert(test('pcb-heat-3d').getAttribute('aria-pressed')==='true'&&
+      test('pcb-heat-stack').getAttribute('aria-pressed')==='true'&&test('pcb-heat-stage').dataset.slices==='4',
+      '切回热场后丢失三维分层显示');
+    assert(reading('heat-value')===bottom&&test('pcb-heat-frame').value==='1'&&limits().max===range.max,
+      '切回热场后图层、色标、瞬态帧或选点被重置');
+    await click('pcb-heat-stack');
+    assert(reading('heat-value')===bottom&&test('pcb-heat-frame').value==='1','折叠图层后丢失瞬态帧或峰值');
+    return {opened,steady,transient,stack,range,bottom};
+  }
+  async function boardOverlay() {
+    // 在同一个工作台中保留真实反馈记录和刚完成的传导运行，避免用终端曲线替代空间场。
+    await click('pcb-page-thermal');
+    const thermal=await request('pcb-lab-open','experimentHistory');
+    await click('pcb-page-emi');
+    if (test('pcb-lab-preset').value!=='emi') await change('pcb-lab-preset','emi');
+    await request('pcb-lab-demo','experimentPlan');
+    const emi=await request('pcb-lab-run','experimentRun');
+    assert(test('pcb-lab-record').dataset.id===emi.runId,'传导记录未绑定');
+    await click('pcb-lab-3d');
+    await ready('emi','H',250000,3);
+    const directPeak=raw('nf-peak');
+
+    async function ready(overlay,quantity,frequency,height) {
+      await wait(()=>{
+        const d=test('pcb-3d')?.dataset;
+        return d?.ready==='true'&&d.overlay===overlay&&
+          (!['emi','both'].includes(overlay)||d.fieldReady==='true')&&
+          (!['heat','both'].includes(overlay)||d.heatReady==='true')&&
+          (!quantity||d.quantity===quantity)&&(!frequency||+d.frequency===frequency)&&(!height||+d.height===height);
+      },'等待整板叠加 '+overlay);
+      await idle();
+    }
+    // 直接取 WebGL 中央四分之一区域，归一化为 24×24 采样点。忽略工具栏和文字。
+    function region() {
+      const gl=test('pcb-3d-canvas').getContext('webgl2');
+      const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+      const dx=Math.floor(w/2),dy=Math.floor(h/2);
+      const pixels=new Uint8Array(dx*dy*4);
+      gl.readPixels(Math.floor(w/4),Math.floor(h/4),dx,dy,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+      const points=[];
+      for (let y=0;y<24;y++) for (let x=0;x<24;x++) {
+        const i=4*(Math.floor((y+0.5)*dy/24)*dx+Math.floor((x+0.5)*dx/24));
+        points.push([pixels[i],pixels[i+1],pixels[i+2]]);
+      }
+      return points;
+    }
+    function changed(a,b,label) {
+      const count=a.filter((rgb,i)=>rgb.some((c,j)=>Math.abs(c-b[i][j])>8)).length;
+      assert(count>8,label+' 未改变板面中心像素');
+      return count;
+    }
+    function raw(id) {
+      const value=test('pcb-'+id)?.dataset.value;
+      assert(value!==undefined&&value!==''&&Number.isFinite(+value),id+' 缺少原始场量读数');
+      return +value;
+    }
+    async function centerPick() {
+      const canvas=test('pcb-3d-canvas'),box=canvas.getBoundingClientRect();
+      const event={bubbles:true,pointerId:1,clientX:box.left+box.width/2,clientY:box.top+box.height/2};
+      for (const type of ['pointerdown','pointerup','click']) canvas.dispatchEvent(new PointerEvent(type,event));
+      await paint();
+    }
+    async function hotspot(unit) {
+      const peak=raw('nf-peak');
+      await click('pcb-nf-hot-0');
+      const point=raw('nf-point');
+      assert(test('pcb-nf-point').textContent.includes(unit),'近场读数单位错误');
+      assert(peak>0&&Math.abs(peak-point)<=1e-6*peak,'第一近场热点与峰值不符');
+      const profile=await wait(()=>test('pcb-nf-profile'),'热点高度扫描');
+      const points=profile.querySelector('polyline')?.points;
+      const marker=profile.querySelector('circle'),height=+test('pcb-nf-height').value;
+      assert(points?.numberOfItems===20&&marker,'高度扫描缺少 1 至 20 mm 的采样或高度标记');
+      const current=points.getItem(height-1);
+      assert(Math.abs(marker.cx.baseVal.value-current.x)<0.001&&Math.abs(marker.cy.baseVal.value-current.y)<0.001,
+        '高度扫描标记与当前切面不符');
+      assert(profile.querySelector('b').textContent.trim()===test('pcb-nf-point').textContent.trim(),
+        '高度扫描当前点与板面热点读数不同');
+      return {peak,point,height,samples:points.numberOfItems};
+    }
+    async function heatPeak() {
+      await ready('heat');
+      await click('pcb-board-heat-peak');
+      const peak=raw('board-heat-peak');
+      assert(Math.abs(peak-raw('board-heat-point'))<1e-6,'热峰值与选点读数不符');
+      return peak;
+    }
+    await click('pcb-overlay-plain');
+    await ready('plain');
+    await click('pcb-3d-iso');
+    const plain=region();
+    await click('pcb-overlay-emi');
+    await ready('emi','H',250000,3);
+    assert(test('pcb-nf-mode').value==='cloud','近场初始模式应同时显示云与切片');
+    // 相机、频率、场量、高度和不透明度保持不变，只切换近场绘制方式。
+    await click('pcb-3d-iso');
+    async function viewMode(value) {
+      await change('pcb-nf-mode',value);
+      await ready('emi','H',250000,3);
+      assert(test('pcb-nf-mode').value===value&&test('pcb-3d-iso').getAttribute('aria-pressed')==='true',
+        '近场显示模式或轴测视角错误');
+      return region();
+    }
+    const volumePixels=await viewMode('volume');
+    const volume=await webglShot('eka-overlay-volume');
+    const slicePixels=await viewMode('slice');
+    const cloudPixels=await viewMode('cloud');
+    const cloud=await webglShot('eka-overlay-cloud');
+    const changes={
+      cloud:changed(plain,cloudPixels,'磁场云'),
+      volumeSlice:changed(volumePixels,slicePixels,'磁场体云与切面'),
+      volumeCloud:changed(volumePixels,cloudPixels,'磁场体云与叠加图'),
+      sliceCloud:changed(slicePixels,cloudPixels,'磁场切面与叠加图'),
+    };
+    const magnetic=await hotspot('A/m');
+    assert(magnetic.peak===directPeak,'从传导页直达和手动切换近场的峰值不一致');
+    await change('pcb-nf-quantity','E');
+    await ready('emi','E',250000,3);
+    await change('pcb-nf-frequency','500000');
+    await ready('emi','E',500000,3);
+    await change('pcb-nf-height','6');
+    await ready('emi','E',500000,6);
+    await change('pcb-nf-mode','slice');
+    await ready('emi','E',500000,6);
+    changes.slice=changed(cloudPixels,region(),'电场切片');
+    await click('pcb-3d-top');
+    const slice=await webglShot('eka-overlay-slice');
+    const electric=await hotspot('V/m');
+    assert(electric.peak!==magnetic.peak,'切换电磁场与频率后沿用旧读数');
+
+    await click('pcb-overlay-heat');
+    await ready('heat');
+    assert(test('pcb-board-heat-frame').value==='-1'&&test('pcb-board-heat-quantity').value==='temperature',
+      '整板未默认加载稳态温度');
+    await click('pcb-3d-top');
+    const heat=await webglShot('eka-overlay-heat');
+    await centerPick();
+    const center=raw('board-heat-point');
+    await change('pcb-board-heat-threshold','55');
+    const area=raw('board-heat-area');
+    const steady=await heatPeak();
+    await change('pcb-board-heat-quantity','rise');
+    const rise=await heatPeak();
+    await change('pcb-board-heat-quantity','temperature');
+    await change('pcb-board-heat-layer','1');
+    await change('pcb-board-heat-frame','1');
+    const transient=await heatPeak();
+    await change('pcb-board-heat-frame','-1');
+    await ready('heat');
+    await change('pcb-board-heat-layer','0');
+    await ready('heat');
+    await click('pcb-3d-iso');
+    const heatPixels=region();
+    changes.heat=changed(plain,heatPixels,'温度场');
+    await click('pcb-overlay-both');
+    await ready('both');
+    if (test('pcb-nf-mode').value!=='cloud') await change('pcb-nf-mode','cloud');
+    await ready('both');
+    await click('pcb-3d-iso');
+    const both=await webglShot('eka-overlay-both');
+    changes.both=changed(heatPixels,region(),'热场与电磁场叠加');
+    assert(raw('nf-peak')>0&&Math.abs(raw('board-heat-peak')-steady)<1e-6,'联合显示丢失场量');
+    await click('pcb-3d-top');
+    await centerPick();
+    const pair={field:raw('nf-point'),heat:raw('board-heat-point')};
+    await click('pcb-overlay-plain');
+    await ready('plain');
+    return {thermal,emi,directPeak,magnetic,electric,steady,rise,area,center,transient,pair,changes,volume,cloud,slice,heat,both};
+  }
   async function run() {
     await wait(()=>rendered,'电路工作台启动');
     if (mode==='pcb-schematic') {
@@ -384,7 +668,8 @@
       await shot('eka-schematic',test('schematic-canvas'));
     }
     await click('mode-btn-pcb');
-    const data=mode==='pcb-schematic'?await schematic():mode==='pcb-driven'?await driven():mode==='pcb-hot'?await hot():mode==='pcb-history'?await history():mode.startsWith('pcb-lab-')?await lab(mode.slice(8)):mode==='pcb-eka'?await demo():mode==='pcb-compare'?await compare():await maps();
+    const data=mode==='pcb-overlay'?await boardOverlay():mode==='pcb-board3d'?await board3d():mode==='pcb-thermal3d'?await thermal3d():
+      mode==='pcb-schematic'?await schematic():mode==='pcb-driven'?await driven():mode==='pcb-hot'?await hot():mode==='pcb-history'?await history():mode.startsWith('pcb-lab-')?await lab(mode.slice(8)):mode==='pcb-eka'?await demo():mode==='pcb-compare'?await compare():await maps();
     await idle();
     return {data,progress,results,shots};
   }

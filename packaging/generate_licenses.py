@@ -257,6 +257,12 @@ def collect_npm_entries(repo_root: pathlib.Path) -> list[dict[str, Any]]:
             }
         )
 
+    three = repo_root / "ui/packages/pcb/node_modules/three"
+    info = json.loads((three / "package.json").read_text(encoding="utf-8"))
+    for item in entries:
+        if item["name"] == "three" and item["version"] == info["version"]:
+            item["licensePath"] = "models3d/three/LICENSE"
+            item["licenseSha256"] = hashlib.sha256((three / "LICENSE").read_bytes()).hexdigest()
     entries.sort(key=lambda item: (item["name"].lower(), item["version"]))
     return entries
 
@@ -336,7 +342,7 @@ def collect_design_entries(repo_root: pathlib.Path) -> list[dict[str, Any]]:
     """原设计、许可和数据来源独立于程序运行时及软件包。"""
     original = "EKA-Buck-ab8d1e7/LICENSE"
     license_path = repo_root / "tests" / "pcb" / original
-    return [{
+    designs = [{
         "name": "EKA-PiF-MCU_PSU",
         "version": "ab8d1e7eaecc3c129894ebfddc4d5dfca6c89705",
         "repository": "https://github.com/Blaze-Pascal/EKA-PiF-MCU_PSU",
@@ -347,6 +353,25 @@ def collect_design_entries(repo_root: pathlib.Path) -> list[dict[str, Any]]:
                  "Buck负载实测.csv 为第 3 至 23 行的提取及复算表。原表 C2 按 V 解读。"
                  "PCB 工况与模型由项目另行建立，随附数据摘要见 fixtures/pcb/资源摘要.json。",
     }]
+    root = repo_root / "tests" / "pcb" / "models3d"
+    catalog = json.loads((root / "manifest.json").read_text(encoding="utf-8"))
+    license_digest = hashlib.sha256((root / "LICENSE.md").read_bytes()).hexdigest()
+    for version in catalog["versions"].values():
+        label = version.get("tag", "晶振 STEP")
+        designs.append({
+            "name": "KiCad 三维模型 " + label,
+            "version": version["commit"],
+            "repository": "https://gitlab.com/kicad/libraries/kicad-packages3D",
+            "license": catalog["kicadLicense"],
+            "licensePath": "models3d/LICENSE.md",
+            "licenseSha256": license_digest,
+            "creditsPath": "models3d/CREDITS.md",
+            "notes": "KiCad 社区与各模型贡献者的署名见 [总表](models3d/CREDITS.md) 和"
+                     "[分类署名](models3d/credits/)。[来源清单](models3d/manifest.json) 按提交登记原件。"
+                     "晶振由 STEP 转换为 WRL，原件及衍生 GLB 网格均保留原许可。"
+                     "[转换说明](models3d/README.md) 另列项目自行按尺寸构造的模型。",
+        })
+    return designs
 
 
 def render_markdown(payload: dict[str, Any]) -> str:
@@ -400,13 +425,17 @@ def render_markdown(payload: dict[str, Any]) -> str:
     for item in payload["npm"]:
         repo = item["repository"] or "-"
         scope = "运行时" if item["scope"] == "runtime" else "开发与构建"
+        label = item["license"]
+        if "licensePath" in item:
+            label = f"[{label} 原许可]({item['licensePath']})"
         lines.append(
-            f"| {item['name']} | {item['version']} | {scope} | {item['license']} | {repo} |"
+            f"| {item['name']} | {item['version']} | {scope} | {label} | {repo} |"
         )
 
     lines.extend(["", "## 4. 第三方硬件设计与资料", ""])
     for item in payload["designs"]:
-        link = item["repository"] + "/tree/" + item["version"]
+        segment = "/-/tree/" if "creditsPath" in item else "/tree/"
+        link = item["repository"] + segment + item["version"]
         lines.extend([
             f"- [{item['name']}]({link})，提交 `{item['version']}`，"
             f"随附 [{item['license']} 原许可]({item['licensePath']})。",

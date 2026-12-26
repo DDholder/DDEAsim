@@ -1,0 +1,8 @@
+# 保留上游原件和固定版本的转换输出，确保 Windows 检出时摘要一致。
+*.wrl -text -diff
+*.step -text -diff
+LICENSE.md -text -diff
+CREDITS.md -text -diff
+*.json text eol=lf
+*.py text eol=lf
+README.md text eol=lf

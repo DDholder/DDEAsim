@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ekaPlacements } from './ekaPlacements.js';
 import type { PcbClient } from './client.js';
 import { groupOf, presets } from './experiment.js';
 import type {
@@ -97,8 +98,10 @@ export async function readExperimentPart<T>(client:PcbClient,runId:string,key:Pa
   return items;
 }
 
+export type OverlayMode='plain'|'emi'|'heat'|'both';
 export type Lab = ReturnType<typeof useExperiments>;
 export function useExperiments(client:PcbClient,w:Workspace,c:SceneController) {
+  const [overlay,setOverlay]=useState<OverlayMode>('plain');
   const [states,setStates]=useState<Partial<Record<Group,State>>>({});
   const [records,remember]=useState<ExperimentSnapshot[]>([]);
   const [heat,setHeat]=useState<{id:string;cells:ThermalCell[];frame?:number;temperature?:number[]}>();
@@ -192,6 +195,21 @@ export function useExperiments(client:PcbClient,w:Workspace,c:SceneController) {
       w.say(t&&!t.finished?'已归档检查点，可从 '+t.checkpointTimeS+' s 继续计算':output.record.converged?'分析已完成，数值检查通过':'分析已完成，尚未通过全部数值检查');
     });
   }
+  // 快速入口也走桌面端的核验、求解和归档流程，保留本次会话的所有分析记录。
+  async function quickRun(preset:'emi'|'thermal') {
+    if(!valid||!w.study||!w.board||w.board.sha256!==ekaPlacements.boardSha256) return;
+    const {study,board}=w;
+    await w.runTask('正在核验 EKA 工况',async()=>{
+      const plan=await client.request('experimentPlan',{study,preset});
+      if(w.cancelled()) throw Error('已取消分析');
+      if(plan.experiment.kind!==preset) throw Error('返回的分析类型与所选工况不一致');
+      const output=await client.request('experimentRun',{study,experiment:plan.experiment},progress);
+      if(output.record.boardSha256!==board.sha256) throw Error('求解结果与当前版图不符');
+      register(output,study,board);
+      patch({preset,preview:plan.preview,previewStudy:study},preset);
+      w.say(output.record.converged?'已完成求解，正在生成整板叠图':'计算结束，请查看数值检查和诊断');
+    });
+  }
   async function open() {
     await w.runTask('核验多物理运行记录',async()=>{
       const data=await client.request('experimentHistory',undefined);
@@ -223,6 +241,6 @@ export function useExperiments(client:PcbClient,w:Workspace,c:SceneController) {
       setHeat({id,cells,frame,temperature});w.say('已读取 '+cells.length+' 个热单元');
     });
   }
-  return {client,group,state,patch,list,valid,preview,stale,attached,selected,compare,heat:heat?.id===selected?.runId?heat:undefined,
+  return {client,records,quickRun,overlay,setOverlay,emiRun:states.emi?.selected,group,state,patch,list,valid,preview,stale,attached,selected,compare,heat:heat?.id===selected?.runId?heat:undefined,
     setEdit,plan,run,open,restore,readHeat,canResume,transient,compareRuns,comparison,reason,sources,drives,w,c};
 }

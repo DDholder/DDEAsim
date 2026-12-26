@@ -14,15 +14,19 @@
   "scripts": {
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "build": "tsc -p tsconfig.json"
+    "build": "tsc -p tsconfig.json && node -e \"require('node:fs').copyFileSync('src/ekaModels.glb','dist/ekaModels.glb')\""
   },
   "peerDependencies": {
     "react": "^19.0.0"
   },
   "devDependencies": {
     "@types/react": "19.1.2",
+    "@types/three": "0.180.0",
     "react": "19.1.0",
     "typescript": "5.8.3",
     "vitest": "3.1.1"
+  },
+  "dependencies": {
+    "three": "0.180.0"
   }
 }

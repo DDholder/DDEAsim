@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Board3D } from './Board3D.js';
 import { BoardCanvas } from './BoardCanvas.js';
 import { colorStops, quantities, type View } from './fields.js';
 import { fmt, levelName, type Snapshot } from './model.js';
@@ -18,7 +19,7 @@ function Toolbar({w,scene,props}:Page) {
   const [pending,replace]=useState<'demo'|'open'|'history'>();
   async function open(action:'demo'|'open'|'history') {
     replace(undefined);
-    if (await w.open(action)) { scene.reset(); if (action==='history') scene.show('results'); }
+    if (await w.open(action)) { scene.reset(); if (scene.page==='3d'&&action!=='history') scene.navigate('3d'); if (action==='history') scene.show('results'); }
   }
   function confirm(action:'demo'|'open'|'history') {
     if (w.dirty) replace(action);
@@ -39,12 +40,14 @@ function Toolbar({w,scene,props}:Page) {
         </select>
         <button data-testid="pcb-demo" disabled={disabled} onClick={()=>confirm('demo')}>打开 EKA</button>
       </div>
+      {scene.page!=='3d'&&<>
       <div className="pcb-cluster">
         <button data-testid="pcb-preview" disabled={blocked} onClick={()=>void scene.compute('preview')}>预览网格</button>
         <button className="pcb-primary" data-testid="pcb-run" disabled={blocked} onClick={()=>void scene.compute('run')}>▶ 运行直流</button>
         <button className="pcb-stop" data-testid="pcb-cancel" disabled={!w.busy} onClick={w.cancel}>取消</button>
       </div>
       <button data-testid="pcb-comparison" disabled={w.busy||!w.runs.length} onClick={()=>scene.show('compare')}>A/B 对照</button>
+      </>}
       <span className="pcb-filename" title={w.doc?.boardPath}>{w.doc?.name}{w.dirty?' *':''}</span>
     </div>
     {pending && <div role="alert" className="pcb-banner pcb-warning">
@@ -192,14 +195,16 @@ export function PcbWorkbench(props:PcbWorkbenchProps) {
   const page={props,w,scene};
   const selected=props.selected.find(id=>props.references.includes(id));
   const extension=props.extensions?.find(item=>item.id===scene.page);
+  const spatial=scene.page==='3d';
   const ready=w.doc&&w.study&&w.board&&scene.path;
   return <section className="pcb-root" data-testid="pcb-workbench" data-busy={w.busy}
     onKeyDown={e=>{if(e.key==='Escape') scene.stop();}}>
-    {!!props.extensions?.length && <nav aria-label="PCB 分析类型" className="pcb-strip pcb-modes">
-      <button type="button" data-testid="pcb-page-dc" disabled={w.busy} aria-pressed={!extension} onClick={()=>scene.navigate('dc')}>直流分析</button>
-      {props.extensions.map(item=><button key={item.id} data-testid={'pcb-page-'+item.id} aria-pressed={scene.page===item.id}
+    <nav aria-label="PCB 分析类型" className="pcb-strip pcb-modes">
+      <button type="button" data-testid="pcb-page-dc" disabled={w.busy} aria-pressed={!extension&&!spatial} onClick={()=>scene.navigate('dc')}>直流分析</button>
+      <button type="button" data-testid="pcb-page-3d" disabled={w.busy} aria-pressed={spatial} onClick={()=>scene.navigate('3d')}>3D 整板</button>
+      {props.extensions?.map(item=><button key={item.id} data-testid={'pcb-page-'+item.id} aria-pressed={scene.page===item.id}
         disabled={w.busy} onClick={()=>scene.navigate(item.id)}>{item.title}</button>)}
-    </nav>}
+    </nav>
     {extension?extension.render({lab,client:props.client,available:props.available,document:w.doc,study:w.study,
       activeRun:w.activeRun,selected:props.selected,locate:scene.locate}):<>
       <Toolbar {...page}/>
@@ -216,7 +221,8 @@ export function PcbWorkbench(props:PcbWorkbenchProps) {
         {w.diagnostic.message}。{w.diagnostic.suggestion}
         {ready && <button onClick={()=>scene.show('diagnostics')}>查看诊断</button>}
       </div>}
-      {ready?<div className="pcb-layout">
+      {spatial&&w.board?<Board3D board={w.board} lab={lab} locate={scene.locate} references={props.references}
+        schematic={props.onLocate} selected={selected}/>:ready?<div className="pcb-layout">
         <Setup doc={w.replay?{...w.doc!,board:w.replay.board}:w.doc!} study={w.study!} setStudy={scene.update} selected={scene.selection}
           layer={scene.layer} index={scene.index} setIndex={scene.setIndex} pick={scene.pick} setPick={scene.setPick}
           edited={scene.edited} edit={scene.edit} locatePad={scene.locatePad} locateHole={scene.locateHole}
@@ -232,18 +238,21 @@ export function PcbWorkbench(props:PcbWorkbenchProps) {
             <g fill="#12334b">{[[12,17],[12,35],[12,53],[103,14],[103,35],[103,54]].map(([x,y])=><circle key={x+'-'+y} cx={x} cy={y} r="4"/>)}</g>
             <rect x="45" y="18" width="25" height="33" rx="2" fill="#204f60"/><path d="M51 24h13v21H51z"/>
           </svg>
+          {spatial?<><h2>3D 整板预览</h2>
+            <p>选择“打开 EKA”查看装配与丝印，或打开 KiCad 版图检查板框、铜箔与钻孔。</p>
+            <small>仅原版 EKA 使用随附元件库，其他版图以裸板显示。</small></>:<>
           <h2>PCB 直流分析</h2>
           <p>检查铜箔与过孔的压降、电流分布和损耗</p>
           {props.available?<><p>打开 KiCad 版图或分析配置，选择注入端与流出端，再预览网格。</p>
             <small>可从工具栏载入 EKA 双相 Buck，比较同一回流路径的两种孔铜厚度假设。</small></>
-            :<p data-testid="pcb-host-unavailable">请在 DDEAsim 桌面应用中打开版图、运行分析或读取记录。</p>}
+            :<p data-testid="pcb-host-unavailable">请在 DDEAsim 桌面应用中打开版图、运行分析或读取记录。</p>}</>}
         </div>
       </div>}
       <footer className="pcb-status">
         <span role="status" data-testid="pcb-status" title={w.status}>{w.status}</span>
         {w.busy && <progress value={w.fraction} max={1} aria-label="作业进度"/>}
-        {selected && ready && <button data-testid="pcb-from-schematic" disabled={w.busy} onClick={()=>scene.locate(selected)}>定位电路选择 · {selected}</button>}
-        {w.diagnostics.length>0&&ready && <button data-testid="pcb-open-diagnostics" onClick={()=>scene.show('diagnostics')}>诊断 {w.diagnostics.length}</button>}
+        {!spatial && selected && ready && <button data-testid="pcb-from-schematic" disabled={w.busy} onClick={()=>scene.locate(selected)}>定位电路选择 · {selected}</button>}
+        {!spatial && w.diagnostics.length>0&&ready && <button data-testid="pcb-open-diagnostics" onClick={()=>scene.show('diagnostics')}>诊断 {w.diagnostics.length}</button>}
       </footer>
     </>}
   </section>;

@@ -362,16 +362,45 @@ class VerifyBundle(unittest.TestCase):
 
     def test_pcb_desktop(self):
         """在解压副本复核原理图、版图和五版工作台，不能回退到本地开发产物。"""
+        self.exercise_pcb_desktop(['schematic', 'eka', 'buck', 'thermal', 'extract_quick', 'resume', 'pdn_quick', 'emi'])
+
+    def test_pcb_3d_desktop(self):
+        """从解压包运行离线三维装配和分层热场，校验桌面端渲染与归档数据。"""
+        self.exercise_pcb_desktop(['board3d', 'thermal3d'])
+
+    def test_pcb_overlay_desktop(self):
+        """在解压副本上验证场源归档、空间云图、热点和板温联合显示。"""
+        self.exercise_pcb_desktop(['board_overlay'])
+
+    def exercise_pcb_desktop(self, cases):
         path = ROOT / 'crates/desktop/tests/webview2_pcb.py'
         env = {k: v for k, v in os.environ.items() if not k.startswith('DDEA_PCB_')}
         env['DDEA_DESKTOP_HOST'] = str(self.bundle / HOST)
-        cases = ['schematic', 'eka', 'buck', 'thermal', 'extract_quick', 'resume', 'pdn_quick', 'emi']
         proc = subprocess.run([sys.executable, '-B', '-X', 'utf8', path, '-v',
                                *['WebView2Pcb.test_' + name for name in cases]],
                               env=env, cwd=self.work, timeout=800, capture_output=True, encoding='utf-8')
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn(f'Ran {len(cases)} tests', proc.stderr)
+        noun = 'test' if len(cases) == 1 else 'tests'
+        self.assertIn(f'Ran {len(cases)} {noun} in ', proc.stderr)
         self.assertTrue(proc.stderr.strip().endswith('OK'), proc.stderr)
+
+    def test_pcb_models3d(self):
+        """核对解压后的三维原件、署名、许可、模型网格及 Vite 引用。"""
+        root = self.bundle / 'models3d'
+        proc = subprocess.run([sys.executable, '-B', '-X', 'utf8', root / 'verify.py'],
+                              cwd=self.work, timeout=60, capture_output=True, encoding='utf-8')
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertFalse((self.bundle / 'fixtures/pcb/models3d').exists())
+        self.assertEqual(len(list(root.rglob('*.wrl'))), 22)
+        self.assertEqual(len(list(root.rglob('*.step'))), 1)
+        self.assertEqual(len(list((root / 'credits').rglob('CREDITS.md'))), 11)
+        self.assertIn('three.js', (root / 'three/LICENSE').read_text(encoding='utf-8').lower())
+        model = self.bundle / read_json(root / 'delivery.json')['glb']['path']
+        self.assertTrue(any(model.name.encode('utf-8') in js.read_bytes()
+                            for js in (self.bundle / 'ui').rglob('*.js')), '界面缺少对三维模型资源的引用')
+        manual = (self.bundle / '使用说明.txt').read_text(encoding='utf-8')
+        for label in ('PCB 仿真', '打开 EKA', '3D 整板', '热与电热', '载入 EKA', '三维热云图', '分层展开'):
+            self.assertIn(label, manual)
 
     def test_pcb_five_stages(self):
         """仅使用解压包内的 CLI 和原件，逐版重算并导出 A/B 和异地重开记录。"""

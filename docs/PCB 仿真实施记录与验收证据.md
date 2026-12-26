@@ -152,3 +152,70 @@ python -B -X utf8 tests/pcb/measurements/test_verify.py -v
 - 提取和联算检查见 [寄生试片](../crates/pcb/tests/parasitics.rs) 与 [EKA 专项](../crates/pcb/tests/parasitics_eka.rs)。独立参考输入保存在 [寄生基准目录](../tests/pcb/parasitics/)。
 - 在工作树执行 `python -B -X utf8 tests/pcb/pi-emi/check.py --out target/pcb/电源试片`，以独立公式与公开测量核对电源分析和同步检波。
 - 频域、阶跃与传导试片可运行 `cargo test --release --locked -p ddea-pcb --test pi --test emi`。传导读数仅用于本工况的工程评估。
+
+## EKA 整板预览与三维热云图
+
+在「PCB 仿真」点「打开 EKA」后切换到「3D 整板」。左键旋转、右键平移、滚轮缩放。「适应」保留当前方向并显示全板。「大图」可用 Esc 还原。清单支持位号、型号和封装检索。原理图联动采用 `eka-buck.ddec` 中唯一匹配的位号。
+
+原板有 119 个封装，包含 105 个实体元件、7 个铜桥、4 个安装孔及 3 个图形。包含原件的 [三维目录](../tests/pcb/models3d/README.md) 记录原板 101 个显式引用。四只无模型引用的 MOSFET 使用项目按尺寸构造的 DFN5×6-8L。合计 24 种网格、47,114 个三角面，GLB 为 1,510,304 B。按 SHA-256 匹配原板，用户另开的版图使用自身铜面、焊盘、通孔和板框。缺少板厚时采用 1.6 mm 并标注为假设。外观中阻焊色、金属色、文字字体为显示近似，不能据此进行机械公差检查。
+
+### 热场人工验收
+
+1. 进入「热与电热」，载入 EKA 工况并运行，或重开双向反馈归档。点击「三维热云图」可直接读取稳态场。
+2. 选择板层、物理量，悬停或单击取值，也可定位峰值。单层同时映射在板体两面，翻转视角时仍显示所选层。打开「元件」可以比对热点和器件位置，模型外壳颜色不参与温度计算。
+3. 「分层展开」按正面至背面的顺序展开各层。颜色共用全层极值，读数和超温面积仍按所选层。切换时刻后选取瞬态归档帧，只显示该帧的温度。
+4. 采用相邻有效单元插值显示颜色，钻孔和板外区域留空。选点直接回查归档，阈值面积按单元面积累计。显示间距不改变求解器的厚度、热阻或边界条件。
+
+| 复核工况 | 板心单元 / ℃ | 当前层峰值 / ℃ | 阈值 / ℃ | 超温面积 / mm² |
+|---|---:|---:|---:|---:|
+| 双向反馈稳态，层索引 0 | 59.58623 | 67.64796 | 55 | 1298.81655 |
+| 双向反馈瞬态，帧索引 1、层索引 1 | 26.56782 | 27.27370 | 26 | 719.03168 |
+
+这些数字来自软件回归归档，供核对三维显示与原始数据的一致性。尚无同板实测校准。
+
+### 三维专项复核
+
+在仓库根目录执行。首次改动模型时先从固定版本原件生成位姿和 GLB，再运行下面的只读检查。桌面脚本使用已构建的宿主、前端和运行时，设置 `DDEA_PCB_EVIDENCE` 可保存画布截图和数值记录。
+
+```powershell
+python -B -X utf8 tools/pcb_3d_placements.py --check
+python -B -X utf8 tools/test_pcb_3d_placements.py
+python -B -X utf8 tests/pcb/models3d/verify.py --glb
+node ui/packages/pcb/scripts/build3d.mjs --check
+pnpm --filter @ddea/pcb test tests/boardGeometry3d.test.ts tests/thermal3d.test.ts
+python -B -X utf8 crates/desktop/tests/webview2_pcb.py WebView2Pcb.test_board3d WebView2Pcb.test_thermal3d -v
+python -B -X utf8 packaging/verify_bundles.py --output-dir target/pcb/portable-3d-final VerifyBundle.test_pcb_models3d VerifyBundle.test_pcb_3d_desktop
+```
+
+## 装配上的电磁近场与温度
+
+在「PCB 仿真」打开 EKA 后进入「3D 整板」。切换「电磁近场」可用「计算 EKA 近场」生成默认双相激励，或在「传导 EMI」完成分析后点「在 3D 整板查看」。同样可在「温度分布」直接计算稳态温度，或从「热与电热」选择已归档工况。「近场 + 温度」保留元件并将温度贴回板面，空间场仍以顶铜为高度基准。两个记录只按板坐标叠合，不向对方回写功耗、电流或材料参数。
+
+### 读图与适用范围
+
+- 在有效原板上读取两相开关激励。默认输入为 24 V、每相 4 A、250 kHz、半周期错相，边沿 40 ns，占空比 0.47。双线总电流可能抵消部分谐波，各相在不同位置产生的局部场仍可非零。同步双线激励用于核验，LISN 接收机峰值单独显示，外置滤波器仅属于传导网络。
+- H 场按[有限直导线的毕奥–萨伐尔积分](https://openstax.org/books/university-physics-volume-2/pages/12-1-the-biot-savart-law)叠加各段电流。E 场按[电荷的库仑场与叠加原理](https://openstax.org/books/university-physics-volume-2/pages/5-4-electric-field)计算。分别累加三个方向的复相量后取有效值范数，单位为 A/m、V/m。该近似不包含完整传播、封装或机壳散射、屏蔽与场间反馈。
+- 工作线程计算板框上方 20 个高度的网格，横向步距约 0.8 mm，高度步距 1 mm。体纹理采用全空间峰值为上限的 54 dB 对数色标，切面与体云共享色域。切换高度只改变取样位置。低于色标下限的数值仍保留在原始浮点网格。三维体云为沿视线累积的可视化效果，定量值以所选高度的浮点网格读数为准。
+- 热点来自当前探测面八邻域极大值，间距至少 5 mm，忽略低于当前面峰值 3% 的次峰，最多标 5 个。最近顶层焊盘供定位。探头等效为空气中一点，可穿过器件外观，未加入探头方向性和实体干涉约束。位置相近不能证明器件造成干扰，场强也不能直接给出远场辐射功率。
+- 热场来自同板归档中的原始热单元。热层选择决定拾取的板温，翻转板面不改变所选层。温升取对应热窗的环境温度。热场选择与空间扫描高度互相独立，读数按各自单位分别给出。
+
+### EKA 样板数值回归
+
+以无外置滤波的双相 EMI 归档及同板的双向电热归档为输入。当前实现按 0.125 mm 栅格核对同网铜面连通，经板上地孔连接回流平面。桥接器件的等效电流路径高 0.5 mm，开关节点和相邻地层的重叠面按 1 mm 分块。输入回路与负载纹波采用等效中心线，未求解各支路高频电流在铜箔宽度上的再分布。
+
+| 选择 | WebView2 首次核验值 | 检查方式 |
+|---|---:|---|
+| 250 kHz，距顶铜 3 mm，H | 123.017 A/m | 切面局部峰值第一项与点选读数相等 |
+| 500 kHz，距顶铜 6 mm，E | 24.828 V/m | 电场切面第一热点与点选读数相等 |
+| 顶层稳态板温 | 67.648 ℃ | 对照 40,264 个原始热单元，环境温度 25 ℃，最高温升 42.648 K |
+| 联合拾取板心 | 59.586 ℃ | 对照单独温度叠加与热归档中同一位置的读数 |
+
+这些数值用于发现软件回归。独立解析检查覆盖有限电流段、点电荷、正交相及反相场源。未使用同一块板的实测近场作为绝对精度依据。
+
+```powershell
+pnpm --filter @ddea/pcb test tests/nearField.test.ts tests/boardHeat.test.ts
+python -B -X utf8 crates/desktop/tests/webview2_pcb.py WebView2Pcb.test_board_overlay -v
+python -B -X utf8 packaging/verify_bundles.py --output-dir target/pcb/portable-near VerifyBundle.test_pcb_overlay_desktop
+```
+
+设置 `DDEA_PCB_EVIDENCE` 可输出 `overlay.json` 与 `eka-overlay-*.png`。运行桌面脚本时，可将 `DDEA_PCB_RECORD_FEEDBACK` 指向本地已验证的双向热反馈完整运行目录。未指定目录时由 CLI 生成归档。

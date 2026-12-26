@@ -177,6 +177,8 @@ if ($HasLoader) { $GenArgs += '--webview2-loader-bundled' }
 if ($Bundled) { $GenArgs += '--llvm-mingw-bundled' }
 Invoke-Checked 'python' $GenArgs
 Invoke-Checked 'python' @('-B', '-X', 'utf8', (Join-Path $PcbFixtures 'offline_demo.py'), '--check')
+# 三维模型及归属独立于板级工况，要求 Vite 成品与已核对的 GLB 原件逐字节相同。
+Invoke-Checked 'python' @('-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'pcb_models3d.py'), '--stage', $Bundle)
 
 # 递归复制的界面、示例或可选工具链也不得夹带本机求解库或原厂模型。
 foreach ($file in Get-ChildItem -LiteralPath $Bundle -File -Force -Recurse) {
