@@ -1,4 +1,4 @@
-import { getComponentTypeDescriptor, hasControlVoltage, type ComponentDecl, type ConnectionDecl, type LegacyControllerInterface, type SchematicDocument } from '@ddea/canvas';
+import { electricalNode, isScopeInput, type ComponentDecl, type ConnectionDecl, type LegacyControllerInterface, type SchematicDocument } from '@ddea/canvas';
 import type { EnvelopeSignalTrace, SignalSeries } from '@ddea/scope';
 import { endpointId } from './signals.js';
 
@@ -6,11 +6,7 @@ const polarity = (pin: string) => pin === 'p' || pin === 'n';
 
 /** 探针只引用被测端子，不缓存节点名。改线、删件或重开后按当前端子重新解析。 */
 export function nodeAt(part: ComponentDecl | undefined, pin: string): string | undefined {
-  if (part?.type === 'Ground' && pin === 'gnd') return '0';
-  if (!part || !(hasControlVoltage(part) && ['p', 'n', 'controlP', 'controlN'].includes(pin)) &&
-      (!polarity(pin) || !getComponentTypeDescriptor(part.type)?.ports.some(p => p.portId === pin && p.kind === 'physical'))) return;
-  const node = part[pin];
-  return typeof node === 'string' && node ? node : undefined;
+  return electricalNode(part, pin);
 }
 
 /** 在原生驱动和电气支路编译之前拆出探针边，避免任一方向的接线改变被测网络。 */
@@ -28,7 +24,7 @@ export function splitProbeWires(
       continue;
     }
     if (probes.has(a) && wire.from.portId === 'out' && !nativeIds.has(b) &&
-        ((byId.get(b)?.type === 'Scope' && /^in[1-4]$/.test(wire.to.portId)) ||
+        (isScopeInput(byId.get(b), wire.to.portId) ||
           (controller && b === controller.id && wire.to.portId === controller.input))) {
       observations.push(wire);
       continue;

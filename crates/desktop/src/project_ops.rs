@@ -729,6 +729,19 @@ impl ProjectOps {
     pub fn open_path(&mut self, path: &Path) -> (Value, Value, bool) {
         let abs = absolute(path).unwrap_or_else(|_| path.to_path_buf());
         let report = inspect_composite_project(&abs);
+        if let Err(reason) = ddea_project::check_wiring_version(
+            report.root_document.as_ref().unwrap_or(&report.document),
+        ) {
+            return self.failed_open(
+                &abs,
+                json!([payload::diag_item(
+                    "error",
+                    "circuit.wiring_version",
+                    &reason.to_string(),
+                    "/experiment/wiringVersion"
+                )]),
+            );
+        }
         // 打开失败不切换工作区；可识别但存在校验错误的工程仍可只读检视。
         if !matches!(
             report.document["kind"].as_str(),
@@ -1637,6 +1650,37 @@ pub fn handle_tuning_analyze(payload_val: &Value) -> Value {
 }
 
 #[cfg(test)]
+impl ProjectOps {
+    /// 旧的作业、重放及升级协议仅用私有测试快照验证。先证明用户入口拒绝了这个工程。
+    pub(super) fn open_history_for_test(&mut self, path: &Path) {
+        let (rejected, _, failed) = self.open_path(path);
+        assert!(failed && rejected["document"].is_null(), "{rejected}");
+        assert_eq!(
+            rejected["diagnostics"][0]["code"], "circuit.wiring_version",
+            "{rejected}"
+        );
+        let report = inspect_composite_project(&absolute(path).unwrap());
+        let root = if report.redirected_from_entry {
+            report.root_document.unwrap()
+        } else {
+            report.document.clone()
+        };
+        *self = Self {
+            entry_path: Some(report.source_path),
+            root_path: Some(report.root_path),
+            redirected_from_entry: report.redirected_from_entry,
+            entry_digest: Some(template_digest(&report.document)),
+            current_document: Some(report.document),
+            saved_root_document: Some(root.clone()),
+            root_document: Some(root),
+            known_digests: report.known_digests,
+            saved_revision: 1,
+            ..Self::default()
+        };
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::fs;
@@ -1720,6 +1764,22 @@ mod tests {
             let doc = read_json(&file).unwrap();
             let mut ops = ProjectOps::default();
             let (opened, _, null) = ops.open_path(&file);
+            if matches!(
+                file.file_name().and_then(|p| p.to_str()),
+                Some("circuit-root.ddec" | "buck_circuit_entry.ddec" | "buck_control_entry.ddea")
+            ) {
+                assert!(null && opened["document"].is_null(), "{opened}");
+                assert_eq!(opened["diagnostics"][0]["code"], "circuit.wiring_version");
+                assert!(ops.current_document.is_none());
+                assert!(!ops.trust.granted);
+                assert!(ops.circuit_receipt.is_none());
+                assert!(ops.trust.build_cache_key.is_none());
+                assert_eq!(ops.native_requests, [0, 0]);
+                assert_eq!(fs::read(&file).unwrap(), input);
+                reports[file.file_name().unwrap().to_str().unwrap()] =
+                    json!({"ok":false,"diagnostics":opened["diagnostics"]});
+                continue;
+            }
             assert!(!null, "{opened}");
             assert_eq!(opened["document"], doc);
             let before = ops.current_document.clone();
@@ -1742,14 +1802,7 @@ mod tests {
             }
             if matches!(
                 file.file_name().and_then(|p| p.to_str()),
-                Some(
-                    "native.ddea"
-                        | "standalone.ddea"
-                        | "control-root.ddea"
-                        | "circuit-root.ddec"
-                        | "buck_circuit_entry.ddec"
-                        | "buck_control_entry.ddea"
-                )
+                Some("native.ddea" | "standalone.ddea" | "control-root.ddea")
             ) {
                 assert_eq!(inspection["ok"], true, "{inspection}");
                 assert_eq!(inspection["requiresTrust"], file.ends_with("native.ddea"));
@@ -1766,16 +1819,15 @@ mod tests {
         }
     }
 
-    fn copy_buck_dir(dir: &Path, mode: &str) -> PathBuf {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/platform/fixtures");
-        fs::copy(
-            fixtures.join("buck-model.json"),
-            dir.join("buck-model.json"),
-        )
-        .unwrap();
-        let mut doc = read_json(fixtures.join("buck.ddec")).unwrap();
-        doc["experiment"]["workload"] = json!({"kind": "buck-g1", "mode": mode});
-        let p = dir.join("buck.ddec");
+    fn native_control(dir: &Path) -> PathBuf {
+        fs::write(dir.join("ctrl.c"), "int step(void) { return 1; }\n").unwrap();
+        let doc = json!({
+            "schemaVersion":"1.0","interfaceVersion":"1.0","projectId":"native-control",
+            "kind":"control","clocks":[{"clockId":"sample","period":1e-5}],"ports":[],
+            "cblock":{"sources":["ctrl.c"]},
+            "components":[{"id":"K","type":"Constant","value":12},{"id":"CB","type":"CBlock"}]
+        });
+        let p = dir.join("control.ddea");
         fs::write(&p, serde_json::to_string_pretty(&doc).unwrap()).unwrap();
         p
     }
@@ -1790,8 +1842,9 @@ mod tests {
 
     #[test]
     fn peer_resolution_does_not_switch_project_or_transfer_trust() -> Result<()> {
-        let base = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/app/fixtures/a3/v06_buck_coupled");
+        let tmp = tempdir()?;
+        let base = tmp.path();
+        write_alias_project(base);
         let mut ops = ProjectOps::default();
         assert!(ops.resolve_peer("buck_pi.ddea", "control").is_err());
         for name in ["buck_coupled.ddec", "buck_control_entry.ddea"] {
@@ -1817,7 +1870,7 @@ mod tests {
     #[test]
     fn failed_open_keeps_current_project_and_trust_pin() -> Result<()> {
         let tmp = tempdir()?;
-        let path = copy_buck_dir(tmp.path(), "native");
+        let path = native_control(tmp.path());
         let mut ops = ProjectOps::default();
         ops.open_path(&path);
         let trusted = ops.grant_trust("native");
@@ -1825,7 +1878,9 @@ mod tests {
         let doc = ops.current_document.clone().unwrap();
         let bad = tmp.path().join("bad.ddec");
         fs::write(&bad, "{}")?;
-        for invalid in [tmp.path().join("missing.ddea"), bad] {
+        let legacy =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/platform/fixtures/buck.ddec");
+        for invalid in [tmp.path().join("missing.ddea"), bad, legacy] {
             let (error, status, failed) = ops.open_path(&invalid);
             assert!(failed);
             assert!(error["document"].is_null());
@@ -1868,7 +1923,7 @@ mod tests {
             "schemaVersion": "1.0",
             "interfaceVersion": "1.0",
             "projectId": "parent",
-            "kind": "circuit",
+            "kind": "control",
             "clocks": [{"clockId": "pwm", "period": 1e-5}],
             "ports": [
                 {"portId": "duty", "name": "Duty", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "pwm"},
@@ -1881,7 +1936,7 @@ mod tests {
                 {"from": {"instanceId": "self", "portId": "vout"}, "to": {"instanceId": "c", "portId": "vout"}}
             ]
         });
-        let parent_path = dir.join("parent.ddec");
+        let parent_path = dir.join("parent.ddea");
         fs::write(&parent_path, serde_json::to_string_pretty(&parent).unwrap()).unwrap();
 
         let mut ops = ProjectOps::default();
@@ -1930,7 +1985,7 @@ mod tests {
     #[test]
     fn host_pinned_trust_gate_blocks_untrusted_allows_view_edits_and_invalidates_on_model_edit() {
         let tmp = tempdir().unwrap();
-        let path = copy_buck_dir(tmp.path(), "native");
+        let path = native_control(tmp.path());
 
         let mut ops = ProjectOps::default();
         let (_loaded, trust, _) = ops.open_path(&path);
@@ -1956,7 +2011,7 @@ mod tests {
 
         // Model parameter edit invalidates trust
         let mut model_edit = view_edit;
-        model_edit["components"][5]["value"] = json!(24);
+        model_edit["components"][0]["value"] = json!(24);
         let (_, trust_after_model) = ops.validate_tree(None, &model_edit);
         assert_eq!(trust_after_model.unwrap()["trustGranted"], false);
         assert!(!ops.trust.granted);
@@ -2118,7 +2173,7 @@ mod tests {
             "schemaVersion": "1.0",
             "interfaceVersion": "1.0",
             "projectId": "multi-cb-root",
-            "kind": "circuit",
+            "kind": "control",
             "clocks": [{"clockId": "pwm", "period": 1e-5}],
             "ports": [],
             "instances": [
@@ -2127,7 +2182,7 @@ mod tests {
             ],
             "connections": []
         });
-        let root_path = dir.join("root.ddec");
+        let root_path = dir.join("root.ddea");
         fs::write(&root_path, serde_json::to_string_pretty(&root_doc).unwrap()).unwrap();
 
         let mut ops = ProjectOps::default();
@@ -2151,18 +2206,9 @@ mod tests {
         assert_eq!(err.1["code"], "trust.denied");
     }
 
-    #[test]
-    fn experiment_root_alias_preserves_known_digests_trust_and_detects_child_diff() {
-        let tmp = tempdir().unwrap();
-        let dir = tmp.path();
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/platform/fixtures");
-        fs::copy(
-            fixtures.join("buck-model.json"),
-            dir.join("buck-model.json"),
-        )
-        .unwrap();
-
-        let mut pi_doc = json!({
+    fn write_alias_project(dir: &Path) -> (Value, Value) {
+        fs::write(dir.join("ctrl.c"), "int step(void) { return 1; }\n").unwrap();
+        let pi_doc = json!({
             "schemaVersion": "1.0",
             "interfaceVersion": "1.0",
             "projectId": "buck-pi",
@@ -2176,7 +2222,8 @@ mod tests {
                 {"portId": "vout", "name": "Vout", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "V", "clockId": "sample"},
                 {"portId": "duty", "name": "Duty", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample", "directInputs": ["vout"]}
             ],
-            "components": [{"id": "PI1", "type": "PI", "kp": 0.01, "ki": 10.0}]
+            "cblock": {"sources": ["ctrl.c"]},
+            "components": [{"id": "PI1", "type": "PI", "kp": 0.01, "ki": 10.0}, {"id":"CB1","type":"CBlock"}]
         });
         fs::write(
             dir.join("buck_pi.ddea"),
@@ -2202,19 +2249,12 @@ mod tests {
                 {"from": {"instanceId": "ctrl_pi", "portId": "duty"}, "to": {"instanceId": "self", "portId": "duty"}}
             ],
             "components": [
-                {"id": "Vin", "type": "Voltage", "p": "in", "n": "0", "value": 24},
-                {"id": "Q1", "type": "Switch", "p": "in", "n": "sw", "model": "buck-model.json", "drive": "duty"},
-                {"id": "D1", "type": "Diode", "p": "0", "n": "sw", "model": "buck-model.json"},
-                {"id": "L1", "type": "L", "p": "sw", "n": "out", "value": 0.0001, "initialCurrent": 1},
-                {"id": "C1", "type": "C", "p": "out", "n": "0", "value": 0.00022, "initialVoltage": 12},
+                {"id": "Vin", "type": "Voltage", "p": "out", "n": "0", "value": 24},
                 {"id": "load", "type": "R", "p": "out", "n": "0", "value": 12}
             ],
-            "resources": [{"relativePath": "buck-model.json"}],
             "experiment": {
-                "endTime": 0.02,
-                "switchFrequency": 100000,
-                "workload": {"kind": "buck-g1", "mode": "native"},
-                "step": {"time": 0.005, "component": "load", "value": 6}
+                "wiringVersion":2, "endTime":0.02, "samplePeriod":1e-5, "maxStep":1e-6,
+                "workload":{"kind":"circuit-l1"}
             }
         });
         let root_path = dir.join("buck_coupled.ddec");
@@ -2224,7 +2264,7 @@ mod tests {
         )
         .unwrap();
 
-        let mut alias_doc = json!({
+        let alias_doc = json!({
             "schemaVersion": "1.0",
             "interfaceVersion": "1.0",
             "projectId": "buck-control-entry",
@@ -2242,7 +2282,15 @@ mod tests {
             serde_json::to_string_pretty(&alias_doc).unwrap(),
         )
         .unwrap();
+        (alias_doc, pi_doc)
+    }
 
+    #[test]
+    fn experiment_root_alias_preserves_known_digests_trust_and_detects_child_diff() {
+        let tmp = tempdir().unwrap();
+        let dir = tmp.path();
+        let (mut alias_doc, mut pi_doc) = write_alias_project(dir);
+        let alias_path = dir.join("buck_control_entry.ddea");
         let mut ops = ProjectOps::default();
         let (loaded, _, doc_null) = ops.open_path(&alias_path);
         assert!(!doc_null);

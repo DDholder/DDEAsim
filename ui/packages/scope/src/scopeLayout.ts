@@ -5,6 +5,25 @@ export const RULER = 30;
 export const AXIS = 28;
 const MIN_PITCH = 60;
 
+export type VerticalRange = { minY: number; maxY: number };
+
+/** 与绘图时的上下 6 像素留白一致，保证指针指向的幅值不动。 */
+export function zoomVertical(range: VerticalRange, y: number, height: number, factor: number) {
+  const { minY, maxY } = range;
+  const ratio = Math.max(0, Math.min(1, (y - 6) / Math.max(1, height - 12)));
+  const anchor = maxY - ratio * (maxY - minY);
+  const lo = anchor + (minY - anchor) * factor;
+  const hi = anchor + (maxY - anchor) * factor;
+  return Number.isFinite(hi - lo) && hi - lo >= 1e-18 ? { minY: lo, maxY: hi } : range;
+}
+
+export function wheelTarget(layout: ReturnType<typeof scopeLayout>, x: number, y: number, scroll: number) {
+  const inLane = y >= RULER && y < RULER + layout.plotHeight;
+  const offset = y + scroll - RULER;
+  return { horizontal: x >= layout.left, vertical: inLane,
+    lane: Math.floor(offset / layout.pitch), laneY: offset % layout.pitch };
+}
+
 export function scopeLayout(width: number, height: number, tracks: number) {
   const left = Math.min(136, Math.floor(width * 0.36));
   const plotWidth = Math.max(1, width - left - 16);

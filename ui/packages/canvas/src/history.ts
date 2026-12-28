@@ -455,10 +455,15 @@ export function createRemoveSelectionCommand(
       if (doc.components) next.components = doc.components.filter(c => !ids.has(c.id));
       if (instances.size) {
         next.instances = doc.instances!.filter(i => !instances.has(i.instanceId));
+        if (Array.isArray(doc.netBindings)) next.netBindings = doc.netBindings.filter(b => !instances.has(b.instanceId));
         if (doc.pathOverrides) next.pathOverrides = doc.pathOverrides.filter(p => !instances.has(p.path.split('/')[0]));
       }
       if (doc.connections) next.connections = kept;
       return withUpdatedView(next, view => {
+        if (instances.size && view.instancePorts) {
+          view.instancePorts = { ...view.instancePorts };
+          for (const id of instances) delete view.instancePorts[id];
+        }
         for (const id of ids) {
           if (instances.has(id)) delete view.instances[id];
           else delete view.components[id];

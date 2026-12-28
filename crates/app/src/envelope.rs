@@ -241,6 +241,16 @@ impl MultiResEnvelopeCache {
         view_end: f64,
         width: usize,
     ) -> EnvelopeFrame {
+        self.build_screen_envelope_for(view_start, view_end, width, |_| true)
+    }
+    /// 筛选在生成像素桶之前完成。多台示波器共用金字塔缓存，各自只读取已接线的信号。
+    pub fn build_screen_envelope_for(
+        &self,
+        view_start: f64,
+        view_end: f64,
+        width: usize,
+        include: impl Fn(&str) -> bool,
+    ) -> EnvelopeFrame {
         EnvelopeFrame {
             view_start,
             view_end,
@@ -248,6 +258,7 @@ impl MultiResEnvelopeCache {
                 .signals
                 .iter()
                 .zip(&self.descriptors)
+                .filter(|(_, d)| include(&d.id))
                 .map(|(s, d)| s.view(d, view_start, view_end, width.max(1)))
                 .collect(),
             ..self.status.clone()

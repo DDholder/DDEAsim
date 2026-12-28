@@ -209,11 +209,11 @@ describe('示波器按实际接线选择测量通道', () => {
     connect('ctrl_pi', 'duty', 'S', 'in2');
     connect('MeasurementProbe_1', 'out');
     expect(scopeSignalIds(raw())).toEqual(['vout', 'duty', 'vge']);
-    expect(() => scopeSignalIds(raw(), 'S2')).toThrow(/未接/);
+    expect(scopeSignalIds(raw(), 'S2')).toEqual([]);
     connect('load', 'p', 'S2');
     connect('L1', 'n', 'S2', 'in2');
     connect('C1', 'p', 'S2', 'in4');
-    expect(scopeSignalIds(instrumentDiagram(raw()), 'S2')).toEqual(['vout']);
+    expect(scopeSignalIds(instrumentDiagram(raw()), 'S2')).toEqual(['vout', 'vout', 'vout']);
     expect(scopeSignalIds(raw(), 'S')).toEqual(['vout', 'duty', 'vge']);
     expect(scopeSignalIds(raw())).toEqual(['vout', 'duty', 'vge']);
     expect(localInstrumentSignals(raw(), 0.02)).toEqual([]);
@@ -223,7 +223,7 @@ describe('示波器按实际接线选择测量通道', () => {
     for (const [source, pin] of [['Q1', 'n'], ['load', 'n'], ['other', 'duty'], ['Vin', 'p']]) {
       const { raw, edit, connect } = setup();
       edit(createAddComponentCommand(scope));
-      expect(() => scopeSignalIds(raw())).toThrow(/未接/);
+      expect(scopeSignalIds(raw())).toEqual([]);
       connect(source, pin);
       expect(() => scopeSignalIds(raw())).toThrow(/不支持测量/);
     }

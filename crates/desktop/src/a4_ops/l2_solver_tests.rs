@@ -15,8 +15,7 @@ fn project(dir: &Path) -> ProjectOps {
         fs::copy(src.join(name), dir.join(name)).unwrap();
     }
     let mut ops = ProjectOps::default();
-    let (_, _, failed) = ops.open_path(&dir.join("buck_circuit_entry.ddec"));
-    assert!(!failed);
+    ops.open_history_for_test(&dir.join("buck_circuit_entry.ddec"));
     ops
 }
 
@@ -153,11 +152,13 @@ fn desktop_replay_uses_frozen_parallel_stage_and_real_step() {
     ]);
     fs::write(&path, model.to_string()).unwrap();
     let mut ops = ProjectOps::default();
-    assert!(!ops.open_path(&path).2);
+    ops.open_history_for_test(&path);
     assert_eq!(ops.grant_trust("native")["trustGranted"], true);
     let mut jobs = JobRunner::default();
     let run = json!({"sourcePath":path,"frozenDocument":ops.root_document,"frozenRevision":1});
-    let initial = jobs.start_job(&mut ops, None, &run).initial_job_status;
+    let initial = jobs
+        .start_history_for_test(&mut ops, &run)
+        .initial_job_status;
     assert_eq!(initial["status"], "accepted", "{initial}");
     let JobEvent::Terminal {
         out_dir,
@@ -207,7 +208,9 @@ fn desktop_buck_l1_binds_replay_to_the_latest_verified_record() {
         json!({"sourcePath":ops.root_path, "frozenDocument":ops.root_document, "frozenRevision":1});
     run["frozenDocument"]["instances"][0]["overrides"]["ki"] = json!(10);
     ops.restore_editor_numbers("job.run", &mut run);
-    let initial = jobs.start_job(&mut ops, None, &run).initial_job_status;
+    let initial = jobs
+        .start_history_for_test(&mut ops, &run)
+        .initial_job_status;
     assert_eq!(initial["status"], "accepted", "{initial}");
     devices.track(&ops, &run, &initial);
     let JobEvent::Terminal {

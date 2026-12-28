@@ -41,6 +41,8 @@ export function legacyControllerId(doc: SchematicDocument): string | undefined {
 /** 仅在旧文件没有缓存子工程端口时补充显示信息。不写回文档，不生成接线。 */
 export function instancePortList(inst: InstanceDecl, doc?: SchematicDocument): PortDecl[] {
   if (inst.ports) return inst.ports;
+  const cached = doc?.view?.instancePorts?.[inst.instanceId];
+  if (Array.isArray(cached)) return cached;
   const binding = doc && legacyControllerInterface(doc);
   if (!doc || !binding || inst.instanceId !== binding.id) return [];
   const clockId = doc.clocks?.[0]?.clockId ?? 'sample';

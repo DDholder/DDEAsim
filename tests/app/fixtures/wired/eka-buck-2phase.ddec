@@ -1,0 +1,621 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "eka-buck-2phase",
+  "kind": "circuit",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [],
+  "parameters": [],
+  "components": [
+    {
+      "id": "J1",
+      "type": "Voltage",
+      "p": "VIN",
+      "n": "0",
+      "value": 24
+    },
+    {
+      "id": "C103",
+      "type": "C",
+      "p": "VIN",
+      "n": "0",
+      "value": 0.00003,
+      "initialVoltage": 24,
+      "modelLevel": "engineering",
+      "esr": 0.005
+    },
+    {
+      "id": "Q101",
+      "type": "MOSFET",
+      "p": "VIN",
+      "n": "HS1",
+      "gate": "g101",
+      "thresholdVoltage": 5
+    },
+    {
+      "id": "hi1",
+      "type": "Voltage",
+      "p": "g101",
+      "n": "HS1",
+      "pwmDrive": "hi1",
+      "value": 12,
+      "lowVoltage": 0
+    },
+    {
+      "id": "Q102",
+      "type": "MOSFET",
+      "p": "HS1",
+      "n": "SENSE1",
+      "gate": "g102",
+      "thresholdVoltage": 5
+    },
+    {
+      "id": "lo1",
+      "type": "Voltage",
+      "p": "g102",
+      "n": "SENSE1",
+      "pwmDrive": "lo1",
+      "value": 12,
+      "lowVoltage": 0
+    },
+    {
+      "id": "R103",
+      "type": "R",
+      "p": "SENSE1",
+      "n": "0",
+      "value": 0.01,
+      "powerRole": "loss"
+    },
+    {
+      "id": "L101",
+      "type": "L",
+      "p": "HS1",
+      "n": "OUT",
+      "value": 0.000022,
+      "initialCurrent": 0.45454545454545453
+    },
+    {
+      "id": "Q201",
+      "type": "MOSFET",
+      "p": "VIN",
+      "n": "HS2",
+      "gate": "g201",
+      "thresholdVoltage": 5
+    },
+    {
+      "id": "hi2",
+      "type": "Voltage",
+      "p": "g201",
+      "n": "HS2",
+      "pwmDrive": "hi2",
+      "value": 12,
+      "lowVoltage": 0
+    },
+    {
+      "id": "Q202",
+      "type": "MOSFET",
+      "p": "HS2",
+      "n": "SENSE2",
+      "gate": "g202",
+      "thresholdVoltage": 5
+    },
+    {
+      "id": "lo2",
+      "type": "Voltage",
+      "p": "g202",
+      "n": "SENSE2",
+      "pwmDrive": "lo2",
+      "value": 12,
+      "lowVoltage": 0
+    },
+    {
+      "id": "R203",
+      "type": "R",
+      "p": "SENSE2",
+      "n": "0",
+      "value": 0.01,
+      "powerRole": "loss"
+    },
+    {
+      "id": "L201",
+      "type": "L",
+      "p": "HS2",
+      "n": "OUT",
+      "value": 0.000022,
+      "initialCurrent": 1.5454545454545454
+    },
+    {
+      "id": "C203",
+      "type": "C",
+      "p": "VIN",
+      "n": "0",
+      "value": 0.00003,
+      "initialVoltage": 24,
+      "modelLevel": "engineering",
+      "esr": 0.005
+    },
+    {
+      "id": "C106",
+      "type": "C",
+      "p": "OUT",
+      "n": "0",
+      "value": 0.000066,
+      "initialVoltage": 12,
+      "modelLevel": "engineering",
+      "esr": 0.003
+    },
+    {
+      "id": "C10",
+      "type": "C",
+      "p": "OUT",
+      "n": "0",
+      "value": 0.0001,
+      "initialVoltage": 12,
+      "modelLevel": "engineering",
+      "esr": 0.01
+    },
+    {
+      "id": "C206",
+      "type": "C",
+      "p": "OUT",
+      "n": "0",
+      "value": 0.000066,
+      "initialVoltage": 12,
+      "modelLevel": "engineering",
+      "esr": 0.003
+    },
+    {
+      "id": "J4",
+      "type": "R",
+      "p": "OUT",
+      "n": "0",
+      "value": 6,
+      "powerRole": "load"
+    },
+    {
+      "id": "GND",
+      "type": "Ground"
+    }
+  ],
+  "instances": [],
+  "pathOverrides": [],
+  "connections": [],
+  "probes": [],
+  "resources": [],
+  "view": {
+    "viewport": {
+      "panX": 10,
+      "panY": 0,
+      "zoom": 0.65
+    },
+    "components": {
+      "Duty": {
+        "x": 750,
+        "y": 65,
+        "rotation": 0
+      },
+      "J1": {
+        "x": 100,
+        "y": 320,
+        "rotation": 0
+      },
+      "C103": {
+        "x": 220,
+        "y": 320,
+        "rotation": 0
+      },
+      "Q101": {
+        "x": 370,
+        "y": 180,
+        "rotation": 90,
+        "showMeasurements": true
+      },
+      "hi1": {
+        "x": 100,
+        "y": 120,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "Q102": {
+        "x": 370,
+        "y": 420,
+        "rotation": 90,
+        "showMeasurements": true
+      },
+      "lo1": {
+        "x": 100,
+        "y": 360,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "R103": {
+        "x": 370,
+        "y": 560,
+        "rotation": 90
+      },
+      "L101": {
+        "x": 490,
+        "y": 300,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "Q201": {
+        "x": 1120,
+        "y": 180,
+        "rotation": 90,
+        "showMeasurements": true
+      },
+      "hi2": {
+        "x": 1410,
+        "y": 120,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "Q202": {
+        "x": 1120,
+        "y": 420,
+        "rotation": 90,
+        "showMeasurements": true
+      },
+      "lo2": {
+        "x": 1410,
+        "y": 360,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "R203": {
+        "x": 1120,
+        "y": 560,
+        "rotation": 90
+      },
+      "L201": {
+        "x": 1000,
+        "y": 300,
+        "rotation": 180,
+        "showMeasurements": true
+      },
+      "C203": {
+        "x": 1260,
+        "y": 320,
+        "rotation": 0
+      },
+      "C106": {
+        "x": 565,
+        "y": 470,
+        "rotation": 0
+      },
+      "C10": {
+        "x": 685,
+        "y": 470,
+        "rotation": 0
+      },
+      "C206": {
+        "x": 805,
+        "y": 470,
+        "rotation": 0
+      },
+      "J4": {
+        "x": 925,
+        "y": 470,
+        "rotation": 90
+      },
+      "GND": {
+        "x": 690,
+        "y": 665,
+        "rotation": 0
+      },
+      "Vout": {
+        "x": 760,
+        "y": 230,
+        "rotation": 0
+      },
+      "Output": {
+        "x": 1560,
+        "y": 270,
+        "rotation": 0
+      },
+      "Switches": {
+        "x": 1560,
+        "y": 525,
+        "rotation": 0
+      }
+    },
+    "instances": {},
+    "ports": {},
+    "wires": {},
+    "gridSize": 20,
+    "snapToGrid": true,
+    "zoom": 0.85
+  },
+  "experiment": {
+    "seed": 1,
+    "toolchain": "DDEAsim",
+    "endTime": 0.00008,
+    "maxStep": 5e-8,
+    "samplePeriod": 1e-7,
+    "workload": {
+      "kind": "circuit-l1"
+    },
+    "wiringVersion": 2,
+    "controls": [
+      {
+        "id": "Duty",
+        "type": "Constant",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [],
+        "value": 0.5,
+        "unit": "1"
+      }
+    ],
+    "drives": [
+      {
+        "id": "hi1",
+        "control": "Duty",
+        "frequency": 250000,
+        "phase": 0,
+        "deadTime": 0,
+        "inverted": false
+      },
+      {
+        "id": "lo1",
+        "control": "Duty",
+        "frequency": 250000,
+        "phase": 0,
+        "deadTime": 0,
+        "inverted": true
+      },
+      {
+        "id": "hi2",
+        "control": "Duty",
+        "frequency": 250000,
+        "phase": 0.5,
+        "deadTime": 0,
+        "inverted": false
+      },
+      {
+        "id": "lo2",
+        "control": "Duty",
+        "frequency": 250000,
+        "phase": 0.5,
+        "deadTime": 0,
+        "inverted": true
+      }
+    ],
+    "observations": {
+      "version": 1,
+      "pairs": [
+        {
+          "p": "OUT",
+          "n": "0"
+        }
+      ]
+    },
+    "wiring": {
+      "components": [
+        {
+          "id": "hi1",
+          "type": "PWM",
+          "triggerMode": "wired",
+          "switchFrequency": 250000,
+          "phase": 0,
+          "inverted": false,
+          "gateVoltage": 12,
+          "lowVoltage": 0
+        },
+        {
+          "id": "lo1",
+          "type": "PWM",
+          "triggerMode": "wired",
+          "switchFrequency": 250000,
+          "phase": 0,
+          "inverted": true,
+          "gateVoltage": 12,
+          "lowVoltage": 0
+        },
+        {
+          "id": "hi2",
+          "type": "PWM",
+          "triggerMode": "wired",
+          "switchFrequency": 250000,
+          "phase": 0.5,
+          "inverted": false,
+          "gateVoltage": 12,
+          "lowVoltage": 0
+        },
+        {
+          "id": "lo2",
+          "type": "PWM",
+          "triggerMode": "wired",
+          "switchFrequency": 250000,
+          "phase": 0.5,
+          "inverted": true,
+          "gateVoltage": 12,
+          "lowVoltage": 0
+        },
+        {
+          "id": "Duty",
+          "type": "Constant",
+          "value": 0.5
+        },
+        {
+          "id": "Vout",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "Output",
+          "type": "Scope",
+          "inputCount": 3
+        },
+        {
+          "id": "Switches",
+          "type": "Scope",
+          "inputCount": 4
+        }
+      ],
+      "connections": [
+        {
+          "id": "w0",
+          "from": {
+            "instanceId": "Duty",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "hi1",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w1",
+          "from": {
+            "instanceId": "Duty",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "lo1",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w2",
+          "from": {
+            "instanceId": "Duty",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "hi2",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w3",
+          "from": {
+            "instanceId": "Duty",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "lo2",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w4",
+          "from": {
+            "instanceId": "J4",
+            "portId": "p"
+          },
+          "to": {
+            "instanceId": "Vout",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w5",
+          "from": {
+            "instanceId": "J4",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "Vout",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w6",
+          "from": {
+            "instanceId": "Vout",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Output",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w7",
+          "from": {
+            "instanceId": "L101",
+            "portId": "current"
+          },
+          "to": {
+            "instanceId": "Output",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "w8",
+          "from": {
+            "instanceId": "L201",
+            "portId": "current"
+          },
+          "to": {
+            "instanceId": "Output",
+            "portId": "in3"
+          }
+        },
+        {
+          "id": "w9",
+          "from": {
+            "instanceId": "Q101",
+            "portId": "gateState"
+          },
+          "to": {
+            "instanceId": "Switches",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w10",
+          "from": {
+            "instanceId": "Q102",
+            "portId": "gateState"
+          },
+          "to": {
+            "instanceId": "Switches",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "w11",
+          "from": {
+            "instanceId": "Q201",
+            "portId": "gateState"
+          },
+          "to": {
+            "instanceId": "Switches",
+            "portId": "in3"
+          }
+        },
+        {
+          "id": "w12",
+          "from": {
+            "instanceId": "Q202",
+            "portId": "gateState"
+          },
+          "to": {
+            "instanceId": "Switches",
+            "portId": "in4"
+          }
+        }
+      ]
+    },
+    "measurementPlan": {
+      "version": 1,
+      "channels": [
+        "V[\"OUT\",\"0\"]",
+        "I[\"L101\"]",
+        "I[\"L201\"]",
+        "G[\"Q101\"]",
+        "G[\"Q102\"]",
+        "G[\"Q201\"]",
+        "G[\"Q202\"]"
+      ],
+      "analysis": false
+    }
+  }
+}

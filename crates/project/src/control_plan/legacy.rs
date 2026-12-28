@@ -76,6 +76,7 @@ impl Scope<'_> {
                 let from = if ids.contains(name) {
                     json!({"path":self.path,"componentId":name,"portId":"out"})
                 } else if items(&circuit["channels"])
+                    .chain(items(&circuit["feedbackChannels"]))
                     .any(|c| c["id"] == name && (c["kind"] == "voltage" || c["kind"] == "current"))
                 {
                     json!({"path":self.path,"channelId":name})

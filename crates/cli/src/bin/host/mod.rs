@@ -238,6 +238,8 @@ fn dispatch(args: &[OsString]) -> Reply {
         }
         Failure::from_error(2, input, "input.invalid", e)
     })?;
+    ddea_project::check_wiring_version(&snapshot["model"])
+        .map_err(|e| Failure::from_error(2, input, "circuit.wiring_version", e))?;
     if control_inspection::is_unified(&snapshot["model"]) && command != "compile" {
         let source = path.file_name().unwrap_or_default().to_string_lossy();
         let response = control_inspection::frozen(&snapshot, &source, "file");
@@ -252,12 +254,7 @@ fn dispatch(args: &[OsString]) -> Reply {
         }
     }
     if command == "compile" {
-        let preview = ddea_g1::is_buck(&snapshot);
-        let original = snapshot["digest"].clone();
-        let snapshot = if preview {
-            migration_preview(input, &snapshot)
-                .map_err(|e| Failure::from_error(2, input, "circuit.migration", e))?
-        } else if !ddea_record::is_circuit_l1(&snapshot) {
+        if !ddea_record::is_circuit_l1(&snapshot) {
             return Err(Failure::new(
                 2,
                 input,
@@ -265,16 +262,8 @@ fn dispatch(args: &[OsString]) -> Reply {
                 "/experiment/workload/kind",
                 "请在副本中选择通用 L1 实验并确认驱动和观测配置。",
             ));
-        } else {
-            snapshot
-        };
-        let mut report = compile_circuit(&snapshot, &root, input).map_err(|mut failure| {
-            if preview {
-                failure.response["migrationPreview"] = true.into();
-                failure.response["originalDigest"] = original.clone();
-            }
-            failure
-        })?;
+        }
+        let mut report = compile_circuit(&snapshot, &root, input)?;
         if args.last().is_some_and(|flag| flag != "--explain")
             && let Some(fields) = report.as_object_mut()
         {
@@ -286,15 +275,19 @@ fn dispatch(args: &[OsString]) -> Reply {
         report["target"] = "L1".into();
         report["source"] = portable(input).into();
         report["digest"] = snapshot["digest"].clone();
-        if preview {
-            report["migrationPreview"] = true.into();
-            report["originalDigest"] = original;
-            report["message"] = "这是通用 L1 迁移预览，未修改原工程。运行原件仍使用原实验。".into();
-        }
         return Ok(report);
     }
     if let Some(out) = out {
         return execute(&snapshot, &root, out, input, None, None);
+    }
+    // 完整接线工程的预检和执行使用同一编译器。对外提供端口的模板在上一级绑定后编译。
+    if command == "validate"
+        && snapshot["model"]["experiment"]["wiring"].is_object()
+        && snapshot["model"]["ports"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    {
+        compile_circuit(&snapshot, &root, input)?;
     }
     let mut reply = json!({"ok":true,"source":portable(input),"digest":snapshot["digest"],
         "projectId":snapshot["model"]["projectId"],"scope":"single-project"});
@@ -309,21 +302,6 @@ fn dispatch(args: &[OsString]) -> Reply {
         reply["plan"] = json!(plan);
     }
     Ok(reply)
-}
-
-/// 仅替换目标标识，重新冻结所有引用。不可删除阻止编译的器件、控制或资源。
-fn migration_preview(input: &Path, original: &Value) -> Result<Value> {
-    let entry = ddea_project::read_project(absolute(input)?)?;
-    let mut project = ddea_project::resolve_experiment_root(&entry)?;
-    project.document["experiment"]["workload"]["kind"] = "circuit-l1".into();
-    let (_, preview) = ddea_project::prepare_input(&project)?;
-    let mut expected = original["model"].clone();
-    expected["experiment"]["workload"]["kind"] = "circuit-l1".into();
-    anyhow::ensure!(
-        preview["model"] == expected && preview["resources"] == original["resources"],
-        "工程或依赖在预览期间发生变化，请重新检查。"
-    );
-    Ok(preview)
 }
 
 fn compile_circuit(snapshot: &Value, root: &Path, source: &Path) -> Reply {
@@ -437,12 +415,35 @@ fn replay(record: &Path, out: &Path, instance: Option<&str>) -> Reply {
     if let Some(id) = instance {
         return joint::run(record, out, root, &manifest, &snapshot, id);
     }
-    let frames = if ddea_record::is_circuit_l1(&snapshot)
-        || control_inspection::is_unified(&snapshot["model"])
-    {
+    let circuit = ddea_record::is_circuit_l1(&snapshot);
+    let frames = if circuit || control_inspection::is_unified(&snapshot["model"]) {
+        // 旧版独立控制采样了全部块。先按原字典校验每个值，再按当前接线比较重算结果。
+        // 事件、内部状态和采样时间仍全部参与比较。
+        let projection = if circuit {
+            None
+        } else {
+            let plan = ddea_project::control_plan(&snapshot).map_err(invalid_snapshot)?;
+            ddea_project::recorded_control_outputs(&plan).filter(|ids| {
+                manifest["worker"]["channels"]
+                    .as_array()
+                    .is_some_and(|old| old.len() > ids.len())
+            })
+        };
         Replay::Circuit(
-            verify_record_with(record, &manifest, &snapshot, |frames| trace_digest(frames))
-                .map_err(invalid)?,
+            verify_record_with(record, &manifest, &snapshot, |frames| {
+                trace_digest(frames.map(|mut frame| {
+                    if let Some(ids) = &projection {
+                        for key in ["values", "units"] {
+                            if let Some(values) = frame.get_mut(key).and_then(Value::as_object_mut)
+                            {
+                                values.retain(|id, _| ids.contains(id));
+                            }
+                        }
+                    }
+                    frame
+                }))
+            })
+            .map_err(invalid)?,
         )
     } else {
         Replay::Legacy(verify_record(record, &manifest, &snapshot).map_err(invalid)?)

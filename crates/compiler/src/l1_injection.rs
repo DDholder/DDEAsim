@@ -247,6 +247,10 @@ impl Bench {
         let warmup = spec["warmupTicks"].as_u64().context("缺少预热拍数。")?;
         let plan = circuit_plan(snapshot)?;
         let exp = &snapshot["model"]["experiment"];
+        ensure!(
+            exp["wiringVersion"] != 2,
+            "L1 注入需要 M2 单路 Buck 的联合控制时钟和明确的注入端口，无法在电气栅极上用逻辑门极替代实际过零。"
+        );
         let coupling = &plan["coupling"];
         let driver = &coupling["drivers"][0];
         ensure!(

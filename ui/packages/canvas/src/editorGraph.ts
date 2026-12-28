@@ -1,5 +1,7 @@
 import { createAddConnectionCommand, createRemoveConnectionCommand, type CanvasCommand } from './history.js';
-import { isGroundComponent, isMeasurementProbeComponent, resolveAllPortsInDocument } from './library.js';
+import {
+  electricalField, electricalNode, isGroundComponent, isMeasurementProbeComponent, isWiringV2, resolveAllPortsInDocument,
+} from './library.js';
 import { canonicalJson, createDefaultView, getConnectionId } from './model.js';
 import { isPowerSwitch, isPwmTerminal, portMismatch } from './portRules.js';
 import type {
@@ -163,21 +165,32 @@ function analyze(document: SchematicDocument, instancePath: readonly string[] = 
   }
 
   const physical = new Map<string, EditorTerminal>();
+  const v2 = isWiringV2(document);
   const grounds = new Set<string>();
+  // 原生子电路用实例标识和端口标识绑定父节点。不同实例的同名端口彼此独立。
+  const bindings = new Map<string, string>();
+  if (Array.isArray(document.netBindings)) {
+    for (const item of document.netBindings) {
+      if (item?.instanceId && item.portId && item.node) {
+        bindings.set(JSON.stringify([item.instanceId, item.portId]), item.node);
+      }
+    }
+  }
   for (const p of terminals) {
     if (p.role !== 'terminal') continue;
     const part = p.ownerKind === 'component' ? parts.get(p.ownerId) : undefined;
     // 未用的 PWM 两极及旧开关的占空比引用，不应生成孤立功率网。
-    const implicitDrive = part && p.portId === 'drive' && isPowerSwitch(part.type) &&
+    const implicitDrive = !v2 && part && p.portId === 'drive' && isPowerSwitch(part.type) &&
       (document.ports?.some(port => port.portId === part.drive && port.kind === 'signal') ||
         (Array.isArray(document.experiment?.drives) && document.experiment.drives.some(d => d?.id === part.drive)));
-    if (part && isPwmTerminal(part.type, p.portId) && !activePwm.has(part.id) && !part.out && !part.ref) continue;
+    if (!v2 && part && isPwmTerminal(part.type, p.portId) && !activePwm.has(part.id) && !part.out && !part.ref) continue;
     const split = cuts.get(legacyPin(p));
     if (implicitDrive && !adjacent.has(p.key) && !split) continue;
     physical.set(p.key, p);
     const ground = part && isGroundComponent(part) && ['gnd', '0'].includes(p.portId);
     if (ground) grounds.add(p.key);
-    const label = split ?? (implicitDrive ? undefined : part?.[p.portId]);
+    const label = split ?? (part ? v2 ? electricalNode(part, p.portId) : implicitDrive ? undefined : part[p.portId]
+      : bindings.get(JSON.stringify([p.ownerId, p.portId])));
     bind(p, ground && !(typeof label === 'string' && label.trim()) ? '0' : label);
   }
 
@@ -264,10 +277,12 @@ function checkTerminals(graph: EditorGraph, from: EditorTerminal, to: EditorTerm
   if (a && a === b && a.nodeNames.length) return { duplicate: true };
   if (a && b && a !== b && a.nodeNames.length && b.nodeNames.length) {
     const aliases = graph.document.view?.splitNodes;
-    const free = (graph.document.experiment?.workload as { kind?: string })?.kind === 'circuit-l1';
+    const v2 = isWiringV2(graph.document);
+    const free = v2 || (graph.document.experiment?.workload as { kind?: string })?.kind === 'circuit-l1';
+    const writable = (p: EditorTerminal) =>
+      electricalField(graph.document.components?.find(c => c.id === p.ownerId), p.portId, v2);
     if ((aliases || free) && a.nodeNames.length === 1 && b.nodeNames.length === 1 &&
-        ['p', 'n', 'gnd', 'controlP', 'controlN'].includes(from.portId) &&
-        ['p', 'n', 'gnd', 'controlP', 'controlN'].includes(to.portId) &&
+        writable(from) && writable(to) &&
         canRejoinNodes(aliases ?? {}, a.nodeNames[0], b.nodeNames[0], graph.document.components ?? [], free)) return;
     return { error: `不能直接合并已有节点 ${a.nodeNames.join('、')} 与 ${b.nodeNames.join('、')}。` };
   }

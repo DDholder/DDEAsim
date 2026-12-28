@@ -7,12 +7,31 @@ import unittest
 
 from webview2_g2 import HOST, ROOT, UI, exercise, read, recorded_frames
 from webview2_topology import evidence
+from webview2_joint import wired_run
 
 
 CASE = ROOT / 'tests/control/unified/joint'
 
 
 class WebView2Hardware(unittest.TestCase):
+    def test_wired_adc_isr_pwm(self):
+        frames, events = wired_run(self, 'adc_isr_pwm', 'wired-adc', 801, 3)
+        for source, offset in [('adc.trigger', 0), ('adc.latch', 1), ('adc.ready', 3),
+                               ('isr.start', 3), ('isr.write', 11), ('pwm.load', 0)]:
+            seq = [e for e in events if e['source'] == source]
+            self.assertEqual(len(seq), 4)
+            for i, event in enumerate(seq):
+                self.assertAlmostEqual(event['eventTime'], (i * 100 + offset) * 1e-7, places=15)
+        self.assertEqual([(e['period'], e['right']) for e in events if e['source'] == 'pwm.load'],
+                         [(100, 0), (100, 60), (100, 60), (100, 35)])
+        values = [r['values'] for r in frames]
+        self.assertEqual(values[405]['Y["ADC1"]'], 0.6)
+        self.assertEqual(values[406]['Y["ADC1"]'], 89 / 255)
+        self.assertEqual(values[421]['Y["ISR1"]'], 0.6)
+        self.assertEqual(values[422]['Y["PWM1"]'], 89 / 255)
+        self.assertEqual(values[599]['D["PWM1"]'], 0.6)
+        self.assertEqual(values[600]['D["PWM1"]'], 0.35)
+
     def test_m3_hardware_timing(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work)

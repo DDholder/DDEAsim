@@ -59,7 +59,12 @@ fn uc09_step_pause_edit_resume_and_cancel() -> Result<()> {
     for (i, frame) in frames.iter().enumerate() {
         verified.observe(frame)?;
         assert_eq!(frame["values"]["limit.out"], expected[i]);
-        assert_eq!(frame["values"]["ref.out"], 0.25);
+        assert_eq!(frame["values"], json!({"limit.out":expected[i]}));
+        assert_eq!(frame["units"], json!({"limit.out":"1"}));
+        if i < 5 {
+            assert_eq!(frame["events"][3]["source"], "ref.out");
+            assert_eq!(frame["events"][3]["right"], 0.25);
+        }
         assert_eq!(
             frame["events"].as_array().unwrap().len(),
             if i == 5 { 0 } else { 6 }
@@ -73,8 +78,115 @@ fn uc09_step_pause_edit_resume_and_cancel() -> Result<()> {
     assert_eq!(final_state.status, "cancelled");
     assert_eq!(final_state.durable, 1);
     let one = Recorder::read_verified(&root.join("cancelled"));
-    assert_eq!(one[0]["values"]["ref.out"], 100.);
+    assert_eq!(one[0]["events"][3]["right"], 100.);
+    assert!(one[0]["values"].get("ref.out").is_none());
     assert_eq!(one.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn scoped_worker_deduplicates_observers_and_keeps_events_when_disconnected() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let project = root.join("scoped.ddea");
+    let mut model = read_json(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/control/unified/independent/local-signals.ddea"),
+    )?;
+    model["components"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"second","type":"Scope","clockId":"sample","inputCount":2}));
+    let links = model["controlLinks"].as_array_mut().unwrap();
+    for (port, id) in [("in1", "limit"), ("in2", "ref")] {
+        links.push(json!({
+            "from":{"componentId":id,"portId":"out"},
+            "to":{"componentId":"second","portId":port}
+        }));
+    }
+    for (name, expected) in [
+        ("overlap", json!({"limit.out":0.125,"ref.out":0.25})),
+        ("empty", json!({})),
+    ] {
+        if name == "empty" {
+            model["controlLinks"]
+                .as_array_mut()
+                .unwrap()
+                .retain(|link| {
+                    !matches!(link["to"]["componentId"].as_str(), Some("scope" | "second"))
+                });
+        }
+        fs::write(&project, model.to_string())?;
+        let (_, snapshot) = prepare_entry(&project)?;
+        let mut run = session(root, name)?;
+        run.start(&control::start_request(
+            &snapshot,
+            root,
+            &control_plan(&snapshot)?,
+        ))?;
+        let mut trace = control::Trace::new(&snapshot, run.started())?;
+        run.step()?;
+        run.pause()?;
+        assert_eq!(run.cancel()?.durable, 1);
+        let frames = Recorder::read_verified(&root.join(name));
+        trace.observe(&frames[0])?;
+        assert_eq!(frames[0]["values"], expected);
+        assert_eq!(frames[0]["events"].as_array().unwrap().len(), 6);
+    }
+    Ok(())
+}
+
+#[test]
+fn replay_verifies_full_legacy_control_then_compares_scoped_outputs() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let project = root.join("control.ddea");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/control/unified/independent/local-signals.ddea");
+    let mut model = read_json(&source)?;
+    model["components"].as_array_mut().unwrap().pop();
+    model["controlLinks"].as_array_mut().unwrap().pop();
+    fs::write(&project, model.to_string())?;
+    let run = |action: &str, input: &Path, out: &Path| -> Result<()> {
+        let result = std::process::Command::new(env!("CARGO_BIN_EXE_ddea"))
+            .arg(action)
+            .arg(input)
+            .arg("--out")
+            .arg(out)
+            .output()?;
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
+        Ok(())
+    };
+    let baseline = root.join("baseline");
+    run("run", &project, &baseline)?;
+    fs::copy(&source, &project)?;
+    let (_, snapshot) = prepare_entry(&project)?;
+    let mut manifest = read_json(baseline.join("manifest.json"))?;
+    let legacy = root.join("legacy");
+    fs::create_dir_all(legacy.join("snapshot"))?;
+    let mut writer = Recorder::new(&legacy, 4, 4)?;
+    let mut rows = Recorder::read_verified(&baseline);
+    assert_eq!(rows[0]["values"].as_object().unwrap().len(), 6);
+    // 模拟旧版工程。示波器当时只影响计划标识，采样字典、事件与无示波器时完全相同。
+    manifest["digest"] = snapshot["digest"].clone();
+    manifest["worker"]["planDigest"] = control_plan(&snapshot)?["digest"].clone();
+    rows[0]["planDigest"] = manifest["worker"]["planDigest"].clone();
+    for row in rows {
+        writer.push(row)?;
+    }
+    writer.flush()?;
+    fs::write(legacy.join("manifest.json"), manifest.to_string())?;
+    fs::write(legacy.join("snapshot/input.json"), snapshot.to_string())?;
+    fs::copy(baseline.join("metrics.json"), legacy.join("metrics.json"))?;
+    let output = root.join("replayed");
+    run("replay", &legacy, &output)?;
+    let replayed = Recorder::read_verified(&output);
+    assert_eq!(replayed[0]["values"], json!({"limit.out":0.125}));
+    assert_eq!(replayed[0]["events"].as_array().unwrap().len(), 6);
     Ok(())
 }
 

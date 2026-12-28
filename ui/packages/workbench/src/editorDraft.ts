@@ -173,7 +173,16 @@ function checkDocument(value: unknown): asserts value is SchematicDocument {
   rows(value.clocks, '时钟', 'clockId');
   rows(value.resources, '资源');
   rows(value.pathOverrides, '覆盖项');
-  if (value.experiment !== undefined) requireShape(record(value.experiment), '实验配置');
+  if (value.experiment !== undefined) {
+    requireShape(record(value.experiment), '实验配置');
+    if (value.experiment.wiringVersion === 2 && value.experiment.wiring !== undefined) {
+      const graph = value.experiment.wiring;
+      requireShape(record(graph) && Array.isArray(graph.components) && Array.isArray(graph.connections), '信号接线图');
+      checkParts(graph.components);
+      checkWires(graph.connections);
+      for (const instance of rows(graph.interfaces, '对外端口表', 'instanceId')) checkPorts(instance.ports);
+    }
+  }
   if (value.view !== undefined) {
     requireShape(record(value.view), '画布');
     checkView(value.view, owners, controllerId(value as SchematicDocument));

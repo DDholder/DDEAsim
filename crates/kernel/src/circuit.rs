@@ -36,8 +36,9 @@ pub struct Element {
     pub control_p: String,
     pub control_n: String,
     pub control_branch: String,
-    /// A pure independent source function overriding `value`.
+    /// 独立源或可变电阻的连续时间输入。显式采样信号通过事件更新。
     pub signal: Option<Arc<dyn Fn(f64) -> f64 + Send + Sync>>,
+    pub signal_id: Option<String>,
 }
 impl Element {
     pub fn new(kind: Kind, id: &str, p: &str, n: &str, value: f64) -> Self {
@@ -51,6 +52,7 @@ impl Element {
             control_n: String::new(),
             control_branch: String::new(),
             signal: None,
+            signal_id: None,
         }
     }
     pub fn voltage_control(mut self, p: &str, n: &str) -> Self {
@@ -65,6 +67,21 @@ impl Element {
     pub fn with_signal(mut self, signal: impl Fn(f64) -> f64 + Send + Sync + 'static) -> Self {
         self.signal = Some(Arc::new(signal));
         self
+    }
+    pub(crate) fn value_at(&self, time: f64) -> Result<f64> {
+        let value = self.signal.as_ref().map_or(self.value, |f| f(time));
+        let input = self.signal_id.as_deref().unwrap_or(&self.id);
+        ensure!(
+            value.is_finite(),
+            "时刻 {time} s，支路 {} 的输入 {input} 超出数值范围。",
+            self.id
+        );
+        ensure!(
+            self.kind != Kind::R || value > 0. && value.recip().is_finite(),
+            "时刻 {time} s，可变电阻 {} 的输入 {input} 给出无效阻值 {value} Ω。",
+            self.id
+        );
+        Ok(value)
     }
     fn validate(&self) -> Result<()> {
         use Kind::*;
@@ -84,8 +101,8 @@ impl Element {
             "{id}: conductance overflow"
         );
         ensure!(
-            self.signal.is_none() || matches!(self.kind, Voltage | Current),
-            "{id}: only independent sources accept a signal"
+            self.signal.is_none() || matches!(self.kind, Voltage | Current | R),
+            "{id} 只有独立电源和电阻可以接入连续数值源。"
         );
         let voltage = matches!(self.kind, VCVS | VCCS);
         ensure!(
@@ -123,6 +140,7 @@ struct Compiled {
     rows: Vec<Row>,
     elements: Vec<Element>,
     sources: Vec<Source>,
+    resistors: Vec<Source>,
     nodes: BTreeMap<String, usize>,
     branches: BTreeMap<String, usize>,
     constraints: Constraints,
@@ -188,6 +206,7 @@ impl CircuitPlan {
         let mut e = Matrix::zeros(size, size);
         let mut g = e.clone();
         let mut sources = vec![];
+        let mut resistors = vec![];
         let mut mutual = vec![];
         for (index, el) in elements.iter().enumerate() {
             let out = match el.kind {
@@ -212,6 +231,7 @@ impl CircuitPlan {
                 Ok(())
             };
             match el.kind {
+                R if el.signal.is_some() => resistors.push(Source { index, slots: out }),
                 R => outer(&mut g, &out, el.value.recip())?,
                 C => outer(&mut e, &out, el.value)?,
                 L => {
@@ -254,6 +274,7 @@ impl CircuitPlan {
             rows,
             elements,
             sources,
+            resistors,
             nodes,
             branches,
             constraints,
@@ -264,6 +285,21 @@ impl CircuitPlan {
     }
     pub fn g(&self) -> &Matrix {
         &self.0.g
+    }
+    /// 常系数电路借用原矩阵。时变电阻在每个积分阶段按当时的电导独立盖章。
+    pub fn g_at(&self, time: f64) -> Result<std::borrow::Cow<'_, Matrix>> {
+        let mut matrix = std::borrow::Cow::Borrowed(self.g());
+        for stamp in &self.0.resistors {
+            let element = &self.0.elements[stamp.index];
+            let conductance = element.value_at(time)?.recip();
+            let g = matrix.to_mut();
+            for &(r, sr) in &stamp.slots {
+                for &(c, sc) in &stamp.slots {
+                    add(&mut g[(r, c)], conductance * sr * sc, &element.id)?;
+                }
+            }
+        }
+        Ok(matrix)
     }
     pub fn elements(&self) -> &[Element] {
         &self.0.elements
@@ -308,8 +344,7 @@ impl CircuitPlan {
         let mut b = vec![0.; self.rows().len()];
         for source in &self.0.sources {
             let el = &self.0.elements[source.index];
-            let value = el.signal.as_ref().map_or(el.value, |f| f(time));
-            ensure!(value.is_finite(), "{}: non-finite source signal", el.id);
+            let value = el.value_at(time)?;
             for &(r, s) in &source.slots {
                 add(&mut b[r], s * value, &el.id)?;
             }

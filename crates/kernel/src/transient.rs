@@ -8,6 +8,8 @@ use crate::{
     switching::{monitors, next_step, root_seed, sample},
 };
 use anyhow::{Result, anyhow, ensure};
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::time::Instant;
 
 mod bound;
@@ -91,6 +93,10 @@ pub struct NaturalTransition {
 pub struct Transient {
     net: Network,
     meter: Option<crate::power::Meter>,
+    energy: crate::power::TerminalEnergy,
+    work: Cell<crate::MeasurementWork>,
+    left_branches: Option<BTreeSet<String>>,
+    feedback: RefCell<Storage>,
     leakage_branches: Vec<(String, String)>,
     options: SwitchOptions,
     solver: LinearSolver,
@@ -179,6 +185,10 @@ impl Transient {
             topology,
             last_roots: Vec::new(),
             meter: None,
+            energy: Default::default(),
+            work: Default::default(),
+            left_branches: None,
+            feedback: RefCell::default(),
             net,
             options,
             solver: LinearSolver::new(options.cache_capacity),
@@ -193,11 +203,42 @@ impl Transient {
             stable,
         })
     }
-    /// 从初始时刻累计，保持旧工程的时间步和记录开销不变。
+    /// 整机分析单独启用，支路功率表无需开启此积分器。
     pub fn enable_power_meter(&mut self) -> Result<()> {
         ensure!(self.time() == 0., "功率统计应在启动仿真前启用。");
         self.meter = Some(crate::power::Meter::new(&self.net));
         Ok(())
+    }
+    pub fn measure_energy(&mut self, id: &str, p: &str, n: &str) -> Result<()> {
+        self.measure_port_energy(id, id, p, n)
+    }
+    pub fn measure_port_energy(&mut self, key: &str, id: &str, p: &str, n: &str) -> Result<()> {
+        ensure!(self.time() == 0., "能量表应在启动仿真前接线。");
+        self.energy
+            .ports
+            .insert(key.into(), (id.into(), p.into(), n.into()));
+        self.energy.joules.insert(key.into(), 0.);
+        Ok(())
+    }
+    pub fn terminal_energy(&self, id: &str) -> Result<f64> {
+        self.energy
+            .joules
+            .get(id)
+            .copied()
+            .ok_or_else(|| anyhow!("支路 {id} 未接能量表。"))
+    }
+    pub fn terminal_power(&self, voltage: f64, current: f64) -> f64 {
+        let mut work = self.work.get();
+        work.terminal_power += 1;
+        self.work.set(work);
+        voltage * current
+    }
+    pub fn measurement_work(&self) -> crate::MeasurementWork {
+        self.work.get()
+    }
+    /// 只限制左极限采样，不改变比较器的连续监视条件或控制调度。
+    pub fn request_left_currents(&mut self, ids: impl IntoIterator<Item = String>) {
+        self.left_branches = Some(ids.into_iter().collect());
     }
     pub fn power_readings(
         &self,
@@ -217,6 +258,10 @@ impl Transient {
     pub fn sample(&self) -> Sample {
         self.stable.clone()
     }
+    /// 控制器和仪表借用已求得的稳定截面，不复制整张电位与器件表。
+    pub fn settled(&self) -> &Sample {
+        &self.stable
+    }
     pub fn time(&self) -> f64 {
         self.active.point.state.time
     }
@@ -229,19 +274,69 @@ impl Transient {
     /// 在同一个已提交的状态上由 MNA 方程求支路电流。电容只依赖电位导数的差，
     /// 任意公共模导数不影响结果。这里不对记录帧做数值差分。
     pub fn currents(&self) -> Result<Storage> {
-        self.currents_at(&self.active, &self.active.point.state, &self.stable)
+        self.currents_at(
+            &self.active,
+            &self.active.point.state,
+            Some(&self.stable),
+            None,
+        )
     }
-    fn currents_at(&self, segment: &Segment, state: &State, point: &Sample) -> Result<Storage> {
+    /// 仅缓存当前稳定截面上已供给控制器的电流。换流、调阻或时间推进后立即失效。
+    pub fn feedback_currents<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Result<Storage> {
+        let result = self.selected_currents(ids)?;
+        self.feedback.borrow_mut().extend(result.clone());
+        Ok(result)
+    }
+    pub fn selected_currents<'a>(&self, ids: impl IntoIterator<Item = &'a str>) -> Result<Storage> {
+        let mut ids = ids.into_iter().collect::<BTreeSet<_>>();
+        let cached = self.feedback.borrow();
+        let mut ready = Storage::new();
+        if !cached.is_empty() {
+            ids.retain(|id| match cached.get(*id) {
+                None => true,
+                Some(amperes) => {
+                    ready.insert((*id).into(), *amperes);
+                    false
+                }
+            });
+        }
+        let mut measured = self.currents_at(
+            &self.active,
+            &self.active.point.state,
+            Some(&self.stable),
+            Some(&ids),
+        )?;
+        measured.append(&mut ready);
+        Ok(measured)
+    }
+    fn currents_at(
+        &self,
+        segment: &Segment,
+        state: &State,
+        point: Option<&Sample>,
+        ids: Option<&BTreeSet<&str>>,
+    ) -> Result<Storage> {
+        if ids.is_some_and(BTreeSet::is_empty) {
+            return Ok(Storage::new());
+        }
+        let selected = |id: &str| ids.is_none_or(|set| set.contains(id));
+        let mut work = self.work.get();
         let p = &segment.point.plan;
         let x = &state.x;
         let t = state.time;
         let mut result = Storage::new();
         let mut dx = Vec::new();
-        if self.net.linear.iter().any(|e| e.kind == Kind::C) {
+        if self
+            .net
+            .linear
+            .iter()
+            .any(|e| e.kind == Kind::C && selected(&e.id))
+        {
+            work.capacitor_derivatives += 1;
             let b = p
                 .rhs(t)?
                 .iter()
-                .zip(p.g().mv(x))
+                .zip(p.g_at(t)?.mv(x))
                 .map(|(r, g)| r - g)
                 .collect::<Vec<_>>();
             // 只在同一已装配模式内复用。门极、源项或系数变化会创建新段。
@@ -262,11 +357,14 @@ impl Transient {
         }
         let v = |s: &str, y: &[f64]| -> Result<f64> { Ok(p.node(s)?.map_or(0., |i| y[i])) };
         for e in &self.net.linear {
+            if !selected(&e.id) && !e.id.strip_prefix("/leakage/").is_some_and(selected) {
+                continue;
+            }
             let value = match e.kind {
                 Kind::Mutual => continue,
-                Kind::R => (v(&e.p, x)? - v(&e.n, x)?) / e.value,
+                Kind::R => (v(&e.p, x)? - v(&e.n, x)?) / e.value_at(t)?,
                 Kind::C => (v(&e.p, &dx)? - v(&e.n, &dx)?) * e.value,
-                Kind::Current => e.signal.as_ref().map_or(e.value, |f| f(t)),
+                Kind::Current => e.value_at(t)?,
                 Kind::VCCS => (v(&e.control_p, x)? - v(&e.control_n, x)?) * e.value,
                 Kind::CCCS => x[p.branch(&e.control_branch)?] * e.value,
                 _ => x[p.branch(&e.id)?],
@@ -277,6 +375,9 @@ impl Transient {
         // 外部电流探针测量的是电容引脚总电流。漏电支路与理想电容并联，
         // 独立保留其内部读数，以便与 ESR 的串联损耗分别统计。
         for (id, branch) in &self.leakage_branches {
+            if !selected(id) {
+                continue;
+            }
             let leak = result[branch];
             let total = result
                 .get_mut(id)
@@ -284,14 +385,30 @@ impl Transient {
             *total += leak;
             ensure!(total.is_finite(), "{id} 电容端电流非有限。");
         }
-        for (id, obs) in &point.devices {
-            result.insert(id.clone(), obs.current);
+        for (i, d) in self.net.devices.iter().enumerate() {
+            if !selected(&d.id) {
+                continue;
+            }
+            let current = match point {
+                Some(point) => point.devices[&d.id].current,
+                None => crate::observe(p, state, d, segment.point.modes[i])?.current,
+            };
+            result.insert(d.id.clone(), current);
+        }
+        work.currents += result.len();
+        self.work.set(work);
+        if ids.is_some() {
+            result.retain(|id, _| selected(id));
         }
         Ok(result)
     }
     fn left_limit(&self, segment: &Segment, state: &State) -> Result<(Sample, Storage)> {
         let point = sample(&self.net, &segment.point, state)?;
-        let currents = self.currents_at(segment, state, &point)?;
+        let ids = self
+            .left_branches
+            .as_ref()
+            .map(|set| set.iter().map(String::as_str).collect());
+        let currents = self.currents_at(segment, state, Some(&point), ids.as_ref())?;
         Ok((point, currents))
     }
     pub fn set_resistance(&mut self, id: &str, ohms: f64) -> Result<()> {
@@ -338,6 +455,7 @@ impl Transient {
             &mut topology,
         )?;
         self.stable = sample(&net, &active.point, &active.point.state)?;
+        self.feedback.get_mut().clear();
         self.net = net;
         self.topology = topology;
         self.active = active;
@@ -394,6 +512,13 @@ impl Transient {
         };
         let mut totals = self.stats;
         let mut meter = self.meter.clone();
+        let mut joules = self.energy.joules.clone();
+        let energy_ids = self
+            .energy
+            .ports
+            .values()
+            .map(|(id, _, _)| id.as_str())
+            .collect::<BTreeSet<_>>();
         let mut roots = Vec::new();
         totals.edges += changes;
         let mut next = self.suggested;
@@ -443,6 +568,9 @@ impl Transient {
                 cache.stats.probes += probes;
             }
             if let Some(meter) = &mut meter {
+                let mut work = self.work.get();
+                work.analysis_steps += 1;
+                self.work.set(work);
                 meter.integrate(
                     &self.net,
                     &segment.point,
@@ -450,6 +578,28 @@ impl Transient {
                     &step.trial.first_half.end,
                     &step.trial.second_half.end,
                 )?;
+            }
+            // 使用本次已接受步的同一模式、两端点与半步，拒绝步及同刻跳变不累计。
+            if !energy_ids.is_empty() {
+                let end = &step.trial.second_half.end;
+                let h = (end.time - state.time) / 6.;
+                let mut work = self.work.get();
+                work.energy_steps += energy_ids.len();
+                self.work.set(work);
+                for (s, weight) in [(&state, h), (&step.trial.first_half.end, 4. * h), (end, h)] {
+                    let amps = self.currents_at(segment, s, None, Some(&energy_ids))?;
+                    let v = |node: &str| -> Result<f64> {
+                        Ok(segment.point.plan.node(node)?.map_or(0., |j| s.x[j]))
+                    };
+                    for (key, total) in &mut joules {
+                        let (id, p, n) = &self.energy.ports[key];
+                        let current = amps
+                            .get(id)
+                            .ok_or_else(|| anyhow!("未找到能量表支路 {id}。"))?;
+                        *total += weight * self.terminal_power(v(p)? - v(n)?, *current);
+                        ensure!(total.is_finite(), "支路 {id} 的累计能量超出数值范围。");
+                    }
+                }
             }
             state = step.trial.second_half.end;
             next = step.trial.suggested_step;
@@ -504,6 +654,9 @@ impl Transient {
             &pending.as_ref().unwrap_or(&self.active).point,
             &state,
         )?;
+        if pending.is_some() || state.time != self.time() {
+            self.feedback.get_mut().clear();
+        }
         if let Some(segment) = pending {
             self.active = segment;
         }
@@ -515,6 +668,7 @@ impl Transient {
         }
         self.stats = totals;
         self.meter = meter;
+        self.energy.joules = joules;
         self.last_roots = roots;
         self.suggested = next;
         self.version = version;

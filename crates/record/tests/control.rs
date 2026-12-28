@@ -178,7 +178,7 @@ fn uc09_authorizes_only_standalone_scalar_builtins() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/control/unified");
     for (name, channels) in [
         ("independent/buck-controller.ddea", 3),
-        ("independent/local-signals.ddea", 6),
+        ("independent/local-signals.ddea", 1),
         ("plan/standalone.ddea", 3),
     ] {
         let snapshot = prepare_project(root.join(name))?;
@@ -213,6 +213,39 @@ fn uc09_authorizes_only_standalone_scalar_builtins() -> Result<()> {
         project.document["components"][0][key] = value;
         let snapshot = lock_project(&project)?;
         assert!(worker(&snapshot).is_err(), "{key}");
+    }
+    Ok(())
+}
+
+#[test]
+fn scope_dictionary_keeps_debug_events_and_only_accepts_complete_legacy_records() -> Result<()> {
+    let all = worker(&lock_project(&fixture())?)?;
+    let mut project = fixture();
+    project.document["components"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"scope","type":"Scope","clockId":"fast","inputCount":6}));
+    project.document["controlLinks"] = json!([
+        {"from":{"componentId":"b","portId":"out"},"to":{"componentId":"scope","portId":"in6"}}
+    ]);
+    let snapshot = lock_project(&project)?;
+    let info = worker(&snapshot)?;
+    assert_eq!(info["channels"].as_array().unwrap().len(), 1);
+    assert_eq!(info["channels"][0]["id"], "b.out");
+    let mut current = Trace::new(&snapshot, &info)?;
+    let mut old = info.clone();
+    old["channels"] = all["channels"].clone();
+    assert!(Trace::new(&snapshot, &old).is_err());
+    let mut history = Trace::from_record(&snapshot, &old)?;
+    old["channels"].as_array_mut().unwrap().pop();
+    assert!(Trace::from_record(&snapshot, &old).is_err());
+    for mut row in frames(&info) {
+        history.observe(&row)?;
+        assert!(current.observe(&row).is_err());
+        for key in ["values", "units"] {
+            row[key].as_object_mut().unwrap().remove("a.out");
+        }
+        current.observe(&row)?;
     }
     Ok(())
 }

@@ -51,6 +51,15 @@ fn uc21_trip_cuts_the_active_pulse_before_root_and_fault() -> Result<()> {
     }
     doc["experiment"]["faults"] = json!([{"time":8e-6,"drive":"duty","active":true}]);
     let events = capture(&project)?;
+    for channels in [
+        json!([]),
+        json!([r#"I["L1"]"#]),
+        json!([r#"I["L1"]"#, r#"I["L1"]"#]),
+    ] {
+        project.document["experiment"]["measurementPlan"] =
+            json!({"version":1,"channels":channels,"analysis":false});
+        assert_eq!(capture(&project)?, events);
+    }
     let trips = events
         .iter()
         .filter(|e| e["source"] == "protection.duty")

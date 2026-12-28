@@ -1,5 +1,5 @@
-import type { ClockSpec, ComponentDecl, PortDecl, SchematicDocument } from '@ddea/canvas';
-import { controlCapability, controlDraft, directControl, isUnifiedControl } from './controlInspection.js';
+import { isScopeInput, type ClockSpec, type ComponentDecl, type PortDecl, type SchematicDocument } from '@ddea/canvas';
+import { controlCapability, controlDraft, directInputPorts, isUnifiedControl } from './controlInspection.js';
 
 export const templateUnits = ['1', 'V', 'A', 's', 'Hz', 'rad', 'rad/s', 'W', 'J', 'Ω', 'F', 'H',
   'm', 'kg', 'K', 'mol', 'cd', 'sr', 'N', 'Pa', 'C', 'S', 'Wb', 'T', '°C', 'lm', 'lx', 'Bq', 'Gy', 'Sv', 'kat', 'm/s', 'N*m'];
@@ -184,6 +184,11 @@ function checkTemplate(d: Template) {
 // 输出单位由外露端口约束，输入单位沿真实接线传播，允许增益和调节器转换单位。
 export function buildTemplate(d: Template): SchematicDocument {
   checkTemplate(d);
+  const tags = d.original.view?.networkTags;
+  if (tags?.issue) throw new Error(tags.issue);
+  if (tags?.ports.some(id => !d.ports.some(p => p.key === id && p.portId === id))) {
+    throw new Error('对外标签的端口标识已改变，请在画布上修改标签，以免上一级接线失效。');
+  }
   const blocks = new Map(d.blocks.map(b => [b.part.id, b]));
   const ports = new Map(d.ports.map(p => [p.key, p]));
   const tasks = new Map<string, string>();
@@ -201,7 +206,8 @@ export function buildTemplate(d: Template): SchematicDocument {
     check(a ? (controlCapability(a.part.type)!.outputs as string[]).includes(from.portId) : input?.direction === 'input',
       `${dest} 的来源无效，请重新选择。`);
     const cap = b && controlCapability(b.part.type);
-    check(cap ? [...cap.inputs, ...cap.optionalInputs].includes(to.portId) : output?.direction === 'output' && a,
+    check(b && b.part.type === 'Scope' ? isScopeInput(b.part, to.portId)
+      : cap ? [...cap.inputs, ...cap.optionalInputs].includes(to.portId) : output?.direction === 'output' && a,
       `目标 ${to.componentId ?? '模板'}.${to.portId} 不存在或方向不符。`);
     const key = pinValue(d, to);
     check(!targets.has(key), `${dest} 存在多个来源，请重新选择。`);
@@ -245,7 +251,6 @@ export function buildTemplate(d: Template): SchematicDocument {
     const { part } = b, id = part.id, cap = controlCapability(part.type)!;
     const row = incoming.get(id) ?? [];
     for (const p of cap.inputs) check(row.some(e => e.to.portId === p), `请连接必需输入 ${id}.${p}。`);
-    check(part.type !== 'Scope' || row.length, `示波器 ${id} 至少需要一个输入。`);
     check(!d.continuous || (row.length === 1 && row[0].to.portId === 'in'), '连续控制只允许连接线性块的输入与输出。');
     const result: ComponentDecl & { clockId: string } = { ...part, clockId: clockId(b) };
     const descriptors = new Map((part.ports ?? []).map(p => [p.portId, { ...p, clockId: result.clockId }]));
@@ -271,28 +276,13 @@ export function buildTemplate(d: Template): SchematicDocument {
     }
     return result;
   });
-  const directInputs = (id: string) => {
-    const seen = new Set<string>(), dependencies = new Set<string>();
-    const pending = [id];
-    while (pending.length) {
-      const block = pending.pop()!;
-      if (seen.has(block) || !directControl(blocks.get(block)!.part)) continue;
-      seen.add(block);
-      for (const edge of incoming.get(block) ?? []) {
-        if (edge.transfer) continue;
-        if (edge.from.componentId) pending.push(edge.from.componentId);
-        else dependencies.add(edge.from.portId);
-      }
-    }
-    return d.ports.filter(p => dependencies.has(p.portId)).map(p => p.portId);
-  };
   const declared = d.ports.map(({ key, ...p }) => {
     const clockId = tasks.get(key);
     check(clockId, `模板端口 ${p.portId} 尚未接到控制块。`);
     const port = { ...p, name: p.name.trim() || p.portId, clockId };
     if (p.direction === 'output') {
       const link = wire(d, { portId: key })!;
-      port.directInputs = directInputs(link.from.componentId!);
+      port.directInputs = directInputPorts(link.from.componentId!, d.ports, id => blocks.get(id)?.part, incoming);
     }
     return port;
   });
@@ -305,6 +295,11 @@ export function buildTemplate(d: Template): SchematicDocument {
   });
   const next = { ...d.original, projectId: d.project, clocks: d.continuous ? [] : d.clocks,
     parameters, ports: declared, components, controlLinks };
+  if (tags && next.view) {
+    const names = new Map(declared.map(p => [p.portId, p.name]));
+    next.view = { ...next.view, networkTags: { ...tags, components: tags.components.map(c =>
+      tags.ports.includes(c.id) ? { ...c, tagName: names.get(c.id) } : c) } };
+  }
   delete next.experiment;
   return next;
 }

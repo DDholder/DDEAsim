@@ -24,6 +24,10 @@ CLI = BIN / "ddea.exe"
 DIFF = BIN / "ddea_diff.exe"
 HOST = BIN / "desktop_host.exe"
 BUCK = TESTS / "app/fixtures/a3/v06_buck_coupled"
+WIRED = TESTS / "app/fixtures/wired"
+VOUT, IL, COMMAND, DUTY, VGE, GATE = (
+    'V["out","0"]', 'I["L1"]', 'Y["PWM1"]', 'D["PWM1"]', 'V["g","sw"]', 'G["Q1"]',
+)
 
 
 def write(path, value):
@@ -40,6 +44,46 @@ def digest(path):
 
 def copy_case(source, destination):
     shutil.copytree(source, destination, ignore=shutil.ignore_patterns(".ddea_runs"))
+
+
+def wired_buck(case, pi):
+    """在新版接线示例中复现 G2 的功率级、载波、负载和 PI 实验条件。"""
+    doc = read(WIRED / "closed_loop_buck.ddec")
+    doc["projectId"] = "buck-coupled"
+    exp = doc["experiment"]
+    exp.update(endTime=.02, samplePeriod=1e-6, maxStep=1e-7)
+    next(c for c in doc["components"] if c["id"] == "L1").update(value=1e-4, initialCurrent=1.)
+    exp["drives"][0]["tickPeriod"] = 1e-7
+    # 同时更新接线图及其可执行投影。两者不符时编译器应拒绝。
+    for blocks in (exp["controls"], exp["wiring"]["components"]):
+        parts = {b["id"]: b for b in blocks}
+        parts["PI1"].update(initial=0., min=.05, max=.95, **pi)
+        step = parts["LoadStep"]
+        step.get("source", step).update(stepTime=.005, initialValue=12., finalValue=6.)
+        if "PWM1" in parts:
+            parts["PWM1"]["tickPeriod"] = 1e-7
+    write(case / "buck_coupled.ddec", doc)
+
+
+def check_edges(out):
+    events = [json.loads(row) for row in (out / "events.jsonl").read_bytes().splitlines()]
+    load = [e for e in events if e["source"] == "Load"]
+    check(len(load) == 1 and math.isclose(load[0]["eventTime"], .005, rel_tol=0., abs_tol=1e-14)
+          and (load[0]["left"], load[0]["right"], load[0]["unit"]) == (12., 6., "Ω"), "负载阶跃不符")
+    commands = [e for e in events if e["source"] == "pwm.load"]
+    driver = [e for e in events if e["source"] == "gate.PWM1"]
+    switch = [e for e in events if e["source"] == "gate.Q1"]
+    check(len(events) == 10001 and len(commands) == 2000 and len(driver) == len(switch) == 4000,
+          "新版载波装载或物理门极事件数量有误")
+    for k, pulse in enumerate(commands):
+        check(pulse["drive"] == "PWM1" and pulse["period"] == 100 and 0 < pulse["right"] < 100
+              and abs(pulse["eventTime"] - k * 1e-5) < 1e-14, f"第 {k} 拍载波计数不符")
+        for edge in (0, 1):
+            expected = (100 * k + edge * pulse["right"]) * 1e-7
+            for e in (driver[2*k + edge], switch[2*k + edge]):
+                check((e["left"], e["right"]) == (edge, 1 - edge) and abs(e["eventTime"] - expected) < 1e-14,
+                      f"第 {k} 拍门极时刻或方向不符，{e}")
+    return commands
 
 
 class Gate:
@@ -67,20 +111,23 @@ class Gate:
 
     def negative_cases(self):
         case = self.work / "negative"
-        copy_case(BUCK, case)
-        root = case / "buck_coupled.ddec"
-        child = case / "buck_pi.ddea"
+        copy_case(TESTS / "platform/p3", case)
+        root = case / "root.ddec"
+        child = case / "block.ddea"
         failures = {}
         for code in ("reference.cycle", "connection.port", "connection.unit", "trust.denied"):
-            doc = read(BUCK / child.name)
+            doc = read(TESTS / "platform/p3" / child.name)
             if code == "reference.cycle":
-                doc["instances"] = [dict(instanceId="nested", targetProjectId="buck-coupled",
+                doc["instances"] = [dict(instanceId="nested", targetProjectId="p3-root",
                                          relativePath=root.name, interfaceVersion="1.0")]
             elif code == "connection.port":
-                doc["ports"].pop()  # remove PI duty output, leave the parent's connection
+                doc["ports"].pop(0)
             elif code == "connection.unit":
                 doc["ports"][0]["unit"] = "A"
             else:
+                root, child = case / "two_cells.ddec", case / "cell.ddec"
+                shutil.copyfile(WIRED / root.name, root)
+                doc = read(WIRED / child.name)
                 doc["components"][0]["type"] = "UnknownController"
             write(child, doc)
             denied = code == "trust.denied"
@@ -91,6 +138,16 @@ class Gate:
             check(not output.exists() and any(d["code"] == code and d["pointer"] for d in result["diagnostics"]),
                   f"missing {code} rejection: {result}")
             failures[code] = result["diagnostics"]
+        legacy = self.work / "legacy"
+        copy_case(BUCK, legacy)
+        for name in ("buck_coupled.ddec", "buck_circuit_entry.ddec", "buck_control_entry.ddea"):
+            entry = legacy / name
+            original = digest(entry)
+            for cmd in [("validate", entry), ("compile", entry, "--target", "L1"), ("run", entry, "--out", output)]:
+                result = read(self.command(CLI, *cmd, expected=2))
+                check(result["diagnostics"][0]["code"] == "circuit.wiring_version"
+                      and not output.exists() and original == digest(entry), f"旧工程入口未正确拒绝，{name}")
+                failures.setdefault("circuit.wiring_version", []).append(result["diagnostics"][0])
         return failures
 
     def siblings(self):
@@ -108,39 +165,64 @@ class Gate:
         return {"templateSHA256": before, "samples": data, "digest": run["digest"]}
 
     def buck(self, case, tag, pi):
+        wired_buck(case, pi)
         baseline = None
         paths = []
+        expected = {VOUT, IL, COMMAND, DUTY, VGE, GATE}
         for side, ext in [("circuit", "ddec"), ("control", "ddea")]:
             source = case / f"buck_{side}_entry.{ext}"
-            plan = self.invoke(CLI, "validate", source)
-            check(plan["plan"]["instances"][1]["effective"]["parameters"] == pi, "PI override discarded")
+            identity = self.invoke(CLI, "validate", source)
+            plan = self.invoke(CLI, "compile", source, "--target", "L1")
+            controller = next(c for c in plan["controls"] if c["id"] == "PI1")
+            check(plan["wiringVersion"] == 2 and plan["digest"] == identity["digest"]
+                  and plan["samples"] == 20001 and {c["id"] for c in plan["channels"]} == expected
+                  and all(controller[k] == v for k, v in pi.items())
+                  and controller["inputs"] == ["Error"] and plan["drives"][0]["control"] == "PI1",
+                  "编译计划与接线、采样周期或 PI 参数不符")
             out = self.work / f"{tag}-{side}"
             run = self.invoke(CLI, "run", source, "--out", out)
-            check(run["executor"] == "worker" and run["simulated"] and run["mode"] == "pi"
-                  and run["S"] == run["D"] == 2001 and run["digest"] == plan["digest"] and run["pi"] == pi,
+            check(run["executor"] == "worker" and run["simulated"] and run["workload"] == "circuit-l1"
+                  and run["S"] == run["D"] == 20001 and run["digest"] == plan["digest"]
+                  and run["planDigest"] == plan["planDigest"] and run["channels"] == plan["channels"],
                   f"incorrect L1 execution: {run}")
-            check(read(out / "manifest.json")["worker"]["pi"] == pi, "worker used a different PI")
+            worker = read(out / "manifest.json")["worker"]
+            check(worker["planDigest"] == plan["planDigest"] and worker["channels"] == plan["channels"],
+                  "工作进程未采用冻结的接线计划")
+            plan.pop("source")
             if baseline:
-                check(plan["plan"] == baseline["plan"] and plan["digest"] == baseline["digest"],
-                      "entry plans diverged")
+                check(plan == baseline, "双入口编译计划不一致")
             baseline = plan
             paths.append(out)
         a, b = paths
         check((a / "events.jsonl").read_bytes() == (b / "events.jsonl").read_bytes(), "event log mismatch")
+        pulses = check_edges(a)
+        for k, frame in enumerate(frames(a)):
+            values = frame["values"]
+            check(set(values) == expected and all(map(math.isfinite, values.values()))
+                  and values[GATE] == float(values[VGE] > 5.) and values[VGE] in (0., 15.),
+                  f"第 {k} 帧的测量通道或门极差分电压不符")
+            if k % 10 == 0 and k < 20000:
+                ticks = math.floor(values[COMMAND] * 100 + .5)
+                check(ticks == pulses[k // 10]["right"] and values[DUTY] == ticks / 100,
+                      f"第 {k} 帧的 PWM 指令与载波装载不符")
         diff = self.invoke(DIFF, a, b, "--check-metrics", "--json")
         counts = {x["signalId"]: x["comparedPoints"] for x in diff["waveformSummary"]}
-        check(diff["passed"] and diff["equivalent"] and diff["eventCount"]["baseline"] == 12001
-              and counts["p_vout"] == counts["ctrl_pi/p_duty"] == 2001 and counts["vout"] == 200001
+        check(diff["passed"] and diff["equivalent"] and diff["eventCount"]["baseline"] == 10001
+              and counts == {signal: 20001 for signal in expected}
               and all(x["maxAbsError"] == 0 for x in diff["waveformSummary"]), "entry waveforms differ")
         replay = self.invoke(CLI, "replay", b, "--out", self.work / f"{tag}-replay")
-        check(replay["match"] and replay["S"] == replay["D"] == 2001 and replay["pi"] == pi,
+        check(replay["match"] and replay["S"] == replay["D"] == 20001
+              and replay["planDigest"] == baseline["planDigest"] and replay["channels"] == baseline["channels"],
               "frozen replay failed")
         return {"digest": baseline["digest"], "pi": pi, "points": counts, "events": diff["eventCount"],
                 "maxAbsError": 0, "replay": replay, "signals": diff["metricsComparison"]["signals"]}
 
     def v06(self):
         case = self.work / "coupled"
-        copy_case(BUCK, case)
+        case.mkdir()
+        for name in ("buck_control_entry.ddea", "buck_circuit_entry.ddec"):
+            shutil.copyfile(BUCK / name, case / name)
+        self.fixture_digest = digest(WIRED / "closed_loop_buck.ddec")
         self.report["V06"] = dict(negative=self.negative_cases(), siblings=self.siblings(),
                                   baseline=self.buck(case, "base", dict(kp=0.01, ki=10., bias=0.5)))
 
@@ -159,28 +241,25 @@ class Gate:
         check(rates == {"pwm": list(range(0, 10**9, 10**7)), "outer": list(range(0, 10**9, 2 * 10**8))},
               "wrong half-open clock schedule")
         case = self.work / "coupled"
-        root = case / "buck_coupled.ddec"
-        project = read(root)
-        project["instances"][0]["overrides"] = pi
-        write(root, project)
         tuned = self.buck(case, "tuned", pi)
         check(tuned["digest"] != self.report["V06"]["baseline"]["digest"], "PI edit had no effect")
-        check(digest(case / "buck_pi.ddea") == digest(BUCK / "buck_pi.ddea"), "PI template was overwritten")
+        check(digest(WIRED / "closed_loop_buck.ddec") == self.fixture_digest, "闭环接线示例被覆盖")
         # Recompute the unsaturated ZOH command from actual L1 samples using
         # output-before-update (not the solver's integrate-first convention).
         integral = max_error = voltage_delta = 0.
         calls = 0
         for old, new in zip(frames(self.work / "base-circuit"), frames(self.work / "tuned-circuit"), strict=True):
             v = new["values"]
-            voltage_delta = max(voltage_delta, abs(old["values"]["vout"] - v["vout"]))
-            if calls == v["calls"]:
+            voltage_delta = max(voltage_delta, abs(old["values"][VOUT] - v[VOUT]))
+            # 终点只记录电气状态，PI 在半开区间的每个载波起点执行。
+            if (new["s"] - 1) % 10 or new["s"] == 20001:
                 continue
-            check(v["calls"] == calls + 1, "missing ISR call")
+            check(abs(new["time"] - calls / design["switching_hz"]) < 1e-14, "PI 采样时刻有误")
             calls += 1
-            error = 12 - v["vout"]
+            error = 12 - v[VOUT]
             duty = design["duty"] + design["kp"] * error + integral
             check(0.05 < duty < 0.95, "L1 reached a nonlinear limit")
-            max_error = max(max_error, abs(v["duty"] - duty))
+            max_error = max(max_error, abs(v[COMMAND] - duty))
             integral += design["ki"] * error / design["switching_hz"]
         check(calls == 2000 and max_error < 1e-12 and voltage_delta > 1e-3, "L0 to L1 transfer failed")
         self.report["V07"] = dict(tuned=tuned, triggers={k: len(v) for k, v in rates.items()}, calls=calls,
@@ -242,7 +321,7 @@ class Gate:
               f"跳过的测试与外部依赖及 PCB 专项清单不符，{ignored} 项，差异 {sorted(skipped_names ^ expected)}")
         self.report["pcbSeparateTests"] = sorted(pcb_special)
         cases = [json.loads(line.removeprefix("V07 ")) for line in text.splitlines() if line.startswith("V07 {")]
-        required = {"first_order", "algebraic", "buck_pid", "tr_bdf2_rc_pi"}
+        required = {"first_order", "algebraic", "buck_pid", "tr_bdf2_rc_pi", "archived_dual_entry"}
         check(required <= {c["case"] for c in cases} and
               {c["method"] for c in cases if c["case"] == "buck_pi"} == {"zoh", "tustin"},
               "missing V07 numerical evidence")

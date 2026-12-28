@@ -52,6 +52,7 @@ export function circuitSettingsIssue(doc: SchematicDocument, breakpoint: string)
   for (const key of ['endTime', 'samplePeriod', 'maxStep']) {
     if ((key === 'endTime' || key in e) && !(Number.isFinite(e[key]) && Number(e[key]) > 0)) return '停止时间、采样周期、最大步长须为有限正数。';
   }
+  if (e.wiringVersion === 2) return;
   const { drives, sources, controls } = circuitArrays(e);
   if (new Set(controls.map(c => c.id)).size !== controls.length) return '控制块标识不能重复。';
   for (const c of controls) {
@@ -70,31 +71,10 @@ export function circuitSettingsIssue(doc: SchematicDocument, breakpoint: string)
 }
 
 export function CircuitSimulation({ draft, run, set, update, jointPorts }: Props) {
-  const [jointError, setJointError] = useState('');
   const e = draft.experiment!;
-  const { drives, sources, controls } = circuitArrays(e);
-  const components = draft.components ?? [];
-  const autoPower = components.some(c => c.modelLevel === 'engineering' || c.powerRole !== undefined);
-  const pi = (e.workload as { mode?: string }).mode === 'pi';
-  const command = legacyControllerInterface(draft)?.command;
-  const links = draft.view?.voltageLinks ?? [];
-  const wiredGates = new Map(links.filter(w => w.to.portId === 'drive').map(w => [endpointId(w.to), endpointId(w.from)]));
-  const connected = new Set(draft.view?.instruments?.connections.filter(w => ['in', 'duty'].includes(w.to.portId)).map(w => endpointId(w.to)));
-  const nodes = circuitNodes(draft);
-  const pwm = draft.view?.instruments?.components.filter(c => c.type === 'PWM') ?? [];
-  const generator = components.filter(c => ['R', 'Voltage', 'Current'].includes(c.type));
+  const pi = e.wiringVersion !== 2 && (e.workload as { mode?: string })?.mode === 'pi';
   const period = Number(e.samplePeriod ?? (pi ? 1 / Number(e.switchFrequency) : Number(e.endTime) / 1000));
   const patch = (fields: Record<string, unknown>) => set({ ...draft, experiment: { ...e, ...fields } });
-  const change = (key: 'drives' | 'controls' | 'sources', i: number, fields?: Record<string, unknown>) => {
-    const list = circuitArrays(e)[key];
-    patch({ [key]: fields ? list.map((v, j) => i === j ? { ...v, ...fields } : v) : list.filter((_, j) => i !== j) });
-  };
-  const options: [string, string][] = [
-    ...nodes.filter(n => n !== '0').map(n => ['V' + JSON.stringify([n, '0']), '电压 · ' + n + ' 对地'] as [string, string]),
-    ...components.filter(c => !['Ground', 'Mutual'].includes(c.type)).map(c =>
-      ['I' + JSON.stringify([c.id]), '电流 · ' + c.id] as [string, string]),
-    ...controls.map(b => [b.id, '控制 · ' + b.id] as [string, string]),
-  ];
   return <>
       <div className="settings-grid">
         {numeric('停止时间（s）', 'circuit-endTime', e.endTime, endTime => patch({ endTime }))}
@@ -107,17 +87,39 @@ export function CircuitSimulation({ draft, run, set, update, jointPorts }: Props
         {select('完成后显示', 'simulation-display', run.expand ? 'scope' : 'drawer',
           [['scope', '新窗口'], ['drawer', '嵌入画布下方']], v => update({ ...run, expand: v === 'scope' }))}
       </div>
-      <label className="power-option">
-        <input type="checkbox" data-testid="circuit-power-analysis" checked={e.powerAnalysis === true}
-          onChange={event => {
-            const experiment = { ...e };
-            if (event.target.checked) experiment.powerAnalysis = true;
-            else delete experiment.powerAnalysis;
-            set({ ...draft, experiment });
-          }} />
-        纯理想电路也统计损耗与效率
-      </label>
-      <p>{autoPower ? '本电路已自动开启统计。' : '使用工程模型或指定电阻用途时自动开启。'}电阻默认计入负载，可在元件属性中改为内部损耗。</p>
+      {e.wiringVersion === 2
+        ? <p data-testid="circuit-power-analysis">在画布上连接信号源、控制器、仪表和 PWM。需要统计效率时，请给整机分析元件接入输入功率和负载功率。</p>
+        : <LegacyCircuitSettings draft={draft} set={set} jointPorts={jointPorts} period={period} pi={pi} patch={patch} />}
+  </>;
+}
+
+function LegacyCircuitSettings({ draft, set, jointPorts, period, pi, patch }: Pick<Props, 'draft' | 'set' | 'jointPorts'> & {
+  period: number; pi: boolean; patch: (fields: Record<string, unknown>) => void;
+}) {
+  const [jointError, setJointError] = useState('');
+  const e = draft.experiment!;
+  const { drives, sources, controls } = circuitArrays(e);
+  const components = draft.components ?? [];
+  const analysis = draft.view?.instruments?.components.some(c => c.type === 'SystemAnalysis');
+  const command = legacyControllerInterface(draft)?.command;
+  const links = draft.view?.voltageLinks ?? [];
+  const wiredGates = new Map(links.filter(w => w.to.portId === 'drive').map(w => [endpointId(w.to), endpointId(w.from)]));
+  const connected = new Set(draft.view?.instruments?.connections.filter(w => ['in', 'duty'].includes(w.to.portId)).map(w => endpointId(w.to)));
+  const nodes = circuitNodes(draft);
+  const pwm = draft.view?.instruments?.components.filter(c => c.type === 'PWM') ?? [];
+  const generator = components.filter(c => ['R', 'Voltage', 'Current'].includes(c.type));
+  const change = (key: 'drives' | 'controls' | 'sources', i: number, fields?: Record<string, unknown>) => {
+    const list = circuitArrays(e)[key];
+    patch({ [key]: fields ? list.map((v, j) => i === j ? { ...v, ...fields } : v) : list.filter((_, j) => i !== j) });
+  };
+  const options: [string, string][] = [
+    ...nodes.filter(n => n !== '0').map(n => ['V' + JSON.stringify([n, '0']), '电压 · ' + n + ' 对地'] as [string, string]),
+    ...components.filter(c => !['Ground', 'Mutual'].includes(c.type)).map(c =>
+      ['I' + JSON.stringify([c.id]), '电流 · ' + c.id] as [string, string]),
+    ...controls.map(b => [b.id, '控制 · ' + b.id] as [string, string]),
+  ];
+  return <>
+      <p data-testid="circuit-power-analysis">{analysis ? '已放置整机分析元件，将统计损耗与效率。' : '如需统计损耗与效率，请在画布上放置整机分析元件。'}电阻默认计入负载，可在元件属性中改为内部损耗。</p>
       <details data-testid="circuit-sources"><summary>独立源与电阻阶跃（{sources.length}）</summary>
         {sources.map((s, i) => <div key={i} className="settings-grid">
           {select('元件', 'source-id-' + i, s.component, generator.map(c => [c.id, c.id]), component => change('sources', i, { component }))}

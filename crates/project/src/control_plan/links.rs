@@ -53,7 +53,22 @@ impl Scope<'_> {
         let from = self.endpoint(&link["from"], &format!("{at}/from"), true)?;
         let to = self.endpoint(&link["to"], &format!("{at}/to"), false)?;
         let a = &self.terminals[&from];
-        let b = &self.terminals[&to];
+        let mut b = self.terminals[&to].clone();
+        // 只读通道按源记录，不需要把不同单位、时钟的信号转换到同一个任务。
+        if let Some(&index) = self.observers.get(&to.0)
+            && link.get("transfer").is_none()
+            && a["kind"] == "signal"
+        {
+            for field in ["clockId", "unit", "width", "dtype"] {
+                b[field] = a[field].clone();
+            }
+            if let Some(port) = plan.blocks[index]["ports"]
+                .as_array_mut()
+                .and_then(|ports| ports.iter_mut().find(|p| p["portId"] == to.1))
+            {
+                *port = b.clone();
+            }
+        }
         let error = |code: &str, reason: &str| {
             self.error(
                 code,
@@ -88,7 +103,7 @@ impl Scope<'_> {
                     .get(p["clockId"].as_str().unwrap())
                     .map_or(0., |c| c.0)
             };
-            let (source, target) = (period(a), period(b));
+            let (source, target) = (period(a), period(&b));
             let valid = match rule["kind"].as_str() {
                 Some("hold") => {
                     source >= target && target > 0. && rule.as_object().unwrap().len() == 1
@@ -204,15 +219,12 @@ impl Scope<'_> {
         if self.doc["kind"] == "control" {
             for (i, b) in items(&self.doc["components"]).enumerate() {
                 let id = b["id"].as_str().unwrap();
-                let mut connected = false;
                 for (key, p) in self
                     .terminals
                     .range((id.to_owned(), String::new())..)
                     .take_while(|(k, _)| k.0 == id)
                 {
-                    if self.driven.contains(key) {
-                        connected = true;
-                    } else if p["required"] == true {
+                    if !self.driven.contains(key) && p["required"] == true {
                         return Err(self.error(
                             "control.input",
                             &format!("/components/{i}"),
@@ -220,14 +232,6 @@ impl Scope<'_> {
                             &format!("控制块 {id} 缺少必需输入 {}，请连接信号。", key.1),
                         ));
                     }
-                }
-                if b["type"] == "Scope" && !connected {
-                    return Err(self.error(
-                        "control.input",
-                        &format!("/components/{i}"),
-                        None,
-                        &format!("示波器 {id} 至少需要连接一路信号。"),
-                    ));
                 }
             }
         }

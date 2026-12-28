@@ -1,5 +1,4 @@
-//! The A3 aliases must execute the same frozen circuit and controller, not a
-//! standalone G1 fallback. Exercise the real host, worker and record reader.
+//! 旧工程只用于制作历史作业样本。正式入口拒绝打开，原生回放仍须校验原始参数、事件、波形和资源。
 use anyhow::Result;
 use ddea_project::read_json;
 use ddea_record::Recorder;
@@ -30,6 +29,72 @@ fn cli(dir: &Path, args: &[&str], status: i32) -> Value {
         .unwrap();
     assert_eq!(output.status.code(), Some(status), "{args:?}: {output:?}");
     serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn archive_plan(dir: &Path, file: &str) -> Result<Value> {
+    let snapshot = ddea_project::prepare_project(dir.join(file))?;
+    let validated = ddea_record::authorize_coupled_buck(&snapshot)?;
+    Ok(json!({"digest":snapshot["digest"],"plan":validated.plan}))
+}
+
+fn archive_error(dir: &Path, file: &str) -> Result<Value> {
+    let err = archive_plan(dir, file).expect_err("历史记录的非法输入必须在重放前被拒绝。");
+    Ok(json!({"diagnostics":err.downcast::<ddea_project::Diagnostics>()?}))
+}
+
+// 用 G1 生成历史快照和原始记录，随后始终通过发布版命令行和独立工作进程重放。
+fn replay_fixture(dir: &Path, file: &str, record: &str) -> Result<Value> {
+    let (base, snapshot) = ddea_project::prepare_entry(dir.join(file))?;
+    let (mut run, info) = ddea_g1::BuckRun::start(&snapshot, &base)?;
+    let source = format!("archive-{record}");
+    let out = dir.join(&source);
+    fs::create_dir_all(out.join("snapshot"))?;
+    fs::write(out.join("snapshot/input.json"), snapshot.to_string())?;
+    let steps = info["steps"].as_u64().unwrap();
+    let mut recorder = Recorder::new(&out, 64, 4)?;
+    for _ in 0..steps {
+        recorder.push(run.step()?)?;
+    }
+    recorder.flush()?;
+    ddea_record::publish_record(
+        &out,
+        &source,
+        base.to_str().unwrap(),
+        &snapshot,
+        &ddea_record::RunResult {
+            status: "completed".into(),
+            last_seen: steps,
+            durable: steps,
+            final_commit_known: true,
+            complete: true,
+            ..Default::default()
+        },
+        &info,
+        &["accepted".into(), "completed".into()],
+    )?;
+    let result = cli(dir, &["replay", &source, "--out", record], 0);
+    assert_eq!(result["match"], true);
+    Ok(result)
+}
+
+#[test]
+fn reject_legacy_root_and_both_aliases_without_writing() -> Result<()> {
+    let tmp = fixture()?;
+    let dir = tmp.path();
+    for entry in [ROOT, CIRCUIT, CONTROL] {
+        let before = fs::read(dir.join(entry))?;
+        for args in [
+            &["validate", entry][..],
+            &["run", entry, "--out", "refused"],
+            &["compile", entry, "--target", "L1"],
+        ] {
+            let reply = cli(dir, args, 2);
+            assert_eq!(reply["diagnostics"][0]["code"], "circuit.wiring_version");
+            assert!(!dir.join("refused").exists());
+        }
+        assert_eq!(fs::read(dir.join(entry))?, before);
+    }
+    Ok(())
 }
 
 fn with_signal(mut root: Value) -> Value {
@@ -99,14 +164,14 @@ fn explicit_load_is_preserved_and_matches_the_legacy_trajectory() -> Result<()> 
     old["experiment"]["endTime"] = json!(2e-5);
     old["experiment"]["step"]["time"] = json!(3.7e-6);
     fs::write(dir.join(ROOT), old.to_string())?;
-    cli(dir, &["run", CIRCUIT, "--out", "legacy"], 0);
+    replay_fixture(dir, CIRCUIT, "legacy")?;
     let mut root = with_signal(old);
     fs::write(dir.join(ROOT), root.to_string())?;
     let (_, tree) = ddea_project::prepare_tree_entry(dir.join(CIRCUIT))?;
     let (_, frozen) = ddea_project::prepare_entry(dir.join(CONTROL))?;
     assert_eq!(tree, frozen);
     ddea_record::authorize_builtin(&frozen)?;
-    let run = cli(dir, &["run", CONTROL, "--out", "explicit"], 0);
+    let run = replay_fixture(dir, CONTROL, "explicit")?;
     let stored = read_json(dir.join("explicit/snapshot/input.json"))?;
     assert_eq!(stored["digest"], run["digest"]);
     assert_eq!(stored["model"]["experiment"], root["experiment"]);
@@ -120,7 +185,7 @@ fn explicit_load_is_preserved_and_matches_the_legacy_trajectory() -> Result<()> 
     );
     root["experiment"]["signals"][0] = json!({"id":"Step_1","type":"Constant","value":12});
     fs::write(dir.join(ROOT), root.to_string())?;
-    let fixed = cli(dir, &["run", CIRCUIT, "--out", "constant"], 0);
+    let fixed = replay_fixture(dir, CIRCUIT, "constant")?;
     assert_ne!(run["digest"], fixed["digest"]);
     let constant = Recorder::read_verified(&dir.join("constant"));
     assert_eq!(constant[1]["trace"][36], frames[1]["trace"][36]);
@@ -145,7 +210,7 @@ fn dynamic_load_ramp_shares_pwm_source_and_replays_without_tick_events() -> Resu
     root["experiment"]["dutySource"] = ramp.clone();
     root["components"][5]["resistanceSource"] = json!("Ramp_1");
     fs::write(dir.join(ROOT), root.to_string())?;
-    let run = cli(dir, &["run", CONTROL, "--out", "dynamic"], 0);
+    let run = replay_fixture(dir, CONTROL, "dynamic")?;
     let frames = Recorder::read_verified(&dir.join("dynamic"));
     assert_eq!(frames.len(), 3);
     assert_eq!(frames[0]["values"]["active"], 25);
@@ -174,13 +239,13 @@ fn dynamic_load_ramp_shares_pwm_source_and_replays_without_tick_events() -> Resu
     root["experiment"]["signals"][0]["slope"] = json!(49999);
     fs::write(dir.join(ROOT), root.to_string())?;
     assert_eq!(
-        cli(dir, &["validate", ROOT], 2)["diagnostics"][0]["pointer"],
+        archive_error(dir, ROOT)?["diagnostics"][0]["pointer"],
         "/experiment/dutySource"
     );
     root["experiment"]["signals"][0] = json!({"id":"R_const","type":"Constant","value":0.25});
     root["components"][5]["resistanceSource"] = json!("R_const");
     fs::write(dir.join(ROOT), root.to_string())?;
-    let fixed = cli(dir, &["run", CIRCUIT, "--out", "fixed"], 0);
+    let fixed = replay_fixture(dir, CIRCUIT, "fixed")?;
     assert_ne!(run["digest"], fixed["digest"]);
     let fixed = Recorder::read_verified(&dir.join("fixed"));
     assert_eq!(frames[1]["trace"][0], fixed[1]["trace"][0]);
@@ -240,7 +305,7 @@ fn dynamic_load_rejects_zero_initial_or_later_nonpositive_values() -> Result<()>
     let mut root = with_signal(read_json(dir.join(ROOT))?);
     root["experiment"]["signals"][0] = json!({"id":"Step_1","type":"Clock"});
     fs::write(dir.join(ROOT), root.to_string())?;
-    let denied = cli(dir, &["validate", ROOT], 2);
+    let denied = archive_error(dir, ROOT)?;
     assert_eq!(denied["diagnostics"][0]["pointer"], "/experiment/signals/0");
     for signal in [
         json!({"id":"Step_1","type":"Ramp","initialValue":1,"startTime":0,"slope":-6000000}),
@@ -373,7 +438,7 @@ fn input_series_drop_is_solved_and_replayed_for_switch_and_igbt() -> Result<()> 
             .unwrap()
             .push(json!({"id":"R1","type":"R","p":"in","n":"net_1","value":10}));
         fs::write(dir.join(ROOT), root.to_string())?;
-        cli(dir, &["run", CIRCUIT, "--out", kind], 0);
+        replay_fixture(dir, CIRCUIT, kind)?;
         let frames = Recorder::read_verified(&dir.join(kind));
         assert_eq!(frames.len(), 3);
         let series = &frames[1];
@@ -543,14 +608,14 @@ fn reject_ambiguous_or_unsupported_inputs_before_worker_dispatch() -> Result<()>
 fn dual_entry_plans_events_traces_and_replays_are_identical() -> Result<()> {
     let tmp = fixture()?;
     let dir = tmp.path();
-    let circuit = cli(dir, &["validate", CIRCUIT], 0);
-    let control = cli(dir, &["validate", CONTROL], 0);
+    let circuit = archive_plan(dir, CIRCUIT)?;
+    let control = archive_plan(dir, CONTROL)?;
     assert_eq!(circuit["plan"], control["plan"]);
     assert_eq!(circuit["digest"], control["digest"]);
     let pi = &circuit["plan"]["instances"][1]["effective"]["parameters"];
     assert_eq!(pi, &json!({"kp":0.01,"ki":10.0,"bias":0.5}));
     for (input, record) in [(CIRCUIT, "a"), (CONTROL, "b")] {
-        let result = cli(dir, &["run", input, "--out", record], 0);
+        let result = replay_fixture(dir, input, record)?;
         assert_eq!(result["simulated"], true);
         assert_eq!(result["workload"], "buck-g1");
         assert_eq!(result["digest"], circuit["digest"]);
@@ -566,6 +631,77 @@ fn dual_entry_plans_events_traces_and_replays_are_identical() -> Result<()> {
             .any(|f| !f["events"].as_array().unwrap().is_empty())
     );
     assert!(frames == Recorder::read_verified(&dir.join("b")));
+    // 保留 G2 原历史协议的完整数值门禁。用户工程已切换到接线版，旧记录只能由测试生成。
+    let original_pi = fs::read(dir.join(PI))?;
+    let mut root = read_json(dir.join(ROOT))?;
+    let tuned_pi = json!({"kp":0.0199, "ki":10.0, "bias":0.5});
+    root["instances"][0]["overrides"] = tuned_pi.clone();
+    fs::write(dir.join(ROOT), root.to_string())?;
+    let tuned = archive_plan(dir, CIRCUIT)?;
+    assert_eq!(tuned, archive_plan(dir, CONTROL)?);
+    assert_ne!(tuned["digest"], circuit["digest"]);
+    assert_eq!(
+        tuned["plan"]["instances"][1]["effective"]["parameters"],
+        tuned_pi
+    );
+    for (input, record) in [(CIRCUIT, "ta"), (CONTROL, "tb")] {
+        let result = replay_fixture(dir, input, record)?;
+        assert_eq!(result["executor"], "worker");
+        assert_eq!(result["simulated"], true);
+        assert_eq!(result["mode"], "pi");
+        assert_eq!(result["digest"], tuned["digest"]);
+        assert_eq!(result["pi"], tuned_pi);
+        assert_eq!(result["S"], 2001);
+        assert_eq!(result["D"], result["S"]);
+        assert_eq!(
+            read_json(dir.join(record).join("manifest.json"))?["worker"]["pi"],
+            tuned_pi
+        );
+    }
+    assert_eq!(fs::read(dir.join(PI))?, original_pi);
+    for (a, b) in [("a", "b"), ("ta", "tb")] {
+        let events = fs::read_to_string(dir.join(a).join("events.jsonl"))?;
+        assert_eq!(events.lines().count(), 12001);
+        assert_eq!(
+            events,
+            fs::read_to_string(dir.join(b).join("events.jsonl"))?
+        );
+        assert_eq!(
+            Recorder::verified_frames(&dir.join(a))
+                .map(|frame| frame["trace"].as_array().unwrap().len())
+                .sum::<usize>(),
+            200001
+        );
+    }
+    let (mut calls, mut integral, mut max_error, mut delta) = (0_u64, 0., 0_f64, 0_f64);
+    let (path_a, path_b) = (dir.join("ta"), dir.join("tb"));
+    let mut a = Recorder::verified_frames(&path_a);
+    let mut b = Recorder::verified_frames(&path_b);
+    for old in &frames {
+        let frame = a.next().unwrap();
+        assert_eq!(frame, b.next().unwrap());
+        let output = &frame["values"];
+        let v = output["vout"].as_f64().unwrap();
+        delta = delta.max((old["values"]["vout"].as_f64().unwrap() - v).abs());
+        if output["calls"] == calls {
+            continue;
+        }
+        calls += 1;
+        assert_eq!(output["calls"], calls);
+        let error = 12. - v;
+        let duty = 0.5 + 0.02 * error + integral;
+        assert!(duty > 0.05 && duty < 0.95);
+        max_error = max_error.max((output["duty"].as_f64().unwrap() - duty).abs());
+        integral += 10. * error / 100_000.;
+    }
+    assert!(a.next().is_none() && b.next().is_none());
+    assert_eq!(calls, 2000);
+    assert!(max_error < 1e-12 && delta > 1e-3);
+    println!(
+        "V07 {}",
+        json!({"case":"archived_dual_entry","calls":calls,"maxDutyError":max_error,
+        "maxVoltageChange":delta,"points":200001,"events":12001})
+    );
     // Live project edits cannot change either frozen replay.
     fs::write(dir.join(PI), "{}")?;
     for record in ["a", "b"] {
@@ -595,7 +731,7 @@ fn custom_pwm_and_partial_last_period_survive_replay() -> Result<()> {
     root["experiment"]["switchFrequency"] = json!(50000);
     root["experiment"]["endTime"] = json!(0.000045);
     fs::write(dir.join(ROOT), root.to_string())?;
-    let run = cli(dir, &["run", CIRCUIT, "--out", "timed"], 0);
+    let run = replay_fixture(dir, CIRCUIT, "timed")?;
     assert_eq!(run["S"], 4);
     let frames = Recorder::read_verified(&dir.join("timed"));
     assert_eq!(frames[1]["trace"][98][3], 1);
@@ -611,7 +747,7 @@ fn custom_pwm_and_partial_last_period_survive_replay() -> Result<()> {
     assert!(frames == Recorder::read_verified(&dir.join("copy")));
     root["experiment"]["endTime"] = json!(1.0);
     fs::write(dir.join(ROOT), root.to_string())?;
-    cli(dir, &["validate", CIRCUIT], 0);
+    archive_plan(dir, CIRCUIT)?;
     let timing = ddea_project::BuckTiming::from_model(&root)?;
     assert_eq!((timing.end(), timing.commits()), (10_000_000, 50_001));
     for (end, hz) in [
@@ -624,7 +760,7 @@ fn custom_pwm_and_partial_last_period_survive_replay() -> Result<()> {
         root["experiment"]["switchFrequency"] = json!(hz);
         fs::write(dir.join(ROOT), root.to_string())?;
         assert_eq!(
-            cli(dir, &["validate", CIRCUIT], 2)["diagnostics"][0]["code"],
+            archive_error(dir, CIRCUIT)?["diagnostics"][0]["code"],
             "trust.denied"
         );
     }
@@ -645,7 +781,7 @@ fn igbt_voltage_drives_the_plant_and_replays_only_thresholded_edges() -> Result<
     for (name, high) in [("low", 4.), ("high", 12.)] {
         root["experiment"]["gateVoltage"] = json!(high);
         fs::write(dir.join(ROOT), root.to_string())?;
-        let run = cli(dir, &["run", CIRCUIT, "--out", name], 0);
+        let run = replay_fixture(dir, CIRCUIT, name)?;
         assert_eq!(run["simulated"], true);
         let frames = Recorder::read_verified(&dir.join(name));
         assert_eq!(frames.len(), 101);
@@ -726,7 +862,7 @@ fn igbt_rejects_invalid_voltage_unauthorized_fields_and_duplicate_switch() -> Re
     root["components"].as_array_mut().unwrap().push(duplicate);
     fs::write(dir.join(ROOT), root.to_string())?;
     assert_eq!(
-        cli(dir, &["validate", ROOT], 2)["diagnostics"][0]["code"],
+        archive_error(dir, ROOT)?["diagnostics"][0]["code"],
         "trust.denied"
     );
     Ok(())
@@ -741,9 +877,9 @@ fn fixed_duty_drives_first_period_and_replays_from_frozen_input() -> Result<()> 
     root["experiment"]["endTime"] = json!(0.000045);
     root["experiment"]["fixedDuty"] = json!(0.253);
     fs::write(dir.join(ROOT), root.to_string())?;
-    let plan = cli(dir, &["validate", CIRCUIT], 0);
+    let plan = archive_plan(dir, CIRCUIT)?;
     assert_eq!(plan["plan"]["connections"].as_array().unwrap().len(), 2);
-    let run = cli(dir, &["run", CONTROL, "--out", "fixed"], 0);
+    let run = replay_fixture(dir, CONTROL, "fixed")?;
     assert_eq!(run["digest"], plan["digest"]);
     assert_eq!(run["mode"], "pi");
     assert_eq!(run["fixedDuty"], 0.253);
@@ -770,7 +906,7 @@ fn fixed_duty_drives_first_period_and_replays_from_frozen_input() -> Result<()> 
     }
     root["experiment"]["fixedDuty"] = json!(0.75);
     fs::write(dir.join(ROOT), root.to_string())?;
-    assert_ne!(cli(dir, &["validate", ROOT], 0)["digest"], run["digest"]);
+    assert_ne!(archive_plan(dir, ROOT)?["digest"], run["digest"]);
     let replay = cli(dir, &["replay", "fixed", "--out", "copy"], 0);
     assert_eq!(replay["match"], true);
     assert_eq!(replay["fixedDuty"], 0.253);
@@ -793,8 +929,8 @@ fn duty_source_step_holds_until_pwm_boundary_and_replays_frozen_gates() -> Resul
     root["experiment"]["endTime"] = json!(45e-6);
     root["experiment"]["dutySource"] = step.clone();
     fs::write(dir.join(ROOT), root.to_string())?;
-    let plan = cli(dir, &["validate", CIRCUIT], 0);
-    let run = cli(dir, &["run", CONTROL, "--out", "step"], 0);
+    let plan = archive_plan(dir, CIRCUIT)?;
+    let run = replay_fixture(dir, CONTROL, "step")?;
     assert_eq!(run["digest"], plan["digest"]);
     assert_eq!(run["dutySource"], step);
     assert!(run.get("pi").is_none() && run.get("fixedDuty").is_none());
@@ -836,7 +972,7 @@ fn duty_source_step_holds_until_pwm_boundary_and_replays_frozen_gates() -> Resul
     assert_eq!(edges, [51, 200, 340, 400]);
     root["experiment"]["dutySource"]["finalValue"] = json!(0.1);
     fs::write(dir.join(ROOT), root.to_string())?;
-    assert_ne!(cli(dir, &["validate", ROOT], 0)["digest"], run["digest"]);
+    assert_ne!(archive_plan(dir, ROOT)?["digest"], run["digest"]);
     let copy = cli(dir, &["replay", "step", "--out", "copy"], 0);
     assert_eq!(copy["match"], true);
     assert_eq!(copy["dutySource"], step);
@@ -865,7 +1001,7 @@ fn duty_source_ramp_clips_both_limits_and_keeps_load_events() -> Result<()> {
     root["experiment"]["dutySource"] =
         json!({"id":"Ramp_1","type":"Ramp","startTime":3e-6,"initialValue":-0.2,"slope":60000});
     fs::write(dir.join(ROOT), root.to_string())?;
-    let run = cli(dir, &["run", ROOT, "--out", "ramp"], 0);
+    let run = replay_fixture(dir, ROOT, "ramp")?;
     assert!(run.get("pi").is_none());
     let frames = Recorder::read_verified(&dir.join("ramp"));
     assert_eq!(frames.len(), 5);
@@ -899,7 +1035,7 @@ fn duty_source_requires_a_single_authorized_signal_and_intact_pi_template() -> R
     let source = root["experiment"]["signals"][0].clone();
     root["experiment"]["dutySource"] = source.clone();
     fs::write(dir.join(ROOT), root.to_string())?;
-    cli(dir, &["validate", ROOT], 0);
+    archive_plan(dir, ROOT)?;
     for bad in [
         json!(null),
         json!([source]),
@@ -926,7 +1062,7 @@ fn duty_source_requires_a_single_authorized_signal_and_intact_pi_template() -> R
     root["experiment"]["fixedDuty"] = json!(0.3);
     fs::write(dir.join(ROOT), root.to_string())?;
     assert_eq!(
-        cli(dir, &["validate", ROOT], 2)["diagnostics"][0]["pointer"],
+        archive_error(dir, ROOT)?["diagnostics"][0]["pointer"],
         "/experiment/dutySource"
     );
     root["experiment"]
@@ -937,7 +1073,7 @@ fn duty_source_requires_a_single_authorized_signal_and_intact_pi_template() -> R
     let mut child = read_json(dir.join(PI))?;
     child["components"][0]["dll"] = json!("foreign.dll");
     fs::write(dir.join(PI), child.to_string())?;
-    let denied = cli(dir, &["run", ROOT, "--out", "denied"], 5);
+    let denied = archive_error(dir, ROOT)?;
     assert_eq!(denied["diagnostics"][0]["code"], "trust.denied");
     assert!(!dir.join("denied").exists());
     Ok(())
@@ -957,7 +1093,7 @@ fn fixed_duty_rejects_invalid_commands_and_still_checks_pi() -> Result<()> {
     ] {
         root["experiment"]["fixedDuty"] = duty;
         fs::write(dir.join(ROOT), root.to_string())?;
-        let invalid = cli(dir, &["validate", ROOT], 2);
+        let invalid = archive_error(dir, ROOT)?;
         assert_eq!(
             invalid["diagnostics"][0]["pointer"],
             "/experiment/fixedDuty"
@@ -971,7 +1107,7 @@ fn fixed_duty_rejects_invalid_commands_and_still_checks_pi() -> Result<()> {
     let mut child = read_json(dir.join(PI))?;
     child["components"][0]["dll"] = json!("foreign.dll");
     fs::write(dir.join(PI), child.to_string())?;
-    let denied = cli(dir, &["run", ROOT, "--out", "denied"], 5);
+    let denied = archive_error(dir, ROOT)?;
     assert_eq!(denied["diagnostics"][0]["code"], "trust.denied");
     assert!(!dir.join("denied").exists());
     Ok(())
@@ -1004,9 +1140,9 @@ fn fresh_locks_do_not_authorize_other_graphs_code_or_resources() -> Result<()> {
         fs::write(dir.join(file), doc.to_string())?;
         let frozen = ddea_project::prepare_project(dir.join(CIRCUIT))?;
         assert!(ddea_g1::BuckRun::start(&frozen, dir).is_err());
-        let invalid = cli(dir, &["validate", CIRCUIT], 2);
+        let invalid = archive_error(dir, CIRCUIT)?;
         assert_eq!(invalid["diagnostics"][0]["code"], "trust.denied");
-        let denied = cli(dir, &["run", CONTROL, "--out", "denied"], 5);
+        let denied = archive_error(dir, CONTROL)?;
         assert_eq!(
             denied["diagnostics"][0]["code"], "trust.denied",
             "{file}:{pointer}/{key}"

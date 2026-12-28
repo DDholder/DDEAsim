@@ -1,0 +1,336 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "energy",
+  "kind": "circuit",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [],
+  "parameters": [],
+  "components": [
+    {
+      "id": "Vin",
+      "type": "Voltage",
+      "p": "a",
+      "n": "0",
+      "value": 12
+    },
+    {
+      "id": "A1",
+      "type": "Ammeter",
+      "p": "a",
+      "n": "b"
+    },
+    {
+      "id": "R1",
+      "type": "R",
+      "p": "b",
+      "n": "0",
+      "value": 12
+    },
+    {
+      "id": "GND",
+      "type": "Ground"
+    }
+  ],
+  "instances": [],
+  "pathOverrides": [],
+  "connections": [],
+  "probes": [],
+  "resources": [],
+  "view": {
+    "viewport": {
+      "panX": 0,
+      "panY": 0,
+      "zoom": 1
+    },
+    "components": {
+      "Vin": {
+        "x": 145,
+        "y": 260,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "A1": {
+        "x": 310,
+        "y": 135,
+        "rotation": 90
+      },
+      "R1": {
+        "x": 455,
+        "y": 260,
+        "rotation": 0
+      },
+      "GND": {
+        "x": 455,
+        "y": 405,
+        "rotation": 0
+      },
+      "U1": {
+        "x": 520,
+        "y": 85,
+        "rotation": 0
+      },
+      "Pload": {
+        "x": 710,
+        "y": 165,
+        "rotation": 0
+      },
+      "Energy": {
+        "x": 890,
+        "y": 150,
+        "rotation": 0
+      },
+      "Pin": {
+        "x": 680,
+        "y": 380,
+        "rotation": 0
+      },
+      "Uin": {
+        "x": 415,
+        "y": 505,
+        "rotation": 0
+      },
+      "System": {
+        "x": 950,
+        "y": 375,
+        "rotation": 0
+      },
+      "Scope1": {
+        "x": 1100,
+        "y": 115,
+        "rotation": 0
+      }
+    },
+    "instances": {},
+    "ports": {},
+    "wires": {},
+    "gridSize": 20,
+    "snapToGrid": true,
+    "zoom": 0.85
+  },
+  "experiment": {
+    "seed": 1,
+    "toolchain": "DDEAsim",
+    "endTime": 0.001,
+    "maxStep": 0.00001,
+    "samplePeriod": 0.00001,
+    "workload": {
+      "kind": "circuit-l1"
+    },
+    "wiringVersion": 2,
+    "controls": [],
+    "drives": [],
+    "observations": {
+      "version": 1,
+      "pairs": [
+        {
+          "p": "b",
+          "n": "0"
+        },
+        {
+          "p": "a",
+          "n": "0"
+        }
+      ]
+    },
+    "wiring": {
+      "components": [
+        {
+          "id": "U1",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "Pload",
+          "type": "PowerMeter"
+        },
+        {
+          "id": "Energy",
+          "type": "EnergyMeter"
+        },
+        {
+          "id": "Pin",
+          "type": "PowerMeter",
+          "sign": -1
+        },
+        {
+          "id": "Uin",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "System",
+          "type": "SystemAnalysis"
+        },
+        {
+          "id": "Scope1",
+          "type": "Scope",
+          "inputCount": 2
+        }
+      ],
+      "connections": [
+        {
+          "id": "w0",
+          "from": {
+            "instanceId": "R1",
+            "portId": "p"
+          },
+          "to": {
+            "instanceId": "U1",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w1",
+          "from": {
+            "instanceId": "R1",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "U1",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w2",
+          "from": {
+            "instanceId": "A1",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Pload",
+            "portId": "current"
+          }
+        },
+        {
+          "id": "w3",
+          "from": {
+            "instanceId": "U1",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Pload",
+            "portId": "voltage"
+          }
+        },
+        {
+          "id": "w4",
+          "from": {
+            "instanceId": "Pload",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Energy",
+            "portId": "power"
+          }
+        },
+        {
+          "id": "w5",
+          "from": {
+            "instanceId": "Vin",
+            "portId": "p"
+          },
+          "to": {
+            "instanceId": "Uin",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w6",
+          "from": {
+            "instanceId": "Vin",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "Uin",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w7",
+          "from": {
+            "instanceId": "Uin",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Pin",
+            "portId": "voltage"
+          }
+        },
+        {
+          "id": "w8",
+          "from": {
+            "instanceId": "Vin",
+            "portId": "current"
+          },
+          "to": {
+            "instanceId": "Pin",
+            "portId": "current"
+          }
+        },
+        {
+          "id": "w9",
+          "from": {
+            "instanceId": "Pin",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "System",
+            "portId": "input"
+          }
+        },
+        {
+          "id": "w10",
+          "from": {
+            "instanceId": "Pload",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "System",
+            "portId": "load"
+          }
+        },
+        {
+          "id": "w11",
+          "from": {
+            "instanceId": "Pload",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Scope1",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w12",
+          "from": {
+            "instanceId": "Energy",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Scope1",
+            "portId": "in2"
+          }
+        }
+      ]
+    },
+    "measurementPlan": {
+      "version": 1,
+      "channels": [
+        "W[\"A1\",1,\"b\",\"0\"]",
+        "J[\"A1\",1,\"b\",\"0\"]"
+      ],
+      "analysis": false,
+      "groups": [
+        {
+          "id": "System",
+          "input": "W[\"Vin\",-1]",
+          "load": "W[\"A1\",1,\"b\",\"0\"]"
+        }
+      ]
+    }
+  }
+}

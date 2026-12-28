@@ -122,17 +122,28 @@ fn tampered_firmware_cannot_run_in_a_private_installation() -> anyhow::Result<()
         .current_dir(dir)
         .args(["run", "native.ddec", "--out", "failed"])
         .output()?;
-    assert_eq!(result.status.code(), Some(6), "{result:?}");
+    assert_eq!(result.status.code(), Some(2), "{result:?}");
     let report: Value = serde_json::from_slice(&result.stdout)?;
+    assert_eq!(report["diagnostics"][0]["code"], "circuit.wiring_version");
+    assert!(!dir.join("failed").exists());
+    // 历史快照还可能进入重放工作进程，须独立复查固件。
+    let snapshot = prepare_project(dir.join("native.ddec"))?;
+    let worker = WorkerProcess::new(
+        &dir.join("ddea_worker.exe"),
+        "firmware-check",
+        Duration::from_secs(5),
+    )?;
+    let error = worker
+        .request(
+            1,
+            "start",
+            &json!({"format":ddea_cli::BUCK_START,
+        "snapshot":snapshot,"projectRoot":dir}),
+        )
+        .unwrap_err();
     assert!(
-        report["diagnostics"][0]["message"]
-            .as_str()
-            .unwrap()
-            .contains("G1 firmware rejected"),
-        "{report}"
+        format!("{error:#}").contains("G1 firmware rejected"),
+        "{error:#}"
     );
-    let manifest = read_json(dir.join("failed/manifest.json"))?;
-    assert_eq!(manifest["recordComplete"], false);
-    assert_eq!(manifest["D"], 0);
     Ok(())
 }

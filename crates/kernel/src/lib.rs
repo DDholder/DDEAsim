@@ -54,7 +54,7 @@ pub use initial::*;
 pub use llc::*;
 pub use magnetics::*;
 pub use pfm::*;
-pub use power::{ComponentPower, PowerReading};
+pub use power::{ComponentPower, MeasurementWork, PowerReading};
 pub use project::*;
 pub use solver::*;
 pub use stepper::*;

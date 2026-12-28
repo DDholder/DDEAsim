@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { scheduleScopeFrame } from './scopeFrame.js';
-import { eventRuler, scopeLayout, RULER as TOP_RULER_PX } from './scopeLayout.js';
+import { eventRuler, scopeLayout, wheelTarget, zoomVertical, type VerticalRange, RULER as TOP_RULER_PX } from './scopeLayout.js';
 import {
   DDEAENV1_BUCKET_FLOATS,
   DDEAENV1_JUMP_FLOATS,
@@ -48,6 +48,8 @@ export interface OscilloscopeCanvasProps {
   selectedWindow?: TimeWindowRange | null;
   selectedEventSequence?: number | null;
   onViewChange: (viewStart: number, viewEnd: number) => void;
+  verticalRanges?: ReadonlyMap<string, VerticalRange>;
+  onVerticalChange?: (ranges: Map<string, VerticalRange>) => void;
   onCursorChange: (cursorIndex: 1 | 2, time: number, isDiscontinuity: boolean) => void;
   onWindowSelect?: (range: TimeWindowRange) => void;
   onSelectEvent?: (event: DiscreteEventRecord) => void;
@@ -272,6 +274,8 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   selectedWindow = null,
   selectedEventSequence = null,
   onViewChange,
+  verticalRanges,
+  onVerticalChange,
   onCursorChange,
   onWindowSelect,
   onSelectEvent,
@@ -291,7 +295,11 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   const usingEnvelope = !!envelopeSignals?.length;
   const tracks = usingEnvelope && visibleEnvSignals ? visibleEnvSignals : visibleSignals;
   const layout = scopeLayout(size.width, size.height, displayMode === 'stacked' ? tracks.length : 1);
-  const frame = { size, layout, usingEnvelope, tracks, visibleSignals, visibleEnvSignals, signalMetaById, useSignalNames };
+  const [localRanges, setLocalRanges] = useState(new Map<string, VerticalRange>());
+  const ranges = verticalRanges ?? localRanges;
+  const drawnRanges = useRef(new Map<string, VerticalRange>());
+  const frame = { size, layout, usingEnvelope, tracks, visibleSignals, visibleEnvSignals, signalMetaById, useSignalNames,
+    ranges, changeRanges: onVerticalChange ?? setLocalRanges };
 
   const latestPropsRef = useRef({
     ...frame,
@@ -392,6 +400,12 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     const scroll = Math.min(containerRef.current?.scrollTop ?? 0, props.layout.scrollHeight);
     const laneTopAt = (index: number) => plotTop + index * pitch - scroll;
     const laneH = props.displayMode === 'stacked' && tracks.length > 1 ? pitch - 4 : plotHeight;
+    drawnRanges.current.clear();
+    function scaleFor(id: string, automatic: () => VerticalRange) {
+      const range = props.ranges.get(id) ?? automatic();
+      drawnRanges.current.set(id, range);
+      return range;
+    }
 
     // Event ruler bar
     ctx.fillStyle = '#111827';
@@ -485,18 +499,13 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
           totalEnvelopeBuckets += envSig.bucketCount;
           totalRenderedVertices += envSig.bucketCount * 2 + envSig.jumpCount * 2;
 
-          const { minY, maxY } = computeEnvelopeYRange(envSig);
+          const { minY, maxY } = scaleFor(envSig.descriptor.id, () => computeEnvelopeYRange(envSig));
           const ySpan = Math.max(1e-18, maxY - minY);
           const toCanvasY = (val: number): number =>
             laneTop + laneH - ((val - minY) / ySpan) * (laneH - 12) - 6;
 
-          if (props.displayMode === 'stacked') {
+          if (props.displayMode === 'stacked' || idx === 0) {
             drawTrack(ctx, plotLeft, plotWidth, laneTop, laneH, color, envSig.descriptor, minY, maxY, props.useSignalNames);
-          } else if (idx === 0) {
-            ctx.fillStyle = '#94a3b8';
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'top';
-            ctx.fillText('叠加模式（最小-最大包络）', plotLeft + 8, plotTop + 6);
           }
 
           ctx.save();
@@ -640,18 +649,13 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
           );
           totalRenderedVertices += trace.vertices.length;
 
-          const { minY, maxY } = computeSeriesYRange(trace);
+          const { minY, maxY } = scaleFor(sig.descriptor.id, () => computeSeriesYRange(trace));
           const ySpan = Math.max(1e-18, maxY - minY);
           const toCanvasY = (val: number): number =>
             laneTop + laneH - ((val - minY) / ySpan) * (laneH - 12) - 6;
 
-          if (props.displayMode === 'stacked') {
+          if (props.displayMode === 'stacked' || idx === 0) {
             drawTrack(ctx, plotLeft, plotWidth, laneTop, laneH, color, sig.descriptor, minY, maxY, props.useSignalNames);
-          } else if (idx === 0) {
-            ctx.fillStyle = '#94a3b8';
-            ctx.textAlign = 'left';
-            ctx.textBaseline = 'top';
-            ctx.fillText('叠加模式（各信号自适应纵轴）', plotLeft + 8, plotTop + 6);
           }
 
           ctx.save();
@@ -724,7 +728,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
         const laneTop = matched ? laneTopAt(matchIdx) : plotTop;
         const overlayHeight = matched ? laneH : plotHeight;
 
-        const { minY, maxY } = computeSeriesYRange(trace);
+        const { minY, maxY } = (matched && props.ranges.get(tracks[matchIdx].descriptor.id)) || computeSeriesYRange(trace);
         const ySpan = Math.max(1e-18, maxY - minY);
         const toCanvasY = (val: number): number =>
           laneTop + overlayHeight - ((val - minY) / ySpan) * (overlayHeight - 12) - 6;
@@ -863,6 +867,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     ctx.restore();
     canvas.dataset.drawnTracks = String(tracks.length);
     canvas.dataset.drawnWindow = JSON.stringify([props.viewStart, props.viewEnd]);
+    canvas.dataset.drawnRanges = JSON.stringify([...drawnRanges.current.values()]);
 
     if (props.onRendered) {
       const renderKey = `${props.fixtureId}|${visibleSignalCount}|${totalRenderedVertices}|${totalRawSamples}|${usingEnvelope ? 1 : 0}|${totalEnvelopeBuckets}`;
@@ -933,6 +938,7 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
   useEffect(() => {
     scheduleDraw();
   }, [
+    ranges,
     size,
     fixtureId,
     signals,
@@ -964,13 +970,32 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const { layout: { left: plotLeft, plotWidth }, viewStart, viewEnd, bounds, onViewChange } = latestPropsRef.current;
-    // 通道名区域保留原生纵向滚动，图内滚轮只缩放时间轴。
-    if (e.clientX - rect.left < plotLeft || !e.deltaY) return;
+    const current = latestPropsRef.current;
+    const { layout, tracks, displayMode, viewStart, viewEnd, bounds, onViewChange } = current;
+    const { left: plotLeft, plotWidth } = layout;
+    if (!e.deltaY || e.shiftKey || e.clientX > rect.right) return;
+    const hit = wheelTarget(layout, e.clientX - rect.left, e.clientY - rect.top,
+      Math.min(containerRef.current?.scrollTop ?? 0, layout.scrollHeight));
+    if (!hit.horizontal && !hit.vertical) return;
     e.preventDefault();
+    const zoomFactor = e.deltaY < 0 ? 0.8 : 1.25;
+    // 调整时间范围时固定画面上其余量程，避免重选样本后自动适配造成纵轴跳变。
+    const updated = new Map(current.ranges);
+    if (hit.horizontal) {
+      for (const [id, range] of drawnRanges.current) if (!updated.has(id)) updated.set(id, range);
+    }
+    if (hit.vertical) {
+      const height = displayMode === 'stacked' && tracks.length > 1 ? layout.pitch - 4 : layout.plotHeight;
+      tracks.forEach(({ descriptor: { id } }, index) => {
+        if (displayMode === 'stacked' && index !== hit.lane) return;
+        const range = updated.get(id) ?? drawnRanges.current.get(id);
+        if (range) updated.set(id, zoomVertical(range, hit.laneY, height, zoomFactor));
+      });
+    }
+    current.changeRanges(updated);
+    if (!hit.horizontal) return;
     const localX = Math.max(0, Math.min(plotWidth, e.clientX - rect.left - plotLeft));
     const cursorTime = pixelToTime(localX, viewStart, viewEnd, plotWidth);
-    const zoomFactor = e.deltaY < 0 ? 0.8 : 1.25;
     const next = zoomViewAtCursor(viewStart, viewEnd, cursorTime, zoomFactor, bounds);
     onViewChange(next.viewStart, next.viewEnd);
   }
@@ -1163,11 +1188,11 @@ export const OscilloscopeCanvas: React.FC<OscilloscopeCanvasProps> = ({
         data-plot-left={layout.left}
         data-event-count={events.length}
         data-envelope={usingEnvelope}
-        aria-label="在通道名上滚动查看各轨，在波形上滚动缩放时间轴，双击复位"
+        aria-label="在纵轴滚动缩放幅值，在横轴滚动缩放时间，绘图区滚动同时缩放两轴，双击复位"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onDoubleClick={() => onResetView?.()}
+        onDoubleClick={() => { frame.changeRanges(new Map()); onResetView?.(); }}
         onContextMenu={(e) => e.preventDefault()}
         style={{
           display: 'block',

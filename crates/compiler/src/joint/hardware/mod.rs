@@ -14,6 +14,7 @@ struct Config {
     duty: String,
     enable: Option<String>,
     step: u64,
+    initial_period: u64,
     window: u64,
     sensor: Measurement,
     stimuli: Vec<Measurement>,
@@ -202,6 +203,7 @@ impl Hardware {
                 duty: duty.into(),
                 enable: enable.map(str::to_owned),
                 step,
+                initial_period: period,
                 window,
                 sensor,
                 stimuli,
@@ -246,6 +248,22 @@ impl Hardware {
 
     pub(in crate::joint) fn next(&self) -> f64 {
         seconds(self.ps)
+    }
+
+    pub(in crate::joint) fn modulation(&self, out: &mut Modulation, values: &Storage) {
+        let c = &self.config;
+        let period = self.frame.map_or(c.initial_period, |f| f.period);
+        let span = if c.alignment == CounterAlignment::Center {
+            period / 2
+        } else {
+            period
+        };
+        let loaded = self.active as f64 / span as f64;
+        let command = values[&c.duty];
+        out.set(&c.id, command, loaded);
+        if let Some(low) = &c.low {
+            out.set(low, 1. - command, 1. - loaded);
+        }
     }
 
     pub(in crate::joint) fn gates(&self, enabled: &Gates, out: &mut Gates) -> Result<()> {

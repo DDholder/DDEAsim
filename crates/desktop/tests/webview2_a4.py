@@ -1,4 +1,8 @@
-"""Run after pnpm -r build and cargo build --release --workspace on Windows.
+"""在 Windows 上运行 A4 桌面验收。
+
+测试发布包时，将 DDEA_DESKTOP_HOST 指向解压后的 DDEAsim.exe。
+V09 另需将 DDEA_A4_G1_RECORD 指向历史 G2 生成的 base-circuit 完整运行记录。
+测试在临时副本中用当前 CLI 重放这份记录，不要求用户入口能打开旧工程。
 
     python -B crates/desktop/tests/webview2_a4.py -v
 
@@ -35,8 +39,10 @@ import zlib
 
 ROOT = Path(__file__).resolve().parents[3]
 HOST = Path(os.getenv('DDEA_DESKTOP_HOST', ROOT / 'target/release/desktop_host.exe'))
-CLI = HOST.with_name('ddea.exe')
-UI = ROOT / 'ui/packages/workbench/dist'
+PACKAGED = (HOST.parent / 'runtime/ddea.exe').is_file()
+CLI = HOST.parent / 'runtime/ddea.exe' if PACKAGED else HOST.with_name('ddea.exe')
+UI = HOST.parent / 'ui' if PACKAGED else ROOT / 'ui/packages/workbench/dist'
+WIRED = (HOST.parent / 'fixtures' if PACKAGED else ROOT / 'tests/app/fixtures') / 'wired'
 A3_FIXTURES = ROOT / 'tests/app/fixtures/a3'
 A4_FIXTURES = ROOT / 'tests/app/fixtures/a4'
 
@@ -194,7 +200,7 @@ DRIVER_JS = r"""
     await until(() => testEl('l2-dpt-metrics'), 'DPT metrics card');
     ev.dptMetricsText = testEl('l2-dpt-metrics').innerText;
 
-    // Open L2-annotated coupled Buck and run L1 (verifies L1 projection compatibility & populates host dataset)
+    // 带 L2 参数的闭环 Buck 必须通过实际接线确定器件逻辑和短窗初态。
     cur = replies.length;
     sendIpc('project.openPath', { path: cfg.runnableFixture });
     await reply('project.loaded', cur);
@@ -205,13 +211,17 @@ DRIVER_JS = r"""
     ev.l1RunLoaded = await reply('run.loaded', cur, (p) => p.isComplete === true);
     const committed = (m, source) => m.events.filter(
       e => e.source === source && e.time >= 0.00001 && e.time <= 0.00003);
-    ev.l1Edges = committed(ev.l1RunLoaded, 'gate.duty');
+    ev.l1Edges = committed(ev.l1RunLoaded, 'gate.Q1');
     await click('tab-l2');
     const migratedGate = await until(() => testEl('l2-gate-signal-input'), '通用 L1 门极信号');
-    setInput(migratedGate, 'G["duty"]');
+    setInput(migratedGate, 'G["Q1"]');
+    setInput(testEl('l2-bus-voltage'), 'V["in","0"]');
+    setInput(testEl('l2-inductor-current'), 'I["L1"]');
     setInput(testEl('l2-window-start-input'), '0.00001');
     setInput(testEl('l2-window-end-input'), '0.00003');
-    await until(() => migratedGate.value === 'G["duty"]', '迁移后的已提交门极');
+    await until(() => migratedGate.value === 'G["Q1"]' &&
+      testEl('l2-bus-voltage').value === 'V["in","0"]' &&
+      testEl('l2-inductor-current').value === 'I["L1"]', '器件状态与已测量的母线、电感初值');
     cur = replies.length;
     await click('l2-preview-window-btn');
     ev.migratedPreview = await reply('l2.shortWindowPreview', cur);
@@ -225,10 +235,9 @@ DRIVER_JS = r"""
     ev.migrated = {metrics: migrated.metrics, openLoopReplay: migrated.openLoopReplay, label: migrated.openLoopLabel};
     await until(() => testEl('l2-replay-result-card'), '通用 L1 短窗结果');
 
-    // 正常打开并执行后编辑器已将模型转换为通用 L1。另加载原工程生成的 G1 提交记录，
-    // 验证旧的 gate 通道、时钟和边沿左右极限仍可原样重放。
+    // 历史通道独立于新接线图。切换到独立控制模板，加载已通过 CLI 重放校验的记录。
     cur = replies.length;
-    sendIpc('project.openPath', {path: cfg.runnableFixture});
+    sendIpc('project.openPath', {path: cfg.controlFixture});
     await reply('project.loaded', cur);
     cur = replies.length;
     sendIpc('run.loadPath', {path: cfg.g1Record});
@@ -240,7 +249,7 @@ DRIVER_JS = r"""
 
     // 与通用 L1 记录选择相同时间范围（10 µs～30 µs）。
     const gateInput = testEl('l2-gate-signal-input');
-    await until(() => legacy.signals.some(s => (s.descriptor ?? s).id === gateInput.value), '已加载 G1 通道');
+    await until(() => [...gateInput.options].some(o => o.value === 'gate'), '已加载 G1 通道');
     setInput(gateInput, 'gate');
     setInput(testEl('l2-window-start-input'), '0.00001');
     setInput(testEl('l2-window-end-input'), '0.00003');
@@ -645,10 +654,55 @@ DRIVER_JS = r"""
 
 
 def run_cli(*args):
-    proc = subprocess.run([CLI, *args], capture_output=True, text=True, timeout=45)
+    proc = subprocess.run([CLI, *args], capture_output=True, encoding='utf-8', timeout=45)
     if proc.returncode != 0:
         raise AssertionError((proc.returncode, proc.stdout, proc.stderr))
     return json.loads(proc.stdout)
+
+
+def wired_buck(path: Path, *, fixed=False, model=None, bus=False):
+    """以编辑器发布示例为基础，保留完整电气接线和测量计划。"""
+    name = 'buck_step.ddec' if fixed else 'closed_loop_buck.ddec'
+    doc = json.loads((WIRED / name).read_bytes())
+    exp = doc['experiment']
+    parts = {c['id']: c for c in doc['components']}
+    parts['L1'].update(value=1e-4, initialCurrent=1.)
+    for blocks in (exp['controls'], exp['wiring']['components']):
+        for block in blocks:
+            if block['id'] not in ('Duty', 'LoadStep'):
+                continue
+            if fixed:
+                # L0 在固定占空比、固定阻值和连续导通工作点上建立小信号模型。
+                for key in ('source', 'stepTime', 'initialValue', 'finalValue'):
+                    block.pop(key, None)
+                block.update(type='Constant', value=.5 if block['id'] == 'Duty' else 12.)
+            else:
+                block.get('source', block).update(initialValue=12., finalValue=6.)
+    if model:
+        original = json.loads(model.read_bytes())
+        doc['projectId'] = original['projectId']
+        doc['resources'] = original['resources']
+        for part in original['components']:
+            if part['id'] not in ('Q1', 'D1'):
+                continue
+            current = parts[part['id']]
+            current.update({k: part[k] for k in ('type', 'model', 'l2Model', 'l2Config') if k in part})
+            pins = current.get('l2Config', {}).get('pinMap', {})
+            if 'drive' in pins:
+                pins['gate'] = pins.pop('drive')
+    if bus:
+        wiring = exp['wiring']
+        wiring['components'].append({'id': 'Vbus', 'type': 'MeasurementProbe'})
+        doc['view']['components']['Vbus'] = {'x': 150, 'y': 115, 'rotation': 0}
+        next(c for c in wiring['components'] if c['id'] == 'Scope1')['inputCount'] = 3
+        for a, pin, b, port in [('Vin', 'p', 'Vbus', 'p'), ('Vin', 'n', 'Vbus', 'n'), ('Vbus', 'out', 'Scope1', 'in3')]:
+            wiring['connections'].append({'id': 'w' + str(len(wiring['connections'])),
+                                          'from': {'instanceId': a, 'portId': pin},
+                                          'to': {'instanceId': b, 'portId': port}})
+        exp['observations']['pairs'].append({'p': 'in', 'n': '0'})
+        exp['measurementPlan']['channels'].insert(2, 'V["in","0"]')
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=2), encoding='utf-8')
+    return path
 
 
 def make_pfc_formal_run(run_dir: Path, template_p2_dir: Path):
@@ -798,21 +852,36 @@ class WebView2A4(unittest.TestCase):
             v09_dir = Path(work) / 'v09_model_diff'
             shutil.copytree(A4_FIXTURES / 'v09_model_diff', v09_dir)
 
-            # Create an L2-annotated coupled Buck copy to exercise real L1 execution + L2 short-window
+            for path in v09_dir.glob('buck_l2_*.ddec'):
+                wired_buck(path, model=path)
             coupled_dir = Path(work) / 'v09_coupled'
-            shutil.copytree(A3_FIXTURES / 'v06_buck_coupled', coupled_dir)
+            coupled_dir.mkdir()
+            control = coupled_dir / 'buck_pi.ddea'
+            shutil.copy2(A3_FIXTURES / 'v06_buck_coupled/buck_pi.ddea', control)
             shutil.copy2(v09_dir / 'sic_mosfet_1200v.json', coupled_dir / 'sic_mosfet_1200v.json')
             shutil.copy2(v09_dir / 'sic_mosfet_1200v.lib', coupled_dir / 'sic_mosfet_1200v.lib')
-            coupled_path = coupled_dir / 'buck_coupled.ddec'
-            # 通过真实的 CLI 和工作进程保存迁移前的原始 G1 记录，不人工构造开关沿。
+            coupled_path = wired_buck(coupled_dir / 'buck_coupled.ddec', bus=True)
+            # 以只读方式获取原始 G1 PI 记录，先在临时副本重放，拒绝伪造的门极事件。
+            record = os.getenv('DDEA_A4_G1_RECORD')
+            self.assertTrue(record, '请设置 DDEA_A4_G1_RECORD 为历史 G2 的 base-circuit 完整记录目录。')
+            frozen = Path(work) / 'archive'
+            shutil.copytree(Path(record).resolve(strict=True), frozen)
+            manifest = json.loads((frozen / 'manifest.json').read_bytes())
+            self.assertEqual(manifest['worker']['workload'], 'buck-g1')
+            self.assertEqual(manifest['worker']['mode'], 'pi')
+            self.assertEqual(manifest['worker']['pi'], {'kp': 0.01, 'ki': 10., 'bias': 0.5})
+            self.assertEqual((manifest['S'], manifest['D'], manifest['recordComplete']), (2001, 2001, True))
             legacy_path = Path(work) / 'legacy-g1'
-            legacy = run_cli('run', coupled_path, '--out', legacy_path)
-            self.assertTrue(legacy['ok'] and legacy['simulated'], legacy)
+            legacy = run_cli('replay', frozen, '--out', legacy_path)
+            self.assertTrue(legacy['ok'] and legacy['simulated'] and legacy['match'], legacy)
+            self.assertEqual(legacy['digest'], manifest['digest'])
             coupled_doc = json.loads(coupled_path.read_text(encoding='utf-8'))
-            coupled_doc['components'][1]['l2Model'] = 'sic_mosfet_1200v.json'
-            coupled_doc['components'][1]['l2Config'] = {
+            device = next(c for c in coupled_doc['components'] if c['id'] == 'Q1')
+            device['type'] = 'Mosfet'
+            device['l2Model'] = 'sic_mosfet_1200v.json'
+            device['l2Config'] = {
                 'subckt': 'SIC_MOS_1200V',
-                'pinMap': {'p': 'D', 'drive': 'G', 'n': 'S'},
+                'pinMap': {'p': 'D', 'gate': 'G', 'n': 'S'},
                 'driveRef': 'S',
                 'rgOnOhm': 4.7,
                 'rgOffOhm': 2.2,
@@ -828,6 +897,7 @@ class WebView2A4(unittest.TestCase):
             ])
             coupled_path.write_text(json.dumps(coupled_doc, indent=2), encoding='utf-8')
 
+            self.assertEqual(run_cli('compile', coupled_path, '--target', 'L1')['wiringVersion'], 2)
             valid_path = v09_dir / 'buck_l2_valid.ddec'
             ev = serve_and_run(
                 valid_path,
@@ -835,6 +905,7 @@ class WebView2A4(unittest.TestCase):
                     'scenario': 'v09',
                     'validFixture': str(valid_path),
                     'runnableFixture': str(coupled_path),
+                    'controlFixture': str(control),
                     'g1Record': str(legacy_path),
                     'g1Id': legacy['runId'],
                     'errorFixtures': {
@@ -934,11 +1005,16 @@ class WebView2A4(unittest.TestCase):
             a3_dir = work / 'a3'
             shutil.copytree(A4_FIXTURES / 'v10_pfc_batch', v10_dir)
             shutil.copytree(A4_FIXTURES / 'v09_model_diff', v09_dir)
-            shutil.copytree(A3_FIXTURES, a3_dir)
+            shutil.copytree(A3_FIXTURES, a3_dir, ignore=shutil.ignore_patterns('.ddea_runs'))
+            projected = v09_dir / 'buck_l2_valid.ddec'
+            wired_buck(projected, model=projected)
+            buck = wired_buck(work / 'v10_buck.ddec')
 
             # Generate real P2 Buck run dir & real formal PFC run dir (for THD & Energy)
             p2_run = work / 'p2_buck_run'
-            run_cli('run', a3_dir / 'v06_buck_coupled/buck_coupled.ddec', '--out', p2_run)
+            recorded = run_cli('run', buck, '--out', p2_run)
+            self.assertEqual(recorded['workload'], 'circuit-l1')
+            self.assertTrue(recorded['simulated'] and recorded['D'] == recorded['S'] > 0)
             formal_run = work / 'pfc_formal_run'
             make_pfc_formal_run(formal_run, p2_run)
 
@@ -958,7 +1034,7 @@ class WebView2A4(unittest.TestCase):
                     c['projectPath'] = str((v10_dir / p).resolve())
 
             ev = serve_and_run(
-                a3_dir / 'v06_buck_coupled/buck_coupled.ddec',
+                buck,
                 {
                     'scenario': 'v10',
                     'summaryPath': str(summary_path),
@@ -999,6 +1075,8 @@ class WebView2A4(unittest.TestCase):
             # P2 run drill-down
             self.assertEqual(ev['p2RunLoaded']['format'], 'ddea.p2/1')
             self.assertTrue(ev['p2RunLoaded']['isComplete'])
+            self.assertEqual(ev['p2RunLoaded']['runId'], recorded['runId'])
+            self.assertEqual(ev['p2RunLoaded']['engine'], 'circuit-l1/1')
 
             # Async batch.run / batch.updated
             self.assertTrue(ev['asyncStarted']['running'])
@@ -1024,8 +1102,8 @@ class WebView2A4(unittest.TestCase):
     def test_v11_sweep_overlay_and_report_export(self):
         with tempfile.TemporaryDirectory() as work_str:
             work = Path(work_str)
-            v06_dir = work / 'v06_buck_coupled'
-            shutil.copytree(A3_FIXTURES / 'v06_buck_coupled', v06_dir)
+            buck = wired_buck(work / 'v11_buck.ddec', fixed=True)
+            self.assertEqual(run_cli('compile', buck, '--target', 'L1')['wiringVersion'], 2)
             out_dir = work / 'reports'
             out_dir.mkdir()
 
@@ -1056,7 +1134,7 @@ class WebView2A4(unittest.TestCase):
             }
 
             ev = serve_and_run(
-                v06_dir / 'buck_coupled.ddec',
+                buck,
                 {
                     'scenario': 'v11',
                     'l1JsonText': l1_json_text,

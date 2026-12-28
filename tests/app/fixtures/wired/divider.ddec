@@ -1,0 +1,241 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "divider",
+  "kind": "circuit",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [],
+  "parameters": [],
+  "components": [
+    {
+      "id": "Vin",
+      "type": "Voltage",
+      "p": "a",
+      "n": "0",
+      "value": 12
+    },
+    {
+      "id": "R1",
+      "type": "R",
+      "p": "a",
+      "n": "b",
+      "value": 12
+    },
+    {
+      "id": "R2",
+      "type": "R",
+      "p": "b",
+      "n": "0",
+      "value": 12
+    },
+    {
+      "id": "E1",
+      "type": "VCVS",
+      "p": "out",
+      "n": "0",
+      "value": 1,
+      "controlP": "b",
+      "controlN": "0"
+    },
+    {
+      "id": "R3",
+      "type": "R",
+      "p": "out",
+      "n": "0",
+      "value": 12
+    },
+    {
+      "id": "GND",
+      "type": "Ground"
+    }
+  ],
+  "instances": [],
+  "pathOverrides": [],
+  "connections": [],
+  "probes": [],
+  "resources": [],
+  "view": {
+    "viewport": {
+      "panX": 0,
+      "panY": 0,
+      "zoom": 1
+    },
+    "components": {
+      "Vin": {
+        "x": 130,
+        "y": 320,
+        "rotation": 0
+      },
+      "R1": {
+        "x": 280,
+        "y": 175,
+        "rotation": 90
+      },
+      "R2": {
+        "x": 430,
+        "y": 320,
+        "rotation": 0
+      },
+      "E1": {
+        "x": 710,
+        "y": 360,
+        "rotation": 0
+      },
+      "R3": {
+        "x": 880,
+        "y": 360,
+        "rotation": 0
+      },
+      "GND": {
+        "x": 430,
+        "y": 500,
+        "rotation": 0
+      },
+      "U1": {
+        "x": 560,
+        "y": 110,
+        "rotation": 0
+      },
+      "U2": {
+        "x": 950,
+        "y": 200,
+        "rotation": 0
+      },
+      "Scope1": {
+        "x": 1120,
+        "y": 155,
+        "rotation": 0
+      }
+    },
+    "instances": {},
+    "ports": {},
+    "wires": {},
+    "gridSize": 20,
+    "snapToGrid": true,
+    "zoom": 0.85
+  },
+  "experiment": {
+    "seed": 1,
+    "toolchain": "DDEAsim",
+    "endTime": 0.001,
+    "maxStep": 0.00001,
+    "samplePeriod": 0.00001,
+    "workload": {
+      "kind": "circuit-l1"
+    },
+    "wiringVersion": 2,
+    "controls": [],
+    "drives": [],
+    "observations": {
+      "version": 1,
+      "pairs": [
+        {
+          "p": "b",
+          "n": "0"
+        },
+        {
+          "p": "out",
+          "n": "0"
+        }
+      ]
+    },
+    "wiring": {
+      "components": [
+        {
+          "id": "U1",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "U2",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "Scope1",
+          "type": "Scope",
+          "inputCount": 2
+        }
+      ],
+      "connections": [
+        {
+          "id": "w0",
+          "from": {
+            "instanceId": "R2",
+            "portId": "p"
+          },
+          "to": {
+            "instanceId": "U1",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w1",
+          "from": {
+            "instanceId": "R2",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "U1",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w2",
+          "from": {
+            "instanceId": "R3",
+            "portId": "p"
+          },
+          "to": {
+            "instanceId": "U2",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w3",
+          "from": {
+            "instanceId": "R3",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "U2",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w4",
+          "from": {
+            "instanceId": "U1",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Scope1",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w5",
+          "from": {
+            "instanceId": "U2",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Scope1",
+            "portId": "in2"
+          }
+        }
+      ]
+    },
+    "measurementPlan": {
+      "version": 1,
+      "channels": [
+        "V[\"b\",\"0\"]",
+        "V[\"out\",\"0\"]"
+      ],
+      "analysis": false
+    }
+  }
+}

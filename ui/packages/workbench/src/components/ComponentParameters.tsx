@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { createUpdateComponentPropsCommand, type CanvasCommand, type ComponentDecl } from '@ddea/canvas';
+import { createUpdateComponentPropsCommand, isPowerSwitch, isWiredSignalBlock, type CanvasCommand, type ComponentDecl } from '@ddea/canvas';
 import { defaultThresholdVoltage, isSignalSource, sampleSignal, signalDefaults, validateSignal } from '../signals.js';
 import { resistanceError } from '../resistance.js';
 import { controllerFrequencyIssue } from '../controllerWiring.js';
@@ -9,6 +9,7 @@ import {
 
 interface ParameterProps {
   component: ComponentDecl;
+  wiringV2?: boolean;
   independentControl?: boolean;
   taskPeriod?: number;
   legacyCircuit?: boolean;
@@ -45,6 +46,11 @@ const values: Record<string, Caption> = {
 };
 
 const captions: Record<string, Caption> = {
+  lowVoltage: ['低电平电压', 'V'], deadTime: ['死区时间', 's'], tickPeriod: ['计数周期', 's'],
+  inverted: ['脉冲极性'], sign: ['功率正方向'], unit: ['信号单位'], outputUnit: ['输出单位'],
+  samplePeriod: ['采样周期', 's'], samplePhase: ['采样相位', 's'],
+  windowTime: ['采样窗口', 's'], conversionTime: ['转换时长', 's'], writeDelay: ['写回延迟', 's'],
+  bits: ['量化位数'],
   gateVoltage: ['高电平电压', 'V'], thresholdVoltage: ['栅射阈值 VGE(th)', 'V'],
   value: ['数值'], initialCurrent: ['初始电流', 'A'], initialVoltage: ['初始电压', 'V'],
   a: ['状态系数 a'], b: ['输入系数 b'], d: ['直通系数 d'],
@@ -64,15 +70,27 @@ const captions: Record<string, Caption> = {
 };
 
 const listKeys = new Set(['num', 'den', 'numerator', 'denominator', 'signs', 'weights']);
+const continuousSource = (type: string) => ['Ramp', 'SineWave', 'TriangleWave', 'Clock'].includes(type);
+const units = { '': '自动', '1': '无量纲', s: '时间（s）', V: '电压（V）', A: '电流（A）',
+  Ω: '电阻（Ω）', W: '功率（W）', J: '能量（J）' };
+const wiringOptions: Record<string, Record<string, string>> = {
+  unit: units, outputUnit: units, inverted: { false: '正相', true: '反相' },
+  sign: { '1': '吸收为正', '-1': '输出为正' },
+};
 
 function caption(type: string, key: string): Caption {
+  if (key === 'phase' && type === 'PWM') return ['载波相位', '周'];
+  if (key === 'lowerLimit' && type === 'ADC') return ['量程下限'];
+  if (key === 'upperLimit' && type === 'ADC') return ['量程上限'];
+  if (key === 'thresholdVoltage' && ['MOSFET', 'Mosfet'].includes(type)) return ['栅源阈值 VGS(th)', 'V'];
+  if (key === 'thresholdVoltage' && type === 'Switch') return ['开关阈值', 'V'];
   if (key === 'c' && type === 'StateSpace') return ['输出系数 c'];
   if (key === 'value' && Object.hasOwn(values, type)) return values[type];
   if (key === 'gain' && type === 'VCCS') return ['跨导', 'A/V'];
   return captions[key] ?? engineeringCaptions[key];
 }
 
-export function parameterDraft(component: ComponentDecl, independentControl = false): Draft {
+export function parameterDraft(component: ComponentDecl, independentControl = false, wiringV2 = false): Draft {
   const draft: Draft = {};
   if (isSignalSource(component.type) || component.type === 'PWM') {
     for (const [key, fallback] of Object.entries(signalDefaults(component.type))) {
@@ -81,7 +99,7 @@ export function parameterDraft(component: ComponentDecl, independentControl = fa
   } else {
     for (const key of Object.keys(captions)) {
       const value = component[key];
-      if (typeof value === 'number' && !listKeys.has(key)) draft[key] = String(value);
+      if (typeof value === 'number' && !listKeys.has(key) && !Object.hasOwn(wiringOptions, key)) draft[key] = String(value);
       if (Array.isArray(value) && (key === 'num' || key === 'den')) draft[key] = value.join(', ');
     }
     if (component.type === 'IGBT' || component.type === 'Switch') draft.thresholdVoltage ??= String(defaultThresholdVoltage);
@@ -93,7 +111,7 @@ export function parameterDraft(component: ComponentDecl, independentControl = fa
         draft[key] = String(component[key] ?? (key === 'leakageResistance' ? '' : 0));
       }
     }
-    if (component.type === 'R' || component.type === 'VariableResistor') draft.powerRole = component.powerRole ?? 'load';
+    if (!wiringV2 && (component.type === 'R' || component.type === 'VariableResistor')) draft.powerRole = component.powerRole ?? 'load';
     // 独立实验显示内置缺省值。只提交实际编辑的字段，兼容旧实验及显式初值、限幅别名。
     if (independentControl && (component.type === 'PI' || component.type === 'PID')) {
       draft.kp ??= '0.01';
@@ -119,6 +137,33 @@ export function parameterDraft(component: ComponentDecl, independentControl = fa
       draft[weights || independentControl ? 'weights' : 'signs'] = Array.from({ length: count }, (_, index) =>
         weights?.[`in${index + 1}`] ?? signs[index] ?? 1).join(', ');
     }
+  }
+  if (wiringV2) {
+    const { type } = component;
+    const defaults = (values: Record<string, string | number | boolean>) => {
+      for (const [key, fallback] of Object.entries(values)) draft[key] = String(component[key] ?? fallback);
+    };
+    if (type === 'PWM') defaults({
+      switchFrequency: 100000, gateVoltage: 15, lowVoltage: 0, phase: 0, deadTime: 0, tickPeriod: 0, inverted: false,
+    });
+    if (isPowerSwitch(type)) defaults({ thresholdVoltage: defaultThresholdVoltage });
+    if (isSignalSource(type) && type !== 'Clock') defaults({ unit: '' });
+    if (type === 'PowerMeter' || type === 'EnergyMeter') defaults({ sign: 1 });
+    if (type === 'Gain') defaults({ gain: 1, bias: 0, outputUnit: '' });
+    if (type === 'PI' || type === 'PID') defaults({
+      kp: 0.01, ki: 10, ...(type === 'PID' ? { kd: 0 } : {}), bias: 0, initial: 0, min: 0, max: 1, outputUnit: '',
+    });
+    if (type === 'UnitDelay' || type === 'Hold') defaults({ initialValue: 0 });
+    if (type === 'Saturation') defaults({ lowerLimit: -1, upperLimit: 1 });
+    if (type === 'ADC') defaults({
+      windowTime: 1e-7, conversionTime: 2e-7, initialValue: 0, bits: 0, lowerLimit: -10, upperLimit: 10,
+    });
+    if (type === 'ISR') defaults({ writeDelay: 8e-7, initialValue: 0 });
+    if ((isWiredSignalBlock(type) && !['Scope', 'Constant', 'Step', 'PulseGenerator', 'ADC', 'ISR'].includes(type)) ||
+        ['ControlledVoltage', 'ControlledCurrent', 'VariableResistor'].includes(type)) {
+      defaults({ samplePeriod: continuousSource(type) ? 0 : 1e-5, samplePhase: 0 });
+    }
+    return draft;
   }
   return independentControl ? { ...draft, ...controlModelDraft(component) } : draft;
 }
@@ -146,6 +191,10 @@ export function parameterChanges(initial: Draft, draft: Draft, parsed: Record<st
       }
       continue;
     }
+    if (Object.hasOwn(wiringOptions, key)) {
+      patch[key] = parsed[key];
+      continue;
+    }
     if (key === 'modelLevel' || key === 'powerRole') {
       patch[key] = parsed[key] === 'ideal' || parsed[key] === 'load' ? undefined : parsed[key];
       continue;
@@ -160,11 +209,22 @@ export function parameterChanges(initial: Draft, draft: Draft, parsed: Record<st
 
 type Parsed = { patch: Record<string, unknown>; error: null } | { error: string; field?: string };
 
-export function parseParameters(component: ComponentDecl, draft: Draft, period?: number): Parsed {
+export function parseParameters(component: ComponentDecl, draft: Draft, period?: number, wiringV2 = false): Parsed {
   const patch: Record<string, number | number[]> = {};
+  const options: Record<string, string | boolean | number | undefined> = {};
   const { type } = component;
+  const continuous = wiringV2 && continuousSource(type) && Number(draft.samplePeriod) === 0;
   for (const [key, text] of Object.entries(draft)) {
     if (key === 'modelLevel' || key === 'powerRole' || modelField(key, draft)) continue;
+    if (continuous && (key === 'samplePeriod' || key === 'samplePhase')) {
+      patch[key] = 0;
+      continue;
+    }
+    if (Object.hasOwn(wiringOptions, key)) {
+      if (!Object.hasOwn(wiringOptions[key], text)) return { field: key, error: `${caption(type, key)[0]}选项无效。` };
+      options[key] = key === 'inverted' ? text === 'true' : key === 'sign' ? Number(text) : text || undefined;
+      continue;
+    }
     const engineering = Object.hasOwn(engineeringCaptions, key);
     if (engineering && draft.modelLevel !== 'engineering') continue;
     if (key === 'leakageResistance' && !text.trim()) continue;
@@ -180,6 +240,12 @@ export function parseParameters(component: ComponentDecl, draft: Draft, period?:
     } else {
       const value = decimal(text);
       if (!Number.isFinite(value)) return { field: key, error: `${name}须为有限数值。` };
+      if (key === 'bits' && (!Number.isInteger(value) || value < 0 || value > 32)) {
+        return { field: key, error: '量化位数须为 0 到 32 的整数，填 0 表示理想采样。' };
+      }
+      if (['windowTime', 'conversionTime', 'writeDelay'].includes(key) && value < 0) {
+        return { field: key, error: `${name}不能小于 0。` };
+      }
       if (engineering && value < 0) return { field: key, error: `${name}不能小于 0。` };
       if (engineering && key !== 'saturationVoltage' && key !== 'esl' && value > 0 && !Number.isFinite(1 / value)) {
         return { field: key, error: `${name}过小，电导超出数值范围。` };
@@ -187,7 +253,7 @@ export function parseParameters(component: ComponentDecl, draft: Draft, period?:
       const positive = (key === 'value' && ['R', 'L', 'C'].includes(type))
         || key === 'leakageResistance'
         || (key === 'c' && type !== 'StateSpace')
-        || ['filterRadS', 'nFilter', 'tau', 'l', 'rLoad', 'switchingHz', 'switchFrequency', 'thresholdVoltage'].includes(key)
+        || ['filterRadS', 'nFilter', 'tau', 'l', 'rLoad', 'switchingHz', 'switchFrequency', 'thresholdVoltage', 'samplePeriod'].includes(key)
         || (type === 'BuckAveragePlant' && key === 'vin');
       if (positive && value <= 0) return { field: key, error: `${name}必须大于 0。` };
       if (key === 'duty' && type === 'BuckAveragePlant' && (value <= 0 || value >= 1)) {
@@ -196,10 +262,29 @@ export function parseParameters(component: ComponentDecl, draft: Draft, period?:
       patch[key] = value;
     }
   }
+  if (!continuous && (Number(patch.samplePhase) < 0 || patch.samplePhase >= patch.samplePeriod)) {
+    return { field: 'samplePhase', error: '采样相位须大于等于 0 且小于采样周期。' };
+  }
+  if (wiringV2 && type === 'PWM') {
+    if (patch.gateVoltage <= patch.lowVoltage) return { field: 'gateVoltage', error: '高电平电压必须大于低电平电压。' };
+    const frequency = Number(patch.switchFrequency), tickPeriod = Number(patch.tickPeriod);
+    const phase = Number(patch.phase), deadTime = Number(patch.deadTime);
+    if (phase < 0 || phase >= 1) return { field: 'phase', error: '载波相位须在 0 到 1 周之间，不含 1 周。' };
+    if (deadTime < 0 || deadTime * frequency >= 1) return { field: 'deadTime', error: '死区时间须大于等于 0 且小于开关周期。' };
+    if (tickPeriod !== 0) {
+      const ticks = 1 / (frequency * tickPeriod);
+      if (!Number.isFinite(ticks) || Math.round(ticks) < 2 || Math.round(ticks) > 1e12 ||
+          Math.abs(ticks - Math.round(ticks)) > 16 * Number.EPSILON * ticks) {
+        return { field: 'tickPeriod', error: '开关周期须为计数周期的整数倍，至少两拍。填 0 可关闭计数量化。' };
+      }
+    }
+  }
   if (patch.min >= patch.max) {
     return { error: '下限必须小于上限。' };
   }
-  if (patch.lowerLimit > patch.upperLimit) return { error: '限幅下限不能大于上限。' };
+  if (type === 'ADC') {
+    if (patch.bits && patch.lowerLimit >= patch.upperLimit) return { error: '量程上限须大于下限。' };
+  } else if (patch.lowerLimit > patch.upperLimit) return { error: '限幅下限不能大于上限。' };
   const num = patch.numerator ?? patch.num, den = patch.denominator ?? patch.den;
   if (Array.isArray(den)) {
     if (den[0] === 0) return { field: patch.denominator ? 'denominator' : 'den', error: '分母最高次项系数不能为 0。' };
@@ -211,12 +296,13 @@ export function parseParameters(component: ComponentDecl, draft: Draft, period?:
     const weights = Object.fromEntries(patch.weights.map((weight, index) => [`in${index + 1}`, weight]));
     return { error: null, patch: { ...patch, weights } };
   }
-  const error = validateSignal({ ...component, ...patch });
+  const error = wiringV2 && type === 'PWM' ? null : validateSignal({ ...component, ...patch });
   if (error) return { error };
   const model = parseControlModel(component, draft, patch, period);
   if (model.error !== null) return model;
   return { error: null, patch: {
     ...patch,
+    ...options,
     ...model.patch,
     ...(draft.modelLevel ? { modelLevel: draft.modelLevel } : {}),
     ...(draft.powerRole ? { powerRole: draft.powerRole } : {}),
@@ -303,17 +389,19 @@ function SignalPreview({ source }: { source: ComponentDecl }) {
 
 export function ComponentParameters(props: ParameterProps) {
   const { component, readOnly } = props;
-  const initial = parameterDraft(component, props.independentControl);
+  const initial = parameterDraft(component, props.independentControl, props.wiringV2);
   // 切换元件、撤销重做或进入只读时重建草稿；画布视图变化不应清空输入。
   const key = JSON.stringify([component.id, component.type, readOnly, initial]);
   return <ParameterForm key={key} {...props} initial={initial} />;
 }
 
-function ParameterForm({ component, taskPeriod, legacyCircuit, fixedDrive, synchronous, sharedGateVoltage, dynamicDrive, endTime, resistanceDrive, readOnly, onExecuteCommand, initial }: ParameterProps & { initial: Draft }) {
+function ParameterForm({ component, taskPeriod, legacyCircuit, wiringV2, fixedDrive, synchronous, sharedGateVoltage, dynamicDrive, endTime, resistanceDrive, readOnly, onExecuteCommand, initial }: ParameterProps & { initial: Draft }) {
   const [draft, setDraft] = useState(initial);
   const errorId = useId();
   const engineering = draft.modelLevel === 'engineering';
   const keys = Object.keys(initial).filter(key => {
+    if (key === 'samplePhase' && wiringV2 && continuousSource(component.type) && Number(draft.samplePeriod) === 0) return false;
+    if (component.type === 'ADC' && ['lowerLimit', 'upperLimit'].includes(key)) return Number(draft.bits) > 0;
     if (!modelFieldVisible(key, draft)) return false;
     if (key === 'modelLevel' || key === 'powerRole') return !legacyCircuit;
     return !Object.hasOwn(engineeringCaptions, key) || engineering;
@@ -321,14 +409,14 @@ function ParameterForm({ component, taskPeriod, legacyCircuit, fixedDrive, synch
   const source = isSignalSource(component.type);
   if (!keys.length && !source) return null;
 
-  let parsed: Parsed = fixedDrive && (Number(draft.value) < 0 || Number(draft.value) > 1)
+  let parsed: Parsed = !wiringV2 && fixedDrive && (Number(draft.value) < 0 || Number(draft.value) > 1)
     ? { field: 'value', error: '占空比须在 0 至 1 之间，例如 0.4 表示 40%。' }
-    : parseParameters(component, draft, taskPeriod);
-  if (resistanceDrive && parsed.error === null) {
+    : parseParameters(component, draft, taskPeriod, wiringV2);
+  if (!wiringV2 && resistanceDrive && parsed.error === null) {
     const error = resistanceError({ ...component, ...parsed.patch }, endTime);
     if (error) parsed = { error };
   }
-  if (synchronous && parsed.error === null) {
+  if (!wiringV2 && synchronous && parsed.error === null) {
     const error = controllerFrequencyIssue(Number(draft.switchFrequency));
     if (error) parsed = { field: 'switchFrequency', error };
   }
@@ -340,7 +428,7 @@ function ParameterForm({ component, taskPeriod, legacyCircuit, fixedDrive, synch
     <form className="parameter-form" data-testid="component-parameters" onSubmit={event => {
       event.preventDefault();
       if (canApply) onExecuteCommand(createUpdateComponentPropsCommand(component.id,
-        component.type === 'Switch' && 'thresholdVoltage' in patch ? { ...patch, type: 'IGBT' } : patch));
+        !wiringV2 && component.type === 'Switch' && 'thresholdVoltage' in patch ? { ...patch, type: 'IGBT' } : patch));
     }}>
       {keys.length > 0 && <div className="parameter-fields">
         {keys.map(key => {
@@ -357,11 +445,12 @@ function ParameterForm({ component, taskPeriod, legacyCircuit, fixedDrive, synch
             </label>;
           }
           const [name, originalUnit] = caption(component.type, key);
-          if (key in modeOptions) {
+          if (Object.hasOwn(wiringOptions, key) || key in modeOptions) {
+            const choices = wiringOptions[key] ?? modeOptions[key as keyof typeof modeOptions];
             return <label key={key} className="parameter-list"><span>{name}</span>
               <select className="a3-input" data-parameter={key} data-testid={`control-${key}`} value={draft[key]} disabled={readOnly}
                 onChange={event => setDraft({ ...draft, [key]: event.target.value })}>
-                {Object.entries(modeOptions[key as keyof typeof modeOptions]).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                {Object.entries(choices).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
               </select>
             </label>;
           }
@@ -377,25 +466,43 @@ function ParameterForm({ component, taskPeriod, legacyCircuit, fixedDrive, synch
                   key === 'prewarpRadS' ? '留空表示不预畸变' : undefined}
                 data-testid={key === 'switchFrequency' ? 'simulation-switch-frequency' : key === 'gateVoltage' ? 'pwm-gate-voltage' : undefined}
                 aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
-                value={draft[key]} onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
+                value={draft[key]} onChange={event => {
+                  const value = event.target.value;
+                  const resetPhase = key === 'samplePeriod' && wiringV2 && continuousSource(component.type) && Number(value) === 0;
+                  setDraft({ ...draft, [key]: value, ...(resetPhase && { samplePhase: '0' }) });
+                }} />
             </label>
           );
         })}
       </div>}
-      {fixedDrive && <div className="parameter-note">此常量直接控制 PWM 占空比，0.4 表示 40%。</div>}
+      {!wiringV2 && fixedDrive && <div className="parameter-note">此常量直接控制 PWM 占空比，0.4 表示 40%。</div>}
       {resistanceDrive && <div className="parameter-note">整个仿真过程中的阻值必须大于 0 Ω。</div>}
-      {dynamicDrive && <div className="parameter-note">PWM 按载波周期采样，占空比限幅到 0～1。0.4 表示 40%。</div>}
-      {dynamicDrive && endTime !== undefined && Number(draft.stepTime) >= endTime &&
+      {!wiringV2 && dynamicDrive && <div className="parameter-note">PWM 按载波周期采样，占空比限幅到 0～1。0.4 表示 40%。</div>}
+      {!wiringV2 && dynamicDrive && endTime !== undefined && Number(draft.stepTime) >= endTime &&
         <div className="sev-error">阶跃时刻不早于停止时间（{endTime} s），请提前阶跃或延长仿真时间。</div>}
-      {component.type === 'PWM' && <div className="parameter-note">输入为占空比。理想电压源正负端之间输出 0 V 或设定的高电平电压。</div>}
-      {sharedGateVoltage && <div className="parameter-note">此电路的各路 PWM 共用高电平电压，修改后将一起更新。</div>}
-      {synchronous && <div className="parameter-note">此 PWM 与控制器同步，开关周期须为 100 ns 的整数倍。</div>}
+      {component.type === 'PWM' && <div className="parameter-note">{wiringV2
+        ? '输入为占空比，正负端之间输出本元件设置的高低电平。计数周期填 0 时不量化占空比。'
+        : '输入为占空比。理想电压源正负端之间输出 0 V 或设定的高电平电压。'}</div>}
+      {component.type === 'PWM' && component.triggerMode === 'wired' &&
+        <div className="parameter-note">D 接占空比。EN 可留空，接入 0 时立即关断脉冲。</div>}
+      {wiringV2 && ['PWM', 'ControlledVoltage', 'ControlledCurrent', 'VariableResistor'].includes(component.type) &&
+        <div className="parameter-note">采样周期和相位仅在直接接入测量信号时生效。</div>}
+      {wiringV2 && continuousSource(component.type) &&
+        <div className="parameter-note">直连受控源时，采样周期填 0 或留空可连续求解。设为正数则按指定周期采样。</div>}
+      {wiringV2 && component.type === 'ADC' &&
+        <div className="parameter-note">上端接采样触发，下端输出转换完成事件。量化位数填 0 时保留原始采样值。</div>}
+      {wiringV2 && component.type === 'ISR' &&
+        <div className="parameter-note">上端接转换完成事件，写回延迟从中断触发时刻开始计算。</div>}
+      {!wiringV2 && sharedGateVoltage && <div className="parameter-note">此电路的各路 PWM 共用高电平电压，修改后将一起更新。</div>}
+      {!wiringV2 && synchronous && <div className="parameter-note">此 PWM 与控制器同步，开关周期须为 100 ns 的整数倍。</div>}
       {initial.modelLevel === 'engineering' && !engineering &&
         <div className="parameter-note">应用理想模型后将清除工程参数，可通过撤销恢复。</div>}
       {engineering && component.type === 'L' && <div className="parameter-note">直流内阻与电感串联。50 mΩ 请填 0.05。</div>}
       {engineering && component.type === 'C' && <div className="parameter-note">10 nH 请填 1e-8。漏电阻留空表示不计漏电。</div>}
       {engineering && component.type === 'Voltage' && <div className="parameter-note">电源内阻与理想电压源串联。</div>}
-      {'thresholdVoltage' in draft && <div className="parameter-note">栅极 G 相对发射极 E 的电压超过阈值时允许从 C 向 E 导通。{engineering && '导通压降等于饱和压降加上电流与导通电阻的乘积。'}{component.type === 'Switch' && '修改阈值后按 IGBT 保存。'}</div>}
+      {'thresholdVoltage' in draft && <div className="parameter-note">{['MOSFET', 'Mosfet'].includes(component.type)
+        ? '按栅极 G 相对源极 S 的电压与阈值判断导通状态。'
+        : '按栅极 G 相对发射极 E 的电压与阈值判断导通状态。'}{engineering && '导通压降等于饱和压降加上电流与导通电阻的乘积。'}{!wiringV2 && component.type === 'Switch' && '修改阈值后按 IGBT 保存。'}</div>}
       {('num' in draft || 'den' in draft || 'numerator' in draft) && <div className="parameter-note">按降幂排列，系数之间用逗号分隔。</div>}
       {draft.domain && <div className="parameter-note">初值用 JSON 向量填写，例如 [0, 0]。{component.type === 'StateSpace' &&
         'a 为方阵，例如 [[0,1],[-2,-3]]。b 和 c 为向量，例如 [0,1]。'}</div>}

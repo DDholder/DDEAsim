@@ -2,13 +2,21 @@ DDEAsim · Windows x64 便携版
 
 1. 请先将整个压缩包解压到可写目录，保留所有子目录。系统需要 Microsoft Edge WebView2 Runtime。
 2. 双击 DDEAsim.exe，默认打开空白电路。电路和控制在同一工作台中切换，无需另装程序。
-3. 选择“打开工程”，可打开以下示例：
-   恒阻电路：fixtures\a3\v06_buck_coupled\buck_coupled.ddec
-   负载阶跃：fixtures\a3\v06_buck_coupled\buck_load_step.ddec
-   占空比阶跃：fixtures\a3\v06_buck_coupled\buck_pwm_step.ddec（0.4 ms 时由 20% 切换至 70%）
-   同一闭环的控制入口：fixtures\a3\v06_buck_coupled\buck_control_entry.ddea
-   独立 PI 控制采样：fixtures\pi.ddea
-   若要修改示例，请连同引用的工程和模型一起复制到工作目录。
+3. 选择“打开工程”，进入 fixtures\wired。电路采用新版接线格式。旧电路无法直接打开，原文件保持不变。
+   high_side_pwm.ddec　浮动高边。示波器 1 显示指令、装载占空比、栅射电压和实际开关状态。示波器 2 显示对地栅压和支路电流。
+   gate_rc.ddec　串联 10 Ω，跨接 10 nF。栅射电压在约 40.55 ns 越过 5 V。
+   closed_loop_buck.ddec　反馈表、求差、PI 和 PWM 闭环。0.5 ms 时负载从 240 Ω 变为 10 Ω。
+   buck_step.ddec　开环占空比阶跃与负载阶跃。
+   adc_isr_pwm.ddec　采样窗、模数转换、写回与载波装载。
+   overcurrent_protection.ddec　负载突变触发过流保护，比较 PWM 关断与实际栅极放电时刻。
+   divider.ddec　12 V 等阻分压与单位增益压控源，两路均为 6 V。
+   energy.ddec　12 W 负载，运行 1 ms 后累计 12 mJ。
+   two_cells.ddec　同时引用两份 cell.ddec，输入为 6 V 与 12 V。请保留同目录模板。
+   要另存实验，请连同引用的模板一起复制到工作目录。
+4. 双击示波器打开独立窗口，可停靠到工作台。在横轴、纵轴或绘图区滚动滚轮，分别缩放时间、幅值或两个方向。
+5. 测量高边栅极时，把电压表正端接 G，负端接 E 或 S，再把测量输出接到示波器。直接拉电气导线到示波器也可选择插表。
+6. 电流表串入所选支路。若节点有多个分支，请在插表对话框中确认支路和正方向。反馈、保护和记录可共用测量输出。
+7. fixtures 下的历史电路仅供专项测试和旧记录核对。新建或编辑电路请从 fixtures\wired 中的示例开始。
 
 PCB 直流分析
 · 在工作台切换到「PCB 仿真」，打开 fixtures\pcb\studies\v09.json，可检查四层板的孔筒分流。该试片的第三铜层对孔避空。
@@ -42,15 +50,21 @@ PCB 三维整板、电磁近场与热云图
 · 蓝色三角表示数值接口，圆点表示电气端子。点击端子再点导线可接出分支。两条导线交叉而没有接点时互不连接。
   选中线段后按 Delete 或 Backspace 可断开。新增元件时接好两端，误删可以撤销。未完成的电路可另存草稿。
 · 在“仿真设置”配置停止时间、最大步长、采样和初值。运行按钮不可用时，查看编译诊断并定位到相关器件。
-  双击电阻可改值或添加阶跃。可变电阻的输入信号须始终大于 0 Ω。不同电阻可分别接入信号源。
-· 示例中的电压表、PI 实例与 PWM 均可选中和重新接线。改接送入 PI 的表笔会改变反馈电压。
-  普通观测表只用于测量。断开后按需要接回实际端口，重开不会自动补线。首次保存转换后的工程时另存副本。
-· 将 PI 输出、常量或阶跃等数值信号接到 PWM 输入。占空比 0.4 表示 40%。双击 PWM 设置频率和高电平电压。
-  多路 PWM 可以分别设频率，共用门极高电平电压。同步 PI 载波周期须为 100 ns 的整数倍，频率为 10 至 500 kHz。
-  PWM 正端接 IGBT 的栅极 G，负端接发射极 E。高侧开关的发射极通常不接地。门极指令通道表示开关状态指令，
-  不代表栅射电压或实际集电极电流。L1 理想 IGBT 反向阻断，续流路径需要单独接线。
-· 示波器每台可接四路。双击示波器查看所接信号。在“仿真设置”中可选择独立窗口或嵌入显示。
-  “新建 → 信号源示例”可直接对比阶跃和增益输出。空白控制图支持独立运行数值信号链。
+  变化负载用阶跃源连接可变电阻的阻值输入，阻值须始终大于 0 Ω。
+· 反馈表的输出可以同时接到控制块和示波器。断开示波器，反馈线仍然生效。
+· 将 PI、常量或阶跃输出接到 PWM 输入。占空比 0.4 表示 40%。双击 PWM 分别设置每一路的频率、电平和计数周期。
+  PWM 正端经导线或栅极电阻接 G，负端接 E 或 S。可用电压表测量任意两个同参考域的节点。
+  开关按本器件的栅极电压差和阈值动作。IGBT 反向阻断，续流路径需要单独接线。
+
+体验示波器和飞线
+· 选择“新建 → 信号源示例”，点击“本地预览”，对比阶跃和增益输出。双击示波器可打开独立窗口，也可停靠到画布下方。
+· 每台示波器只显示接入自己的信号。打开“测量”设置输入端口数，默认 4 路，可选 1 至 256 路。
+  试着再放一台示波器，只连接阶跃输出。运行后双击两台示波器，可分别调整时间范围和游标。
+· 滚轮在纵轴上只缩放幅值，在时间轴上只缩放时间，在绘图区同时缩放。
+  运行中平移波形或缩放时间会暂停当前窗口的跟随，采样继续。点“跟随最新”回到实时波形，点“重置缩放”恢复全程视图。
+· 从电气导线接到示波器时，选好测量类型后点“插表并接线”。要统计整机损耗与效率，请将输入、负载功率接入“整机分析”，损耗功率可选。
+· 在“飞线与端口”中放置同名的“对内发送”和“对内接收”传递信号，使用“对内电气标签”连接同层同名电气节点。
+  子图使用对外标签，在上一级实例端口接线。
 
 运行 L2 器件仿真
 L0、L1 无需以下依赖。使用默认 L2 模型时，请分别准备器件模型和求解器。
@@ -85,7 +99,7 @@ ngspice-46_dll_64.7z，解压后保留 Spice64_dll\dll-vs 下的两个 DLL，不
 
 三、运行
 打开与器件任务兼容的示例工程，在电路工具栏将仿真档位切换至 L2。仅对可信工程和库授予原生信任，
-选择任务后点“运行”。通用电路支持独立双脉冲。只有兼容的旧版 G1 任务能使用门极短窗进行开环重放（不向 L1 反馈）。
+选择任务后点“运行”。通用电路支持独立双脉冲。短窗需选择实际器件状态通道。支持范围以预检为准。开环重放（不向 L1 反馈）。
 独立双脉冲不需要先跑 L1。默认 MOSFET 卡只重放 L1 通断沿，不代表 IGBT 的器件特性或开关损耗。
 不能仅据这些结果判定闭环保护性能。
 器件卡留空时，默认慢驱动（47 Ω、外部 1 nH）；可在“换流条件”切回原参数（5 Ω、5 nH）。
@@ -101,7 +115,7 @@ ngspice-46_dll_64.7z，解压后保留 Spice64_dll\dll-vs 下的两个 DLL，不
    .\runtime\ddea.exe g3-pfc .\fixtures\pfc\warm.json > warm-result.json
 将 warm.json 改成 cold.json 或 fault.json 可检查零态启动或跨零封波。
 
-· 在电路页打开 fixtures\pcb\studies\eka-buck.ddec，再进入 PCB 仿真并点击「打开 EKA」。
+· 在电路页打开 fixtures\wired\eka-buck-2phase.ddec，再进入 PCB 仿真并点击「打开 EKA」。
   可在等效原理图与板上按位号双向定位，操作和建模假设见 fixtures\pcb\studies\eka-buck.md。
 PCB 工作台的 EKA 演示使用同一套双相 Buck 原理图与四层板。六组直流工况位于
 fixtures/pcb/studies/t04-*.json。单侧孔铜为假设值，整机实测表不能用作铜段压降。
@@ -115,15 +129,11 @@ https://github.com/Blaze-Pascal/EKA-PiF-MCU_PSU 提交 ab8d1e7。
 · 带 quick 后缀的工况使用已冻结的寄生提取参考，完整提取和热循环耗时较长。请勿将示例结果用于安规或认证。
 · 同板测量按 fixtures\pcb\measurements\README.md 填写空白方案并冻结误差预算。缺少同板数据时保持待验证。
 
-控制与联合仿真开发候选
-· 旧工程仍沿用原执行版本。请先将 fixtures\unified 复制到可写位置，保留同目录依赖。
-· 独立控制可打开 independent\second-order.ddea。联合电路可从 joint\m2.ddec 或 joint\m2-control.ddea 进入。joint\m3.ddec 使用硬件时序。原生模块需单独检查并授权。
-· 以下命令从解压目录运行，输出使用尚不存在的目录。批次完成后可在工作台载入 summary.json，按工况打开波形。扫频导入其 manifest.json。
-  runtime\ddea.exe batch fixtures\unified\study\pfc-batch.json --out pfc-grid
-  runtime\ddea.exe study fixtures\unified\study\llc-feedback.json --out llc-case
-  runtime\ddea.exe replay llc-case --out llc-replay
-  runtime\ddea.exe sweep fixtures\unified\joint\injection.json --out buck-sweep
-· sweep 目录中的两份文件为合成对照数据。缺口不参与裕度计算。各项验证范围以同一候选的验收记录为准。
+命令行复查
+· 从解压目录运行以下命令。每次运行请选择尚不存在的输出目录。
+  runtime\ddea.exe run fixtures\wired\closed_loop_buck.ddec --out buck-case
+  runtime\ddea.exe replay buck-case --out buck-replay
+· 独立控制可打开 fixtures\unified\independent\second-order.ddea。其余历史测试资料仅供核对归档与专项工具。
 
 runtime 目录中的程序是命令行和内部工作进程，不是独立桌面应用。
 C-Block 编译和调试需可用的本机或随附工具链。

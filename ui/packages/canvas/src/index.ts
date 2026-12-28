@@ -1,7 +1,9 @@
 export * from './types.js';
+export * from './tagKind.js';
 export * from './editorGraph.js';
+export { insertMeter, measurementChoices, type ElectricalPickup, type MeterSelection } from './autoMeasurement.js';
 export { copySelection, planPaste, type CanvasSelection } from './selection.js';
-export { classifyPort, isPowerSwitch, isPwmTerminal } from './portRules.js';
+export { classifyPort, controlClock, isPowerSwitch, isPwmTerminal } from './portRules.js';
 export {
   DEFAULT_GRID_SIZE,
   DEFAULT_VIEWPORT,
@@ -56,6 +58,17 @@ export {
 } from './history.js';
 export {
   COMPONENT_DRAG_TYPE,
+  MAX_SCOPE_INPUTS,
+  scopeInputCount,
+  scopeInputPorts,
+  isScopeInput,
+  powerTarget,
+  solvedOutput,
+  solvedOutputs,
+  electricalField,
+  electricalNode,
+  physicalBindings,
+  isWiringV2,
   SIGNAL_SOURCE_TYPES,
   getComponentSize,
   getComponentTypeDescriptor,
@@ -67,6 +80,7 @@ export {
   isGroundComponent,
   isIdealVoltageSourceType,
   isLocalSignalBlock,
+  isWiredSignalBlock,
   isMeasurementProbeComponent,
   isNumericSource,
   isSwitchingDeviceType,

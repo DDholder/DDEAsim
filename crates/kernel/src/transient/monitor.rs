@@ -36,26 +36,36 @@ pub struct AdvanceStop {
     pub left_currents: Option<Storage>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Projection {
     Branch(usize, f64),
     Difference(Option<usize>, Option<usize>, f64),
+    Variable(
+        Option<usize>,
+        Option<usize>,
+        f64,
+        std::sync::Arc<dyn Fn(f64) -> f64 + Send + Sync>,
+    ),
 }
 
 impl Projection {
-    fn read(self, state: &State) -> f64 {
+    fn read(&self, state: &State) -> f64 {
         let value = |i: Option<usize>| i.map_or(0., |i| state.x[i]);
-        match self {
+        match *self {
             Self::Branch(i, sign) => state.x[i] * sign,
             Self::Difference(p, n, divisor) => (value(p) - value(n)) / divisor,
+            Self::Variable(p, n, sign, ref resistance) => {
+                sign * (value(p) - value(n)) / resistance(state.time)
+            }
         }
     }
 
     // 已知所有 MNA 未知量的最大变化，按测点自身的线性系数换算到 V 或 A。
     // 对很小的 R 不可直接用节点电压变化界代替支路电流变化界。
-    fn excursion(self, delta: f64) -> f64 {
-        match self {
+    fn excursion(&self, delta: f64) -> f64 {
+        match *self {
             Self::Branch(_, _) => delta,
+            Self::Variable(..) => f64::INFINITY,
             Self::Difference(p, n, divisor) => {
                 let nodes = u8::from(p.is_some()) + u8::from(n.is_some());
                 f64::from(nodes) * delta / divisor.abs()
@@ -80,6 +90,12 @@ impl Monitor {
                     .ok_or_else(|| anyhow!("比较器找不到电气支路 {component}。"))?;
                 match part.kind {
                     Kind::L => Ok(Projection::Branch(plan.branch(component)?, *sign)),
+                    Kind::R if part.signal.is_some() => Ok(Projection::Variable(
+                        plan.node(&part.p)?,
+                        plan.node(&part.n)?,
+                        *sign,
+                        part.signal.clone().unwrap(),
+                    )),
                     Kind::R => Ok(Projection::Difference(
                         plan.node(&part.p)?,
                         plan.node(&part.n)?,
@@ -175,7 +191,8 @@ impl Watch {
             // 统一变换为上升过零，满足 next_step 对所有有效模式余量的同向约束。
             let sign = limit.direction.sign();
             let target = limit.threshold;
-            let item = Indicator::new(&name, move |s| sign * (read.read(s) - target));
+            let measurement = read.clone();
+            let item = Indicator::new(&name, move |s| sign * (measurement.read(s) - target));
             let margin = (item.value)(&point.state);
             ensure!(
                 margin.is_finite(),

@@ -5,7 +5,7 @@ export function isPwmTerminal(type: string | undefined, portId: string): boolean
 }
 
 export function isPowerSwitch(type: string | undefined): boolean {
-  return type === 'Switch' || type === 'IGBT' || type === 'MOSFET';
+  return type === 'Switch' || type === 'IGBT' || type === 'MOSFET' || type === 'Mosfet';
 }
 
 export function classifyPort(type: string | undefined, port: Pick<PortDecl, 'portId' | 'kind'>): PortClassification {

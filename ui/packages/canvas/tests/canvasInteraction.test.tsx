@@ -34,7 +34,10 @@ function setup(options: Partial<SchematicCanvasProps> = {}, dataset: Record<stri
   const onExecuteCommand = vi.fn<(command: CanvasCommand) => void>();
   const props = { document: doc, onExecuteCommand, selectedIds: ['源'], ...options };
   const root = SchematicCanvas(props) as ReactElement<React.HTMLProps<HTMLDivElement>>;
-  const [canvas, toolbar, remove, reconnect, resetWire] = root.props.children as ReactElement[];
+  const children = root.props.children as ReactElement<{ 'data-testid'?: string }>[];
+  const lookup = (id: string): ReactElement => children.find(c => c?.props?.['data-testid'] === id)!;
+  const canvas = lookup('schematic-canvas'), toolbar = lookup('canvas-view-tools');
+  const remove = lookup('canvas-delete-wire'), reconnect = lookup('canvas-reconnect-wire'), resetWire = lookup('canvas-reset-wire');
   const handlers = canvas.props as React.ComponentPropsWithRef<'canvas'>;
   const rect = { left: 21, top: 35, width: 800, height: 600 };
   const labels: string[] = [];
@@ -88,10 +91,28 @@ function setup(options: Partial<SchematicCanvasProps> = {}, dataset: Record<stri
     return { currentTarget: surface, clientX: rect.left + pt.x, clientY: rect.top + pt.y, pointerId: 1, ...extra } as unknown as React.PointerEvent<HTMLCanvasElement>;
   };
   return { doubleClick, clickTool, key, onExecuteCommand, doc: props.document, viewport, labels, dots, drop, click, dataset,
-    remove, reconnect, resetWire, pointer, handlers, surface };
+    remove, reconnect, resetWire, pointer, handlers, surface, lookup };
 }
 
 describe('原理图画布交互', () => {
+  it('删除对外标签前提示上一级端口会失效，确认后才提交删除命令', () => {
+    const document = ensureDocumentView({ ...createEmptyDocument('control'),
+      components: [{ id: 'A', type: 'SignalInput', tagName: '参考值' }] });
+    const canvas = setup({ document, selectedIds: ['A'] });
+    const dialog = canvas.lookup('delete-boundary-confirm').props as {
+      ref: { current: unknown }; children: ReactElement<{ children: ReactElement<{ onClick(): void }>[] }>[];
+    };
+    const showModal = vi.fn(), close = vi.fn();
+    dialog.ref.current = { showModal, close };
+    canvas.key('Delete');
+    expect(canvas.labels).toContain('参考值');
+    expect(showModal).toHaveBeenCalledOnce();
+    expect(canvas.onExecuteCommand).not.toHaveBeenCalled();
+    dialog.children.find(c => c.type === 'form')!.props.children[1].props.onClick();
+    expect(close).toHaveBeenCalledOnce();
+    expect(canvas.onExecuteCommand.mock.calls[0][0].apply(document).components).toEqual([]);
+  });
+
   it('拖动旋转后电压表的右下角，固定对角，引脚、命中和路由边界随尺寸更新，只提交一次', () => {
     const document = explicitController();
     document.view!.viewport = { zoom: 1.5, panX: 90, panY: -30 };

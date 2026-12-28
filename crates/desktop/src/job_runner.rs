@@ -108,6 +108,16 @@ pub enum JobCommand {
 }
 
 #[derive(Debug, Clone)]
+pub struct WaveformBatch {
+    pub out_dir: PathBuf,
+    pub engine: &'static str,
+    pub previous: u64,
+    pub s: u64,
+    pub d: u64,
+    pub dataset: WaveformDataset,
+}
+
+#[derive(Debug, Clone)]
 pub enum JobEvent {
     PcbProgress(Value),
     PcbTerminal(Value),
@@ -125,15 +135,7 @@ pub enum JobEvent {
         time_s: f64,
         frozen_revision: Value,
     },
-    Progress {
-        run_id: String,
-        out_dir: PathBuf,
-        snapshot: Value,
-        s: u64,
-        d: u64,
-        time_s: f64,
-        frozen_revision: Value,
-    },
+    Waveforms(Box<WaveformBatch>),
     Paused {
         run_id: String,
         out_dir: PathBuf,
@@ -323,8 +325,7 @@ fn commit_tick_and_time(
     }
 }
 
-// 以默认 20 ms 工况为实时预览预算，按原始采样点数而非 PWM 帧数判断。
-// 长工况仍上报 S、D 与仿真时间；仅在暂停和终态读回完整精度的波形。
+// 长工况在作业线程解码完整快照。运行中的增量预览与这一阈值无关。
 fn long_buck(timing: Option<ddea_project::BuckTiming>) -> bool {
     timing.is_some_and(|b| b.end() > 200_000)
 }
@@ -358,6 +359,30 @@ pub struct RunStartOutcome {
     pub initial_job_status: Value,
     pub trust_update: Option<Value>,
     pub external_diff: Option<Value>,
+}
+
+/// 发布构建只有用户入口。历史协议用例直接验证私有冻结记录与工作进程。
+enum RunInput {
+    User,
+    #[cfg(test)]
+    HistoricalFixture,
+}
+
+impl RunInput {
+    fn validate(&self, doc: &Value) -> Result<(), Value> {
+        match self {
+            Self::User => ddea_project::check_wiring_version(doc).map_err(|reason| {
+                payload::diag_item(
+                    "error",
+                    "circuit.wiring_version",
+                    &reason.to_string(),
+                    "/experiment/wiringVersion",
+                )
+            }),
+            #[cfg(test)]
+            Self::HistoricalFixture => Ok(()),
+        }
+    }
 }
 
 impl JobRunner {
@@ -405,6 +430,25 @@ impl JobRunner {
         project_ops: &mut ProjectOps,
         hwnd: Option<HWND>,
         payload_val: &Value,
+    ) -> RunStartOutcome {
+        self.start_frozen_job(project_ops, hwnd, payload_val, RunInput::User)
+    }
+
+    #[cfg(test)]
+    pub(super) fn start_history_for_test(
+        &mut self,
+        project_ops: &mut ProjectOps,
+        payload_val: &Value,
+    ) -> RunStartOutcome {
+        self.start_frozen_job(project_ops, None, payload_val, RunInput::HistoricalFixture)
+    }
+
+    fn start_frozen_job(
+        &mut self,
+        project_ops: &mut ProjectOps,
+        hwnd: Option<HWND>,
+        payload_val: &Value,
+        input: RunInput,
     ) -> RunStartOutcome {
         let frozen_revision = payload_val["frozenRevision"].clone();
         let temp_run_id = Uuid::new_v4().simple().to_string();
@@ -467,6 +511,10 @@ impl JobRunner {
             );
         };
 
+        // 直接提交的内存文档也适用工程版本门禁，不能依赖事先打开文件。
+        if let Err(diag) = input.validate(&frozen_doc) {
+            return fail(&temp_run_id, vec![diag], None, None);
+        }
         let mut unsaved_temp: Option<TempDir> = None;
         let explicit_source = payload_val["sourcePath"]
             .as_str()
@@ -608,6 +656,10 @@ impl JobRunner {
                 return fail(&temp_run_id, errors, None, diff_payload_opt);
             }
         };
+        // 入口可能只是控制别名，解析后还须核对实际电路根及其外部模板。
+        if let Err(diag) = input.validate(&lowered.snapshot["model"]) {
+            return fail(&temp_run_id, vec![diag], None, diff_payload_opt);
+        }
         if !control && lowered.workload_kind == "control-unified" {
             return fail(
                 &temp_run_id,
@@ -1169,7 +1221,7 @@ fn drive_session(
     let circuit = ddea_record::is_circuit_l1(snapshot);
     let control = ddea_project::control_inspection::is_unified(&snapshot["model"]);
     // 控制事件带逐拍状态，暂停和终态由作业线程解码，避免窗口线程重复处理长事件表。
-    let defer_preview = control
+    let background_snapshot = control
         || long_buck(timing)
         || (circuit
             && ddea_project::circuit_plan(snapshot).is_ok_and(|report| {
@@ -1235,17 +1287,28 @@ fn drive_session(
     let mut fired_breakpoints = HashSet::new();
     let mut last_reported_d = 0u64;
     let mut last_progress_at = Instant::now();
+    let mut preview = Some(ddea_app::LiveWaveformReader::new(out_dir, snapshot, run_id));
+    let engine = if circuit {
+        "circuit-l1/1"
+    } else if control {
+        "control-unified/1"
+    } else if timing.is_some() {
+        "buck-g1/1"
+    } else {
+        "sample-worker/1"
+    };
     let send_paused = |s, d, time_s| {
-        let prepared = (defer_preview && !notify.shutting_down.load(Ordering::SeqCst)).then(|| {
-            Box::new(ddea_app::load_live_run_prefix(
-                out_dir,
-                snapshot,
-                run_id,
-                "paused",
-                Some(s),
-                d,
-            ))
-        });
+        let prepared =
+            (background_snapshot && !notify.shutting_down.load(Ordering::SeqCst)).then(|| {
+                Box::new(ddea_app::load_live_run_prefix(
+                    out_dir,
+                    snapshot,
+                    run_id,
+                    "paused",
+                    Some(s),
+                    d,
+                ))
+            });
         notify.push(JobEvent::Paused {
             run_id: run_id.into(),
             out_dir: out_dir.to_path_buf(),
@@ -1309,6 +1372,7 @@ fn drive_session(
                             let s = session.result().last_seen;
                             let d = session.result().durable;
                             let (_, time_s) = position(s);
+                            last_reported_d = d;
                             send_paused(s, d, time_s);
                         }
                     }
@@ -1392,29 +1456,40 @@ fn drive_session(
 
             let d = session.result().durable;
             if d > last_reported_d
-                && (last_progress_at.elapsed() >= Duration::from_millis(150) || d == total_steps)
+                && (last_reported_d == 0
+                    || last_progress_at.elapsed() >= Duration::from_millis(150)
+                    || d == total_steps)
             {
+                // 只读取落盘确认的区间。预览中断不影响写入和最终独立校验。
+                if d < total_steps
+                    && let Some(reader) = &mut preview
+                {
+                    match reader.read_after(last_reported_d, d) {
+                        Ok(dataset) => notify.push(JobEvent::Waveforms(Box::new(WaveformBatch {
+                            out_dir: out_dir.to_path_buf(),
+                            engine,
+                            previous: last_reported_d,
+                            s,
+                            d,
+                            dataset,
+                        }))),
+                        Err(_) => {
+                            eprintln!(
+                                "运行 {run_id} 的实时波形在第 {d} 帧校验失败，将在暂停或结束后重新加载记录。"
+                            );
+                            preview = None;
+                        }
+                    }
+                }
                 last_reported_d = d;
                 last_progress_at = Instant::now();
-                notify.push(if defer_preview || (timing.is_some() && s == total_steps) {
-                    JobEvent::Running {
-                        run_id: run_id.into(),
-                        out_dir: out_dir.to_path_buf(),
-                        s,
-                        d,
-                        time_s,
-                        frozen_revision: frozen_revision.clone(),
-                    }
-                } else {
-                    JobEvent::Progress {
-                        run_id: run_id.into(),
-                        out_dir: out_dir.to_path_buf(),
-                        snapshot: snapshot.clone(),
-                        s,
-                        d,
-                        time_s,
-                        frozen_revision: frozen_revision.clone(),
-                    }
+                notify.push(JobEvent::Running {
+                    run_id: run_id.into(),
+                    out_dir: out_dir.to_path_buf(),
+                    s,
+                    d,
+                    time_s,
+                    frozen_revision: frozen_revision.clone(),
                 });
             }
         }
@@ -1445,7 +1520,7 @@ fn drive_session(
 
     let (_, time_s) = position(terminal.last_seen);
     // 长记录的校验与解码在作业线程完成，直接移交结果，不在窗口线程再次读盘。
-    let prepared = (defer_preview
+    let prepared = (background_snapshot
         && !notify.shutting_down.load(Ordering::SeqCst)
         && out_dir.join("manifest.json").is_file())
     .then(|| Box::new(ddea_app::load_run_directory(out_dir)));
@@ -1475,12 +1550,14 @@ fn build_cblock_dataset(
     input: Option<&native::Input>,
 ) -> WaveformDataset {
     let events = native::events(frames);
+    // 联合电路的调用间隔可能长于一批预览。没有发生调用的批次也沿用同一时钟和采样侧。
+    let clocked = input.is_some() || !events.is_empty();
     let mut ds = WaveformDataset {
         schema_version: "1.0".into(),
         fixture_id: run_id.to_owned(),
         timescale: Timescale {
             time_unit: "s".into(),
-            tick_seconds: if events.is_empty() { period_s } else { 1e-12 },
+            tick_seconds: if clocked { 1e-12 } else { period_s },
             epoch_seconds: 0.0,
         },
         signals: Vec::new(),
@@ -1524,7 +1601,7 @@ fn build_cblock_dataset(
             signal.samples.push(WaveformSample {
                 time: f["time"].as_f64().unwrap(),
                 value: v.as_f64().unwrap(),
-                side: if ds.events.is_empty() {
+                side: if !clocked {
                     SampleSide::Continuous
                 } else if left_inputs.is_some_and(|inputs| {
                     // 运行器将数组端口展开为 feedback[0]、feedback[1] 等通道。
@@ -1746,6 +1823,8 @@ fn drive_cblock_session(
     let mut prefix = native::Prefix::default();
     let mut frames: Vec<Value> = Vec::new();
     let dataset = |rows: &[Value]| build_cblock_dataset(run_id, period_s, rows, native_input);
+    let mut last_preview = 0;
+    let mut last_progress_at = Instant::now();
     let mut s = 0u64;
     let mut d = 0u64;
     // 交错向量和联合电路的帧间隔可与主时钟不同。暂停和恢复沿用最近提交的真实时刻。
@@ -1835,6 +1914,7 @@ fn drive_cblock_session(
                                     paused = true;
                                     transitions.push("paused".into());
                                     let ds = (!frames.is_empty()).then(|| dataset(&frames));
+                                    last_preview = frames.len();
                                     notify.push(JobEvent::CBlockPaused {
                                         run_id: run_id.into(),
                                         out_dir: out_dir.to_path_buf(),
@@ -1993,6 +2073,7 @@ fn drive_cblock_session(
                                 paused = true;
                                 transitions.push("paused".into());
                                 let ds = Some(dataset(&frames));
+                                last_preview = frames.len();
                                 notify.push(JobEvent::CBlockPaused {
                                     run_id: run_id.into(),
                                     out_dir: out_dir.to_path_buf(),
@@ -2004,6 +2085,31 @@ fn drive_cblock_session(
                                     symbol_path: compile_res.symbol_path.clone(),
                                     dataset: ds,
                                 });
+                            } else if s < total_steps
+                                && (last_preview == 0
+                                    || last_progress_at.elapsed() >= Duration::from_millis(150))
+                            {
+                                // 只有 prefix.accept 成功的原生帧才能进入预览。
+                                notify.push(JobEvent::Waveforms(Box::new(WaveformBatch {
+                                    out_dir: out_dir.to_path_buf(),
+                                    engine: "cblock-runner/1",
+                                    previous: last_preview as u64,
+                                    s,
+                                    d,
+                                    dataset: dataset(&frames[last_preview..]),
+                                })));
+                                notify.push(JobEvent::CBlockRunning {
+                                    run_id: run_id.into(),
+                                    out_dir: out_dir.to_path_buf(),
+                                    s,
+                                    d,
+                                    time_s,
+                                    frozen_revision: req.frozen_revision.clone(),
+                                    worker_pid,
+                                    symbol_path: compile_res.symbol_path.clone(),
+                                });
+                                last_preview = frames.len();
+                                last_progress_at = Instant::now();
                             }
                         }
                         Err(e) => {
@@ -2169,7 +2275,7 @@ mod tests {
         let temp = tempdir()?;
         let (old_path, _) = write_test_buck_project(temp.path(), "open");
         let mut ops = ProjectOps::default();
-        ops.open_path(&old_path);
+        ops.open_history_for_test(&old_path);
         let mut runner = JobRunner::default();
         let doc = control_graph();
         let file = temp.path().join("独立控制.ddea");
@@ -2203,6 +2309,8 @@ mod tests {
                         assert_eq!(snapshot["model"]["components"][3]["gain"], 0.5);
                         let live = prepared.expect("暂停必须读取已校验前缀。");
                         assert!(live.ok && !live.is_complete, "{:?}", live.diagnostics);
+                        assert_eq!(live.dataset.signals.len(), 2);
+                        assert!(live.dataset.find_signal("gain.out").is_none());
                         assert_eq!(
                             live.dataset.find_signal("limit.out").unwrap().samples.len(),
                             s as usize
@@ -2251,6 +2359,7 @@ mod tests {
                         let loaded = load_run_directory(&out_dir);
                         assert!(loaded.ok && loaded.is_complete, "{:?}", loaded.diagnostics);
                         assert_eq!(loaded.manifest.engine_version, "control-unified/1");
+                        assert_eq!(loaded.dataset.signals.len(), 2);
                         for (id, values) in [
                             ("delay.out", [-0.5, 1.5, 1.5, 1.5]),
                             ("limit.out", [0., 1., 1., 1.]),
@@ -2345,6 +2454,115 @@ mod tests {
     }
 
     #[test]
+    fn live_preview_advances_on_long_circuit_buck_and_control() -> Result<()> {
+        resolve_worker_executable().context("请先在同一构建目录生成 ddea_worker.exe。")?;
+        for engine in ["circuit-l1/1", "buck-g1/1", "control-unified/1"] {
+            let temp = tempdir()?;
+            let mut ops = ProjectOps::default();
+            let mut doc = match engine {
+                "circuit-l1/1" => circuit::divider(),
+                "control-unified/1" => control_graph(),
+                _ => {
+                    let (path, doc) = write_test_buck_project(temp.path(), "pi");
+                    ops.open_history_for_test(&path);
+                    doc
+                }
+            };
+            doc["experiment"]["endTime"] = match engine {
+                "circuit-l1/1" => json!(0.5),
+                "control-unified/1" => json!(0.05),
+                _ => json!(0.03),
+            };
+            let mut req = json!({"requestId":"preview","frozenRevision":1,"frozenDocument":doc});
+            if engine == "circuit-l1/1" {
+                let report = circuit::compile(&mut ops, &req);
+                assert_eq!(report["ok"], true, "{report}");
+                req["circuitPlanDigest"] = report["planDigest"].clone();
+            }
+            let mut runner = JobRunner::default();
+            let job = if engine == "buck-g1/1" {
+                runner.start_history_for_test(&mut ops, &req)
+            } else {
+                runner.start_job(&mut ops, None, &req)
+            }
+            .initial_job_status;
+            assert_eq!(job["status"], "accepted", "{engine} {job}");
+            let mut bridge = crate::bridge::Bridge::default();
+            let mut previous = 0;
+            let mut previews = 0;
+            let mut last = -1.;
+            loop {
+                match runner.event_rx.recv_timeout(Duration::from_secs(25))? {
+                    JobEvent::Waveforms(batch) => {
+                        assert_eq!(batch.engine, engine);
+                        if engine == "control-unified/1" {
+                            assert_eq!(batch.dataset.signals.len(), 2);
+                            assert!(batch.dataset.find_signal("gain.out").is_none());
+                            assert!(!batch.dataset.events.is_empty());
+                        }
+                        assert_eq!(batch.previous, previous);
+                        assert!(batch.d > previous && batch.d <= batch.s);
+                        previous = batch.d;
+                        let data = bridge.append_preview(*batch).unwrap();
+                        assert_eq!(data["verifiedPrefixD"], previous);
+                        let (a, b) = bridge.cache.time_bounds().unwrap();
+                        assert!(b > last, "{engine} 未收到更新的样本。");
+                        last = b;
+                        let frame = bridge.cache.build_screen_envelope(a, b, 128);
+                        assert!(!frame.signals[0].buckets.is_empty());
+                        if engine == "control-unified/1" {
+                            for id in ["delay.out", "limit.out"] {
+                                let selected = bridge.build_envelope(
+                                    (a, b, 80),
+                                    &json!({
+                                        "scopeId":id,"signalIds":[id,id,"gain.out"]
+                                    }),
+                                );
+                                assert_eq!(selected.signals.len(), 1);
+                                assert_eq!(selected.signals[0].descriptor.id, id);
+                                assert_eq!(selected.verified_prefix_d, previous);
+                            }
+                            assert_eq!(
+                                bridge
+                                    .build_envelope((a, b, 80), &Value::Null)
+                                    .signals
+                                    .len(),
+                                2
+                            );
+                        }
+                        assert_eq!(frame.verified_prefix_d, previous);
+                        assert!(!frame.is_complete);
+                        assert_eq!(
+                            bridge.cache.raw_samples(0),
+                            bridge.dataset.as_ref().unwrap().signals[0].samples
+                        );
+                        previews += 1;
+                        if previews == 2 {
+                            runner.cancel(job["runId"].as_str().unwrap(), false);
+                        }
+                    }
+                    JobEvent::Terminal {
+                        run_id,
+                        status,
+                        error,
+                        ..
+                    } => {
+                        assert!(previews >= 2, "{engine} 预览不足，{status} {error}");
+                        assert!(
+                            matches!(status.as_str(), "cancelled" | "completed"),
+                            "{error}"
+                        );
+                        runner.clear_if_finished(&run_id);
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn topology_memory_step_pause_freeze_and_replay() -> Result<()> {
         if resolve_worker_executable().is_err() {
             // 与现有真实作业测试一致。只构建宿主单测时不一定存在同目录工作进程。
@@ -2354,7 +2572,7 @@ mod tests {
         let temp = tempdir()?;
         let (old_path, _) = write_test_buck_project(temp.path(), "open");
         let mut ops = ProjectOps::default();
-        ops.open_path(&old_path);
+        ops.open_history_for_test(&old_path);
         let mut req = json!({"requestId":"memory","frozenRevision":8,"frozenDocument":circuit::divider(),"breakpoints":[2]});
         let report = circuit::compile(&mut ops, &req);
         assert_eq!(report["ok"], true, "{report}");
@@ -2443,16 +2661,52 @@ mod tests {
     }
 
     #[test]
+    fn rejected_legacy_run_does_not_require_prior_file_open_or_create_output() {
+        let tmp = tempdir().unwrap();
+        let (path, doc) = write_test_buck_project(tmp.path(), "pi");
+        let coupled = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../tests/app/fixtures/a3/v06_buck_coupled");
+        for name in [
+            "buck_control_entry.ddea",
+            "buck_coupled.ddec",
+            "buck-model.json",
+            "buck_pi.ddea",
+        ] {
+            fs::copy(coupled.join(name), tmp.path().join(name)).unwrap();
+        }
+        let alias = tmp.path().join("buck_control_entry.ddea");
+        let control = read_json(&alias).unwrap();
+        assert!(ddea_project::check_wiring_version(&control).is_ok());
+        let mut ops = ProjectOps::default();
+        let mut runner = JobRunner::default();
+        for request in [
+            json!({"frozenDocument":doc,"frozenRevision":1}),
+            json!({"frozenDocument":doc,"frozenRevision":2,"sourcePath":path}),
+            json!({"frozenDocument":control,"frozenRevision":3,"sourcePath":alias}),
+        ] {
+            let result = runner
+                .start_job(&mut ops, None, &request)
+                .initial_job_status;
+            assert_eq!(result["status"], "failed");
+            assert_eq!(
+                result["diagnostics"][0]["code"], "circuit.wiring_version",
+                "{result}"
+            );
+            assert!(!runner.is_active());
+            assert!(!tmp.path().join(".ddea_runs").exists());
+        }
+    }
+
+    #[test]
     fn trust_gate_blocks_native_run_before_creating_output_dir() {
         let tmp = tempdir().unwrap();
         let (path, doc) = write_test_buck_project(tmp.path(), "native");
         let mut ops = ProjectOps::default();
-        ops.open_path(&path);
+        ops.open_history_for_test(&path);
 
         let mut runner = JobRunner::default();
-        let outcome = runner.start_job(
+        let outcome = runner.start_history_for_test(
             &mut ops,
-            None,
             &json!({
                 "frozenDocument": doc,
                 "frozenRevision": 1,
@@ -2485,7 +2739,8 @@ mod tests {
         for entry in ["entry.ddea", "root.ddec"] {
             let mut ops = ProjectOps::default();
             let path = tmp.path().join(entry);
-            let (loaded, _, _) = ops.open_path(&path);
+            let (loaded, _, failed) = ops.open_path(&path);
+            assert!(!failed, "{loaded}");
             let mut runner = JobRunner::default();
             let outcome = runner.start_job(
                 &mut ops,
@@ -2573,12 +2828,11 @@ mod tests {
         let tmp = tempdir().unwrap();
         let (path, doc) = write_test_buck_project(tmp.path(), "pi");
         let mut ops = ProjectOps::default();
-        ops.open_path(&path);
+        ops.open_history_for_test(&path);
 
         let mut runner = JobRunner::default();
-        let outcome = runner.start_job(
+        let outcome = runner.start_history_for_test(
             &mut ops,
-            None,
             &json!({
                 "frozenDocument": doc,
                 "frozenRevision": 1,
@@ -2673,12 +2927,11 @@ mod tests {
         let tmp = tempdir().unwrap();
         let (path, doc) = write_test_buck_project(tmp.path(), "pi");
         let mut ops = ProjectOps::default();
-        ops.open_path(&path);
+        ops.open_history_for_test(&path);
 
         let mut runner = JobRunner::default();
-        let outcome = runner.start_job(
+        let outcome = runner.start_history_for_test(
             &mut ops,
-            None,
             &json!({
                 "frozenDocument": doc,
                 "frozenRevision": 1,
@@ -2840,8 +3093,54 @@ mod tests {
         assert_eq!(side(&ds, "reference"), SampleSide::Right);
         assert_eq!(side(&ds, "duty"), SampleSide::Right);
         frame["events"] = json!([]);
+        let ds = build_cblock_dataset("联合电路", 1e-5, std::slice::from_ref(&frame), Some(&input));
+        assert_eq!(side(&ds, "duty"), SampleSide::Right);
+        assert_eq!(ds.timescale.tick_seconds, 1e-12);
         let ds = build_cblock_dataset("旧标量", 1e-5, &[frame], None);
         assert_eq!(side(&ds, "reference"), SampleSide::Continuous);
+    }
+
+    #[test]
+    fn cblock_preview_keeps_instance_paths_and_event_order_across_batches() {
+        let input = native::Input {
+            payload: json!({"vectors":{"rows":[{}, {}, {}]}}),
+            steps: 3,
+        };
+        let rows: Vec<_> = [("甲", 1), ("乙", 2), ("甲", 3)]
+            .into_iter()
+            .map(|(id, value)| {
+                let t = f64::from(value) * 1e-5;
+                json!({"time":t, "events":[{
+                "source":"cblock.step","path":[id],"eventTime":t,"side":"left",
+                "inputs":{"u":value},"outputs":{"y":-value}
+            }], "values":{"u":value,"y":-value}})
+            })
+            .collect();
+        let dataset =
+            |frames: &[Value]| build_cblock_dataset("原生向量", 1e-5, frames, Some(&input));
+        let complete = dataset(&rows);
+        let mut bridge = crate::bridge::Bridge::default();
+        for (i, frame) in rows.iter().enumerate() {
+            let data = bridge
+                .append_preview(WaveformBatch {
+                    out_dir: PathBuf::new(),
+                    engine: "cblock-runner/1",
+                    previous: i as u64,
+                    s: i as u64 + 1,
+                    d: i as u64 + 1,
+                    dataset: dataset(std::slice::from_ref(frame)),
+                })
+                .unwrap();
+            assert_eq!(data["eventOffset"], i);
+        }
+        let live = bridge.dataset.as_ref().unwrap();
+        assert_eq!(json!(live.events), json!(complete.events));
+        assert_eq!(live.signals.len(), 4);
+        for (index, signal) in live.signals.iter().enumerate() {
+            let original = complete.find_signal(&signal.descriptor.id).unwrap();
+            assert_eq!(signal.samples, original.samples);
+            assert_eq!(bridge.cache.raw_samples(index), original.samples);
+        }
     }
 
     fn write_test_cblock_project(dir: &Path) -> (PathBuf, Value, CBlockBuildConfig) {
@@ -2965,10 +3264,20 @@ mod tests {
         let mut saw_pid = None;
         let mut paused_at_zero = false;
         let mut paused_at_bp = false;
+        let mut saw_preview = false;
         let deadline = Instant::now() + Duration::from_secs(20);
         while Instant::now() < deadline {
             if let Some(ev) = runner.try_recv_event() {
                 match ev {
+                    JobEvent::Waveforms(batch) => {
+                        assert_eq!(batch.engine, "cblock-runner/1");
+                        assert_eq!(batch.s, batch.d);
+                        assert_eq!(
+                            batch.dataset.find_signal("y").unwrap().samples.len() as u64,
+                            batch.d - batch.previous
+                        );
+                        saw_preview = true;
+                    }
                     JobEvent::CBlockBuildUpdate { worker_pid, .. } => {
                         saw_pid = worker_pid;
                     }
@@ -3007,6 +3316,7 @@ mod tests {
                         assert!(is_complete);
                         assert_eq!((s, d), (5, 5));
                         assert!(paused_at_zero && paused_at_bp);
+                        assert!(saw_preview);
                         assert!(saw_pid.is_some());
                         let manifest = read_json(out_dir.join("manifest.json")).unwrap();
                         assert_eq!(manifest["format"], "ddea.cblock-debug/1");

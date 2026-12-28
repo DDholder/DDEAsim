@@ -20,14 +20,98 @@ fn require(condition: bool, msg: &str) -> Result<()> {
     if condition { Ok(()) } else { Err(bad(msg)) }
 }
 
+/// 同一作业只遍历一次已发布的记录块。校验失败后不能跨过缺口继续追加。
+pub struct LiveWaveformReader<'a> {
+    frames: Box<dyn Iterator<Item = Value> + 'a>,
+    snapshot: &'a Value,
+    info: RunManifestInfo,
+    cursor: DecodeCursor,
+    failed: bool,
+}
+
+impl<'a> LiveWaveformReader<'a> {
+    pub fn new(dir: &'a Path, snapshot: &'a Value, run_id: &str) -> Self {
+        Self {
+            frames: Box::new(Recorder::verified_frames(dir)),
+            snapshot,
+            info: RunManifestInfo {
+                run_id: run_id.into(),
+                workload: snapshot["model"]["experiment"]["workload"]["kind"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .into(),
+                ..Default::default()
+            },
+            cursor: DecodeCursor::default(),
+            failed: false,
+        }
+    }
+
+    /// 暂停会独立发布完整快照。恢复后需要延续校验状态，但不重复下发暂停前的样本。
+    pub fn read_after(&mut self, previous: u64, d: u64) -> Result<WaveformDataset> {
+        require(
+            previous >= self.cursor.frames && d > previous,
+            "实时波形记录序号回退。",
+        )?;
+        if previous > self.cursor.frames {
+            self.read_to(previous)?;
+        }
+        self.read_to(d)
+    }
+
+    fn read_to(&mut self, d: u64) -> Result<WaveformDataset> {
+        require(
+            !self.failed && d > self.cursor.frames,
+            "实时波形记录未连续推进。",
+        )?;
+        self.failed = true;
+        self.info.published_prefix_seq = Some(d);
+        let count =
+            usize::try_from(d - self.cursor.frames).map_err(|_| bad("实时波形记录过长。"))?;
+        let mut read = 0;
+        let frames = self.frames.by_ref().take(count).inspect(|_| read += 1);
+        let batch = decode_at(frames, &self.info, self.snapshot, &mut self.cursor)?;
+        require(read == count, "实时波形记录出现缺口。")?;
+        self.cursor.frames = d;
+        if let Some(event) = batch.events.last() {
+            self.cursor.last_event = Some(event.clone());
+        }
+        self.failed = false;
+        Ok(batch)
+    }
+}
+
+#[derive(Default)]
+struct DecodeCursor {
+    frames: u64,
+    last_event: Option<DiscreteEventRecord>,
+    circuit: Option<Box<CircuitDecoder>>,
+    control: Option<Box<ControlDecoder>>,
+    dictionary: Value,
+    observations: Option<ddea_project::VoltageObservations>,
+}
+
+impl DecodeCursor {
+    fn event_offset(&self) -> u64 {
+        self.last_event
+            .as_ref()
+            .map_or(0, |event| event.key.sequence + 1)
+    }
+}
+
+struct CircuitDecoder {
+    trace: ddea_record::CircuitTrace,
+    channels: WaveformDataset,
+    gates: BTreeMap<String, std::sync::Arc<crate::CircuitGate>>,
+    sides: Vec<SampleSide>,
+    joint: bool,
+    last_time: f64,
+}
+
 /// 暂停前缀和最终重放按冻结的通道目录解码。末次采样可早于下一个整周期。
-fn decode_circuit(
-    frames: impl Iterator<Item = Value>,
-    info: &RunManifestInfo,
-    snapshot: &Value,
-) -> Result<WaveformDataset> {
+fn circuit_decoder(info: &RunManifestInfo, snapshot: &Value) -> Result<CircuitDecoder> {
     let worker = ddea_record::circuit_worker(snapshot).map_err(project_error)?;
-    let mut trace = ddea_record::CircuitTrace::new(snapshot, &worker).map_err(project_error)?;
+    let trace = ddea_record::CircuitTrace::new(snapshot, &worker).map_err(project_error)?;
     let plan = ddea_project::circuit_plan(snapshot).map_err(project_error)?;
     let gates = crate::short_window::circuit_gates(&plan);
     let joint = plan.get("coupling").is_some();
@@ -54,7 +138,15 @@ fn decode_circuit(
             "J" => (SignalQuantity::Energy, "analog"),
             "1" if channel["kind"] == "gate" => (SignalQuantity::Logic, "discrete"),
             "1" => (SignalQuantity::Dimensionless, "discrete"),
+            "Hz" if channel["kind"] == "control" => (SignalQuantity::Frequency, "discrete"),
+            "s" if channel["kind"] == "control" => (SignalQuantity::Time, "discrete"),
+            _ if channel["kind"] == "control" => (SignalQuantity::Other, "discrete"),
             _ => return Err(bad("电路通道的物理单位无效。")),
+        };
+        let kind = if channel["kind"] == "control" {
+            "discrete"
+        } else {
+            kind
         };
         sides.push(match text(&channel["side"])? {
             "left" => SampleSide::Left,
@@ -73,11 +165,35 @@ fn decode_circuit(
             samples: Vec::new(),
         });
     }
-    let mut last_time = 0.;
-    for (tick, frame) in frames.enumerate() {
-        trace.observe(&frame).map_err(project_error)?;
+    Ok(CircuitDecoder {
+        trace,
+        channels: ds,
+        gates,
+        sides,
+        joint,
+        last_time: 0.,
+    })
+}
+
+fn decode_circuit(
+    frames: impl Iterator<Item = Value>,
+    info: &RunManifestInfo,
+    snapshot: &Value,
+    cursor: &mut DecodeCursor,
+) -> Result<WaveformDataset> {
+    if cursor.circuit.is_none() {
+        cursor.circuit = Some(Box::new(circuit_decoder(info, snapshot)?));
+    }
+    let event_offset = cursor.event_offset();
+    let decoder = cursor.circuit.as_mut().unwrap();
+    let mut ds = decoder.channels.clone();
+    let joint = decoder.joint;
+    let wired = snapshot["model"]["experiment"]["wiringVersion"] == 2;
+    let mut last_time = decoder.last_time;
+    for (tick, frame) in (cursor.frames..).zip(frames) {
+        decoder.trace.observe(&frame).map_err(project_error)?;
         let time = number(&frame["time"])?;
-        for (signal, &side) in ds.signals.iter_mut().zip(&sides) {
+        for (signal, &side) in ds.signals.iter_mut().zip(&decoder.sides) {
             signal.samples.push(WaveformSample {
                 time,
                 value: number(&frame["values"][&signal.descriptor.id])?,
@@ -94,12 +210,13 @@ fn decode_circuit(
                     .as_u64()
                     .unwrap_or_else(|| (time_s * 1e12).round() as u64)
             } else {
-                tick as u64
+                tick
             };
             let microstep = event["microstep"].as_u64().unwrap_or(0) as u32;
             let priority = ds
                 .events
                 .last()
+                .or(cursor.last_event.as_ref())
                 .filter(|e| {
                     if !joint {
                         return e.key.time_s == time_s;
@@ -118,17 +235,17 @@ fn decode_circuit(
                 })
                 .map_or(0, |e| e.key.priority + 1);
             ds.events.push(DiscreteEventRecord {
-                circuit_gate: gates.get(source).cloned(),
+                circuit_gate: decoder.gates.get(source).cloned(),
                 key: EventKey {
                     time_s,
                     tick: event_tick,
                     microstep,
                     priority,
                     stable_id: source.into(),
-                    sequence: ds.events.len() as u64,
+                    sequence: event_offset + ds.events.len() as u64,
                 },
                 source: source.into(),
-                state_changes: if joint {
+                state_changes: if joint || wired {
                     event
                         .as_object()
                         .unwrap()
@@ -147,17 +264,34 @@ fn decode_circuit(
         }
         last_time = time;
     }
+    decoder.last_time = last_time;
     Ok(ds)
 }
 
+struct ControlDecoder {
+    trace: ddea_record::control::Trace,
+    channels: WaveformDataset,
+}
+
 /// 输出样点和控制事件分别解码，记录间隔大于任务周期时保留全部内部触发。
-fn decode_control(
-    frames: impl Iterator<Item = Value>,
+fn control_decoder(
     info: &RunManifestInfo,
     snapshot: &Value,
-) -> Result<WaveformDataset> {
-    let worker = ddea_record::control::worker(snapshot).map_err(project_error)?;
-    let mut trace = ddea_record::control::Trace::new(snapshot, &worker).map_err(project_error)?;
+    historical: Option<&Value>,
+) -> Result<ControlDecoder> {
+    let current;
+    let worker = if let Some(recorded) = historical {
+        recorded
+    } else {
+        current = ddea_record::control::worker(snapshot).map_err(project_error)?;
+        &current
+    };
+    let trace = if historical.is_some() {
+        ddea_record::control::Trace::from_record(snapshot, worker)
+    } else {
+        ddea_record::control::Trace::new(snapshot, worker)
+    }
+    .map_err(project_error)?;
     let mut dataset = WaveformDataset {
         fixture_id: info.run_id.clone(),
         timescale: Timescale {
@@ -191,8 +325,26 @@ fn decode_control(
             samples: Vec::new(),
         });
     }
+    Ok(ControlDecoder {
+        trace,
+        channels: dataset,
+    })
+}
+
+fn decode_control(
+    frames: impl Iterator<Item = Value>,
+    info: &RunManifestInfo,
+    snapshot: &Value,
+    cursor: &mut DecodeCursor,
+) -> Result<WaveformDataset> {
+    if cursor.control.is_none() {
+        cursor.control = Some(Box::new(control_decoder(info, snapshot, None)?));
+    }
+    let event_offset = cursor.event_offset();
+    let decoder = cursor.control.as_mut().unwrap();
+    let mut dataset = decoder.channels.clone();
     for frame in frames {
-        trace.observe(&frame).map_err(project_error)?;
+        decoder.trace.observe(&frame).map_err(project_error)?;
         let time = number(&frame["time"])?;
         for signal in &mut dataset.signals {
             signal.samples.push(WaveformSample {
@@ -209,6 +361,7 @@ fn decode_control(
             let priority = dataset
                 .events
                 .last()
+                .or(cursor.last_event.as_ref())
                 .filter(|e| e.key.tick == tick && e.key.microstep == microstep)
                 .map_or(0, |e| e.key.priority + 1);
             dataset.events.push(DiscreteEventRecord {
@@ -218,7 +371,7 @@ fn decode_control(
                     microstep,
                     priority,
                     stable_id: source.into(),
-                    sequence: dataset.events.len() as u64,
+                    sequence: event_offset + dataset.events.len() as u64,
                 },
                 source: source.into(),
                 state_changes: [
@@ -247,11 +400,20 @@ pub(crate) fn decode(
     info: &RunManifestInfo,
     snapshot: &Value,
 ) -> Result<WaveformDataset> {
+    decode_at(frames, info, snapshot, &mut DecodeCursor::default())
+}
+
+fn decode_at(
+    frames: impl Iterator<Item = Value>,
+    info: &RunManifestInfo,
+    snapshot: &Value,
+    cursor: &mut DecodeCursor,
+) -> Result<WaveformDataset> {
     if info.workload == "circuit-l1" {
-        return decode_circuit(frames, info, snapshot);
+        return decode_circuit(frames, info, snapshot, cursor);
     }
     if info.workload == "control-unified" {
-        return decode_control(frames, info, snapshot);
+        return decode_control(frames, info, snapshot, cursor);
     }
     let buck = info.workload == "buck-g1";
     let pi = info.workload == "pi-samples";
@@ -279,7 +441,15 @@ pub(crate) fn decode(
     let Some(first) = frames.peek() else {
         return Ok(ds);
     };
-    let dictionary = first["units"].clone();
+    if cursor.frames == 0 {
+        cursor.dictionary = first["units"].clone();
+        cursor.observations = first
+            .get("voltageObservations")
+            .map(|request| ddea_project::VoltageObservations::parse(request, &snapshot["model"]))
+            .transpose()
+            .map_err(project_error)?;
+    }
+    let dictionary = &cursor.dictionary;
     let units = dictionary
         .as_object()
         .ok_or_else(|| bad("Missing P2 units"))?;
@@ -321,6 +491,9 @@ pub(crate) fn decode(
     let mut trace = vec![0; if has_vge { 4 } else { 3 }];
     let mut periodic = Vec::new();
     let published = info.published_prefix_seq.unwrap_or_default();
+    let row_offset = timing
+        .filter(|_| cursor.frames > 0)
+        .map_or(0, |t| 1 + t.tick(cursor.frames) as usize);
     for (idx, (id, u)) in units.iter().enumerate() {
         let unit = text(u)?;
         require(!id.is_empty(), "Empty channel ID")?;
@@ -361,7 +534,7 @@ pub(crate) fn decode(
                 .position(|&name| id == name)
         {
             trace[k] = idx;
-            1 + timing.tick(published) as usize
+            1 + timing.tick(published) as usize - row_offset
         } else {
             periodic.push((idx, id.clone()));
             published.min(4096) as usize
@@ -406,13 +579,9 @@ pub(crate) fn decode(
             });
         }
     }
-    let observations = first
-        .get("voltageObservations")
-        .map(|request| ddea_project::VoltageObservations::parse(request, &snapshot["model"]))
-        .transpose()
-        .map_err(project_error)?;
+    let observations = cursor.observations.as_ref();
     let observation_start = ds.signals.len();
-    if let Some(plan) = &observations {
+    if let Some(plan) = observations {
         for pair in &plan.pairs {
             let id = pair.channel();
             require(ds.find_signal(&id).is_none(), "电压观测通道重复。")?;
@@ -428,15 +597,15 @@ pub(crate) fn decode(
             });
         }
     }
-    for (i, frame) in frames.enumerate() {
+    for (i, frame) in (cursor.frames..).zip(frames) {
         let values = &frame["values"];
         let time = number(&frame["time"])?;
-        let seq_no = i as u64 + 1;
+        let seq_no = i + 1;
         require(
             timing.is_none_or(|b| seq_no <= b.commits()),
             "Buck 帧数超过实验停止时间",
         )?;
-        let tick = timing.map_or(i as u64, |b| b.tick(seq_no));
+        let tick = timing.map_or(i, |b| b.tick(seq_no));
         let row_count = timing.map_or(1, |b| b.rows(seq_no));
         let expected = tick as f64 * dt;
         require(
@@ -444,7 +613,7 @@ pub(crate) fn decode(
             "P2 frame clock mismatch",
         )?;
         require(
-            frame["units"] == dictionary
+            frame["units"] == *dictionary
                 && values.as_object().is_some_and(|v| v.len() == units.len()),
             "P2 channels changed",
         )?;
@@ -464,7 +633,7 @@ pub(crate) fn decode(
             require(rows.len() == row_count, "Missing Buck trace samples")?;
             require(
                 (i == 0 || frame.get("voltageObservations").is_none())
-                    && match &observations {
+                    && match observations {
                         Some(plan) => plan.valid_rows(&frame, row_count),
                         None => frame.get("voltageTrace").is_none(),
                     },
@@ -476,7 +645,7 @@ pub(crate) fn decode(
                     "Invalid Buck trace row",
                 )?;
                 let time = number(&row[0])?;
-                let expected = ds.signals[trace[0]].samples.len() as f64 * dt;
+                let expected = (row_offset + ds.signals[trace[0]].samples.len()) as f64 * dt;
                 require(
                     (time - expected).abs() <= 1e-12 * expected,
                     "Non-contiguous Buck trace clock",
@@ -492,7 +661,7 @@ pub(crate) fn decode(
                         ..Default::default()
                     });
                 }
-                if let Some(plan) = &observations {
+                if let Some(plan) = observations {
                     for col in 0..plan.pairs.len() {
                         ds.signals[observation_start + col]
                             .samples
@@ -521,7 +690,7 @@ pub(crate) fn decode(
         {
             let t = e.get("tick").map(seq).transpose()?.unwrap_or(tick);
             let lower = tick + 1 - row_count as u64;
-            let prev = ds.events.last();
+            let prev = ds.events.last().or(cursor.last_event.as_ref());
             require(
                 (lower..=tick).contains(&t) && prev.is_none_or(|p| p.key.tick <= t),
                 "P2 event outside commit or out of order",
@@ -543,7 +712,7 @@ pub(crate) fn decode(
                 microstep,
                 priority,
                 stable_id: source.into(),
-                sequence: ds.events.len() as u64,
+                sequence: cursor.event_offset() + ds.events.len() as u64,
             };
             let mut state_changes = BTreeMap::new();
             for k in ["left", "right"] {
@@ -658,7 +827,16 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
             count += 1;
             rms = frame["onlineVoutRms"].as_f64();
         });
-        decode(tracked, &out.manifest, snapshot).map(|dataset| (dataset, count, rms))
+        let mut cursor = DecodeCursor::default();
+        if control && !m["worker"].is_null() {
+            cursor.control = Some(Box::new(control_decoder(
+                &out.manifest,
+                snapshot,
+                Some(&m["worker"]),
+            )?));
+        }
+        decode_at(tracked, &out.manifest, snapshot, &mut cursor)
+            .map(|dataset| (dataset, count, rms))
     };
     let (dataset, count, rms) = match out.manifest.status.as_str() {
         "completed" => match verify_record_with(dir, m, snapshot, decode_frames) {
@@ -681,7 +859,8 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
                 ddea_record::CircuitTrace::new(snapshot, &m["worker"]).map_err(project_error)?;
             }
             if control && (seen != 0 || !m["worker"].is_null()) {
-                ddea_record::control::Trace::new(snapshot, &m["worker"]).map_err(project_error)?;
+                ddea_record::control::Trace::from_record(snapshot, &m["worker"])
+                    .map_err(project_error)?;
             }
             require(
                 !out.simulated
@@ -784,6 +963,79 @@ mod circuit_window_tests {
     use crate::{ShortWindowSpec, preview_short_window, run_short_window_l2};
     use serde_json::json;
 
+    #[test]
+    fn incremental_preview_preserves_circuit_events_and_resume_boundary() {
+        let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pcb/parasitics");
+        let (_, snapshot) = ddea_project::prepare_entry(base.join("eka-l1.ddec")).unwrap();
+        let frames = ddea_project::read_json(base.join("eka-commits.json")).unwrap();
+        let frames = frames.as_array().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = Recorder::new(dir.path(), 2, 2).unwrap();
+        let mut live = LiveWaveformReader::new(dir.path(), &snapshot, "电路");
+        for frame in &frames[..2] {
+            writer.push(frame.clone()).unwrap();
+        }
+        writer.flush().unwrap();
+        let mut first = live.read_after(0, 2).unwrap();
+        for frame in &frames[2..] {
+            writer.push(frame.clone()).unwrap();
+        }
+        writer.flush().unwrap();
+        let last = frames.len() as u64;
+        let tail = live.read_after(2, last).unwrap();
+        for (channel, next) in first.signals.iter_mut().zip(tail.signals) {
+            channel.samples.extend(next.samples);
+        }
+        first.events.extend(tail.events);
+        let full =
+            crate::load_live_run_prefix(dir.path(), &snapshot, "电路", "paused", Some(last), last);
+        assert!(full.ok);
+        assert_eq!(json!(first), json!(full.dataset));
+        let mut resumed = LiveWaveformReader::new(dir.path(), &snapshot, "电路");
+        let suffix = resumed.read_after(2, last).unwrap();
+        assert_eq!(suffix.signals[0].samples, first.signals[0].samples[2..]);
+        assert_eq!(suffix.events[0].key.sequence, 1);
+        assert!(resumed.read_after(2, last).is_err());
+        assert!(resumed.read_after(last, last + 1).is_err());
+    }
+
+    #[test]
+    fn incremental_preview_preserves_buck_trace_and_voltage_observations() {
+        let snapshot = json!({"model":{
+            "kind":"circuit","components":[{"p":"sw","n":"out"}],
+            "experiment":{"workload":{"kind":"buck-g1"},"endTime":2e-5,"switchFrequency":100000}
+        }});
+        let timing = ddea_project::BuckTiming::from_model(&snapshot["model"]).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = Recorder::new(dir.path(), 1, 2).unwrap();
+        for s in 1..=timing.commits() {
+            let end = timing.tick(s);
+            let begin = end + 1 - timing.rows(s) as u64;
+            let time = |tick| tick as f64 * ddea_project::BuckTiming::TICK_SECONDS;
+            let mut frame = json!({
+                "s":s,"time":time(end),"microstep":0,"events":[],
+                "values":{"vout":12.0,"iL":1.0,"gate":0,"duty":0.5},
+                "units":{"vout":"V","iL":"A","gate":"1","duty":"1"},
+                "trace":(begin..=end).map(|t| json!([time(t),12.0,1.0,0])).collect::<Vec<_>>(),
+                "voltageTrace":(begin..=end).map(|t| json!([-(t as f64)])).collect::<Vec<_>>()
+            });
+            if s == 1 {
+                frame["voltageObservations"] = json!({"version":1,"pairs":[{"p":"sw","n":"out"}]});
+            }
+            writer.push(frame).unwrap();
+        }
+        writer.flush().unwrap();
+        let mut live = LiveWaveformReader::new(dir.path(), &snapshot, "变换器");
+        let start = live.read_after(0, 1).unwrap();
+        let rest = live.read_after(1, timing.commits()).unwrap();
+        assert_eq!(start.find_signal("gate").unwrap().samples.len(), 1);
+        let values = &rest.find_signal(r#"V["sw","out"]"#).unwrap().samples;
+        assert_eq!(values.len(), timing.end() as usize);
+        assert_eq!(values[0].value, -1.);
+        assert_eq!(values.last().unwrap().value, -(timing.end() as f64));
+        assert_eq!(rest.find_signal("duty").unwrap().samples.len(), 2);
+    }
+
     fn source() -> (WaveformDataset, Value, ShortWindowSpec) {
         let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pcb/parasitics");
         let (_, snapshot) = ddea_project::prepare_entry(base.join("eka-l1.ddec")).unwrap();
@@ -792,14 +1044,74 @@ mod circuit_window_tests {
             .as_array()
             .unwrap()
             .clone();
-        let ds =
-            decode_circuit(frames.into_iter(), &RunManifestInfo::default(), &snapshot).unwrap();
+        let ds = decode_circuit(
+            frames.into_iter(),
+            &RunManifestInfo::default(),
+            &snapshot,
+            &mut DecodeCursor::default(),
+        )
+        .unwrap();
         let plan = ddea_project::circuit_plan(&snapshot).unwrap();
         let spec = serde_json::from_value(
             json!({"gateSignalId":"G[\"hi\"]","modelId":"Q101","startTime":0.,"endTime":4.5e-6}),
         )
         .unwrap();
         (ds, plan, spec)
+    }
+
+    #[test]
+    fn circuit_window_uses_physical_device_edges_and_rejects_command_and_voltage()
+    -> anyhow::Result<()> {
+        let document = json!({"schemaVersion":"1.0","interfaceVersion":"1.0","kind":"circuit",
+            "projectId":"window","ports":[],"components":[
+             {"type":"Voltage","id":"supply","p":"in","n":"0","value":24.},
+             {"type":"Voltage","id":"pwm","p":"src","n":"sw","pwmDrive":"pwm","value":15.},
+             {"type":"R","id":"Rg","p":"src","n":"g","value":10.},
+             {"type":"C","id":"Cg","p":"g","n":"sw","value":1e-8},
+             {"type":"Switch","id":"Q1","p":"in","n":"sw","gate":"g"},
+             {"type":"Diode","id":"D1","p":"0","n":"sw"},
+             {"type":"L","id":"L1","p":"sw","n":"out","value":1e-3,"initialCurrent":4.},
+             {"type":"Voltage","id":"load","p":"out","n":"0","value":12.}
+            ],"experiment":{"wiringVersion":2,"workload":{"kind":"circuit-l1"},"seed":1,"toolchain":"DDEAsim",
+               "endTime":2e-6,"samplePeriod":1e-6,"maxStep":5e-8,
+               "controls":[{"id":"duty","type":"Constant","value":0.5}],
+               "drives":[{"id":"pwm","frequency":1e6,"control":"duty"}]}});
+        let (root, snapshot) = ddea_project::prepare_input(&ddea_project::Project {
+            source: "window.ddec".into(),
+            document,
+        })?;
+        let (mut run, plan) = ddea_compiler::CircuitRun::start(&snapshot, &root)?;
+        let worker = ddea_record::circuit_worker(&snapshot)?;
+        let mut trace = ddea_record::CircuitTrace::new(&snapshot, &worker)?;
+        let frames = (0..plan["samples"].as_u64().unwrap())
+            .map(|_| trace.observe_sample(run.step()?))
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        let ds = decode_circuit(
+            frames.into_iter(),
+            &RunManifestInfo::default(),
+            &snapshot,
+            &mut DecodeCursor::default(),
+        )
+        .unwrap();
+        let mut spec: ShortWindowSpec = serde_json::from_value(json!({
+            "gateSignalId":"G[\"Q1\"]","modelId":"Q1","startTime":0.,"endTime":2e-6
+        }))?;
+        let window = preview_short_window(&ds, &spec).unwrap();
+        assert_eq!(window.gate_transitions.len(), 4);
+        assert!((window.gate_transitions[0].time - 1e-7 * 1.5_f64.ln()).abs() < 1e-9);
+        assert_eq!(window.initial_bus_voltage_v, 24.);
+        assert!((window.initial_current_a - 4.).abs() < 1e-8);
+        assert!(
+            run_short_window_l2(&ds, &spec, None, None)
+                .unwrap()
+                .open_loop_replay
+        );
+        spec.model_id = None;
+        for invalid in [r#"G["pwm"]"#, r#"V["g","0"]"#, r#"D["pwm"]"#] {
+            spec.gate_signal_id = invalid.into();
+            assert!(preview_short_window(&ds, &spec).is_err());
+        }
+        Ok(())
     }
 
     #[test]

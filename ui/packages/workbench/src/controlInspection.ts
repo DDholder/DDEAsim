@@ -1,5 +1,5 @@
 import {
-  isUnitDelayLike, type CanvasCommand, type ComponentDecl, type ConnectionDecl, type ConnectionEndpoint, type PortDecl, type SchematicDocument,
+  isSignalTag, isUnitDelayLike, type CanvasCommand, type ComponentDecl, type ConnectionDecl, type ConnectionEndpoint, type PortDecl, type SchematicDocument,
 } from '@ddea/canvas';
 import catalog from '../../../../crates/project/src/control_capabilities.json';
 import type { ControlInspection } from './bridge.js';
@@ -10,6 +10,12 @@ type ControlLink = { id?: string; from: ControlEndpoint; to: ControlEndpoint; tr
 type ControlDiagnostic = ControlInspection['diagnostics'][number];
 
 export function controlCapability(type: string): BlockCapability | undefined {
+  // 标签在进入控制求解器前已还原为普通信号线。
+  if (isSignalTag(type)) {
+    const sends = type === 'Goto' || type === 'SignalOutput';
+    return { ...catalog.blocks.Gain, inputs: sends ? ['in'] : [], outputs: sends ? [] : ['out'],
+      tune: false, observe: false };
+  }
   if (!Object.hasOwn(catalog.blocks, type)) return;
   return catalog.blocks[type as keyof typeof catalog.blocks];
 }
@@ -40,6 +46,7 @@ export function canCreateControlExperiment(doc: SchematicDocument): boolean {
 }
 
 export function controlRunProblem(doc: SchematicDocument, local: boolean): string | undefined {
+  if (doc.view?.networkTags?.issue) return doc.view.networkTags.issue;
   const unified = isUnifiedControl(doc);
   if (!unified && (doc.kind !== 'control' || doc.experiment || doc.experimentRoot)) return;
   const parts = doc.kind === 'control' ? doc.components ?? [] : [];
@@ -144,6 +151,25 @@ export function directControl(part: ComponentDecl) {
     if (Array.isArray(num) && Array.isArray(den)) return num.length >= den.length && num[num.length - den.length] !== 0;
   }
   return !isUnitDelayLike(part);
+}
+
+/** 沿真实直通路径反查输入。模板导出与编辑对外标签共用这一规则。 */
+export function directInputPorts(source: string, ports: { portId: string }[],
+    blockAt: (id: string) => ComponentDecl | undefined, incoming: Map<string, Pick<ControlLink, 'from' | 'transfer'>[]>) {
+  const seen = new Set<string>(), dependencies = new Set<string>();
+  const pending = [source];
+  while (pending.length) {
+    const id = pending.pop()!;
+    const block = blockAt(id);
+    if (!block || seen.has(id) || !directControl(block)) continue;
+    seen.add(id);
+    for (const edge of incoming.get(id) ?? []) {
+      if (edge.transfer) continue;
+      if (edge.from.componentId) pending.push(edge.from.componentId);
+      else dependencies.add(edge.from.portId);
+    }
+  }
+  return ports.filter(p => dependencies.has(p.portId)).map(p => p.portId);
 }
 
 /** 统一图和空白图新增的控制块按能力目录显示端口。旧实验和本地预览端口沿用原描述。 */

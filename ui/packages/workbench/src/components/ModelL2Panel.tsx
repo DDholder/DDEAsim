@@ -30,12 +30,16 @@ export interface ModelL2PanelProps {
   l2Result: L2ShortWindowResult | null;
   activeRunId?: string;
   availableGateSignals: readonly string[];
+  busVoltageSignals?: readonly string[];
+  inductorCurrentSignals?: readonly string[];
   onPreviewDiff: () => void;
   onLoadDoublePulse: (componentId?: string, recordPath?: string) => void;
   onPreviewShortWindow: (params: {
     startTime: number;
     endTime: number;
     gateSignalId?: string;
+    busVoltageSignalId?: string;
+    inductorCurrentSignalId?: string;
     componentId?: string;
     preRunS?: number;
     tempC?: number;
@@ -46,6 +50,8 @@ export interface ModelL2PanelProps {
     startTime: number;
     endTime: number;
     gateSignalId?: string;
+    busVoltageSignalId?: string;
+    inductorCurrentSignalId?: string;
     componentId?: string;
     preRunS?: number;
     tempC?: number;
@@ -315,6 +321,8 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
   l2Result,
   activeRunId,
   availableGateSignals,
+  busVoltageSignals = [],
+  inductorCurrentSignals = [],
   onPreviewDiff,
   onLoadDoublePulse,
   onPreviewShortWindow,
@@ -326,8 +334,24 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
   const switchingComponents = (document.components ?? []).filter((c) =>
     isSwitchingDeviceType(c.type),
   );
-  const [componentId, setComponentId] = useState<string>(switchingComponents[0]?.id ?? 'Q1');
-  const [gateSignalId, setGateSignalId] = useState<string>(availableGateSignals[0] ?? 'duty');
+  const wired = document.experiment?.wiringVersion === 2;
+  const [componentId, setComponentId] = useState('');
+  const [gateSignalId, setGateSignalId] = useState('');
+  const [bus, setBus] = useState('');
+  const [coil, setCoil] = useState('');
+  const gateDevices = availableGateSignals.flatMap(signal => {
+    if (!wired) return [{ signal, device: '' }];
+    if (!signal.startsWith('G[')) return [];
+    try {
+      const value: unknown = JSON.parse(signal.slice(1));
+      if (!Array.isArray(value) || value.length !== 1 || typeof value[0] !== 'string') return [];
+      const device = value[0];
+      if (!device.includes('/') && !switchingComponents.some(c => c.id === device && c.type !== 'Diode')) return [];
+      return [{ signal, device }];
+    } catch { return []; }
+  });
+  const gate = gateDevices.find(item => item.signal === gateSignalId);
+  const selectedDevice = wired ? gate?.device : componentId.trim();
   const [startText, setStartText] = useState<string>('0.00001');
   const [endText, setEndText] = useState<string>('0.00002');
   const [preRunText, setPreRunText] = useState<string>('0.000002');
@@ -345,10 +369,10 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
   }, [selectedWindow?.startTime, selectedWindow?.endTime]);
 
   useEffect(() => {
-    if (availableGateSignals.length > 0 && !availableGateSignals.includes(gateSignalId)) {
-      setGateSignalId(availableGateSignals[0]);
-    }
-  }, [availableGateSignals, gateSignalId]);
+    setGateSignalId('');
+    setBus('');
+    setCoil('');
+  }, [activeRunId]);
 
   const buildShortWindowParams = () => {
     const startTime = Number(startText);
@@ -358,8 +382,10 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
     return {
       startTime: Number.isFinite(startTime) ? startTime : 0,
       endTime: Number.isFinite(endTime) ? endTime : 1e-5,
-      gateSignalId: gateSignalId.trim() || undefined,
-      componentId: componentId.trim() || undefined,
+      gateSignalId: gate?.signal,
+      componentId: selectedDevice || undefined,
+      busVoltageSignalId: bus || undefined,
+      inductorCurrentSignalId: coil || undefined,
       preRunS: Number.isFinite(preRunS) && preRunS >= 0 ? preRunS : 0,
       tempC: Number.isFinite(tempC) ? tempC : 25,
       parasiticPolicy,
@@ -389,7 +415,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
           <button
             type="button"
             className="btn btn-secondary"
-            onClick={() => onLoadDoublePulse(componentId || undefined)}
+            onClick={() => onLoadDoublePulse(selectedDevice || undefined)}
             data-testid="l2-load-dpt-btn"
           >
             加载双脉冲样例 (DPT)
@@ -603,7 +629,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
         </div>
 
         <div className="a4-form-grid">
-          <label className="tuning-ctl">
+          {!wired && <label className="tuning-ctl">
             <span>器件</span>
             <input
               type="text"
@@ -611,17 +637,33 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
               value={componentId}
               onChange={(e) => setComponentId(e.target.value)}
             />
-          </label>
+          </label>}
           <label className="tuning-ctl">
-            <span>门极信号</span>
-            <input
-              type="text"
+            <span>器件逻辑状态</span>
+            <select
               className="a3-input a3-input-sm"
               data-testid="l2-gate-signal-input"
-              value={gateSignalId}
+              value={gate?.signal ?? ''}
               onChange={(e) => setGateSignalId(e.target.value)}
-            />
+            >
+              <option value="">{gateDevices.length ? '选择开关器件' : '请将开关逻辑状态接到示波器并运行'}</option>
+              {gateDevices.map(({ signal, device }) => <option key={signal} value={signal}>{device || signal}</option>)}
+            </select>
           </label>
+          {wired && <label className="tuning-ctl">
+            <span>母线电压</span>
+            <select className="a3-input a3-input-sm" data-testid="l2-bus-voltage" value={bus} onChange={e => setBus(e.target.value)}>
+              <option value="">按唯一拓扑识别</option>
+              {busVoltageSignals.map(id => <option value={id} key={id}>{id}</option>)}
+            </select>
+          </label>}
+          {wired && <label className="tuning-ctl">
+            <span>电感电流</span>
+            <select className="a3-input a3-input-sm" data-testid="l2-inductor-current" value={coil} onChange={e => setCoil(e.target.value)}>
+              <option value="">按唯一拓扑识别</option>
+              {inductorCurrentSignals.map(id => <option value={id} key={id}>{id}</option>)}
+            </select>
+          </label>}
           <label className="tuning-ctl">
             <span>起始时间 (s)</span>
             <input
@@ -679,6 +721,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             type="button"
             className="btn"
             onClick={() => onPreviewShortWindow(buildShortWindowParams())}
+            disabled={!gate}
             data-testid="l2-preview-window-btn"
           >
             预览 L1 短窗
@@ -687,6 +730,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
             type="button"
             className="btn btn-primary"
             onClick={() => onRunShortWindow(buildShortWindowParams())}
+            disabled={!gate}
             data-testid="l2-run-window-btn"
           >
             生成近似开环波形（非 P4 求解）

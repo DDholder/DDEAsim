@@ -1,0 +1,248 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "cell",
+  "kind": "circuit",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [
+    {
+      "portId": "input",
+      "name": "输入",
+      "kind": "signal",
+      "direction": "input",
+      "dtype": "double",
+      "unit": "V",
+      "width": 1,
+      "clockId": "sample"
+    },
+    {
+      "portId": "output",
+      "name": "输出",
+      "kind": "signal",
+      "direction": "output",
+      "dtype": "double",
+      "unit": "V",
+      "width": 1,
+      "clockId": "sample",
+      "directInputs": [
+        "input"
+      ]
+    }
+  ],
+  "parameters": [],
+  "components": [
+    {
+      "id": "V1",
+      "type": "Voltage",
+      "p": "p",
+      "n": "0",
+      "signalControl": "Buffer"
+    },
+    {
+      "id": "R1",
+      "type": "R",
+      "p": "p",
+      "n": "0",
+      "value": 12
+    },
+    {
+      "id": "GND",
+      "type": "Ground"
+    }
+  ],
+  "instances": [],
+  "pathOverrides": [],
+  "connections": [],
+  "probes": [],
+  "resources": [],
+  "view": {
+    "viewport": {
+      "panX": 0,
+      "panY": 0,
+      "zoom": 1
+    },
+    "components": {
+      "Buffer": {
+        "x": 250,
+        "y": 110,
+        "rotation": 0
+      },
+      "V1": {
+        "x": 390,
+        "y": 285,
+        "rotation": 0
+      },
+      "R1": {
+        "x": 580,
+        "y": 285,
+        "rotation": 0
+      },
+      "GND": {
+        "x": 480,
+        "y": 410,
+        "rotation": 0
+      },
+      "Sense": {
+        "x": 680,
+        "y": 145,
+        "rotation": 0
+      },
+      "LocalScope": {
+        "x": 900,
+        "y": 290,
+        "rotation": 0
+      }
+    },
+    "instances": {},
+    "ports": {},
+    "wires": {},
+    "gridSize": 20,
+    "snapToGrid": true,
+    "zoom": 0.85
+  },
+  "experiment": {
+    "seed": 1,
+    "toolchain": "DDEAsim",
+    "endTime": 0.0001,
+    "maxStep": 0.000001,
+    "samplePeriod": 0.000001,
+    "workload": {
+      "kind": "circuit-l1"
+    },
+    "wiringVersion": 2,
+    "controls": [
+      {
+        "id": "Buffer",
+        "type": "ZOH",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [
+          "B[\"self\",\"input\"]"
+        ],
+        "initial": 0,
+        "unit": "V"
+      }
+    ],
+    "drives": [],
+    "signalBindings": [
+      {
+        "instanceId": "self",
+        "portId": "output",
+        "source": "V[\"p\",\"0\"]",
+        "unit": "V"
+      }
+    ],
+    "observations": {
+      "version": 1,
+      "pairs": [
+        {
+          "p": "p",
+          "n": "0"
+        }
+      ]
+    },
+    "wiring": {
+      "components": [
+        {
+          "id": "V1",
+          "type": "ControlledVoltage"
+        },
+        {
+          "id": "Buffer",
+          "type": "Hold",
+          "initialValue": 0,
+          "samplePeriod": 0.00001
+        },
+        {
+          "id": "Sense",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "LocalScope",
+          "type": "Scope",
+          "inputCount": 1
+        }
+      ],
+      "connections": [
+        {
+          "id": "w0",
+          "from": {
+            "instanceId": "R1",
+            "portId": "p"
+          },
+          "to": {
+            "instanceId": "Sense",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w1",
+          "from": {
+            "instanceId": "R1",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "Sense",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w2",
+          "from": {
+            "instanceId": "self",
+            "portId": "input"
+          },
+          "to": {
+            "instanceId": "Buffer",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w3",
+          "from": {
+            "instanceId": "Buffer",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "V1",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w4",
+          "from": {
+            "instanceId": "Sense",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "self",
+            "portId": "output"
+          }
+        },
+        {
+          "id": "w5",
+          "from": {
+            "instanceId": "Sense",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "LocalScope",
+            "portId": "in1"
+          }
+        }
+      ]
+    },
+    "measurementPlan": {
+      "version": 1,
+      "channels": [
+        "V[\"p\",\"0\"]"
+      ],
+      "analysis": false
+    }
+  }
+}

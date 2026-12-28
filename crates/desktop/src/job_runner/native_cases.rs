@@ -253,6 +253,7 @@ fn uc23_cblock_pause_and_resume_use_committed_vector_time() -> Result<()> {
     let mut runner = start(job, Duration::from_secs(4))?;
     let mut pauses = 0;
     let mut resumes = 0;
+    let mut pending_resume = None;
     let check = |ds: &WaveformDataset| {
         for (name, expected) in [
             (r#"["ctrlA"].reference"#, SampleSide::Left),
@@ -273,11 +274,14 @@ fn uc23_cblock_pause_and_resume_use_committed_vector_time() -> Result<()> {
             Some(JobEvent::CBlockPaused {
                 run_id,
                 s,
+                d,
                 time_s,
                 dataset,
                 ..
             }) => {
                 assert_eq!(time_s, times[s as usize - 1]);
+                assert_eq!(s, d);
+                assert!(pending_resume.replace((s, d, time_s)).is_none());
                 check(&dataset.unwrap());
                 pauses += 1;
                 if pauses == 1 {
@@ -288,9 +292,14 @@ fn uc23_cblock_pause_and_resume_use_committed_vector_time() -> Result<()> {
                     assert!(runner.resume(&run_id));
                 }
             }
-            Some(JobEvent::CBlockRunning { s, time_s, .. }) if s > 0 => {
+            Some(JobEvent::CBlockRunning { s, d, time_s, .. }) if s > 0 => {
                 assert_eq!(time_s, times[s as usize - 1]);
-                resumes += 1;
+                assert_eq!(s, d);
+                // 波形预览也会发运行通知。只有暂停后同一提交位置的首条通知代表恢复。
+                if let Some(paused) = pending_resume.take() {
+                    assert_eq!((s, d, time_s), paused);
+                    resumes += 1;
+                }
             }
             Some(JobEvent::CBlockTerminal {
                 out_dir,
@@ -304,6 +313,7 @@ fn uc23_cblock_pause_and_resume_use_committed_vector_time() -> Result<()> {
             }) => {
                 assert_eq!(status, "completed", "{error}");
                 assert_eq!((pauses, resumes), (2, 2));
+                assert!(pending_resume.is_none());
                 assert_eq!((s, d), (10, 10));
                 assert_eq!(time_s, *times.last().unwrap());
                 check(&dataset.unwrap());

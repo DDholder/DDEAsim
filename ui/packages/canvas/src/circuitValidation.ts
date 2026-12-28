@@ -6,6 +6,7 @@ import {
   isMeasurementProbeComponent,
   isResistanceInput,
   isNumericSource,
+  isWiringV2,
 } from './library.js';
 import { getConnectionId } from './model.js';
 import { analyzeCircuitTopology } from './editorGraph.js';
@@ -39,6 +40,7 @@ function endpointTerminalKey(ep: ConnectionEndpoint): string {
 }
 
 export function validateCircuitDomain(doc: SchematicDocument): CircuitValidationResult {
+  const v2 = isWiringV2(doc);
   const diagnostics: CanvasDiagnostic[] = [];
   const errorComponentSet = new Set<string>();
   const errorConnectionSet = new Set<string>();
@@ -69,7 +71,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   for (const comp of doc.components ?? []) {
     const pMap = componentPortsMap.get(comp.id)!;
     // Check cross-domain power-interface components
-    if (comp.type === 'CCVS' || comp.type === 'CCCS') {
+    if ((comp.type === 'CCVS' || comp.type === 'CCCS') && comp.controlMode !== 'wired') {
       const control = typeof comp.controlBranch === 'string' && componentMap.get(comp.controlBranch);
       if (!control || control === comp || ['Ground', 'Mutual', 'Scope', 'MeasurementProbe'].includes(control.type)) {
         errorComponentSet.add(comp.id);
@@ -78,7 +80,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
           message: `电流控制源 ${comp.id} 缺少有效的控制支路，请在属性中选择。` });
       }
     } else if (isControlledSourceComponent(comp) && !hasControlVoltage(comp)) {
-      const ctrlPort = pMap.get('ctrl');
+      const ctrlPort = pMap.get('in') ?? pMap.get('ctrl');
       const hasPhysical = pMap.has('p') && pMap.has('n');
       if (!ctrlPort || ctrlPort.kind !== 'signal' || !hasPhysical) {
         errorComponentSet.add(comp.id);
@@ -86,7 +88,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
           severity: 'error',
           code: 'circuit.controlled_source',
           pointer: `/components/${comp.id}`,
-          message: `受控源 "${comp.id}" 必须将信号输入 ("ctrl") 桥接到物理端子 ("p", "n")。`,
+          message: `受控源 "${comp.id}" 需要信号输入和正负电气端子。`,
           componentIds: [comp.id],
         });
       }
@@ -112,7 +114,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   const connections = doc.connections ?? [];
   connections.forEach((conn, index) => {
     // 仪表只读旁路，既不并网也不计为信号驱动；保留其它边的原始下标。
-    if (componentMap.get(conn.to.componentId ?? conn.to.instanceId)?.type === 'Scope') return;
+    if (!v2 && componentMap.get(conn.to.componentId ?? conn.to.instanceId)?.type === 'Scope') return;
     const connId = getConnectionId(conn, index);
     const pointer = `/connections/${index}`;
     const fromPort = lookupEndpointPort(
@@ -155,7 +157,8 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
     const toOwner = conn.to.componentId ?? conn.to.instanceId;
     const source = componentMap.get(fromOwner), target = componentMap.get(toOwner);
     const fromClass = classifyPort(source?.type, fromPort), toClass = classifyPort(target?.type, toPort);
-    const mismatch = portMismatch(doc.kind, fromClass, toClass);
+    const mismatch = toClass.role === 'measurement' && fromClass.role === 'signal'
+      ? undefined : portMismatch(doc.kind, fromClass, toClass);
     if (mismatch) {
       errorConnectionSet.add(connId);
       diagnostics.push({
@@ -171,8 +174,8 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
 
     if (fromClass.role === 'terminal' && toClass.role === 'terminal') return;
 
-    const validFromDir = wiringDirection(doc.kind, fromPort, fromOwner === 'self', instancePortsMap.has(toOwner)) === 'output';
-    const validToDir = wiringDirection(doc.kind, toPort, toOwner === 'self', instancePortsMap.has(fromOwner)) === 'input';
+    const validFromDir = wiringDirection(doc.kind, fromPort, fromOwner === 'self', !v2 && instancePortsMap.has(toOwner)) === 'output';
+    const validToDir = wiringDirection(doc.kind, toPort, toOwner === 'self', !v2 && instancePortsMap.has(fromOwner)) === 'input';
 
     if (!validFromDir) {
       errorConnectionSet.add(connId);
@@ -237,7 +240,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
   for (const part of componentMap.values()) {
     if (part.type !== 'VariableResistor' || signalDrivenInputs.has(`term:${part.id}.resistance`)) continue;
     const id = part.resistanceSource;
-    if (id && !componentMap.has(id) && nativeSources.has(id)) continue;
+    if (!v2 && id && !componentMap.has(id) && nativeSources.has(id)) continue;
     errorComponentSet.add(part.id);
     diagnostics.push({
       severity: 'error',
@@ -334,7 +337,7 @@ export function validateCircuitDomain(doc: SchematicDocument): CircuitValidation
     const compToNets = new Map<string, string[]>();
     for (const t of terminals) {
       // 理想电压表两端不导通，负端接地不能给正端所在孤岛提供回路。
-      if (t.isProbePin || t.pinId === 'controlP' || t.pinId === 'controlN') continue;
+      if (t.isProbePin || t.pinId === 'controlP' || t.pinId === 'controlN' || (v2 && t.pinId === 'drive')) continue;
       const netId = terminalToNet[`${t.componentId}.${t.pinId}`];
       if (!netId) continue;
       const list = compToNets.get(t.componentId) ?? [];

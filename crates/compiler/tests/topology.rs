@@ -260,6 +260,8 @@ fn engineering_winding_copper_loss_uses_current_not_stored_energy() -> Result<()
             "modelLevel":"engineering","dcr":0.05},
         part("out", "R", "load", "0", 1.)
     ]));
+    d["experiment"]["measurementPlan"] =
+        json!({"version":1,"channels":[r#"V["load","0"]"#],"analysis":true});
     let (mut engine, plan) = run(&d)?;
     let f = last(&mut engine)?;
     near(read(&plan, &f, r#"V["load","0"]"#), 10., 1e-9);
@@ -272,12 +274,13 @@ fn engineering_winding_copper_loss_uses_current_not_stored_energy() -> Result<()
 
 #[test]
 fn engineering_parallel_supply_counts_absorbed_power_as_negative() -> Result<()> {
-    let d = doc(json!([
+    let mut d = doc(json!([
         part("s", "Voltage", "bus", "0", 12.),
         {"id":"battery","type":"Voltage","p":"bus","n":"0","value":10,
             "modelLevel":"engineering","internalResistance":1},
         part("load", "R", "bus", "0", 6.)
     ]));
+    d["experiment"]["measurementPlan"] = json!({"version":1,"channels":[],"analysis":true});
     let (mut engine, plan) = run(&d)?;
     let f = engine.step()?;
     for (key, p) in [
@@ -288,6 +291,73 @@ fn engineering_parallel_supply_counts_absorbed_power_as_negative() -> Result<()>
     ] {
         near(read(&plan, &f, key), p, 1e-9);
     }
+    Ok(())
+}
+
+#[test]
+fn measurements_only_compute_wired_channels_and_preserve_feedback() -> Result<()> {
+    let mut d = doc(json!([
+        part("s", "Voltage", "bus", "0", 12.),
+        {"id":"load","type":"R","p":"bus","n":"0","value":6,"powerRole":"load"},
+        {"id":"filter","type":"C","p":"bus","n":"0","value":1e-4,"initialVoltage":12,"modelLevel":"engineering","esr":0.5}
+    ]));
+    let (mut raw, _) = run(&d)?;
+    raw.step()?;
+    assert_eq!(raw.measurement_work().analysis_steps, 0);
+    for (channels, analysis) in [
+        (json!([]), false),
+        (
+            json!([r#"W["load",1]"#, r#"W["load",1]"#, r#"W["load",-1]"#]),
+            false,
+        ),
+        (json!([r#"W["load",1]"#, r#"J["load",-1]"#]), false),
+        (json!([]), true),
+    ] {
+        d["experiment"]["measurementPlan"] =
+            json!({"version":1,"channels":channels,"analysis":analysis});
+        let (mut engine, plan) = run(&d)?;
+        let frame = last(&mut engine)?;
+        let work = engine.measurement_work();
+        assert_eq!(work.analysis_steps > 0, analysis);
+        assert_eq!(work.capacitor_derivatives, 0);
+        assert_eq!(
+            work.energy_steps > 0,
+            channels.as_array().unwrap().len() == 2
+        );
+        if channels == json!([]) {
+            assert_eq!(work.currents, 0);
+            assert_eq!(work.terminal_power, 0);
+            if !analysis {
+                assert_eq!(frame["values"], json!([]));
+            }
+        } else {
+            near(read(&plan, &frame, r#"W["load",1]"#), 24., 1e-9);
+            assert_eq!(plan["channels"].as_array().unwrap().len(), 2);
+            if work.energy_steps == 0 {
+                near(read(&plan, &frame, r#"W["load",-1]"#), -24., 1e-9);
+                assert_eq!(
+                    work.terminal_power,
+                    plan["samples"].as_u64().unwrap() as usize
+                );
+                assert_eq!(work.currents, work.terminal_power);
+            } else {
+                near(read(&plan, &frame, r#"J["load",-1]"#), -0.024, 1e-11);
+            }
+        }
+    }
+    d["experiment"]["measurementPlan"] =
+        json!({"version":1,"channels":[r#"Y["loop"]"#],"analysis":false});
+    d["experiment"]["controls"] =
+        json!([{"type":"Gain","id":"loop","inputs":[r#"I["load"]"#],"gain":0.25}]);
+    let (mut engine, plan) = run(&d)?;
+    assert_eq!(plan["channels"].as_array().unwrap().len(), 1);
+    near(read(&plan, &engine.step()?, r#"Y["loop"]"#), 0.5, 1e-12);
+    d["experiment"]["measurementPlan"]["channels"] = json!([r#"I["load"]"#, r#"Y["loop"]"#]);
+    let (mut engine, plan) = run(&d)?;
+    let frame = engine.step()?;
+    near(read(&plan, &frame, r#"Y["loop"]"#), 0.5, 1e-12);
+    near(read(&plan, &frame, r#"I["load"]"#), 2., 1e-12);
+    assert_eq!(engine.measurement_work().currents, 1);
     Ok(())
 }
 

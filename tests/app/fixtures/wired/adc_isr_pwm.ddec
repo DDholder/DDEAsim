@@ -1,0 +1,509 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "adc_isr_pwm",
+  "kind": "circuit",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [],
+  "parameters": [],
+  "components": [
+    {
+      "id": "Vin",
+      "type": "Voltage",
+      "p": "vin",
+      "n": "0",
+      "signalControl": "Command"
+    },
+    {
+      "id": "Rin",
+      "type": "R",
+      "p": "vin",
+      "n": "0",
+      "value": 1000
+    },
+    {
+      "id": "GND",
+      "type": "Ground"
+    },
+    {
+      "id": "PWM1",
+      "type": "Voltage",
+      "p": "drive",
+      "n": "0",
+      "pwmDrive": "PWM1",
+      "value": 15,
+      "lowVoltage": 0
+    },
+    {
+      "id": "Load",
+      "type": "R",
+      "p": "drive",
+      "n": "0",
+      "value": 1000
+    }
+  ],
+  "instances": [],
+  "pathOverrides": [],
+  "connections": [],
+  "probes": [],
+  "resources": [],
+  "view": {
+    "viewport": {
+      "panX": 0,
+      "panY": 0,
+      "zoom": 1
+    },
+    "components": {
+      "Command": {
+        "x": 105,
+        "y": 205,
+        "rotation": 0
+      },
+      "Vin": {
+        "x": 280,
+        "y": 205,
+        "rotation": 0
+      },
+      "Rin": {
+        "x": 460,
+        "y": 205,
+        "rotation": 0
+      },
+      "GND": {
+        "x": 460,
+        "y": 335,
+        "rotation": 0
+      },
+      "Sense": {
+        "x": 565,
+        "y": 100,
+        "rotation": 0
+      },
+      "Clock1": {
+        "x": 115,
+        "y": 490,
+        "rotation": 0
+      },
+      "ADC1": {
+        "x": 300,
+        "y": 490,
+        "rotation": 0
+      },
+      "Scale": {
+        "x": 490,
+        "y": 490,
+        "rotation": 0
+      },
+      "ISR1": {
+        "x": 685,
+        "y": 490,
+        "rotation": 0
+      },
+      "PWM1": {
+        "x": 890,
+        "y": 490,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "Load": {
+        "x": 1080,
+        "y": 490,
+        "rotation": 0
+      },
+      "Vdrive": {
+        "x": 1040,
+        "y": 310,
+        "rotation": 0
+      },
+      "Sampling": {
+        "x": 785,
+        "y": 145,
+        "rotation": 0
+      },
+      "Modulation": {
+        "x": 1200,
+        "y": 150,
+        "rotation": 0
+      }
+    },
+    "instances": {},
+    "ports": {},
+    "wires": {},
+    "gridSize": 20,
+    "snapToGrid": true,
+    "zoom": 0.85
+  },
+  "experiment": {
+    "seed": 1,
+    "toolchain": "DDEAsim",
+    "endTime": 0.00004,
+    "maxStep": 5e-7,
+    "samplePeriod": 5e-8,
+    "workload": {
+      "kind": "circuit-l1"
+    },
+    "wiringVersion": 2,
+    "controls": [
+      {
+        "id": "Command",
+        "type": "Source",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [],
+        "source": {
+          "id": "Command",
+          "type": "Step",
+          "stepTime": 0.000015,
+          "initialValue": 0.6,
+          "finalValue": 0.35
+        },
+        "unit": "V"
+      },
+      {
+        "id": "ADC1",
+        "type": "ADC",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [
+          "V[\"vin\",\"0\"]"
+        ],
+        "initial": 0,
+        "latency": 2e-7,
+        "window": 1e-7,
+        "bits": 8,
+        "min": 0,
+        "max": 1,
+        "unit": "V"
+      },
+      {
+        "id": "Scale",
+        "type": "Gain",
+        "period": 0.00001,
+        "phase": 3e-7,
+        "inputs": [
+          "ADC1"
+        ],
+        "gain": 1,
+        "bias": 0,
+        "unit": "1"
+      },
+      {
+        "id": "ISR1",
+        "type": "ISR",
+        "period": 0.00001,
+        "phase": 3e-7,
+        "inputs": [
+          "Scale"
+        ],
+        "initial": 0,
+        "latency": 8e-7,
+        "unit": "1"
+      }
+    ],
+    "drives": [
+      {
+        "id": "PWM1",
+        "control": "ISR1",
+        "frequency": 100000,
+        "phase": 0,
+        "deadTime": 0,
+        "inverted": false,
+        "tickPeriod": 1e-7
+      }
+    ],
+    "observations": {
+      "version": 1,
+      "pairs": [
+        {
+          "p": "vin",
+          "n": "0"
+        },
+        {
+          "p": "drive",
+          "n": "0"
+        }
+      ]
+    },
+    "wiring": {
+      "components": [
+        {
+          "id": "Vin",
+          "type": "ControlledVoltage"
+        },
+        {
+          "id": "PWM1",
+          "type": "PWM",
+          "triggerMode": "wired",
+          "switchFrequency": 100000,
+          "tickPeriod": 1e-7,
+          "gateVoltage": 15,
+          "lowVoltage": 0
+        },
+        {
+          "id": "Command",
+          "type": "Step",
+          "stepTime": 0.000015,
+          "initialValue": 0.6,
+          "finalValue": 0.35,
+          "unit": "V"
+        },
+        {
+          "id": "Sense",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "Clock1",
+          "type": "ClockSource",
+          "samplePeriod": 0.00001,
+          "samplePhase": 0
+        },
+        {
+          "id": "ADC1",
+          "type": "ADC",
+          "triggerMode": "wired",
+          "windowTime": 1e-7,
+          "conversionTime": 2e-7,
+          "bits": 8,
+          "lowerLimit": 0,
+          "upperLimit": 1,
+          "initialValue": 0
+        },
+        {
+          "id": "Scale",
+          "type": "Gain",
+          "gain": 1,
+          "outputUnit": "1",
+          "samplePeriod": 0.00001,
+          "samplePhase": 3e-7
+        },
+        {
+          "id": "ISR1",
+          "type": "ISR",
+          "triggerMode": "wired",
+          "writeDelay": 8e-7,
+          "initialValue": 0
+        },
+        {
+          "id": "Vdrive",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "Sampling",
+          "type": "Scope",
+          "inputCount": 3
+        },
+        {
+          "id": "Modulation",
+          "type": "Scope",
+          "inputCount": 3
+        }
+      ],
+      "connections": [
+        {
+          "id": "w0",
+          "from": {
+            "instanceId": "Command",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Vin",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w1",
+          "from": {
+            "instanceId": "Rin",
+            "portId": "p"
+          },
+          "to": {
+            "instanceId": "Sense",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w2",
+          "from": {
+            "instanceId": "Rin",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "Sense",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w3",
+          "from": {
+            "instanceId": "Load",
+            "portId": "p"
+          },
+          "to": {
+            "instanceId": "Vdrive",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w4",
+          "from": {
+            "instanceId": "Load",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "Vdrive",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w5",
+          "from": {
+            "instanceId": "Clock1",
+            "portId": "trig"
+          },
+          "to": {
+            "instanceId": "ADC1",
+            "portId": "trig"
+          }
+        },
+        {
+          "id": "w6",
+          "from": {
+            "instanceId": "Sense",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "ADC1",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w7",
+          "from": {
+            "instanceId": "ADC1",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Scale",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w8",
+          "from": {
+            "instanceId": "Scale",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "ISR1",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w9",
+          "from": {
+            "instanceId": "ADC1",
+            "portId": "ready"
+          },
+          "to": {
+            "instanceId": "ISR1",
+            "portId": "trig"
+          }
+        },
+        {
+          "id": "w10",
+          "from": {
+            "instanceId": "ISR1",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "PWM1",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w11",
+          "from": {
+            "instanceId": "Sense",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Sampling",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w12",
+          "from": {
+            "instanceId": "ADC1",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Sampling",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "w13",
+          "from": {
+            "instanceId": "ISR1",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Sampling",
+            "portId": "in3"
+          }
+        },
+        {
+          "id": "w14",
+          "from": {
+            "instanceId": "PWM1",
+            "portId": "commandDuty"
+          },
+          "to": {
+            "instanceId": "Modulation",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w15",
+          "from": {
+            "instanceId": "PWM1",
+            "portId": "appliedDuty"
+          },
+          "to": {
+            "instanceId": "Modulation",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "w16",
+          "from": {
+            "instanceId": "Vdrive",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Modulation",
+            "portId": "in3"
+          }
+        }
+      ]
+    },
+    "measurementPlan": {
+      "version": 1,
+      "channels": [
+        "V[\"vin\",\"0\"]",
+        "Y[\"ADC1\"]",
+        "Y[\"ISR1\"]",
+        "Y[\"PWM1\"]",
+        "D[\"PWM1\"]",
+        "V[\"drive\",\"0\"]"
+      ],
+      "analysis": false
+    }
+  }
+}

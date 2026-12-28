@@ -43,7 +43,7 @@ export function DockLayout(props: DockLayoutProps) {
     ['batch', '批量运行', 'batch', props.centerBatchContent],
   ] as const;
   const dialogs = {
-    project: ['工程管理', props.leftProjectContent], probes: ['示波器与工程探针', props.leftProbesContent],
+    project: ['工程管理', props.leftProjectContent], probes: ['示波器与测量', props.leftProbesContent],
     inspector: ['元件与模型设置', props.rightInspectorContent], diagnostics: ['诊断详情', props.rightDiagnosticsContent],
   } as const;
   const dialog = panel && panel in dialogs ? dialogs[panel as keyof typeof dialogs] : null;

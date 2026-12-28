@@ -2,11 +2,12 @@
 //! Reading a document never authorizes, loads, or executes its contents.
 mod canonical;
 mod circuit;
+pub use circuit::check_wiring_version;
 pub use circuit::circuit_plan;
 mod composition;
 pub mod control_inspection;
 mod control_plan;
-pub use control_plan::{control_capabilities, control_plan};
+pub use control_plan::{control_capabilities, control_plan, recorded_control_outputs};
 mod control_time;
 pub use control_time::control_ticks;
 mod coupled_buck;

@@ -3,6 +3,21 @@ use super::*;
 use ddea_control::{Controller, DiscretePi, PiConfig};
 use ddea_project::{DutySource, SampledPi};
 
+/// Y 是当前输入指令，D 在载波装载时才变化，可包含计数器量化。
+#[derive(Default)]
+pub(super) struct Modulation {
+    pub commands: Storage,
+    pub duties: Storage,
+    pub inputs: std::collections::BTreeMap<String, String>,
+}
+
+impl Modulation {
+    pub fn set(&mut self, id: &str, command: f64, loaded: f64) {
+        self.commands.insert(id.into(), command);
+        self.duties.insert(id.into(), loaded);
+    }
+}
+
 fn config(pi: &SampledPi) -> PiConfig {
     PiConfig {
         kp: pi.kp,
@@ -51,6 +66,9 @@ pub struct SampledPwm {
     active: u64,
 }
 impl SampledPwm {
+    pub fn loaded(&self) -> f64 {
+        self.active as f64 / self.period as f64
+    }
     pub fn bind(pi: SampledPi, reject: bool) -> Result<Self> {
         let period = pi.period;
         let duty = initial_duty(&pi)?;
@@ -122,6 +140,7 @@ pub struct Pwm {
     frequency: f64,
     duty: Option<f64>,
     pub(super) control: Option<String>,
+    pub(super) enable: Option<String>,
     #[serde(default, deserialize_with = "duty_source")]
     duty_source: Option<DutySource>,
     #[serde(default)]
@@ -130,14 +149,19 @@ pub struct Pwm {
     dead_time: f64,
     #[serde(default)]
     inverted: bool,
+    tick_period: Option<f64>,
+    #[serde(skip)]
+    ticks: Option<f64>,
     #[serde(skip)]
     pub next: f64,
     #[serde(skip)]
     loaded: f64,
+    #[serde(skip)]
+    carrier_high: bool,
 }
 impl Pwm {
     pub fn parse(v: &Value, end: f64) -> Result<Self> {
-        let pwm: Self = serde_json::from_value(v.clone()).context("PWM 驱动参数无效。")?;
+        let mut pwm: Self = serde_json::from_value(v.clone()).context("PWM 驱动参数无效。")?;
         ensure!(
             pwm.frequency > 0.
                 && pwm.frequency * end <= 1e6
@@ -156,35 +180,60 @@ impl Pwm {
             "驱动 {} 的频率、死区、相位或占空比无效。",
             pwm.id
         );
+        if let Some(tick) = pwm.tick_period {
+            let count = (pwm.frequency * tick).recip();
+            ensure!(
+                count.is_finite()
+                    && (2.0..=1e12).contains(&count.round())
+                    && same(count, count.round()),
+                "驱动 {} 的载波周期必须是计数周期的整数倍，且至少包含两拍。",
+                pwm.id
+            );
+            pwm.ticks = Some(count.round());
+        }
         Ok(pwm)
     }
-    pub fn initial(&self, outputs: &Storage) -> Result<bool> {
-        Ok(self.evaluate(0., outputs)?.2)
+    fn command(&self, t: f64, outputs: &Storage) -> Result<f64> {
+        match (&self.control, &self.duty_source) {
+            (Some(id), _) => outputs
+                .get(id)
+                .copied()
+                .with_context(|| format!("找不到驱动控制量 {id}。")),
+            (_, Some(source)) => source.sample(t),
+            _ => self.duty.context("PWM 输入未连接。"),
+        }
     }
-    pub fn update(&mut self, t: f64, outputs: &Storage) -> Result<bool> {
-        let (loaded, next, high) = self.evaluate(t, outputs)?;
-        self.loaded = loaded;
-        self.next = next;
-        Ok(high)
-    }
-    fn evaluate(&self, t: f64, outputs: &Storage) -> Result<(f64, f64, bool)> {
+    pub fn update(
+        &mut self,
+        t: f64,
+        outputs: &Storage,
+        modulation: &mut Modulation,
+        events: Option<&mut Vec<Value>>,
+    ) -> Result<Option<bool>> {
+        let command = self.command(t, outputs)?;
+        let enabled = self.enable.as_ref().is_none_or(|id| outputs[id] != 0.);
+        if t != 0. && !same(self.next, t) {
+            modulation.commands.insert(self.id.clone(), command);
+            // 使能可以在载波中途变化，只控制源电平，不重装占空比。
+            return Ok(self.enable.as_ref().map(|_| enabled && self.carrier_high));
+        }
         let cycle = t * self.frequency - self.phase;
         let k = (cycle + 32. * f64::EPSILON * cycle.abs().max(1.)).floor();
         let start = (k + self.phase) / self.frequency;
-        let loaded = if t == 0. || same(start, t) {
-            match (&self.control, &self.duty_source) {
-                (Some(id), _) => outputs
-                    .get(id)
-                    .with_context(|| format!("找不到驱动控制量 {id}。"))?
-                    .clamp(0., 1.),
-                (_, Some(source)) => source.sample(t)?,
-                _ => self.duty.context("PWM 输入未连接。")?,
+        if t == 0. || same(start, t) {
+            let duty = command.clamp(0., 1.);
+            let before = self.loaded;
+            self.loaded = self.ticks.map_or(duty, |n| (duty * n).round() / n);
+            if let (Some(n), Some(events)) = (self.ticks, events) {
+                events.push(json!({
+                    "source":"pwm.load","eventTime":t,"drive":self.id,
+                    "period":n as u64,"left":(before*n).round() as u64,"right":(self.loaded*n).round() as u64
+                }));
             }
-        } else {
-            self.loaded
-        };
+        }
+        modulation.set(&self.id, command, self.loaded);
         let period = self.frequency.recip();
-        let split = start + loaded * period;
+        let split = start + self.loaded * period;
         let end = (k + 1. + self.phase) / self.frequency;
         let (a, b) = if self.inverted {
             (split + self.dead_time, end)
@@ -196,6 +245,8 @@ impl Pwm {
             .filter(|&x| x > t && !same(x, t))
             .fold(end, f64::min);
         ensure!(next > t, "驱动 {} 的边沿间隔低于时间分辨率。", self.id);
-        Ok((loaded, next, (t > a || same(t, a)) && t < b && !same(t, b)))
+        self.next = next;
+        self.carrier_high = (t > a || same(t, a)) && t < b && !same(t, b);
+        Ok(Some(enabled && self.carrier_high))
     }
 }

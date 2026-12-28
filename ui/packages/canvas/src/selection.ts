@@ -1,4 +1,5 @@
-import { resolveComponentPorts } from './library.js';
+import { electricalField, isWiringV2, resolveComponentPorts } from './library.js';
+import { isBoundaryTag, isNetworkTag } from './tagKind.js';
 import { getConnectionId, resolveNodePlacement, withUpdatedView } from './model.js';
 import type { CanvasCommand } from './history.js';
 import type { ConnectionEndpoint, NodePlacement, Point, SchematicDocument, WireViewLayout } from './types.js';
@@ -16,7 +17,7 @@ function allocate(base: string, used: Set<string>): string {
 
 function nodePins(doc: SchematicDocument) {
   return (doc.components ?? []).flatMap(part => resolveComponentPorts(part, undefined, doc.connections).flatMap(p => {
-    const pin = p.port.portId, name = part[pin];
+    const pin = electricalField(part, p.port.portId, isWiringV2(doc)) ?? p.port.portId, name = part[pin];
     if (p.role !== 'terminal' || typeof name !== 'string' || !name) return [];
     return [{ part, pin, name }];
   }));
@@ -52,6 +53,23 @@ export function planPaste(doc: SchematicDocument, source: CanvasSelection, offse
   const used = new Set(['self', ...(doc.components ?? []).map(c => c.id), ...(doc.instances ?? []).map(i => i.instanceId)]);
   const ids = new Map(source.nodes.map(n => [n.id, allocate(n.id, used)]));
   const copy = structuredClone(source);
+  // 只复制接收端时继续订阅原发送端。整组复制时为副本分配独立名称，避免串线或短接。
+  const tagNames = new Set(doc.components?.filter(c => isNetworkTag(c.type)).map(c => String(c.tagName)));
+  const renamed = new Map<string, string>();
+  for (const part of copy.parts) {
+    const name = String(part.tagName);
+    if (part.type === 'Goto') renamed.set('signal:' + name, allocate(name, tagNames));
+    if (part.type === 'NetLabel' && copy.parts.length > 1 && !renamed.has('net:' + name)) {
+      renamed.set('net:' + name, allocate(name, tagNames));
+    }
+    if (isBoundaryTag(part.type)) part.tagName = allocate(name, tagNames);
+  }
+  for (const part of copy.parts) {
+    const name = String(part.tagName);
+    const next = part.type === 'Goto' || part.type === 'From' ? renamed.get('signal:' + name)
+      : part.type === 'NetLabel' ? renamed.get('net:' + name) : undefined;
+    if (next) part.tagName = next;
+  }
   const nextIds = [...ids.values()];
   const names = new Set(nodePins(doc).map(p => p.name));
   for (const w of doc.connections ?? []) if (w.netName) names.add(w.netName);
@@ -71,6 +89,10 @@ export function planPaste(doc: SchematicDocument, source: CanvasSelection, offse
   }
   for (const part of copy.parts) {
     part.id = ids.get(part.id)!;
+    if ((part.type === 'PowerMeter' || part.type === 'EnergyMeter') && typeof part.targetId === 'string') {
+      if (ids.has(part.targetId)) part.targetId = ids.get(part.targetId);
+      else delete part.targetId;
+    }
     if (part.resistanceSource && ids.has(part.resistanceSource)) part.resistanceSource = ids.get(part.resistanceSource);
     else delete part.resistanceSource;
   }
@@ -111,6 +133,9 @@ export function planPaste(doc: SchematicDocument, source: CanvasSelection, offse
       return withUpdatedView(next, view => {
         for (const { id, placement, kind } of placements) {
           view[kind === 'instance' ? 'instances' : 'components'][ids.get(id)!] = placement;
+          if (kind === 'instance' && view.instancePorts?.[id]) {
+            view.instancePorts = { ...view.instancePorts, [ids.get(id)!]: structuredClone(view.instancePorts[id]) };
+          }
         }
         for (const [id, layout] of layouts) view.wires[id] = layout;
         return view;

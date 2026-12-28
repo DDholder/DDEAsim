@@ -90,8 +90,53 @@
     return { diff, parameters, candidate: candidate.planDigest, parameterVersion: tuning.parameterVersion };
   }
 
+  async function wired() {
+    const adc = mode === 'wired-adc';
+    const [part, key, next, scope, tracks] = mode === 'wired-cells' ? ['SourceA', 'value', '8', 'Scope1', 2]
+      : adc ? ['ADC1', 'bits', '12', 'Sampling', 3]
+      : ['PI1', 'kp', '0.02', 'Scope1', 2];
+    const original = await wait(() => compiled?.ok && compiled.planDigest, '预检接线电路');
+    await click('dock-tab-project');
+    (await wait(() => document.querySelector('[data-component-id="' + part + '"]'), '选择 ' + part)).click();
+    const field = await wait(() => document.querySelector('[data-parameter="' + key + '"]'), '编辑 ' + key);
+    const set = async value => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value').set.call(field, value);
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      await draw();
+    };
+    if (adc) {
+      await set('33');
+      if (!test('parameters-apply').disabled) throw Error('超出 ADC 最大位数仍可应用。');
+    }
+    await set(next);
+    await click('parameters-apply');
+    await click('dialog-close');
+    const changed = await wait(() => compiled?.ok && compiled.planDigest !== original && compiled.planDigest, '修改后重新预检');
+    await click('canvas-undo');
+    await wait(() => compiled?.ok && compiled.planDigest === original, '撤销并恢复原接线计划');
+    const canvas = test('schematic-canvas'), box = canvas.getBoundingClientRect();
+    const pins = JSON.parse(canvas.dataset.ports).filter(p => p.instanceId === scope);
+    const open = window.open.bind(window);
+    let popup;
+    window.open = (...args) => (popup = open(...args));
+    canvas.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2,
+      clientX: box.left + pins[0].x + 40 * Number(canvas.dataset.zoom),
+      clientY: box.top + pins.reduce((sum, p) => sum + p.y, 0) / pins.length }));
+    await wait(() => popup?.document.querySelector('[data-testid="scope-window"]'), '打开接线示波器');
+    await click('job-run-btn');
+    await wait(() => frozen && completed && run?.runId === completed.runId, '载入接线运行记录');
+    await wait(() => Number(popup.document.querySelector('[data-testid="scope-waveform"]')?.dataset.drawnTracks) === tracks,
+      '绘制独立接线波形');
+    const shown = [...popup.document.querySelectorAll('[data-testid="scope-solo"]')].map(e => e.dataset.signalId);
+    popup.close();
+    return { original, changed, completed, shown, entry: loaded.sourcePath, root: frozen.sourcePath,
+      plan: frozen.circuitPlanDigest, engine: run.engine,
+      simulated: run.simulated, events: run.events, channels: run.signals.map(s => [s.id, s.rawSampleCount]) };
+  }
+
   async function exercise() {
     await wait(() => loaded && rendered && test('schematic-canvas'), '工程加载');
+    if (mode.startsWith('wired-')) return wired();
     const original = await wait(() => compiled?.ok && compiled.controlPlan && compiled, '联合编译');
     const adjusted = mode === 'pi' || mode === 'pid' ? await tune(original) : null;
     await click('simulation-settings-btn');

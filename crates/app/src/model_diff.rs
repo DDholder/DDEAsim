@@ -315,17 +315,25 @@ pub fn parse_spice_subckts(spice_text: &str) -> std::result::Result<Vec<SpiceSub
 }
 
 fn is_switching_or_diode_component(typ: &str) -> bool {
-    matches!(typ, "Switch" | "Diode" | "MOSFET" | "IGBT")
+    matches!(typ, "Switch" | "Diode" | "MOSFET" | "Mosfet" | "IGBT")
 }
 
 fn is_controlled_switch(typ: &str) -> bool {
-    matches!(typ, "Switch" | "MOSFET" | "IGBT")
+    matches!(typ, "Switch" | "MOSFET" | "Mosfet" | "IGBT")
+}
+
+fn gate_terminal(comp: &Value) -> &'static str {
+    if comp.get("gate").is_some() {
+        "gate"
+    } else {
+        "drive"
+    }
 }
 
 fn collect_circuit_nets(doc: &Value) -> BTreeSet<String> {
     let mut nets = BTreeSet::new();
     for comp in doc["components"].as_array().into_iter().flatten() {
-        for k in ["p", "n", "drive", "g", "d", "s"] {
+        for k in ["p", "n", "gate", "drive", "g", "d", "s"] {
             if let Some(v) = comp[k].as_str().map(str::trim).filter(|s| !s.is_empty()) {
                 nets.insert(v.to_owned());
             }
@@ -347,7 +355,13 @@ fn resolve_pin_mapping(
     let expected_terminals: Vec<(&str, &str)> = if is_switch {
         let mut t = vec![
             ("p", comp["p"].as_str().unwrap_or_default().trim()),
-            ("drive", comp["drive"].as_str().unwrap_or_default().trim()),
+            (
+                gate_terminal(comp),
+                comp[gate_terminal(comp)]
+                    .as_str()
+                    .unwrap_or_default()
+                    .trim(),
+            ),
             ("n", comp["n"].as_str().unwrap_or_default().trim()),
         ];
         if let Some(k) = comp["kelvin"]
@@ -404,7 +418,7 @@ fn resolve_pin_mapping(
                         .unwrap()
                 };
                 mapping.insert("p".into(), find_pin(p_pin));
-                mapping.insert("drive".into(), find_pin("G"));
+                mapping.insert(gate_terminal(comp).into(), find_pin("G"));
                 mapping.insert("n".into(), find_pin(n_pin));
             } else {
                 for ((term, _), pin) in expected_terminals.iter().zip(subckt_pins.iter()) {
@@ -524,15 +538,16 @@ fn check_driver_binding(
     if !is_controlled_switch(comp_type) {
         return;
     }
-    let drive_node = comp["drive"].as_str().unwrap_or_default().trim();
+    let terminal = gate_terminal(comp);
+    let drive_node = comp[terminal].as_str().unwrap_or_default().trim();
     if drive_node.is_empty() {
         diags.push(ModelDiagnostic::error(
             "model.missing_driver",
             comp_id,
-            format!("{pointer}/drive"),
+            format!("{pointer}/{terminal}"),
             comp_id,
-            format!("Switching device '{comp_id}' has an L2 model but no gate 'drive' connection"),
-            "Connect 'drive' to a gate signal or driver node",
+            format!("器件 {comp_id} 已配置 L2 模型，栅极 G 尚未连接。"),
+            "请将栅极 G 接到有效的驱动节点。",
         ));
     }
     let source_net = comp["n"].as_str().unwrap_or_default().trim();
@@ -596,7 +611,10 @@ fn check_folded_network(
 ) -> Vec<String> {
     let p_net = comp["p"].as_str().unwrap_or_default().trim();
     let n_net = comp["n"].as_str().unwrap_or_default().trim();
-    let g_net = comp["drive"].as_str().unwrap_or_default().trim();
+    let g_net = comp[gate_terminal(comp)]
+        .as_str()
+        .unwrap_or_default()
+        .trim();
 
     let mut folded_nodes = Vec::new();
     if !p_net.is_empty() && !n_net.is_empty() && p_net == n_net {
@@ -945,7 +963,9 @@ pub fn preview_model_diff(project_dir: Option<&Path>, doc: &Value) -> ModelDiffR
             .clone()
             .or_else(|| card.as_ref().and_then(|c| c.default_drive_ref.clone()))
             .unwrap_or_else(|| {
-                if is_controlled_switch(comp_type) {
+                if comp_type == "IGBT" {
+                    "E".into()
+                } else if is_controlled_switch(comp_type) {
                     "S".into()
                 } else {
                     String::new()
@@ -1000,7 +1020,7 @@ pub fn preview_model_diff(project_dir: Option<&Path>, doc: &Value) -> ModelDiffR
 
         let p_net = comp["p"].as_str().unwrap_or("?");
         let n_net = comp["n"].as_str().unwrap_or("?");
-        let g_net = comp["drive"].as_str().unwrap_or("?");
+        let g_net = comp[gate_terminal(comp)].as_str().unwrap_or("?");
         let node_list: Vec<String> = subckt_pins
             .iter()
             .map(|sub_pin| {
@@ -1010,7 +1030,7 @@ pub fn preview_model_diff(project_dir: Option<&Path>, doc: &Value) -> ModelDiffR
                     .map(|(term, _)| match term.as_str() {
                         "p" => p_net.to_owned(),
                         "n" => n_net.to_owned(),
-                        "drive" => g_net.to_owned(),
+                        "drive" | "gate" => g_net.to_owned(),
                         other => format!("{comp_id}_{other}"),
                     })
                     .unwrap_or_else(|| format!("UNMAPPED_{sub_pin}"))

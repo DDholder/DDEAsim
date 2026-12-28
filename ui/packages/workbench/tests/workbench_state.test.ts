@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   computeModelDigest,
+  createEmptyDocument,
   createUpdateComponentPropsCommand,
   createUpdateOverridesCommand,
 } from '@ddea/canvas';
@@ -26,14 +27,15 @@ import {
   getJobRunReadiness,
   isWorkbenchDirty,
   prepareJobRun,
-  renameProbeInWorkbench,
+  flattenProbeTreeItems,
+  redoWorkbench,
   resolveDockLayout,
-  toggleProbeSelection,
   undoWorkbench,
 } from '../src/workbenchState.js';
 import { createDemoCircuitDocument, createDemoControlDocument } from './exampleDocuments.js';
 import type { ProjectLoadedPayload } from '../src/bridge.js';
 import { resolveCircuitDocument } from '../src/measurements.js';
+import { scopeInputEdit } from '../src/components/ScopeInputs.js';
 
 function makeLoadedCompositePayload(): ProjectLoadedPayload {
   const doc = resolveCircuitDocument(createDemoCircuitDocument());
@@ -262,15 +264,14 @@ describe('workbenchState A3 invariants', () => {
     const run = prepareJobRun(tuned);
     expect(run.frozenDocument.instances?.[0].overrides).toEqual(pi);
     expect(applyPiTuning(run.state, { ...pi, kp: 0 })).toBe(run.state);
-    const renamed = renameProbeInWorkbench(run.state, 'p_vout', 'Measured voltage');
-    expect(renamed.history.present.probes?.[0].name).toBe('Measured voltage');
-    expect(renamed.job.frozenDocument?.probes?.[0].name).toBe('Output Voltage');
-    expect(renamed.selectedProbeKeys).toContain('p_vout');
+    const edited = applyCanvasCommand(run.state, createUpdateComponentPropsCommand('load', { value: 8 }));
+    expect(edited.history.present.components?.find(c => c.id === 'load')?.value).toBe(8);
+    expect(edited.job.frozenDocument?.components?.find(c => c.id === 'load')?.value).toBe(12);
     expect(payload.rootDocument?.instances?.[0].overrides?.kp).toBe(0.01);
     expect(payload.document.instances).toBeUndefined();
     payload.rootDocument!.pathOverrides = [{ path: 'ctrl_pi', overrides: { kp: 0.015 } }];
     expect(canApplyPiTuning(applyProjectLoaded(opened, payload))).toBe(false);
-    expect(applyProjectLoaded(renamed, { ...payload, document: null }).sourcePath).toBe(opened.sourcePath);
+    expect(applyProjectLoaded(edited, { ...payload, document: null }).sourcePath).toBe(opened.sourcePath);
   });
 
   it('enforces freeze-on-run and save-during-run without unfreezing active job', () => {
@@ -363,24 +364,27 @@ describe('workbenchState A3 invariants', () => {
     expect(state.trust.trustGranted).toBe(true);
   });
 
-  it('preserves persistent probe keys across hierarchical probe renames', () => {
-    let state = applyProjectLoaded(createInitialWorkbenchState('circuit'), makeLoadedCompositePayload());
-    expect(state.selectedProbeKeys).toEqual(['p_vout', 'left/p_vout', 'right/p_vout']);
+  it('保留宿主回传的分层探针标识，用于核对工程加载回执', () => {
+    const state = applyProjectLoaded(createInitialWorkbenchState('circuit'), makeLoadedCompositePayload());
+    expect(flattenProbeTreeItems(state.probeTree).map(item => item.key)).toEqual(['p_vout', 'left/p_vout', 'right/p_vout']);
+  });
 
-    // Toggle off right/p_vout, keep p_vout & left/p_vout
-    state = toggleProbeSelection(state, 'right/p_vout');
-    expect(state.selectedProbeKeys).toEqual(['p_vout', 'left/p_vout']);
-
-    // Rename display label of root probe p_vout
-    state = renameProbeInWorkbench(state, 'p_vout', 'Regulated Buck Vout');
-
-    expect(state.history.present.probes?.[0].name).toBe('Regulated Buck Vout');
-    expect(state.probeTree?.probes[0].name).toBe('Regulated Buck Vout');
-    expect(state.probeTree?.probes[0].key).toBe('p_vout');
-    expect(state.probeTree?.children[0].probes[0].key).toBe('left/p_vout');
-    expect(state.probeTree?.children[1].probes[0].key).toBe('right/p_vout');
-    // Persistent channel selection remains intact
-    expect(state.selectedProbeKeys).toEqual(['p_vout', 'left/p_vout']);
+  it('减少示波器端口数只移除本机超限接线，可一次撤销和重做', () => {
+    const doc = createEmptyDocument('control');
+    const a = { id: 'A', type: 'Scope', inputCount: 3 };
+    doc.components = [a, { id: 'B', type: 'Scope', inputCount: 3 }, { id: 'src', type: 'Constant', value: 1 }];
+    doc.connections = ['A1', 'A2', 'B3', 'A3'].map(id => ({
+      id, from: { instanceId: 'src', portId: 'out' }, to: { instanceId: id[0], portId: 'in' + id[1] },
+    }));
+    const state = createInitialWorkbenchState('control', doc);
+    const edit = scopeInputEdit(state.history.present, a, 1)!;
+    expect(edit.removed.map(item => item.index)).toEqual([1, 3]);
+    const after = applyCanvasCommand(state, edit.command);
+    expect(after.history.present.connections?.map(w => w.id)).toEqual(['A1', 'B3']);
+    expect(after.history.present.components?.slice(0, 2).map(c => c.inputCount)).toEqual([1, 3]);
+    const before = undoWorkbench(after);
+    expect(before.history.present).toEqual(state.history.present);
+    expect(redoWorkbench(before).history.present).toEqual(after.history.present);
   });
 
   it('applies C-Block port updates only on explicit confirmation', () => {

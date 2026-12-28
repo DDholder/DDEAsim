@@ -23,6 +23,32 @@ pub fn control_capabilities() -> &'static Value {
     &TABLE
 }
 
+/// 独立控制执行器和记录校验共用同一份接线投影。没有示波器时保留原来的调试通道，
+/// 已放置但全部悬空时返回空集合。任务调度和内部事件仍覆盖所有数值块。
+pub fn recorded_control_outputs(plan: &Value) -> Option<BTreeSet<String>> {
+    if plan["mode"] != "unified" {
+        return None;
+    }
+    let scopes: BTreeSet<_> = items(&plan["blocks"])
+        .filter(|b| b["type"] == "Scope")
+        .filter_map(|b| b["id"].as_str())
+        .collect();
+    if scopes.is_empty() {
+        return None;
+    }
+    Some(
+        items(&plan["routes"])
+            .filter_map(|route| {
+                let to = route["to"]["componentId"].as_str()?;
+                let from = &route["from"];
+                let source = from["componentId"].as_str()?;
+                let port = from["portId"].as_str()?;
+                scopes.contains(to).then(|| format!("{source}.{port}"))
+            })
+            .collect(),
+    )
+}
+
 fn instances_for(snapshot: &Snapshot) -> Result<InstancePlan> {
     let model = &snapshot["model"];
     if model.get("templates").is_some() {
@@ -102,6 +128,7 @@ struct Scope<'a> {
     legacy: bool,
     clocks: BTreeMap<String, (f64, f64)>,
     terminals: BTreeMap<(String, String), Value>,
+    observers: BTreeMap<String, usize>,
     driven: BTreeSet<(String, String)>,
 }
 
@@ -341,6 +368,9 @@ impl Scope<'_> {
             );
         }
         plan.requires_trust |= cap["requiresTrust"] == true;
+        if kind == "Scope" {
+            self.observers.insert(id.to_owned(), plan.blocks.len());
+        }
         plan.blocks
             .push(json!({"path":self.path,"id":id,"type":kind,"clockId":clock,
              "parameters":parameters,"ports":ports,"stage":cap["stage"]}));
@@ -405,6 +435,7 @@ pub fn control_plan(snapshot: &Snapshot) -> Result<Value> {
             driven,
             clocks: BTreeMap::new(),
             terminals: BTreeMap::new(),
+            observers: BTreeMap::new(),
         };
         scope.build(&mut plan)?;
         if instance.slot == 0

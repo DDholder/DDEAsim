@@ -142,6 +142,16 @@ impl DeviceRunner {
             ));
         }
         let source = if req.kind == "shortWindow" {
+            if ops
+                .root_document
+                .as_ref()
+                .is_some_and(|d| d["experiment"]["wiringVersion"] == 2)
+            {
+                return Some(fail(
+                    "l2.source_mismatch",
+                    "P4 刻度短窗只支持固定时钟的 G1 Buck 记录，不能把电气栅极的连续过零取整。请用 L1 器件逻辑状态的开环短窗。",
+                ));
+            }
             let Some(l1) = self
                 .latest
                 .as_ref()

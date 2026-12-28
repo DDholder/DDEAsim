@@ -26,7 +26,7 @@ TESTS = {
     11: ['q11_feedback','q11_array'], 12: ['q12_affine', 'q12_coupled'],
     13: ['q03_q13', 'q04_and_q13', 'circuit_execution_profile'],
     14: ['q14_worker', 'q14_inconsistent', 'circuit_verified_prefix'],
-    15: ['q15_migrated'],
+    15: ['q15_wired_pi_pwm_input_series_and_variable_load_match_reference'],
 }
 DESKTOP = {1: 'test_v06_existing_branch', 5: 'test_blank_rc', 14: 'test_paused_edit', 15: 'test_v06_migrate'}
 PENDING = '待验证'
@@ -42,7 +42,7 @@ def write(path, data):
     path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding='utf8')
 
 
-def invoke(folder, key, args):
+def invoke(folder, key, args, expected=0):
     print(f'执行 {key}', flush=True)
     runtime = folder / 'candidate'
     env = dict(os.environ, PYTHONUTF8='1', DDEA_DESKTOP_HOST=str(runtime / 'release/desktop_host.exe'),
@@ -52,8 +52,8 @@ def invoke(folder, key, args):
     result = subprocess.run(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             timeout=1200, env=env)
     (folder / (key + '.log')).write_bytes(result.stdout)
-    if result.returncode:
-        raise RuntimeError(f'{key} 失败，退出码 {result.returncode}')
+    if result.returncode != expected:
+        raise RuntimeError(f'{key} 失败，退出码 {result.returncode}，期望 {expected}')
     return result.stdout.decode('utf8', errors='replace')
 
 
@@ -88,17 +88,55 @@ def blind(path, candidate):
 
 
 def sweep(folder):
+    channel = 'V["tap","0"]'
     d = dict(schemaVersion='1.0', interfaceVersion='1.0', projectId='sweep', kind='circuit', ports=[],
              components=[dict(id='s', type='Voltage', p='top', n='0', value=12),
                          dict(id='a', type='R', p='top', n='tap', value=1000),
                          dict(id='b', type='R', p='tap', n='0', value=2000)],
-             experiment=dict(workload=dict(kind='circuit-l1'), endTime=1e-4, samplePeriod=1e-5))
+             experiment=dict(wiringVersion=2, workload=dict(kind='circuit-l1'), endTime=1e-4, samplePeriod=1e-5,
+                             measurementPlan=dict(version=1, analysis=False, channels=[channel])))
     entry = folder / 'divider.ddec'
     write(entry, d)
     topology_sweep.EXE = folder / 'candidate/release/ddea.exe'
-    rows = topology_sweep.scan(entry, folder / 'scan', 'b', [2000, 1000, 500], 'V["tap","0"]')
-    if read(entry) != d or any(abs(row['last'] - x) > 1e-9 for row, x in zip(rows, (8, 6, 4), strict=True)):
+    rows = topology_sweep.scan(entry, folder / 'scan', 'b', [2000, 1000, 500], channel)
+    if read(entry) != d or any(not abs(row[k] - x) <= 1e-9 for row, x in zip(rows, (8, 6, 4), strict=True)
+                               for k in ('minimum', 'maximum', 'last')):
         raise ValueError('电阻扫描结果与解析值不一致，或原件发生变化。')
+    legacy = folder / 'legacy.ddec'
+    old = read(entry)
+    del old['experiment']['wiringVersion']
+    write(legacy, old)
+    original = legacy.read_bytes()
+    output = folder / 'legacy-run'
+    for op, opts in [('compile', ['--target', 'L1', '--explain']), ('run', ['--out', output])]:
+        result = json.loads(invoke(folder, 'legacy-' + op, [topology_sweep.EXE, op, legacy, *opts], expected=2))
+        if (result.get('ok') is not False or result['diagnostics'][0]['code'] != 'circuit.wiring_version'
+                or legacy.read_bytes() != original or output.exists()):
+            raise ValueError('旧版电路未在执行前被正确拒绝，或原件发生变化。')
+    return 'scan/comparison.json'
+
+
+def wired(folder):
+    """仅复核新版公开接线入口，报告不能用于全量验收的证据复用。"""
+    report = dict(ok=False, scope='新版接线拓扑专项，不计入 T0 至 T8 验收')
+    runtime = folder / 'candidate'
+    try:
+        freeze(runtime)
+        report.update(read(runtime / 'candidate.json'))
+        log = invoke(folder, 'rust', ['cargo', 'test', '--release', '--locked', '-p', 'ddea-cli',
+                                      '--test', 'topology'])
+        for name in ('q01_q10_rejects_legacy', 'q05_divider', 'q03_q13_shared_rc', 'q08_q09', *TESTS[15]):
+            if not re.search(r'test ' + name + r'\w* \.\.\. ok', log):
+                raise ValueError(f'未找到接线测试结果 {name}。')
+        report['sweep'] = sweep(folder)
+        if identity(runtime / 'release', runtime / 'ui', runtime / 'capabilities.json')['candidate'] != report['candidate']:
+            raise ValueError('验收过程中候选文件发生变化。')
+        report['ok'] = True
+    except Exception as ex:
+        report['error'] = str(ex)
+        print(f'拓扑接线专项失败，{ex}', file=sys.stderr)
+    write(folder / 'report.json', report)
+    return 0 if report['ok'] else 1
 
 
 def main():
@@ -107,9 +145,16 @@ def main():
     ap.add_argument('--blind', type=Path, help='独立测试者提供的盲测报告')
     ap.add_argument('--reuse', type=Path, help='复核本工具上轮的同指纹证据，只追加独立报告')
     ap.add_argument('--frozen', type=Path, help='由 topology_candidate.py 冻结的程序目录')
+    ap.add_argument('--wired', action='store_true', help='单独复核新版接线 CLI、参数扫描和重放')
     args = ap.parse_args()
     base = ROOT / 'target/acceptance'
     base.mkdir(parents=True, exist_ok=True)
+    if args.wired:
+        if args.g2 or args.blind or args.reuse or args.frozen:
+            ap.error('接线专项不能与全量验收参数混用。')
+        folder = Path(tempfile.mkdtemp(prefix='topology-wired-', dir=base))
+        print('拓扑接线专项目录', folder, flush=True)
+        return wired(folder)
     folder = Path(tempfile.mkdtemp(prefix='topology-', dir=base))
     runtime = folder / 'candidate'
     print('拓扑验收目录', folder, flush=True)

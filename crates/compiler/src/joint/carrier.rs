@@ -48,6 +48,11 @@ impl Carrier {
         self.counts.is_some()
     }
 
+    pub(super) fn modulation(&self, values: &mut Modulation) {
+        let loaded = self.counts.map_or(self.active, |n| self.active / n as f64);
+        values.set(&self.id, self.shadow, loaded);
+    }
+
     fn compare(&self, duty: f64) -> Result<f64> {
         ensure!(
             (0.0..=1.).contains(&duty),

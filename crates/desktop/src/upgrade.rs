@@ -323,7 +323,7 @@ mod tests {
             let tmp = fixture()?;
             let original = FILES.map(|file| read(&tmp.path().join(file)).unwrap());
             let mut ops = ProjectOps::default();
-            ops.open_path(&tmp.path().join(name));
+            ops.open_history_for_test(&tmp.path().join(name));
             let mut msg = json!({"sourcePath":ops.root_path});
             let preview = request(&ops, &msg, false)?;
             assert_eq!(fs::read_dir(tmp.path())?.count(), FILES.len());
@@ -332,7 +332,7 @@ mod tests {
             let copy = request(&ops, &msg, false)?;
             let entry = Path::new(copy["path"].as_str().unwrap());
             assert_eq!(entry.file_name().unwrap(), *name);
-            ops.open_path(entry);
+            ops.open_history_for_test(entry);
             let mut doc = ops.root_document.clone().unwrap();
             assert_eq!(doc["experiment"]["workload"]["mode"], "unified");
             doc["instances"][0]["overrides"]["kp"] = json!(0.012);
@@ -340,7 +340,7 @@ mod tests {
             second["commit"] = request(&ops, &second, false)?["token"].clone();
             let revision = request(&ops, &second, false)?;
             assert_ne!(copy["path"], revision["path"]);
-            ops.open_path(Path::new(revision["path"].as_str().unwrap()));
+            ops.open_history_for_test(Path::new(revision["path"].as_str().unwrap()));
             assert_eq!(
                 ops.root_document.unwrap()["instances"][0]["overrides"]["kp"],
                 0.012
@@ -361,7 +361,7 @@ mod tests {
         let mut doc = parse_json(&read(&root)?)?;
         doc["experiment"]["switchFrequency"] = json!(50_000);
         fs::write(&root, serde_json::to_vec(&doc)?)?;
-        ops.open_path(&root);
+        ops.open_history_for_test(&root);
         let mut msg = json!({"sourcePath":ops.root_path});
         assert!(request(&ops, &msg, true).is_err());
         let preview = request(&ops, &msg, false)?;
@@ -376,7 +376,7 @@ mod tests {
         let mut doc = parse_json(&read(&ctrl)?)?;
         doc["components"][0]["type"] = json!("PID");
         fs::write(&ctrl, serde_json::to_vec(&doc)?)?;
-        ops.open_path(&root);
+        ops.open_history_for_test(&root);
         assert!(
             request(&ops, &msg, false)
                 .unwrap_err()

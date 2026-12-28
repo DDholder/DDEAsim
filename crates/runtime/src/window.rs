@@ -258,7 +258,7 @@ pub fn extract(run: &Path, request: &Value) -> Result<Value> {
     ensure!(
         manifest["runId"].as_str().is_some_and(|id| !id.is_empty())
             && manifest["engine"] == "buck-g1/1",
-        "短窗需要 G1 Buck 运行标识"
+        "P4 计数短窗仅支持 G1 Buck 固定时基。通用 L1 请从器件逻辑状态提取实际边沿。"
     );
     let root = Path::new(
         manifest["projectRoot"]

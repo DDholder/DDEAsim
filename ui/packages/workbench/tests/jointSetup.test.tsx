@@ -1,7 +1,8 @@
 /// <reference types="vite/client" />
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
-import { validateSchematic, type SchematicDocument } from '@ddea/canvas';
+import { createEmptyDocument, validateSchematic, type SchematicDocument } from '@ddea/canvas';
+import { circuitTarget } from '../src/circuitExperiment.js';
 import pi from '../../../../tests/control/unified/continuous/pi.ddea?raw';
 import control from '../../../../tests/control/unified/joint/controller.ddea?raw';
 import { CircuitSimulation, circuitSettingsIssue } from '../src/components/CircuitSimulation.js';
@@ -13,13 +14,25 @@ import {
 } from '../src/coupling.js';
 import { instrumentDiagram } from '../src/measurements.js';
 
-const blank = () => createBlankWorkspace('circuit').history.present;
+const blank = () => circuitTarget(createEmptyDocument('circuit'));
 const html = (draft: SchematicDocument) => renderToStaticMarkup(
   <CircuitSimulation draft={draft} run={defaultRun} set={vi.fn()} update={vi.fn()} />);
 const spec = readJointInterface(control);
 const linked = () => addJointInstance(startJoint(blank()), 'left', '控制 1.ddea', spec, true, '', { kp: 0.013 });
 
-describe('从空白电路建立联合实验', () => {
+describe('电气接线版本和联合实验边界', () => {
+  it('新版空白工程只显示积分、记录和初始化设置', () => {
+    const draft = createBlankWorkspace('circuit').history.present;
+    expect(draft.experiment?.wiringVersion).toBe(2);
+    const settings = html(draft);
+    expect(settings).toContain('circuit-maxStep');
+    for (const id of ['joint-create', 'circuit-controls', 'circuit-drives', 'circuit-sources']) {
+      expect(settings).not.toContain(id);
+    }
+  });
+});
+
+describe('历史联合实验配置的独立回归', () => {
   it('显式创建，既有控制列表不能静默丢失', () => {
     const doc = blank();
     expect(html(doc)).toContain('joint-create');

@@ -151,6 +151,8 @@ export interface ComponentDecl {
   p?: string;
   n?: string;
   gnd?: string;
+  /** 栅极的电气节点，与旧驱动标识 drive 独立。 */
+  gate?: string;
   drive?: string;
   /** 可变电阻的源标识；画布通过显式信号线编辑。 */
   resistanceSource?: string;
@@ -190,6 +192,8 @@ export interface ExperimentRootAlias {
 }
 
 export interface NodePlacement {
+  /** 展开由元件求解直接获得的数值端口。 */
+  showMeasurements?: boolean;
   x: number;
   y: number;
   rotation?: number;
@@ -227,6 +231,18 @@ export interface LegacyControllerInterface {
 }
 
 export interface CanvasViewState {
+  /** 保存导入模板的端口摘要，供工程树尚未展开时绘制实例。 */
+  instancePorts?: Record<string, PortDecl[]>;
+  /** 标签和短线保留编辑几何。运行模型只包含展开后的原生连线、端口与节点。 */
+  networkTags?: {
+    components: ComponentDecl[];
+    connections: ConnectionDecl[];
+    generated: string[];
+    ports: string[];
+    pins: { id: string; pin: string; original?: string; resolved: string }[];
+    bindings: { instanceId: string; portId: string; original?: string; resolved: string }[];
+    issue?: string;
+  };
   viewport: ViewportState;
   components: Record<string, NodePlacement>;
   instances: Record<string, NodePlacement>;

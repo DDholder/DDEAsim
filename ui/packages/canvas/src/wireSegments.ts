@@ -1,6 +1,7 @@
 import { distancePointToSegment, resolveAllWorldPorts, type WorldPortInfo } from './geometry.js';
 import { routeOrthogonalWire } from './routing.js';
 import { getConnectionId } from './model.js';
+import { electricalField, electricalNode, isWiringV2, physicalBindings } from './library.js';
 import type { CanvasCommand } from './history.js';
 import type { ConnectionDecl, ConnectionEndpoint, Point, SchematicDocument } from './types.js';
 
@@ -220,6 +221,7 @@ export function planNodeRemoval(doc: SchematicDocument, removed: Set<string>, li
       removed.has(link.from.componentId ?? link.from.instanceId) ? 'orphaned' : 'bound');
   }
   const deletedPins = new Set<string>();
+  const v2 = isWiringV2(doc);
   const pins = new Map<string, { ep: ConnectionEndpoint; node: string; position: Point }>();
   for (const { resolved, position } of resolveAllWorldPorts(doc)) {
     const { ownerId, port } = resolved;
@@ -227,8 +229,7 @@ export function planNodeRemoval(doc: SchematicDocument, removed: Set<string>, li
     if (resolved.ownerKind !== 'component' || resolved.role !== 'terminal' || !part) continue;
     const ep = { instanceId: ownerId, portId: port.portId };
     if (removed.has(ownerId)) deletedPins.add(pinKey(ep));
-    if (part.type === 'MeasurementProbe' || !['p', 'n', 'gnd', 'controlP', 'controlN'].includes(port.portId)) continue;
-    const node = port.portId === 'gnd' ? '0' : part[port.portId];
+    const node = electricalNode(part, port.portId, v2);
     if (typeof node === 'string' && node) pins.set(pinKey(ep), { ep, node, position });
   }
   // 按删除前的连通分量选落点。冻结的断口保留原线段及接点，去掉已不存在的端子引用。
@@ -245,10 +246,10 @@ export function planNodeRemoval(doc: SchematicDocument, removed: Set<string>, li
     const [lost, other] = fromDeleted ? [wire.from, wire.to] : [wire.to, wire.from];
     const type = parts.get(other.componentId ?? other.instanceId)?.type;
     const probe = type === 'MeasurementProbe' && ['p', 'n'].includes(other.portId);
-    const scope = type === 'Scope' && /^in[1-4]$/.test(other.portId);
+    const scope = type === 'Scope' && /^in[1-9]\d*$/.test(other.portId);
     const link = wire.id ? branches.get(wire.id) : undefined;
     const branch = fromDeleted && link && pinKey(link.from) === pinKey(lost) && pinKey(link.to) === pinKey(other);
-    if (!branch && !probe && !scope && !(type === 'PWM' && other.portId === 'ref')) continue;
+    if (!branch && !probe && !scope && !(!v2 && type === 'PWM' && other.portId === 'ref')) continue;
     const old = pins.get(pinKey(lost));
     if (!old || (branch && pins.get(pinKey(other))?.node !== old.node)) continue;
     const group = cuts.get(pinKey(lost));
@@ -263,7 +264,7 @@ export function planNodeRemoval(doc: SchematicDocument, removed: Set<string>, li
         if (target === 'orphaned') fallback ??= ep;
         continue;
       }
-      if (!probe && !branch && !['p', 'n'].includes(ep.portId) && !(type === 'PWM' && ep.portId === 'gnd')) continue;
+      if (!v2 && !probe && !branch && !['p', 'n'].includes(ep.portId) && !(type === 'PWM' && ep.portId === 'gnd')) continue;
       const d = Math.hypot(position.x - old.position.x, position.y - old.position.y);
       if (d < distance) { best = ep; distance = d; }
     }
@@ -292,26 +293,41 @@ export function reconnectSegment(graphs: readonly WireGraph[], from: ConnectionE
 /** 断口接到新器件时，将两侧落实为不同节点。不能让旧节点名或跨断口的旧连接把新器件旁路掉。 */
 export function rewireOpenNets(doc: SchematicDocument, wire: ConnectionDecl): SchematicDocument {
   const view = doc.view;
-  if (!view?.openNets?.length || ![wire.from, wire.to].every(p => p.portId === 'p' || p.portId === 'n')) return doc;
+  if (!view?.openNets?.length) return doc;
+  const v2 = isWiringV2(doc);
+  const parts = new Map(doc.components?.map(c => [c.id, c]));
   // 只读测量不串入支路，接入任意一侧都不能消除已有断口。
-  if ([wire.from, wire.to].some(ep => doc.components?.some(c =>
-    c.id === (ep.componentId ?? ep.instanceId) && c.type === 'MeasurementProbe'))) return doc;
+  if (![wire.from, wire.to].every(p => electricalField(parts.get(p.componentId ?? p.instanceId), p.portId, v2))) return doc;
   const originals = { ...view.splitNodes };
-  const nodes = new Set(doc.components?.flatMap(c => [c.p, c.n, c.gnd]).filter(Boolean));
+  const nodes = new Set(doc.components?.flatMap(c => physicalBindings(c, v2).map(b => c[b.field])));
   const changes = new Map<string, string>();
   const removed = new Set<ConnectionDecl>();
   const rerouted = new Map<ConnectionDecl, ConnectionDecl>();
   const openNets = view.openNets.filter(graph => {
     const { terminals, remaining } = splitGraph(graph);
     if (!terminals.has(pinKey(wire.from)) && !terminals.has(pinKey(wire.to))) return true;
-    const named = doc.components?.some(c => (['p','n'] as const).some(pin =>
-      c[pin] === graph.netId && terminals.has(`term:${c.id}.${pin}`)));
+    // 每个断口分量共用一个真实电气端子。母线端子可能只在网表中声明，显式连线
+    // 的端点还可能是只读表笔。优先选非支路末端，避免同侧的多个分支互相引用。
+    const targets = new Set(doc.connections?.map(c => pinKey(c.to)));
+    const anchors = new Map<string, ConnectionEndpoint>();
+    for (const part of doc.components ?? []) {
+      for (const { portId } of physicalBindings(part, v2)) {
+        // 纯显式接线可能尚未分配节点名，仍须给三通的另一半保留一个真实落点。
+        const name = electricalNode(part, portId, v2);
+        if (name && name !== graph.netId) continue;
+        const ep = { instanceId: part.id, portId };
+        const group = terminals.get(pinKey(ep));
+        if (!group) continue;
+        const current = anchors.get(group);
+        if (!current || (targets.has(pinKey(current)) && !targets.has(pinKey(ep)))) anchors.set(group, ep);
+      }
+    }
     const supply = doc.components?.find(c => c.type === 'Voltage' && c.p === graph.netId);
     const keep = supply && terminals.get(`term:${supply.id}.p`);
     const names = new Map<string, string>([[keep ?? graph.netId, graph.netId]]);
     let next = 1;
     for (const [pin, group] of terminals) {
-      if (!named) break;
+      if (!anchors.size) break;
       if (!names.has(group)) {
         let name: string;
         do name = `node_${next++}`; while (nodes.has(name));
@@ -321,15 +337,18 @@ export function rewireOpenNets(doc: SchematicDocument, wire: ConnectionDecl): Sc
       }
       changes.set(pin, names.get(group)!);
     }
-    const endpoints = (doc.connections ?? []).flatMap(c => [c.from, c.to]);
     for (const [index, c] of (doc.connections ?? []).entries()) {
       const a = terminals.get(pinKey(c.from)), b = terminals.get(pinKey(c.to));
       if (!a || !b || a === b) continue;
-      // T 接线保存的是母线的代表端子。若该端被切走，支路仍须接在保留的那半边。
+      // 表笔引线与母线重合的部分可能在绘图时被裁掉。直接接在端子上的表笔始终跟随
+      // 该端子，不能因串表后显示线段的另一端落在母线上而删除反馈或测量接线。
       const id = getConnectionId(c, index);
-      const anchor = view.wires[id]?.tap && remaining.some(s => s.wireId === id) &&
-        endpoints.find(p => pinKey(p) !== pinKey(c.to) && terminals.get(pinKey(p)) === b);
-      if (anchor) rerouted.set(c, { ...c, from: anchor });
+      if (!view.wires[id]?.tap && !graph.segments.some(s => s.wireId === id && graph.removed.includes(s.key)) &&
+          [c.from, c.to].some(ep => doc.components?.some(part =>
+            part.id === (ep.componentId ?? ep.instanceId) && part.type === 'MeasurementProbe'))) continue;
+      // T 接线保存的是母线的代表端子。若该端被切走，支路仍须接在保留的那半边。
+      const anchor = view.wires[id]?.tap && remaining.some(s => s.wireId === id) && anchors.get(b);
+      if (anchor && pinKey(anchor) !== pinKey(c.to)) rerouted.set(c, { ...c, from: anchor });
       else removed.add(c);
     }
     return false;
@@ -346,9 +365,9 @@ export function rewireOpenNets(doc: SchematicDocument, wire: ConnectionDecl): Sc
   });
   const components = doc.components?.map(c => {
     let part = c;
-    for (const pin of ['p','n'] as const) {
-      const name = changes.get(`term:${c.id}.${pin}`);
-      if (name && c[pin] && name !== c[pin]) part = { ...part, [pin]: name };
+    for (const { portId, field } of physicalBindings(c, v2)) {
+      const name = changes.get(`term:${c.id}.${portId}`);
+      if (field !== 'gnd' && name && c[field] && name !== c[field]) part = { ...part, [field]: name };
     }
     return part;
   });

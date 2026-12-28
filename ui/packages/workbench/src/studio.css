@@ -57,6 +57,17 @@
 [data-testid=trust-gate-banner] .badge-complete { color: #087142; }
 .scope-ribbon { align-items: center; gap: 6px; padding-block: 4px; }
 .scope-ribbon > .toolbar-group { gap: 6px; }
+.wired-scope .scope-ribbon .btn[aria-pressed="true"] {
+  color: #124e8a;
+  background: #d9ecff;
+  border-color: #6ba6dc;
+}
+.wired-scope .scope-tools details { width: 100%; }
+.wired-scope .scope-tools summary { cursor: pointer; font-size: 12px; }
+.wired-scope .scope-tools .inspector-section { margin-top: 6px; }
+.wired-scope .scope-tools input[type="number"] { width: 76px; }
+.wired-scope .scope-tools .panel-title { text-transform: none; }
+.wired-scope .scope-ribbon .toolbar-group { flex-wrap: nowrap; }
 .scope-ribbon > .studio-tool { flex-direction: row; white-space: nowrap; }
 .scope-ribbon > .studio-tool svg { width: 18px; height: 18px; }
 .studio-ribbon .btn:not(.btn-danger,.btn-primary), .scope-ribbon .btn:not(.btn-primary), .studio-dialog .btn:not(.btn-primary,.btn-danger) {
@@ -97,8 +108,7 @@
 .studio-dialog .sev-error, .studio-dialog .sev-fatal { color: #ac2819; }
 .studio-dialog .sev-warning { color: #97530d; }
 .studio-dialog .sev-info { color: #0f66ad; }
-.studio-dialog :is(.probe-display-name,.probe-node-title,.signal-id,.signal-meta,.signal-sub,.panel-title) { color: #33536e; font-size: 13px; }
-.studio-dialog .probe-key-badge { background: #f4f7fa; color: #2c4f73; border-color: var(--border); }
+.studio-dialog :is(.signal-id,.signal-meta,.signal-sub,.panel-title) { color: #33536e; font-size: 13px; }
 .studio-dialog .device-controls { border-color: var(--border); }
 .studio-dialog .device-controls > label { flex-wrap: wrap; }
 .studio-dialog:has(.hardware-timeline) { width: min(940px, 96vw); }

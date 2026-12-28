@@ -69,7 +69,20 @@ impl Scope<'_> {
             }
         }
         let native = kind == "CBlock";
-        let spec = if native { &block["cblock"] } else { cap };
+        let scope_spec;
+        let spec = if kind == "Scope" && block.get("inputCount").is_some() {
+            let count = block["inputCount"]
+                .as_u64()
+                .filter(|n| (1..=256).contains(n))
+                .ok_or_else(|| bad("inputCount", "数量须为 1 至 256 的整数"))?;
+            let inputs: Vec<_> = (1..=count).map(|n| format!("in{n}")).collect();
+            scope_spec = json!({"inputs":[],"optionalInputs":inputs,"outputs":[]});
+            &scope_spec
+        } else if native {
+            &block["cblock"]
+        } else {
+            cap
+        };
         let mut ids = BTreeSet::new();
         if native
             && items(&spec["inputs"])

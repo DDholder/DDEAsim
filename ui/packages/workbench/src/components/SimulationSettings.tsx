@@ -8,6 +8,7 @@ import { isCoupled } from '../coupling.js';
 import { CircuitSimulation, circuitSettingsIssue } from './CircuitSimulation.js';
 import { DeviceControls } from './DeviceControls.js';
 import { StudioDialog } from './StudioTools.js';
+import { scopeSignalIds } from '../measurements.js';
 
 export interface RunSettings {
   level: SimulationLevel;
@@ -37,6 +38,10 @@ export function settingsError(s: RunSettings, local: boolean, channels: number, 
     const step = Number(s.step), stop = Number(s.stop);
     if (![step, stop].every(n => Number.isFinite(n) && n > 0) || step > stop) return '停止时间和步长须为正数，步长不能超过停止时间。';
     const count = Math.floor(stop / step + 1e-9) + 1;
+    if (doc) {
+      try { channels = scopeSignalIds(doc).length; }
+      catch (err) { return err instanceof Error ? err.message : '请检查示波器接线。'; }
+    }
     if (count > 100001 || count * channels > 500000) return '采样点过多，请增大步长或缩短仿真时间（每路最多 100001 点，总计最多 500000 点）。';
   } else if (s.level === 'L0') {
     if (!(Number(s.lower) > 0 && Number(s.upper) > Number(s.lower) && Number.isFinite(Number(s.upper)))) return '角频率范围须满足 0 < 起点 < 终点。';

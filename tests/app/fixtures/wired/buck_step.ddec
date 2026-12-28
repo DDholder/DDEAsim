@@ -1,0 +1,426 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "buck_step",
+  "kind": "circuit",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [],
+  "parameters": [],
+  "components": [
+    {
+      "id": "Vin",
+      "type": "Voltage",
+      "p": "in",
+      "n": "0",
+      "value": 24
+    },
+    {
+      "id": "Q1",
+      "type": "IGBT",
+      "p": "in",
+      "n": "sw",
+      "gate": "g",
+      "thresholdVoltage": 5
+    },
+    {
+      "id": "D1",
+      "type": "Diode",
+      "p": "0",
+      "n": "sw"
+    },
+    {
+      "id": "L1",
+      "type": "L",
+      "p": "sw",
+      "n": "out",
+      "value": 0.0005,
+      "initialCurrent": 0.05
+    },
+    {
+      "id": "C1",
+      "type": "C",
+      "p": "out",
+      "n": "0",
+      "value": 0.00022,
+      "initialVoltage": 12
+    },
+    {
+      "id": "Load",
+      "type": "VariableResistor",
+      "p": "out",
+      "n": "0",
+      "signalControl": "LoadStep"
+    },
+    {
+      "id": "GND",
+      "type": "Ground"
+    },
+    {
+      "id": "PWM1",
+      "type": "Voltage",
+      "p": "g",
+      "n": "sw",
+      "pwmDrive": "PWM1",
+      "value": 15,
+      "lowVoltage": 0
+    }
+  ],
+  "instances": [],
+  "pathOverrides": [],
+  "connections": [],
+  "probes": [],
+  "resources": [],
+  "view": {
+    "viewport": {
+      "panX": 0,
+      "panY": 0,
+      "zoom": 1
+    },
+    "components": {
+      "Vin": {
+        "x": 120,
+        "y": 320,
+        "rotation": 0
+      },
+      "Q1": {
+        "x": 365,
+        "y": 200,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "D1": {
+        "x": 515,
+        "y": 340,
+        "rotation": 0
+      },
+      "L1": {
+        "x": 665,
+        "y": 200,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "C1": {
+        "x": 845,
+        "y": 335,
+        "rotation": 0
+      },
+      "Load": {
+        "x": 1030,
+        "y": 335,
+        "rotation": 0
+      },
+      "GND": {
+        "x": 515,
+        "y": 465,
+        "rotation": 0
+      },
+      "LoadStep": {
+        "x": 1190,
+        "y": 350,
+        "rotation": 0
+      },
+      "PWM1": {
+        "x": 535,
+        "y": 610,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "Vout": {
+        "x": 880,
+        "y": 85,
+        "rotation": 0
+      },
+      "VGE": {
+        "x": 725,
+        "y": 505,
+        "rotation": 0
+      },
+      "Duty": {
+        "x": 285,
+        "y": 610,
+        "rotation": 0
+      },
+      "Scope1": {
+        "x": 1160,
+        "y": 135,
+        "rotation": 0
+      },
+      "Scope2": {
+        "x": 1010,
+        "y": 610,
+        "rotation": 0
+      }
+    },
+    "instances": {},
+    "ports": {},
+    "wires": {},
+    "gridSize": 20,
+    "snapToGrid": true,
+    "zoom": 0.85
+  },
+  "experiment": {
+    "seed": 1,
+    "toolchain": "DDEAsim",
+    "endTime": 0.001,
+    "maxStep": 5e-7,
+    "samplePeriod": 2e-7,
+    "workload": {
+      "kind": "circuit-l1"
+    },
+    "wiringVersion": 2,
+    "controls": [
+      {
+        "id": "LoadStep",
+        "type": "Source",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [],
+        "source": {
+          "id": "LoadStep",
+          "type": "Step",
+          "stepTime": 0.0005,
+          "initialValue": 240,
+          "finalValue": 10
+        },
+        "unit": "Ω"
+      },
+      {
+        "id": "Duty",
+        "type": "Source",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [],
+        "source": {
+          "id": "Duty",
+          "type": "Step",
+          "stepTime": 0.00025,
+          "initialValue": 0.5,
+          "finalValue": 0.55
+        },
+        "unit": "1"
+      }
+    ],
+    "drives": [
+      {
+        "id": "PWM1",
+        "control": "Duty",
+        "frequency": 100000,
+        "phase": 0,
+        "deadTime": 0,
+        "inverted": false
+      }
+    ],
+    "observations": {
+      "version": 1,
+      "pairs": [
+        {
+          "p": "out",
+          "n": "0"
+        },
+        {
+          "p": "g",
+          "n": "sw"
+        }
+      ]
+    },
+    "wiring": {
+      "components": [
+        {
+          "id": "Load",
+          "type": "VariableResistor"
+        },
+        {
+          "id": "PWM1",
+          "type": "PWM",
+          "switchFrequency": 100000,
+          "gateVoltage": 15,
+          "lowVoltage": 0
+        },
+        {
+          "id": "LoadStep",
+          "type": "Step",
+          "stepTime": 0.0005,
+          "initialValue": 240,
+          "finalValue": 10,
+          "unit": "Ω"
+        },
+        {
+          "id": "Vout",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "VGE",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "Duty",
+          "type": "Step",
+          "stepTime": 0.00025,
+          "initialValue": 0.5,
+          "finalValue": 0.55
+        },
+        {
+          "id": "Scope1",
+          "type": "Scope",
+          "inputCount": 2
+        },
+        {
+          "id": "Scope2",
+          "type": "Scope",
+          "inputCount": 4
+        }
+      ],
+      "connections": [
+        {
+          "id": "w0",
+          "from": {
+            "instanceId": "LoadStep",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Load",
+            "portId": "resistance"
+          }
+        },
+        {
+          "id": "w1",
+          "from": {
+            "instanceId": "C1",
+            "portId": "p"
+          },
+          "to": {
+            "instanceId": "Vout",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w2",
+          "from": {
+            "instanceId": "C1",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "Vout",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w3",
+          "from": {
+            "instanceId": "Q1",
+            "portId": "drive"
+          },
+          "to": {
+            "instanceId": "VGE",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w4",
+          "from": {
+            "instanceId": "Q1",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "VGE",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w5",
+          "from": {
+            "instanceId": "Duty",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "PWM1",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w6",
+          "from": {
+            "instanceId": "Vout",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Scope1",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w7",
+          "from": {
+            "instanceId": "L1",
+            "portId": "current"
+          },
+          "to": {
+            "instanceId": "Scope1",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "w8",
+          "from": {
+            "instanceId": "PWM1",
+            "portId": "commandDuty"
+          },
+          "to": {
+            "instanceId": "Scope2",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w9",
+          "from": {
+            "instanceId": "PWM1",
+            "portId": "appliedDuty"
+          },
+          "to": {
+            "instanceId": "Scope2",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "w10",
+          "from": {
+            "instanceId": "VGE",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Scope2",
+            "portId": "in3"
+          }
+        },
+        {
+          "id": "w11",
+          "from": {
+            "instanceId": "Q1",
+            "portId": "gateState"
+          },
+          "to": {
+            "instanceId": "Scope2",
+            "portId": "in4"
+          }
+        }
+      ]
+    },
+    "measurementPlan": {
+      "version": 1,
+      "channels": [
+        "V[\"out\",\"0\"]",
+        "I[\"L1\"]",
+        "Y[\"PWM1\"]",
+        "D[\"PWM1\"]",
+        "V[\"g\",\"sw\"]",
+        "G[\"Q1\"]"
+      ],
+      "analysis": false
+    }
+  }
+}

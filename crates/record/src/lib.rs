@@ -109,7 +109,7 @@ struct Summary {
 }
 
 impl Summary {
-    fn new(snapshot: &Value, worker: &Value) -> Result<Self> {
+    fn new(snapshot: &Value, worker: &Value, history: bool) -> Result<Self> {
         let timing = if is_buck(snapshot) {
             BuckTiming::from_model(&snapshot["model"]).ok()
         } else {
@@ -132,7 +132,13 @@ impl Summary {
                 .then(|| CircuitTrace::new(snapshot, worker))
                 .transpose()?,
             control: is_unified(&snapshot["model"])
-                .then(|| control::Trace::new(snapshot, worker))
+                .then(|| {
+                    if history {
+                        control::Trace::from_record(snapshot, worker)
+                    } else {
+                        control::Trace::new(snapshot, worker)
+                    }
+                })
                 .transpose()?,
         })
     }
@@ -238,7 +244,7 @@ pub fn publish_record(
     } else {
         started
     };
-    let mut summary = Summary::new(snapshot, worker)?;
+    let mut summary = Summary::new(snapshot, worker, false)?;
     for frame in Recorder::verified_frames(dir) {
         summary.observe(&frame);
     }
@@ -327,7 +333,7 @@ pub fn verify_record_with<T>(
         )
         .into());
     }
-    let mut summary = Summary::new(snapshot, &manifest["worker"])?;
+    let mut summary = Summary::new(snapshot, &manifest["worker"], true)?;
     let decoded = {
         let mut frames = Recorder::verified_frames(dir).inspect(|frame| summary.observe(frame));
         let decoded = decode(&mut frames);

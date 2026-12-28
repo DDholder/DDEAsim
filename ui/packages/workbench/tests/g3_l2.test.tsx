@@ -43,6 +43,20 @@ function render(result: L2ShortWindowResult, activeRunId?: string) {
 }
 
 describe('P4 器件记录接入', () => {
+  it('电气短窗只列出已记录的器件状态，选择前不能重放', () => {
+    const document = createDemoCircuitDocument();
+    document.experiment = { ...document.experiment, wiringVersion: 2 };
+    document.components = [{ id: 'Q1', type: 'IGBT', gate: 'g' }, { id: 'P', type: 'PWM' }];
+    const html = renderToStaticMarkup(<ModelL2Panel
+      document={document} modelDiff={null} availableGateSignals={['G["P"]', 'G["Q1"]']}
+      doublePulseResult={null} selectedWindow={null} shortWindowPreview={null} l2Result={null}
+      onPreviewDiff={vi.fn()} onLoadDoublePulse={vi.fn()} onPreviewShortWindow={vi.fn()}
+      onRunShortWindow={vi.fn()} onSelectComponent={vi.fn()}
+    />);
+    expect(html).toContain('G[&quot;Q1&quot;]');
+    expect(html).not.toContain('G[&quot;P&quot;]');
+    expect(html).toMatch(/<button[^>]+disabled=""[^>]*data-testid="l2-run-window-btn"/);
+  });
   it('默认卡提示另配原厂文件，自选卡不预判型号', () => {
     const controls = (cardPath: string) => renderToStaticMarkup(<DeviceControls
       settings={{ ...defaultDevice, cardPath }} onChange={vi.fn()} busy={false} selection={null}

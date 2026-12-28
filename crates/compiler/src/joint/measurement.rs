@@ -69,13 +69,9 @@ impl Measurement {
     ) -> Result<f64> {
         let v = match &self.source {
             Source::Voltage(p, n) => {
-                let point;
-                let sample = if let Some(left) = stop.and_then(|s| s.left.as_ref()) {
-                    left
-                } else {
-                    point = plant.sample();
-                    &point
-                };
+                let sample = stop
+                    .and_then(|s| s.left.as_ref())
+                    .unwrap_or_else(|| plant.settled());
                 voltage(sample, p)? - voltage(sample, n)?
             }
             Source::Current(id, sign) => {
@@ -83,7 +79,7 @@ impl Measurement {
                 let currents = if let Some(left) = stop.and_then(|s| s.left_currents.as_ref()) {
                     left
                 } else {
-                    readings = plant.currents()?;
+                    readings = plant.feedback_currents([id.as_str()])?;
                     &readings
                 };
                 sign * currents
@@ -105,14 +101,24 @@ pub(super) fn capture(
     plant: &Transient,
     values: &mut Storage,
 ) -> Result<()> {
-    let point = plant.sample();
+    let point = plant.settled();
     let mut currents = None;
     for m in sensors.iter().filter(|m| tick.is_multiple_of(m.cycle)) {
         let v = match &m.source {
-            Source::Voltage(p, n) => voltage(&point, p)? - voltage(&point, n)?,
+            Source::Voltage(p, n) => voltage(point, p)? - voltage(point, n)?,
             Source::Current(id, sign) => {
                 if currents.is_none() {
-                    currents = Some(plant.currents()?);
+                    currents = Some(
+                        plant.feedback_currents(
+                            sensors
+                                .iter()
+                                .filter(|m| tick.is_multiple_of(m.cycle))
+                                .filter_map(|m| match &m.source {
+                                    Source::Current(id, _) => Some(id.as_str()),
+                                    _ => None,
+                                }),
+                        )?,
+                    );
                 }
                 let reading = currents
                     .as_ref()

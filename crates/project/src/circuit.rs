@@ -3,9 +3,46 @@ use crate::{Diagnostics, canonical_json, instance_plan, sha256, validate_snapsho
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+mod connections;
 mod continuous;
 mod joint;
 mod power;
+mod wired;
+
+/// 用户工程入口统一校验。历史作业回放仍由原冻结快照及其记录引擎负责。
+pub fn check_wiring_version(doc: &Value) -> Result<()> {
+    // 纯信号的实例采样任务借用层级容器，没有电气网络。
+    if doc["kind"] != "circuit"
+        || (doc["experiment"]["workload"]["kind"] == "instance-samples"
+            && doc
+                .get("components")
+                .is_none_or(|c| c.as_array().is_some_and(Vec::is_empty)))
+    {
+        return Ok(());
+    }
+    let check = |model: &Value, location: &str| -> Result<()> {
+        if model["kind"] == "circuit"
+            && (model["experiment"]["wiringVersion"] != 2
+                || model["experiment"]["workload"]["kind"] != "circuit-l1")
+        {
+            return Err(error(
+                "circuit.wiring_version",
+                "/experiment/wiringVersion",
+                format!(
+                    "{location}使用旧版电路格式或不支持的接线版本。请新建电路并通过端口连接控制与测量。原文件保持不变。"
+                ),
+            ));
+        }
+        Ok(())
+    };
+    check(doc, "当前工程")?;
+    if let Some(templates) = doc["templates"].as_object() {
+        for (path, child) in templates {
+            check(child, path)?;
+        }
+    }
+    Ok(())
+}
 
 fn error(code: &str, path: &str, message: impl Into<String>) -> anyhow::Error {
     Diagnostics::one(code, path, message).into()
@@ -51,6 +88,7 @@ struct Flat {
     grounds: Vec<String>,
     local_references: BTreeSet<String>,
     ammeters: BTreeSet<String>,
+    wiring: wired::Wiring,
 }
 
 impl Flat {
@@ -68,7 +106,12 @@ impl Flat {
                     ));
                 }
             }
-            if (ty != "Voltage" && (ty != "C" || dc)) || power::has_series_element(item) {
+            // 受控源的初值由第一拍控制及 PWM 装载结果给出，在数值初始化时核对约束。
+            if (ty != "Voltage" && (ty != "C" || dc))
+                || power::has_series_element(item)
+                || item.get("signalControl").is_some()
+                || item.get("pwmDrive").is_some()
+            {
                 continue;
             }
             let (a, b) = (item["p"].as_str().unwrap(), item["n"].as_str().unwrap());
@@ -155,6 +198,12 @@ impl Flat {
             }
         }
         for (id, c) in &self.parts {
+            if let Some(gate) = c["gate"].as_str() {
+                ensure!(
+                    domains.get(gate) == domains.get(c["n"].as_str().unwrap()),
+                    "{id} 的栅极 G 和发射极或源极不在同一参考域。"
+                );
+            }
             if let (Some(p), Some(n)) = (c["controlP"].as_str(), c["controlN"].as_str()) {
                 ensure!(
                     domains.get(p) == domains.get(n),
@@ -205,7 +254,10 @@ impl Flat {
             );
             ensure!(
                 slot == 0
-                    || (doc.get("experiment").is_none() && items(doc, "resources")?.is_empty()),
+                    || ((doc.get("experiment").is_none()
+                        || root["experiment"]["wiringVersion"] == 2
+                            && doc["experiment"]["wiringVersion"] == 2)
+                        && items(doc, "resources")?.is_empty()),
                 "子电路 {path} 不可声明独立实验或外部资源。"
             );
             let mut local = BTreeMap::new();
@@ -234,6 +286,9 @@ impl Flat {
                 );
             }
             let net = |n: &str| local.get(n).cloned().unwrap_or_else(|| qualify(path, n));
+            if root["experiment"]["wiringVersion"] == 2 {
+                flat.wiring.collect(path, doc, &net)?;
+            }
             for p in items(doc, "ports")?
                 .iter()
                 .filter(|p| p["kind"] == "physical")
@@ -271,6 +326,11 @@ impl Flat {
                 );
                 let mut item = part.clone();
                 item["id"] = json!(id);
+                for key in ["signalControl", "pwmDrive"] {
+                    if let Some(target) = part.get(key) {
+                        item[key] = json!(qualify(path, name(target, key)?));
+                    }
+                }
                 let ty = match part["type"].as_str().unwrap_or("") {
                     "Ammeter" => {
                         // 串联理想电流表保留支路 ID，由零压降约束求出 p 到 n 的电流。
@@ -334,7 +394,16 @@ impl Flat {
                     ),
                     "{id} 的器件类型 {ty} 尚未绑定 L1 方程。"
                 );
-                for key in ["p", "n", "controlP", "controlN", "controlBranch"] {
+                if matches!(ty, "Switch" | "IGBT" | "Mosfet") {
+                    ensure!(
+                        item.get("gate").is_none() || item.get("drive").is_none(),
+                        "{id} 的栅极不能同时绑定驱动标识和电气节点。"
+                    );
+                    if root["experiment"]["wiringVersion"] == 2 {
+                        ensure!(item.get("gate").is_some(), "{id} 的栅极 G 尚未连接。");
+                    }
+                }
+                for key in ["p", "n", "controlP", "controlN", "controlBranch", "gate"] {
                     if key != "p" && key != "n" && part.get(key).is_none() {
                         continue;
                     }
@@ -439,6 +508,23 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
     validate_snapshot(snapshot)?;
     let model = &snapshot["model"];
     let exp = &model["experiment"];
+    if let Some(version) = exp.get("wiringVersion") {
+        ensure!(version == 2, "电路接线版本不受支持，请使用新版工程。");
+        ensure!(
+            ![
+                "step",
+                "sources",
+                "feedback",
+                "fixedDuty",
+                "dutySource",
+                "gateVoltage"
+            ]
+            .iter()
+            .any(|k| exp.get(k).is_some())
+                && exp["workload"]["mode"] != "pi",
+            "新版电路必须通过元件接线指定激励、反馈和驱动。"
+        );
+    }
     ensure!(
         exp["workload"]["kind"] == "circuit-l1",
         "此实验缺少可执行的电路仿真配置。"
@@ -460,6 +546,13 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
         slots.extend(&j.slots);
     }
     let mut flat = Flat::collect(snapshot, &slots)?;
+    let expanded;
+    let exp = if exp["wiringVersion"] == 2 {
+        expanded = flat.wiring.expand(exp)?;
+        &expanded
+    } else {
+        exp
+    };
     if let Some(j) = &joint {
         continuous::assemble(&mut flat, &j.plan, &exp["coupling"])?;
     }
@@ -528,12 +621,26 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
         j.measurements(&exp["coupling"], &flat, &mut voltage)?;
     }
     let mut drives = BTreeSet::new();
+    let mut electrical_gates = BTreeSet::new();
+    let mut modulators = BTreeSet::new();
     for (id, c) in &flat.parts {
         if c["type"] != "Mutual" {
             channels.push(json!({"id":format!("I{}",json!([id])),"unit":"A","kind":"current","side":"right","component":id,"p":c["p"],"n":c["n"]}));
         }
         if matches!(c["type"].as_str(), Some("Switch" | "IGBT" | "Mosfet")) {
-            drives.insert(name(&c["drive"], "/components/drive")?);
+            if c.get("gate").is_some() {
+                electrical_gates.insert(id.as_str());
+            } else {
+                drives.insert(name(&c["drive"], "/components/drive")?);
+            }
+        }
+        if let Some(pwm) = c.get("pwmDrive") {
+            let pwm = wired::path_name(pwm, "/components/pwmDrive")?;
+            ensure!(
+                c["type"] == "Voltage" && modulators.insert(pwm),
+                "{id} 的 PWM 输出必须唯一绑定到一个双端电压源。"
+            );
+            drives.insert(pwm);
         }
     }
     let mut bound = BTreeSet::new();
@@ -570,7 +677,7 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
     }
     for d in items(exp, "drives")? {
         ensure!(
-            bound.insert(name(&d["id"], "/experiment/drives")?),
+            bound.insert(wired::path_name(&d["id"], "/experiment/drives")?),
             "驱动标识重复。"
         );
     }
@@ -578,25 +685,59 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
         bound == drives,
         "门极与驱动未一一绑定，电路需要 {drives:?}，已提供 {bound:?}。"
     );
-    for id in bound {
+    ensure!(
+        bound.is_disjoint(&electrical_gates),
+        "调制器与开关的标识不能重复。"
+    );
+    for id in bound.into_iter().chain(electrical_gates) {
         channels.push(json!({"id":format!("G{}",json!([id])),"unit":"1","kind":"gate","drive":id,"side":"right"}));
     }
     let mut controls = BTreeSet::new();
+    for id in modulators {
+        channels.push(json!({"id":format!("D{}",json!([id])),"unit":"1","kind":"duty","drive":id,"side":"right"}));
+        controls.insert(id);
+    }
     if let Some(binding) = &sampled {
         controls.insert(binding.drive.as_str());
     }
     for block in items(exp, "controls")? {
         ensure!(
-            controls.insert(name(&block["id"], "/experiment/controls")?),
+            controls.insert(wired::path_name(&block["id"], "/experiment/controls")?),
             "控制块标识重复。"
         );
     }
-    for id in controls {
-        channels.push(json!({"id":format!("Y{}",json!([id])),"unit":"1","kind":"control","block":id,"side":"right"}));
+    for (id, part) in &flat.parts {
+        if let Some(source) = part.get("signalControl") {
+            let key = wired::path_name(source, "/components/signalControl")?;
+            ensure!(
+                items(exp, "controls")?
+                    .iter()
+                    .any(|block| block["id"] == key)
+                    && part.get("pwmDrive").is_none(),
+                "{id} 缺少唯一的信号输入 {key}。"
+            );
+        }
     }
-    power::append_channels(exp, &flat, &mut channels)?;
+    for id in controls {
+        let unit = items(exp, "controls")?
+            .iter()
+            .find(|block| block["id"] == id)
+            .and_then(|block| block["unit"].as_str())
+            .unwrap_or("1");
+        channels.push(json!({"id":format!("Y{}",json!([id])),"unit":unit,"kind":"control","block":id,"side":"right"}));
+    }
     if let Some(j) = &joint {
         j.channels(&mut channels)?;
+    }
+    let feedback_channels = power::select_channels(exp, &flat, &mut channels)?;
+    for (alias, key) in &flat.wiring.aliases {
+        let mut channel = channels
+            .iter()
+            .find(|c| c["id"] == *key)
+            .with_context(|| format!("端口 {alias} 不能观测信号 {key}。"))?
+            .clone();
+        channel["id"] = json!(alias);
+        channels.push(channel);
     }
     let rows = flat.nets.len() - 1
         + flat
@@ -632,10 +773,21 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
         channels.len()
     );
     let mut power = model.clone();
+    // 接线图包含示波器及仪表。实际驱动和控制已编译到网表和任务中。
+    if exp["wiringVersion"] == 2 {
+        power["experiment"]
+            .as_object_mut()
+            .unwrap()
+            .remove("wiring");
+    }
     power["experiment"]
         .as_object_mut()
         .unwrap()
         .remove("observations");
+    power["experiment"]
+        .as_object_mut()
+        .unwrap()
+        .remove("measurementPlan");
     let mut report = json!({
         "format":"ddea.circuit-plan/1","engine":"circuit-l1/1","target":"L1",
         "backend":"dense-tr-bdf2","modelDigest":snapshot["digest"],
@@ -648,6 +800,12 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
         "controls":items(exp,"controls")?,"drives":items(exp,"drives")?,
         "initialization":exp.get("initialization").cloned().unwrap_or(json!("storage"))
     });
+    if exp["wiringVersion"] == 2 {
+        report["wiringVersion"] = json!(2);
+    }
+    if !feedback_channels.is_empty() {
+        report["feedbackChannels"] = json!(feedback_channels);
+    }
     if let Some(j) = joint {
         report["controlPlan"] = j.plan;
         report["coupling"] = j.bindings;

@@ -185,6 +185,8 @@ export interface ShmStatusPayload {
 }
 
 export interface ScopeEnvelopeBufferMeta {
+  scopeId?: string;
+  requestSeq?: number;
   protocolVersion?: string;
   type?: string;
   bufferName?: string;
@@ -1346,7 +1348,11 @@ export class WorkbenchBridge {
   private callbacks: BridgeCallbacks;
   private listener: ((event: MessageEvent) => void) | null = null;
   private sharedBufferListener: ((event: SharedBufferReceivedEvent) => void) | null = null;
-  private activeSharedBuffer: ArrayBuffer | null = null;
+  // 默认帧与各台示波器分别持有最近一次包络。关闭一台不能使另一台的数组视图失效。
+  private readonly scopeBuffers = new Map<string | undefined, { buffer: ArrayBuffer; generation?: number }>();
+  private readonly scopeRequests = new Map<string | undefined, number | undefined>();
+  private activeRunId?: string;
+  private activePrefix = 0;
   private currentDataset: WaveformDataset | null = null;
 
   constructor(callbacks: BridgeCallbacks) {
@@ -1389,16 +1395,28 @@ export class WorkbenchBridge {
     this.releaseActiveSharedBuffer();
   }
 
-  public releaseActiveSharedBuffer(): void {
+  private releaseBuffer(buffer: ArrayBuffer): void {
     const webview = typeof window !== 'undefined' ? window.chrome?.webview : undefined;
-    if (this.activeSharedBuffer && webview?.releaseBuffer) {
-      try {
-        webview.releaseBuffer(this.activeSharedBuffer);
-      } catch {
-        // ignore if already detached
-      }
+    try {
+      webview?.releaseBuffer?.(buffer);
+    } catch {
+      // WebView2 关闭时可能已经释放了缓冲。
     }
-    this.activeSharedBuffer = null;
+  }
+
+  public releaseScopeBuffer(scopeId: string): void {
+    this.scopeRequests.delete(scopeId);
+    const previous = this.scopeBuffers.get(scopeId);
+    this.scopeBuffers.delete(scopeId);
+    if (previous) this.releaseBuffer(previous.buffer);
+  }
+
+  public releaseActiveSharedBuffer(): void {
+    this.activeRunId = undefined;
+    this.activePrefix = 0;
+    this.scopeRequests.clear();
+    for (const { buffer } of this.scopeBuffers.values()) this.releaseBuffer(buffer);
+    this.scopeBuffers.clear();
   }
 
   public send<T>(type: string, payload: T): void {
@@ -1460,9 +1478,15 @@ export class WorkbenchBridge {
     }
   }
 
-  public requestEnvelope(viewStart: number, viewEnd: number, pixelWidth: number): void {
+  public requestEnvelope(viewStart: number, viewEnd: number, pixelWidth: number, scopeId?: string,
+    requestSeq?: number, signalIds?: readonly string[]): void {
     if (isWebViewHostAvailable()) {
+      this.scopeRequests.set(scopeId, requestSeq);
       this.send('scope.requestEnvelope', {
+        ...(this.activeRunId !== undefined && { runId: this.activeRunId }),
+        ...(scopeId !== undefined && { scopeId }),
+        ...(requestSeq !== undefined && { requestSeq }),
+        ...(scopeId !== undefined && signalIds !== undefined && { signalIds: Array.from(new Set(signalIds)) }),
         viewStart,
         viewEnd,
         pixelWidth: Math.max(1, Math.floor(pixelWidth)),
@@ -1904,19 +1928,74 @@ export class WorkbenchBridge {
     dataset: WaveformDataset | null,
     outputPath?: string,
     local = false,
+    scope?: { id: string; sources: ReadonlyMap<string, string> },
   ): void {
+    let active = dataset ?? this.currentDataset;
+    const channels: { id: string; source: string; factor: number }[] = [];
+    const instruments: Array<SignalSeries['descriptor'] & { samples: SignalSeries['samples'] }> = [];
+    if (scope) {
+      const signals = new Map(active?.signals.map(signal => [signal.descriptor.id, signal]));
+      const selected: SignalSeries[] = [];
+      if (!active || !scope.sources.size) {
+        this.callbacks.onExportError({ code: 'export.no_dataset', message: '这台示波器还没有可导出的通道。' });
+        return;
+      }
+      for (const [id, key] of scope.sources) {
+        const signal = signals.get(key);
+        if (!signal) {
+          this.callbacks.onExportError({ code: 'export.channel', message: `当前记录缺少通道 ${key}，请重新运行。` });
+          return;
+        }
+        const source = 'voltageSource' in signal && typeof signal.voltageSource === 'string' ? signal.voltageSource : key;
+        const factor = 'voltageFactor' in signal ? signal.voltageFactor : 1;
+        if (factor !== -1 && factor !== 0 && factor !== 1) {
+          this.callbacks.onExportError({ code: 'export.channel', message: `无法无损导出派生电压通道 ${key}。` });
+          return;
+        }
+        channels.push({ id, source, factor });
+        selected.push({ ...signal, descriptor: { ...signal.descriptor, id } });
+      }
+      if (isWebViewHostAvailable() && !local) {
+        if (!this.activeRunId || active.fixtureId !== this.currentDataset?.fixtureId) {
+          this.callbacks.onExportError({ code: 'export.run_changed', message: '运行记录已切换，请等待新波形后再导出。' });
+          return;
+        }
+        const native = new Set(this.currentDataset.signals.map(signal => signal.descriptor.id));
+        const missing = channels.filter(channel => !native.has(channel.source));
+        if (missing.length === channels.length && selected.every(signal => signal.samples.length)) {
+          local = true;
+        } else if (missing.length) {
+          // 原生大数组留在宿主，只传该台附加的本地仪器样本。同源多端口只传一次。
+          for (const key of new Set(missing.map(c => c.source))) {
+            const sig = signals.get(key);
+            if (!sig?.samples.length || !key.endsWith('.out')) {
+              this.callbacks.onExportError({ code: 'export.local_measurement',
+                message: `通道 ${key} 缺少原始采样，请重新运行。` });
+              return;
+            }
+            instruments.push({ ...sig.descriptor, samples: sig.samples });
+          }
+        }
+      }
+      if (local || !isWebViewHostAvailable()) {
+        const ids = new Set(scope.sources.values());
+        active = { ...active, signals: selected, analyticalReference: undefined,
+          events: active.events.filter(event => ids.has(event.source || event.key.stableId)) };
+      }
+    }
     // 本地控制图由工作台采样，宿主仍持有上一次原生运行，不可导出为本次结果。
     if (isWebViewHostAvailable() && !local) {
       this.send('export.raw', {
         format,
         window: windowRange,
+        ...(scope && { runId: this.activeRunId, scopeId: scope.id, channels }),
+        ...(instruments.length && { instruments }),
         ...(outputPath ? { outputPath } : {}),
       });
       return;
     }
 
     // Standalone browser fallback: export full uncompressed raw samples directly
-    const active = dataset ?? this.currentDataset;
     if (!active) {
       this.callbacks.onExportError({
         code: 'export.no_dataset',
@@ -2010,7 +2089,6 @@ export class WorkbenchBridge {
   }
 
   private handleSharedBufferReceived(event: SharedBufferReceivedEvent): void {
-    const webview = window.chrome?.webview;
     let buf: ArrayBuffer;
     try {
       buf = event.getBuffer();
@@ -2033,26 +2111,27 @@ export class WorkbenchBridge {
       meta = event.additionalData as ScopeEnvelopeBufferMeta;
     }
 
+    const key = meta.scopeId;
+    const previous = this.scopeBuffers.get(key);
+    if ((meta.runId !== undefined && meta.runId !== this.activeRunId) ||
+        (meta.verifiedPrefixD !== undefined && meta.verifiedPrefixD < this.activePrefix) ||
+        (key !== undefined && !this.scopeRequests.has(key)) ||
+        ((key !== undefined || meta.requestSeq !== undefined) && this.scopeRequests.get(key) !== meta.requestSeq) ||
+        (previous?.generation !== undefined && meta.generation !== undefined && meta.generation <= previous.generation)) {
+      this.releaseBuffer(buf);
+      return;
+    }
     try {
       const envelope = parseEnvelopeBuffer(buf);
-      const prev = this.activeSharedBuffer;
-      this.activeSharedBuffer = buf;
-      if (prev && prev !== buf && webview?.releaseBuffer) {
-        try {
-          webview.releaseBuffer(prev);
-        } catch {
-          // ignore
-        }
-      }
+      this.scopeBuffers.set(key, { buffer: buf, generation: meta.generation });
       this.callbacks.onEnvelopeReceived?.(envelope, meta, buf.byteLength);
+      if (previous && previous.buffer !== buf) this.releaseBuffer(previous.buffer);
     } catch (err) {
-      if (webview?.releaseBuffer) {
-        try {
-          webview.releaseBuffer(buf);
-        } catch {
-          // ignore
-        }
+      if (this.scopeBuffers.get(key)?.buffer === buf) {
+        if (previous) this.scopeBuffers.set(key, previous);
+        else this.scopeBuffers.delete(key);
       }
+      this.releaseBuffer(buf);
       this.callbacks.onRunError?.({
         source: 'envelopeBuffer',
         diagnostics: [
@@ -2157,10 +2236,20 @@ export class WorkbenchBridge {
         break;
       }
       case 'run.loaded': {
-        this.releaseActiveSharedBuffer();
         try {
           const payload = (envelope.payload ?? {}) as Record<string, unknown>;
-          const dataset = normalizeDatasetPayload(payload);
+          let dataset = normalizeDatasetPayload(payload);
+          const runId = String(payload.runId ?? dataset.fixtureId);
+          if (this.activeRunId !== runId) this.releaseActiveSharedBuffer();
+          // 实时事件仅传新增部分。暂停、最终结果和回放仍按完整快照处理。
+          if (typeof payload.eventOffset === 'number' && payload.eventOffset > 0) {
+            if (this.activeRunId !== runId || this.currentDataset?.events.length !== payload.eventOffset) {
+              throw new Error('实时事件序号不连续，请等待下一次完整记录。');
+            }
+            dataset = { ...dataset, events: this.currentDataset.events.concat(dataset.events) };
+          }
+          this.activeRunId = runId;
+          this.activePrefix = Number(payload.verifiedPrefixD ?? 0);
           this.currentDataset = dataset;
           const tbRaw =
             payload.timeBounds && typeof payload.timeBounds === 'object'
@@ -2172,7 +2261,7 @@ export class WorkbenchBridge {
               : undefined;
 
           const meta: RunLoadedMetadata = {
-            runId: String(payload.runId ?? dataset.fixtureId),
+            runId,
             engine: typeof payload.engine === 'string' ? payload.engine : undefined,
             study: payload.format === 'ddea.study-record/1' && payload.isComplete === true
               && payload.status === 'completed' ? payload.study as StudyRecord : undefined,

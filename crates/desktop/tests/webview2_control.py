@@ -78,7 +78,7 @@ class WebView2Control(unittest.TestCase):
                     self.assertEqual(row['job']['runId'], run_id)
                     self.assertEqual(row['job']['frozenRevision'], job['frozenRevision'])
                     self.assertEqual(row['eventCount'], min(count, 5) * 6)
-                    self.assertEqual(sorted(row['samples']), [[key, count] for key in SOURCES])
+                    self.assertEqual(row['samples'], [['limit.out', count]])
                     self.assertEqual(row['event']['sequence'], index)
                     source = events[index]
                     self.assertEqual(row['event']['source'], source['source'])
@@ -117,13 +117,14 @@ class WebView2Control(unittest.TestCase):
             total = 2 * x - 3 * 0.25 + 0.125
             gain = 0.5 * total
             expected = [previous, gain, max(-0.5, min(0.5, previous)), 0.25, total, x]
-            self.assertEqual(frame['values'], dict(zip(SOURCES, expected)))
+            self.assertEqual(frame['values'], {'limit.out': expected[2]})
+            self.assertEqual(frame['units'], {'limit.out': '1'})
             self.assertEqual([e['source'] for e in frame['events']], SOURCES)
-            for event in frame['events']:
+            for event, right in zip(frame['events'], expected, strict=True):
                 self.assertEqual((event['clockId'], event['sequence'], event['microstep']), ('sample', n, 0))
                 self.assertEqual(event['tick'], n * 10_000_000)
                 self.assertEqual(event['eventTime'], frame['time'])
-                self.assertEqual(event['right'], frame['values'][event['source']])
+                self.assertEqual(event['right'], right)
             self.assertEqual(frame['events'][0]['state'], {'stored': gain})
             previous = gain
 

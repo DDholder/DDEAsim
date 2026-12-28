@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { WorkbenchBridge } from '../src/bridge.js';
 import { computeLocalTuningFallback, toHostTuningRequest } from '../src/tuningAdapter.js';
 import { createDemoControlDocument } from './exampleDocuments.js';
-import { ProbeTreePanel } from '../src/components/ProbeTreePanel.js';
+import { ScopeInputs } from '../src/components/ScopeInputs.js';
 import { InspectorPanel } from '../src/components/InspectorPanel.js';
 import { ExternalDiffModal } from '../src/components/ExternalDiffModal.js';
 import { CBlockWizardModal, resolveImportHeaderText } from '../src/components/CBlockWizardModal.js';
@@ -56,60 +56,20 @@ describe('workbench A3 components, IPC bridge, and tuning compiler adapter', () 
     expect(html).toContain('100.0 kHz');
   });
 
-  it('renders ProbeTree, Inspector, CBlockWizard, and ExternalDiff modals cleanly', () => {
-    const probeHtml = renderToStaticMarkup(
-      React.createElement(ProbeTreePanel, {
-        probeTree: {
-          nodeId: '',
-          instancePath: '',
-          projectId: 'root',
-          kind: 'circuit',
-          probes: [
-            {
-              slot: 0,
-              probeId: 'p_vout',
-              key: 'p_vout',
-              name: 'Output Voltage',
-              unit: 'V',
-              dtype: 'double',
-              policy: 'commit',
-              side: 'left',
-              instancePath: '',
-            },
-          ],
-          children: [
-            {
-              nodeId: 'left',
-              instancePath: 'left',
-              projectId: 'pi-tpl',
-              kind: 'control',
-              probes: [
-                {
-                  slot: 1,
-                  probeId: 'p_duty',
-                  key: 'left/p_duty',
-                  name: 'Duty',
-                  unit: '1',
-                  dtype: 'double',
-                  policy: 'commit',
-                  side: 'right',
-                  instancePath: 'left',
-                },
-              ],
-              children: [],
-            },
-          ],
-        },
-        selectedProbeKeys: ['p_vout', 'left/p_duty'],
-        highlightedProbeKey: 'left/p_duty',
-        onToggleProbeKey: vi.fn(),
-        onHighlightProbeKey: vi.fn(),
-        onRenameRootProbe: vi.fn(),
-      }),
-    );
-    expect(probeHtml).toContain('key=left/p_duty');
-    expect(probeHtml).toContain('Output Voltage');
+  it('示波器属性直接显示该元件的输入端口数量', () => {
+    const diagram = createDemoControlDocument();
+    const part = { id: 'S', type: 'Scope', inputCount: 6 };
+    diagram.components?.push(part);
+    const html = renderToStaticMarkup(React.createElement(ScopeInputs, {
+      diagram, part, disabled: false, execute: vi.fn(),
+    }));
+    expect(html).toContain('data-testid="scope-input-count"');
+    expect(html).toContain('value="6"');
+    expect(html).toContain('data-testid="scope-input-apply"');
+    expect(html).not.toContain('工程探针');
+  });
 
+  it('属性面板、C-Block 向导及外部差异弹窗可正常渲染', () => {
     const doc = createDemoControlDocument();
     doc.instances = [
       {

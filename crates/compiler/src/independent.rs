@@ -195,6 +195,7 @@ impl Independent {
         } else {
             None
         };
+        let observed = ddea_project::recorded_control_outputs(plan);
         let mut units = json!({});
         for b in plan["blocks"]
             .as_array()
@@ -212,7 +213,10 @@ impl Independent {
             let port = output["portId"]
                 .as_str()
                 .ok_or_else(|| invalid("/components", "控制块缺少输出端口标识。"))?;
-            units[format!("{id}.{port}")] = output["unit"].clone();
+            let key = format!("{id}.{port}");
+            if observed.as_ref().is_none_or(|ids| ids.contains(&key)) {
+                units[key] = output["unit"].clone();
+            }
         }
         Ok(Self {
             machine,
@@ -261,8 +265,10 @@ impl Independent {
         }
         self.next_sample += 1;
         self.done = tick == self.end;
+        let mut values = self.machine.values();
+        values.retain(|name, _| self.units.get(name).is_some());
         let mut result = json!({"s":self.next_sample,"time":tick as f64 / SCALE,
-            "microstep":0,"values":self.machine.values(),"units":self.units,"events":events});
+            "microstep":0,"values":values,"units":self.units,"events":events});
         if self.next_sample == 1 {
             result["planDigest"] = self.digest.clone();
         }

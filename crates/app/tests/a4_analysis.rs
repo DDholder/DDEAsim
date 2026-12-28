@@ -796,6 +796,21 @@ fn v04_cblock_validation_transitive_closure_and_debug_release_compile() {
 }
 
 #[test]
+fn v09_electrical_gate_binds_actual_net_and_return() {
+    for (kind, reference) in [("IGBT", "E"), ("Mosfet", "S"), ("Switch", "S")] {
+        let doc = json!({"projectId":"physical-l2","components":[
+            {"id":"Q1","type":kind,"p":"in","n":"sw","gate":"g_net",
+                "l2Config":{"parasiticPolicy":"keep"}}
+        ]});
+        let report = preview_model_diff(None, &doc);
+        assert!(report.ok, "{:?}", report.diagnostics);
+        assert_eq!(report.items[0].drive_ref, reference);
+        assert_eq!(report.items[0].pin_mapping["gate"], "G");
+        assert!(report.netlist_preview.contains("X_Q1 in g_net sw "));
+    }
+}
+
+#[test]
 fn v09_project_without_disk_still_validates_inline_l2_config() {
     let doc = json!({
         "projectId": "unsaved-l2",

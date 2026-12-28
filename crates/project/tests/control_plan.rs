@@ -24,6 +24,34 @@ fn reject(p: &Project, code: &str) {
 }
 
 #[test]
+fn scope_inputs_follow_their_sources_and_validate_the_configured_count() {
+    let mut p = case("standalone.ddea");
+    let parts = p.document["components"].as_array_mut().unwrap();
+    parts.push(json!({"id":"meter","type":"Scope","clockId":"sample","inputCount":6}));
+    parts.push(json!({"id":"time","type":"Clock","clockId":"sample"}));
+    parts.push(json!({"id":"empty","type":"Scope","clockId":"sample","inputCount":1}));
+    let links = p.document["controlLinks"].as_array_mut().unwrap();
+    for (id, input) in [("source", "in2"), ("time", "in6")] {
+        links.push(json!({"from":{"componentId":id,"portId":"out"},
+            "to":{"componentId":"meter","portId":input}}));
+    }
+    let compiled = plan(&p);
+    let meter = compiled["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == "meter")
+        .unwrap();
+    assert_eq!(meter["ports"].as_array().unwrap().len(), 6);
+    assert_eq!(meter["ports"][5]["unit"], "s");
+    assert_eq!(meter["ports"][1]["unit"], "1");
+    p.document["components"][3]["inputCount"] = json!(5);
+    reject(&p, "connection.port");
+    p.document["components"][3]["inputCount"] = json!(0);
+    reject(&p, "control.port");
+}
+
+#[test]
 fn uc14_implicit_pi_template_is_read_only_and_does_not_relax_new_clocks() {
     let mut template =
         read_project(dir().join("../../../app/fixtures/a3/v06_buck_coupled/buck_pi.ddea")).unwrap();

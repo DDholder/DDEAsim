@@ -17,8 +17,17 @@ def drive(entry, action):
 
 
 def circuit(name, components):
+    side, point = ('C', 'tap') if name == 'independent' else ('E', 'bus')
+    def wire(key, a, pa, b, pb):
+        return {'id': key, 'from': dict(instanceId=a, portId=pa), 'to': dict(instanceId=b, portId=pb)}
+    wiring = dict(components=[dict(id='Sense', type='MeasurementProbe'), dict(id='Scope1', type='Scope', inputCount=1)],
+                  connections=[wire('wp', side, 'p', 'Sense', 'p'), wire('wn', side, 'n', 'Sense', 'n'),
+                               wire('ws', 'Sense', 'out', 'Scope1', 'in1')])
     return dict(schemaVersion='1.0', interfaceVersion='1.0', kind='circuit', projectId=name, ports=[],
-                components=components, experiment=dict(workload=dict(kind='circuit-l1'),
+                components=components, experiment=dict(wiringVersion=2, workload=dict(kind='circuit-l1'),
+                                                       wiring=wiring, controls=[], drives=[],
+                                                       observations=dict(version=1, pairs=[dict(p=point, n='0')]),
+                                                       measurementPlan=dict(version=1, analysis=False, channels=[f'V["{point}","0"]']),
                                                        samplePeriod=.0001, maxStep=.000002, endTime=.002))
 
 
@@ -45,7 +54,8 @@ class WebView2Hierarchy(unittest.TestCase):
             self.assertEqual(source.read_bytes(), original)
             frozen_template = template.read_bytes()
             child = read(template)
-            self.assertFalse(set(child) & {'experiment', 'instances', 'resources'})
+            self.assertFalse(set(child) & {'instances', 'resources'})
+            self.assertEqual(child['experiment'], read(source)['experiment'])
             self.assertEqual([p['portId'] for p in child['ports']], ['line', 'ref'])
             self.assertTrue(all(p['kind'] == 'physical' and p['clockId'] == 'continuous'
                                 and p['direction'] == 'inout' for p in child['ports']))

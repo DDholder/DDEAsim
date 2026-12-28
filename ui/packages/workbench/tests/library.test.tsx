@@ -21,7 +21,8 @@ describe('图形元件库', () => {
     };
     for (const kind of ['circuit', 'control'] as const) {
       const types = matches(kind, '');
-      expect(types.slice(0, 10)).toEqual(['Scope', 'PWM', ...sources]);
+      const tags = kind === 'circuit' ? ['Goto', 'From', 'NetLabel', 'NetPort'] : ['Goto', 'From', 'SignalInput', 'SignalOutput'];
+      expect(types.slice(0, 10 + tags.length)).toEqual(['Scope', 'PWM', ...tags, ...sources]);
       expect(types).toEqual(expect.arrayContaining(original[kind]));
       expect(new Set(types).size).toBe(types.length);
       const html = renderToStaticMarkup(<ComponentLibrary kind={kind} activeType={null} onSelect={vi.fn()} />);
@@ -46,7 +47,7 @@ describe('图形元件库', () => {
           expect(descriptor?.ports.length).toBeGreaterThan(0);
           expect(ports.length).toBeGreaterThan(0);
         }
-        expect(descriptor?.domain === 'control').toBe(kind === 'control' || ['Scope', 'PWM', 'StateSpace', ...sources].includes(type));
+        expect(descriptor?.domain === 'control').toBe(kind === 'control' || ['Scope', 'PWM', 'StateSpace', 'Goto', 'From', 'SignalInput', 'SignalOutput', ...sources].includes(type));
         if (kind === 'circuit' && ['VCVS', 'VCCS', 'StateSpace'].includes(type)) {
           expect(ports.map(p => p.port.portId)).toEqual(['p', 'n', 'controlP', 'controlN']);
           expect(ports.every(p => p.role === 'terminal')).toBe(true);

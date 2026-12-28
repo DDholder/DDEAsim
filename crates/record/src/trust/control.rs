@@ -55,7 +55,8 @@ fn block(v: &Value, i: usize, inspect_interrupt: bool) -> Result<()> {
             &["amplitude", "frequency", "phase", "bias"]
         }
         Some("PulseGenerator") => &["amplitude", "period", "pulseWidth", "phaseDelay"],
-        Some("Clock" | "Scope" | "TransferFn" | "TransferFunction") => &[],
+        Some("Scope") => &["inputCount"],
+        Some("Clock" | "TransferFn" | "TransferFunction") => &[],
         Some("StateSpace") => &["d"],
         Some("BuckAveragePlant") => &["vin", "l", "c", "rLoad", "switchingHz", "duty"],
         Some("Gain") => &["gain", "bias"],

@@ -4,6 +4,7 @@ import {
 } from './geometry.js';
 import { getConnectionId } from './model.js';
 import { isPwmTerminal } from './portRules.js';
+import { isWiringV2 } from './library.js';
 import { routeOrthogonalWire } from './routing.js';
 import { graphLayout, splitGraph, validWireGraph, wireGraph, type WireGraph } from './wireSegments.js';
 import type { CircuitValidationResult, ConnectionDecl, ElectricalNet, NetRouteLayout, Point, Rect, SchematicDocument, ViewportState } from './types.js';
@@ -200,6 +201,7 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     return route;
   }
   let driveCount = 0, refCount = 0, sampleCount = 0;
+  const v2 = isWiringV2(doc);
   const types = new Map(doc.components?.map(c => [c.id, c.type]));
   const instances = new Set(doc.instances?.map(i => i.instanceId));
   if (explicit.size) {
@@ -296,7 +298,7 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
         const at = doc.view?.wires[id]?.tap;
         if (at && Number.isFinite(at.x) && Number.isFinite(at.y)) {
           // 电压源端子可能在编译时统一到 from 端，接点始终落在原电网。
-          const reversed = isPwmTerminal(types.get(a.resolved.ownerId), a.resolved.port.portId);
+          const reversed = !v2 && isPwmTerminal(types.get(a.resolved.ownerId), a.resolved.port.portId);
           spurs.push({ id, at, pin: reversed ? a : b, reversed });
         } else {
           const path = projectedPaths.get(id) ?? wirePaths.get(id);
@@ -310,7 +312,8 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     const probeEnds = new Set(edges.flat().filter(p => types.get(p.resolved.ownerId) === 'MeasurementProbe'));
     const networkPins = pins.filter(p => !probeEnds.has(p));
     const networkEdges = edges.filter(([a, b]) => !probeEnds.has(a) && !probeEnds.has(b));
-    const railPins = networkPins.filter(p => !ends.has(p) && !isPwmTerminal(types.get(p.resolved.ownerId), p.resolved.port.portId));
+    const railPins = networkPins.filter(p => !ends.has(p) &&
+      (v2 || !isPwmTerminal(types.get(p.resolved.ownerId), p.resolved.port.portId)));
     const base = { pins: railPins, edges: networkEdges.filter(([a, b]) => !ends.has(a) && !ends.has(b)) };
     const saved = doc.view?.netRoutes?.[net.netId];
     const fixed = matchesRoute(saved, base) ? saved : undefined;
@@ -319,13 +322,25 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     const branches = fixed?.branches ?? rail ?? bridgeGroups(networkPins, networkEdges, obstacles);
     // 引线抵达同一母线即已接通。避免将末端重合部分再次画成独立线段，导致点选、断线时误拆母线。
     const leads = fixed?.rail ? branches.flatMap(path => path.slice(1).map((p, i) => [path[i], p])) : rail;
-    if (leads) {
+    // 两端直接相连或绕障碍布线时没有规则母线，表笔仍可能沿功率线重叠一段。
+    // 只把导电路径作为裁切依据，避免把同一段线误识别为两条并联支路。
+    const probeWire = (id?: string) => {
+      const wire = id && explicit.get(id);
+      return wire && [wire.from, wire.to].some(ep => types.get(ep.componentId ?? ep.instanceId) === 'MeasurementProbe');
+    };
+    const probeRails = v2 && probeEnds.size
+      ? [...branches, ...segments.filter(s => !probeWire(s.id)).map(s => s.path)]
+        .flatMap(path => path.slice(1).map((p, i) => [path[i], p]))
+      : undefined;
+    if (leads || probeRails?.length) {
       for (const segment of segments) {
         const { id, path } = segment;
         if (!id || path.length < 3) continue;
+        const rail = probeRails && probeWire(id) ? probeRails : leads;
+        if (!rail?.length) continue;
         const clipped = [...path];
-        trimLead(clipped, leads);
-        trimLead(clipped.reverse(), leads);
+        trimLead(clipped, rail);
+        trimLead(clipped.reverse(), rail);
         segment.path = setPath(id, clipped.reverse());
         // 显示时省略与母线重合的首尾段，移动时仍须知道原来的真实引脚。
         const full = [...segment.path];

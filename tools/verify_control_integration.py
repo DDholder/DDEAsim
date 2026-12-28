@@ -1,6 +1,7 @@
 """分阶段复核控制引擎，每次建立独立的证据目录。"""
 
 import argparse
+import math
 import os
 from pathlib import Path
 import platform
@@ -10,6 +11,11 @@ import tempfile
 import traceback
 
 from control_evidence import ROOT, check, digest, invoke, read, write
+
+
+WIRED_CASES = {"closed_loop_buck": 5001, "adc_isr_pwm": 801, "overcurrent_protection": 1001}
+FIXTURES = ROOT / "tests/app/fixtures"
+LEGACY = FIXTURES / "a3/v06_buck_coupled/buck_coupled.ddec"
 
 
 def build(work, target):
@@ -43,6 +49,14 @@ def inventory(stage):
     paths.extend((ROOT / "crates").glob("*/build.rs"))
     paths.extend(p for p in (ROOT / "crates/control/firmware").rglob("*") if p.is_file())
     paths.extend((ROOT / "crates").glob("*/src/**/*.rs"))
+    if stage == "wired":
+        paths.extend(ROOT / name for name in (
+            "crates/compiler/tests/wired_signals.rs", "crates/compiler/tests/joint_continuous.rs",
+            "crates/compiler/tests/joint_eka.rs", "tests/control/unified/continuous/rc-pi.ddec",
+            "tests/control/unified/continuous/pi.ddea", "ui/packages/workbench/src/wiredSignals.ts"))
+        paths.append(LEGACY)
+        paths.extend(FIXTURES / f"wired/{name}.ddec" for name in WIRED_CASES)
+        return {p.relative_to(ROOT).as_posix(): digest(p) for p in sorted(paths)}
     paths.extend((ROOT / "ui/packages/canvas/src").rglob("*.ts"))
     if stage != "U0":
         paths.extend(ROOT / name for name in (
@@ -162,12 +176,93 @@ def baseline(work, target, report):
     report["checks"] = {"UC01": "通过", "UC02": "通过"}
 
 
+def verify_wired_trace(name, rows):
+    values = [r["values"] for r in rows]
+    events = [e for r in rows for e in r["events"]]
+    if name == "closed_loop_buck":
+        # 每个载波起点按 10 µs 周期独立计算 PI，终点不再采样。
+        state = 0.5
+        for i, v in enumerate(values):
+            if i % 50 == 0 and i < len(values) - 1:
+                error = 12 - v['V["out","0"]']
+                state += error * 10 * 1e-5
+                duty = min(0.95, max(0, state + 0.01 * error))
+            check(abs(v['Y["PWM1"]'] - duty) < 1e-10 and abs(v['D["PWM1"]'] - duty) < 1e-10,
+                  f"第 {i + 1} 帧的 PI 指令或 PWM 装载错误")
+            check(abs(v['V["g","sw"]'] - 15 * v['G["Q1"]']) < 1e-9, "高侧门极与实测差分电压不符")
+        check(values[-1]['I["L1"]'] > 1 and duty > 0.51, "闭环未响应负载变化")
+    elif name == "adc_isr_pwm":
+        for key, delay in (("adc.trigger", 0), ("adc.latch", 1e-7), ("adc.ready", 3e-7),
+                           ("isr.start", 3e-7), ("isr.write", 1.1e-6), ("pwm.load", 0)):
+            seq = [e for e in events if e["source"] == key]
+            check(len(seq) == 4 and all(abs(e["eventTime"] - (i * 1e-5 + delay)) < 1e-15
+                                        for i, e in enumerate(seq)), f"{key} 时刻或次数不正确")
+        check([(e["period"], e["right"]) for e in events if e["source"] == "pwm.load"]
+              == [(100, 0), (100, 60), (100, 60), (100, 35)], "PWM 装载拍数错误")
+        check(values[405]['Y["ADC1"]'] == 0.6 and values[406]['Y["ADC1"]'] == 89 / 255
+              and values[421]['Y["ISR1"]'] == 0.6 and values[422]['Y["PWM1"]'] == 89 / 255
+              and values[599]['D["PWM1"]'] == 0.6 and values[600]['D["PWM1"]'] == 0.35,
+              "ADC 量化、ISR 写入或载波延迟装载错误")
+    elif name == "overcurrent_protection":
+        off = [e for e in events if e["source"] in ("gate.PWM1", "gate.Q1") and e["right"] == 0]
+        check([e["source"] for e in off] == ["gate.PWM1", "gate.Q1"]
+              and abs(off[0]["eventTime"] - 5.1e-6) < 1e-15
+              and abs(off[1]["eventTime"] - off[0]["eventTime"] - 1e-7 * math.log(3)) < 1e-10,
+              "过流关断与门极 RC 衰减越过阈值的时刻不符")
+        check(values[499]['I["A1"]'] == 1 and values[500]['I["A1"]'] == 3
+              and values[510]['G["Q1"]'] == 1 and all(v['Y["Permit"]'] == 0 for v in values[510:])
+              and all(v['G["Q1"]'] == v['I["A1"]'] == 0 for v in values[521:]), "保护动作或保持状态错误")
+
+
+def wired(work, target, report, runtime):
+    from verify_rust import frames
+
+    report["scope"] = "新版接线控制专项，含连续求解数值对照，不计入 U0 至 U8 验收"
+    cargo = ("--release", "--locked", "--offline", "--target-dir", target)
+    out = invoke(work, "reference", "cargo", "test", *cargo, "-p", "ddea-compiler",
+                 "--test", "wired_signals", "--test", "joint_continuous", "--test", "joint_eka", timeout=900)
+    log = out.read_text(encoding="utf-8")
+    for name in ("adc_interrupt_and_pwm_keep_separate_appointments", "comparison_disables_source_between_carrier_edges",
+                 "uc15_rc_pi_in_both_stages_and_half_steps", "uc19_eka_half_step_and_passive_probe"):
+        check(name + " ... ok" in log, f"未找到数值对照结果 {name}")
+    if runtime is None:
+        invoke(work, "build-cli", "cargo", "build", *cargo, "-p", "ddea-cli",
+               "--bin", "ddea", "--bin", "ddea_worker", timeout=900)
+        runtime = target / "release"
+    cli = runtime.resolve() / "ddea.exe"
+    binaries = (cli, cli.with_name("ddea_worker.exe"))
+    report["binaries"] = {p.name: digest(p) for p in binaries}
+    rejected = read(invoke(work, "legacy", cli, "run", LEGACY, "--out", work / "legacy", expected=2))
+    check(rejected["ok"] is False and rejected["diagnostics"][0]["code"] == "circuit.wiring_version"
+          and not (work / "legacy").exists(), "旧版联合工程未在执行前被拒绝")
+    for name, samples in WIRED_CASES.items():
+        folder = work / name
+        folder.mkdir()
+        path = FIXTURES / f"wired/{name}.ddec"
+        plan = read(invoke(folder, "compile", cli, "compile", path, "--target", "L1", "--explain"))
+        job = read(invoke(folder, "run", cli, "run", path, "--out", folder / "run"))
+        replay = read(invoke(folder, "replay", cli, "replay", folder / "run", "--out", folder / "replay"))
+        rows = list(frames(folder / "run"))
+        check(job["S"] == job["D"] == plan["samples"] == len(rows) == samples and job["simulated"]
+              and job["planDigest"] == plan["planDigest"] and job["channels"] == plan["channels"]
+              and replay["match"] and replay["simulated"] and rows == list(frames(folder / "replay")),
+              f"{name} 的执行计划、记录或重放不一致")
+        verify_wired_trace(name, rows)
+        report["results"][name] = {"samples": samples, "planDigest": plan["planDigest"], "replay": True}
+    check(report["binaries"] == {p.name: digest(p) for p in binaries}, "执行期间构建产物发生变化")
+    report["checks"] = {name: "通过" for name in (*WIRED_CASES, "旧版拒绝", "连续求解数值对照")}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stage", choices=[f"U{i}" for i in range(9)], required=True, help="本次要验证的阶段")
+    parser.add_argument("--stage", choices=[f"U{i}" for i in range(9)] + ["wired"], required=True,
+                        help="本次要验证的阶段，wired 为独立的新版接线专项")
     parser.add_argument("--target-dir", type=Path, default=Path("target/control-unified"),
                         help="独立的 Cargo 构建目录")
+    parser.add_argument("--runtime", type=Path, help="接线专项使用的已打包程序目录，包含 ddea.exe 和 ddea_worker.exe")
     args = parser.parse_args()
+    if args.runtime and args.stage != "wired":
+        parser.error("--runtime 仅适用于接线专项。")
     dest = ROOT / "target/acceptance"
     dest.mkdir(exist_ok=True, parents=True)
     work = Path(tempfile.mkdtemp(prefix=f"control-{args.stage}-", dir=dest))
@@ -183,7 +278,9 @@ def main():
         before = inventory(args.stage)
         write(work / "sources.json", before)
         report["sourcesSha256"] = digest(work / "sources.json")
-        if args.stage == "U0":
+        if args.stage == "wired":
+            wired(work, args.target_dir.resolve(), report, args.runtime)
+        elif args.stage == "U0":
             baseline(work, args.target_dir.resolve(), report)
         elif args.stage == "U1":
             import control_static_acceptance

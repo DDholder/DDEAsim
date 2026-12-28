@@ -120,15 +120,30 @@ pub(crate) fn circuit_gates(
             bus: None,
             inductor: None,
         };
-        let mut switches = parts.iter().filter(|p| {
-            p["drive"] == drive && matches!(p["type"].as_str(), Some("Switch" | "Mosfet" | "IGBT"))
-        });
+        // 调制器也输出 G 通道。只有器件经过差分阈值判定的 G 才能重放。
+        let mut switches = parts
+            .iter()
+            .filter(|p| {
+                matches!(p["type"].as_str(), Some("Switch" | "Mosfet" | "IGBT"))
+                    && (if p["gate"].is_string() {
+                        &p["id"]
+                    } else {
+                        &p["drive"]
+                    }) == drive
+            })
+            .peekable();
+        if switches.peek().is_none() {
+            continue;
+        }
         if let Some(switch) = switches.next()
             && switches.next().is_none()
         {
             binding.component = switch["id"].as_str().map(str::to_owned);
             let mut supplies = parts.iter().filter(|p| {
-                p["type"] == "Voltage" && p["p"] == switch["p"] && p["n"] != switch["n"]
+                p["type"] == "Voltage"
+                    && p.get("pwmDrive").is_none()
+                    && p["p"] == switch["p"]
+                    && p["n"] != switch["n"]
             });
             let mut coils = parts
                 .iter()
@@ -177,7 +192,9 @@ fn circuit_preview(
         .next()
         .and_then(|e| e.circuit_gate.as_deref())
         .filter(|b| b.signal == spec.gate_signal_id)
-        .ok_or_else(|| error("门极没有冻结的通用 L1 边沿与通道绑定，无法确认初态"))?;
+        .ok_or_else(|| {
+            error("请选择开关器件的逻辑状态并记录实际边沿，调制器输出不能代替器件状态")
+        })?;
     if let Some(component) = &spec.model_id
         && binding.component.as_ref() != Some(component)
     {
@@ -408,14 +425,14 @@ pub fn preview_short_window(
     {
         return Err(Diagnostic::new(
             "short_window.invalid_range",
-            "Expected finite startTime < endTime",
+            "短窗起止时间必须为有限值，且起点早于终点。",
         )
         .at("/startTime"));
     }
     if !spec.pre_run_s.is_finite() || spec.pre_run_s < 0.0 {
         return Err(Diagnostic::new(
             "short_window.invalid_pre_run",
-            "Expected finite non-negative preRunS",
+            "预运行时长必须为非负有限值。",
         )
         .at("/preRunS"));
     }
@@ -423,19 +440,26 @@ pub fn preview_short_window(
         Diagnostic::new(
             "short_window.missing_gate_signal",
             format!(
-                "Gate signal '{}' not found in L1 dataset",
+                "L1 记录中找不到器件状态通道 {}，请先选择并记录开关器件的逻辑输出。",
                 spec.gate_signal_id
             ),
         )
         .signal(&spec.gate_signal_id)
     })?;
+    if gate.descriptor.quantity != SignalQuantity::Logic
+        || gate.descriptor.unit != "1"
+        || gate.samples.iter().any(|s| !matches!(s.value, 0. | 1.))
+    {
+        return Err(Diagnostic::new(
+            "short_window.signal_missing",
+            "短窗需要器件的 0/1 逻辑状态，不能使用模拟电压或占空比。",
+        )
+        .signal(&spec.gate_signal_id));
+    }
     if gate.samples.is_empty() {
         return Err(Diagnostic::new(
             "short_window.empty_gate_signal",
-            format!(
-                "Gate signal '{}' has no committed samples",
-                spec.gate_signal_id
-            ),
+            format!("器件状态通道 {} 没有已提交的采样。", spec.gate_signal_id),
         )
         .signal(&spec.gate_signal_id));
     }
@@ -446,7 +470,7 @@ pub fn preview_short_window(
         return Err(Diagnostic::new(
             "short_window.out_of_range",
             format!(
-                "Selected window [{}, {}] is outside committed L1 domain [{lo}, {hi}]",
+                "所选短窗 [{}, {}] 超出 L1 记录范围 [{lo}, {hi}]。",
                 spec.start_time, spec.end_time
             ),
         )
@@ -578,13 +602,11 @@ fn resolve_l2_params(
     if let Some(d) = doc
         && let Some(comps) = d["components"].as_array()
     {
-        let target = comps.iter().find(|c| {
-            let matches_id = spec
-                .model_id
-                .as_deref()
-                .is_some_and(|m| c["id"] == m || c["l2Model"] == m);
-            matches_id || c.get("l2Model").is_some() || c.get("l2Config").is_some()
+        let mut candidates = comps.iter().filter(|c| match spec.model_id.as_deref() {
+            Some(id) => c["id"] == id || c["l2Model"] == id,
+            None => c.get("l2Model").is_some() || c.get("l2Config").is_some(),
         });
+        let target = candidates.next().filter(|_| candidates.next().is_none());
         if let Some(comp) = target {
             if let Some(m) = comp["l2Model"].as_str() {
                 model_source = m.to_owned();
@@ -659,7 +681,22 @@ pub fn run_short_window_l2(
     project_dir: Option<&Path>,
 ) -> Result<L2ShortWindowResult> {
     let preview = preview_short_window(ds, spec)?;
-    let params = resolve_l2_params(spec, doc, project_dir);
+    let mut selection = spec.clone();
+    if selection.model_id.is_none() && spec.gate_signal_id.starts_with("G[") {
+        selection.model_id = ds
+            .events
+            .iter()
+            .filter_map(|e| e.circuit_gate.as_deref())
+            .find(|b| b.signal == spec.gate_signal_id)
+            .and_then(|b| b.component.clone());
+        if selection.model_id.is_none() {
+            return Err(Diagnostic::new(
+                "short_window.signal_missing",
+                "所选门极通道无法唯一定位器件，不能选择 L2 模型。",
+            ));
+        }
+    }
+    let params = resolve_l2_params(&selection, doc, project_dir);
 
     let v_bus = preview.initial_bus_voltage_v.max(1.0);
     let i_load = preview.initial_current_a.abs().max(0.5);
@@ -678,7 +715,7 @@ pub fn run_short_window_l2(
         ParasiticPolicy::Open => {
             return Err(Diagnostic::new(
                 "model.folded_network_conflict",
-                "Cannot run L2 short-window with parasiticPolicy='open' on series terminal inductances",
+                "串联引脚电感设置为开路时，无法执行 L2 短窗重放。",
             ));
         }
     };

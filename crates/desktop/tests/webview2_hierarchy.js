@@ -90,6 +90,12 @@
       await wait(() => saved && !saved.viewOnly, '保存父工程');
       return { loads, saved, planDigest };
     }
+    const canvasModel = test('schematic-canvas');
+    const input = JSON.parse(canvasModel.dataset.ports).find(p => p.instanceId === 'Scope1');
+    const box = canvasModel.getBoundingClientRect();
+    canvasModel.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2,
+      clientX: box.left + input.x + 40 * Number(canvasModel.dataset.zoom), clientY: box.top + input.y }));
+    await wait(() => test('scope-window'), '打开父工程示波器');
     await click('job-run-btn');
     await wait(() => terminal && waveform?.runId === terminal.runId, '运行并发布波形');
     const canvas = await wait(() => {

@@ -23,6 +23,7 @@ PACKAGES_DIR = ROOT / 'target/packages'
 NAME = 'DDEAsim-win-x64'
 HOST = 'DDEAsim.exe'
 BUCK = Path('fixtures/a3/v06_buck_coupled')
+WIRED = Path('fixtures/wired')
 TI_MODEL = None
 TI_LIB = 'CSD18543Q3A.LIB'
 TI_SHA256 = 'fa4ef72177bc7691b956ef047985e6fc0a490ae1e12d41295c787e6e51dba170'
@@ -217,7 +218,8 @@ class VerifyBundle(unittest.TestCase):
                      'fixtures/a4/v10_pfc_batch/pfc_batch_suite.json', 'fixtures/a4/v11_sweep/l0_analytical.json',
                      'fixtures/pfc/warm.json', 'fixtures/pfc/cold.json', 'fixtures/pfc/fault.json',
                      BUCK / 'buck_coupled.ddec', BUCK / 'buck_pi.ddea', BUCK / 'buck-model.json',
-                     BUCK / 'buck_circuit_entry.ddec', BUCK / 'buck_control_entry.ddea'):
+                     WIRED / 'high_side_pwm.ddec', WIRED / 'closed_loop_buck.ddec', WIRED / 'energy.ddec',
+                     WIRED / 'two_cells.ddec', WIRED / 'cell.ddec'):
             self.assertGreater((b / item).stat().st_size, 0)
         tc = read_json(b / 'toolchain/toolchain.json')
         self.assertEqual(tc['schemaVersion'], '1.0')
@@ -263,25 +265,33 @@ class VerifyBundle(unittest.TestCase):
         blank = self.smoke('控制模式', 'control', '--mode', 'control')
         self.assertEqual(blank['projectId'], 'untitled-control')
         self.assertFalse(blank.get('projectPath'))
-        rep = self.smoke('控制入口', 'control', '--project', self.bundle / BUCK / 'buck_control_entry.ddea')
-        self.assertEqual(rep['projectId'], 'buck-control-entry')
+        rep = self.smoke('控制入口', 'control', '--project', self.bundle / 'fixtures/pi.ddea')
+        self.assertEqual(rep['projectId'], 'buck-pi')
 
     def test_switch(self):
-        """核对实际接线，进入控制算法后在同一页面返回电路，运行并读取完整波形。"""
-        project = self.bundle / BUCK / 'buck_coupled.ddec'
-        result = run_webview2(self.bundle, project)
-        self.assertEqual(result['peer']['targetKind'], 'control')
-        self.assertTrue(Path(result['peer']['targetPath']).samefile(project.with_name('buck_pi.ddea')))
-        self.assertTrue(Path(result['childPath']).samefile(project.with_name('buck_pi.ddea')))
-        self.assertTrue(Path(result['parentPath']).samefile(project))
-        self.assertEqual((result['s'], result['d'], result['verified']), (2001, 2001, 2001))
-        pins = {(p['instanceId'], p['portId']) for p in json.loads(result['diagram']['ports'])}
-        self.assertFalse({('self', 'duty'), ('self', 'vout')} & pins)
-        self.assertTrue({('MeasurementProbe_1', 'out'), ('PWM_1', 'in'), ('ctrl_pi', 'vout'),
-                         ('ctrl_pi', 'duty')} <= pins)
-        for key, count in {'driveCount': 1, 'refCount': 1,
-                           'sampleCount': 1, 'wireErrors': 0}.items():
-            self.assertEqual(result['diagram'][key], str(count))
+        """从真实解压包插表，运行、暂停并分别打开两台示波器。"""
+        scripts = ROOT / 'crates/desktop/tests'
+        project = self.work / '闭环接线' / 'closed_loop_buck.ddec'
+        project.parent.mkdir()
+        shutil.copyfile(self.bundle / WIRED / project.name, project)
+        sys.path.insert(0, str(scripts))
+        try:
+            import webview2_g2
+            original = webview2_g2.HOST
+            try:
+                webview2_g2.HOST = self.bundle / HOST
+                result, _ = webview2_g2.exercise(project, ui_dir=self.bundle / 'ui',
+                                                 driver=scripts / 'webview2_wired.js')
+                self.assertEqual(result['completed'], 5001)
+                self.assertTrue(0 < result['paused'] < result['completed'])
+                self.assertEqual(len(result['scope1']), 4)
+                self.assertEqual(len(result['scope2']), 4)
+                self.assertIn('G["Q1"]', result['scope2'])
+                self.assertIn('I["' + result['meter'] + '"]', result['scope1'])
+            finally:
+                webview2_g2.HOST = original
+        finally:
+            sys.path.pop(0)
 
     def cli(self, *args, expected=0):
         proc = subprocess.run([self.runtime / 'ddea.exe', *args], cwd=self.work,
@@ -298,10 +308,17 @@ class VerifyBundle(unittest.TestCase):
         a = self.cli('compile', base / 'joint/m2.ddec', '--target', 'control', '--explain')
         b = self.cli('compile', base / 'joint/m2-control.ddea', '--target', 'control', '--explain')
         self.assertEqual(a['plan']['digest'], b['plan']['digest'])
-        for project in ('independent/second-order.ddea', 'joint/m2-control.ddea', 'joint/m3.ddec'):
-            out = self.work / Path(project).stem
-            self.cli('run', base / project, '--out', out)
-            self.cli('replay', out, '--out', out.with_name(out.name + '-重放'))
+        for project in ('joint/m2-control.ddea', 'joint/m2.ddec', 'joint/m3.ddec'):
+            rejected = self.cli('run', base / project, '--out', self.work / ('旧版-' + Path(project).stem), expected=2)
+            self.assertEqual(rejected['diagnostics'][0]['code'], 'circuit.wiring_version')
+        for entry in (base / 'independent/second-order.ddea', self.bundle / WIRED / 'adc_isr_pwm.ddec',
+                      self.bundle / WIRED / 'overcurrent_protection.ddec', self.bundle / WIRED / 'two_cells.ddec'):
+            out = self.work / entry.stem
+            self.cli('run', entry, '--out', out)
+            replay = out.with_name(out.name + '-重放')
+            self.cli('replay', out, '--out', replay)
+            if entry.suffix == '.ddec':
+                self.assertEqual(self.frames(out), self.frames(replay))
         for name in ('llc-feedback', 'pfc-warm-160'):
             out = self.work / name
             case = self.cli('study', base / f'study/{name}.json', '--out', out)
@@ -313,26 +330,24 @@ class VerifyBundle(unittest.TestCase):
         self.assertEqual(original, {p: p.read_bytes() for p in base.rglob('*') if p.is_file()})
 
     def test_pwm_example(self):
-        """从解压目录运行占空比阶跃，原闭环示例不应被改写。"""
-        project = self.bundle / BUCK / 'buck_pwm_step.ddec'
-        source = dict(id='Step_PWM', type='Step', stepTime=0.0004, initialValue=0.2, finalValue=0.7)
-        default = read_json(self.bundle / BUCK / 'buck_coupled.ddec')
-        q1 = next(c for c in default['components'] if c['id'] == 'Q1')
-        self.assertEqual((q1['type'], q1['thresholdVoltage'], default['experiment']['gateVoltage']), ('IGBT', 5, 15))
-        self.assertNotIn('dutySource', default['experiment'])
-        default['experiment'].update(endTime=0.001, dutySource=source)
-        self.assertEqual(read_json(project), default)
-        run = self.cli('run', project, '--out', self.work / '占空比阶跃')
-        self.assertEqual((run['S'], run['D']), (101, 101))
-        self.assertEqual(run['dutySource'], source)
-        self.assertNotIn('pi', run)
-        waves = self.work / '占空比阶跃' / 'waves'
-        frames = sorted((frame for path in waves.glob('*.json') if path.stem.isdigit()
-                         for frame in read_json(path)['frames']), key=lambda item: item['s'])
-        self.assertEqual(frames[0]['units']['vge'], 'V')
-        volts = [row[4] for frame in frames for row in frame['trace']]
-        self.assertEqual(volts[:100], [15] * 20 + [0] * 80)
-        self.assertEqual(volts[4000:4100], [15] * 70 + [0] * 30)
+        """核实实际电位、指令和计数值，并保持源文件不变。"""
+        project = self.bundle / WIRED / 'high_side_pwm.ddec'
+        original = project.read_bytes()
+        out = self.work / '浮地高边'
+        run = self.cli('run', project, '--out', out)
+        self.assertEqual((run['S'], run['D']), (401, 401))
+        frames = self.frames(out)
+        self.assertEqual({round(f['values']['V["g","0"]'], 7) for f in frames}, {24, 39})
+        self.assertEqual({round(f['values']['V["g","e"]'], 7) for f in frames}, {0, 15})
+        for f in frames:
+            self.assertAlmostEqual(f['values']['Y["PWM1"]'], 0.333)
+            self.assertAlmostEqual(f['values']['D["PWM1"]'], 0.33)
+        self.assertEqual(project.read_bytes(), original)
+
+    @staticmethod
+    def frames(out):
+        return sorted((frame for path in (out / 'waves').glob('*.json') if path.stem.isdigit()
+                       for frame in read_json(path)['frames']), key=lambda item: item['s'])
 
     def test_pcb_offline(self):
         """只使用包内样板，检查板级归档重开和两段独立电位。"""
@@ -443,26 +458,41 @@ class VerifyBundle(unittest.TestCase):
             self.assertTrue((root / '比较/calibrationPlane.md').is_file())
 
     def test_examples(self):
-        """从真实解压目录运行双入口闭环和独立控制样例，确认工作进程与模型可定位。"""
-        default = read_json(self.bundle / BUCK / 'buck_coupled.ddec')
-        self.assertNotIn('step', default['experiment'])
-        self.assertNotIn('signals', default['experiment'])
-        self.assertEqual(next(c for c in default['components'] if c['id'] == 'load')['type'], 'R')
-        example = self.bundle / BUCK / 'buck_load_step.ddec'
-        step = read_json(example)
-        self.assertEqual(step['experiment']['signals'], [dict(id='Step_load', type='Step', stepTime=0.005,
-                                                             initialValue=12, finalValue=6)])
-        self.assertEqual(next(c for c in step['components'] if c['id'] == 'load')['resistanceSource'], 'Step_load')
-        self.cli('validate', example)
-        digests = set()
-        for entry in ('buck_circuit_entry.ddec', 'buck_control_entry.ddea'):
-            project = self.bundle / BUCK / entry
-            self.cli('validate', project)
-            run = self.cli('run', project, '--out', self.work / ('运行 ' + entry))
+        """新版闭环、分压、能量与双实例均在解压目录运行及重放。"""
+        for name in ('closed_loop_buck', 'buck_step', 'divider', 'energy', 'gate_rc', 'two_cells', 'eka-buck-2phase'):
+            entry = self.bundle / WIRED / (name + '.ddec')
+            original = entry.read_bytes()
+            self.assertEqual(read_json(entry)['experiment']['wiringVersion'], 2)
+            self.cli('validate', entry)
+            out = self.work / ('运行 ' + name)
+            run = self.cli('run', entry, '--out', out)
             self.assertTrue(run['simulated'])
-            self.assertEqual((run['S'], run['D']), (2001, 2001))
-            digests.add(run['digest'])
-        self.assertEqual(len(digests), 1)
+            self.assertEqual(run['D'], run['S'])
+            replay = self.work / ('重放 ' + name)
+            self.cli('replay', out, '--out', replay)
+            frames = self.frames(out)
+            self.assertEqual(len(frames), run['S'])
+            self.assertTrue(frames == self.frames(replay), name)
+            self.assertEqual(original, entry.read_bytes())
+            last = frames[-1]['values']
+            if name == 'divider':
+                self.assertEqual(len(last), 2)
+                for value in last.values():
+                    self.assertAlmostEqual(value, 6)
+            if name == 'energy':
+                self.assertAlmostEqual(last['P["load","System"]'], 12)
+                self.assertAlmostEqual(last['E["load","System"]'], 0.012)
+            if name == 'two_cells':
+                self.assertAlmostEqual(last['B["A","output"]'], 6)
+                self.assertAlmostEqual(last['B["B","output"]'], 12)
+            if name == 'eka-buck-2phase':
+                self.assertAlmostEqual(last['V["OUT","0"]'], 12, delta=0.01)
+                self.assertAlmostEqual(last['I["L101"]'] + last['I["L201"]'], 2, delta=0.03)
+        old = self.bundle / BUCK / 'buck_coupled.ddec'
+        original = old.read_bytes()
+        rejected = self.cli('validate', old, expected=2)
+        self.assertEqual(rejected['diagnostics'][0]['code'], 'circuit.wiring_version')
+        self.assertEqual(old.read_bytes(), original)
         pi = self.cli('run', self.bundle / 'fixtures/pi.ddea', '--out', self.work / '控制 采样')
         self.assertEqual((pi['S'], pi['D'], pi['workload']), (7, 7, 'pi-samples'))
         self.assertFalse(pi['simulated'])

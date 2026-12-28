@@ -203,7 +203,9 @@ describe('旧独立开环的首次导入', () => {
   it('保留通用工程和真实参与端口依赖的同名接口', () => {
     const doc = JSON.parse(openFixture);
     doc.experiment.workload = { kind: 'circuit-l1' };
-    expect(resolveCircuitDocument(doc)).toBe(doc);
+    const opened = resolveCircuitDocument(doc);
+    expect(opened).toEqual({ ...doc, experiment: { ...doc.experiment, measurementPlan: { version: 1, channels: [], analysis: false } } });
+    expect(resolveCircuitDocument(opened)).toBe(opened);
     doc.experiment.workload = { kind: 'buck-g1', mode: 'open' };
     doc.ports.push({ ...doc.ports[1], portId: 'sense', directInputs: ['duty'] });
     expect(resolveCircuitDocument(doc)).toBe(doc);
@@ -475,6 +477,21 @@ describe('控制器与标准表计、调制器的实际接线', () => {
       independent.disconnect('P', 'in');
       expect((independent.raw().experiment?.drives as unknown[])[0]).not.toHaveProperty('dutySource');
     });
+
+  it('开环 PWM 的实际占空比和门极可分别送入示波器，断开门极测量不改变驱动', () => {
+    const doc = JSON.parse(fixture);
+    doc.experiment.fixedDuty = 0.4;
+    const { raw, add, connect, disconnect, reopen } = setup(doc);
+    add('S', 'Scope');
+    connect('PWM_1', 'appliedDuty', 'S', 'in2');
+    connect('PWM_1', 'out', 'S', 'in3');
+    expect(scopeSignalIds(raw(), 'S')).toEqual(['Y["duty"]', 'G["duty"]']);
+    expect(reopen().raw().experiment?.measurementPlan).toEqual(raw().experiment?.measurementPlan);
+    disconnect('S', 'in3');
+    expect(scopeSignalIds(raw())).toEqual(['Y["duty"]']);
+    expect(raw().experiment?.fixedDuty).toBe(0.4);
+    expect(incompleteWiring(raw())).toBeUndefined();
+  });
 
   it('从无布局的开环工程导入准确参数，数值输入替换后仍能撤销', () => {
     const doc = JSON.parse(fixture);

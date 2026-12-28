@@ -105,29 +105,14 @@ Copy-BundleFixtures $Fixtures (Join-Path $Bundle 'fixtures')
 # 按冻结清单核对源板、主图、工作簿及许可，只复制特定演示资料。
 $PcbFixtures = Join-Path $Bundle 'fixtures\pcb'
 Invoke-Checked 'python' @('-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'pcb_assets.py'), $PcbFixtures)
-# 保留原验收工况的独立副本。工作台从空白电路启动，以下工况仅供手动打开。
-$Example = Join-Path $Bundle 'fixtures\a3\v06_buck_coupled'
-$Initial = Join-Path $Example 'buck_coupled.ddec'
-$Circuit = Get-Content -LiteralPath $Initial -Encoding UTF8 -Raw | ConvertFrom-Json
-$Change = $Circuit.experiment.step
-$Circuit.experiment.PSObject.Properties.Remove('step')
-$Device = $Circuit.components | Where-Object id -EQ 'Q1'
-$Device.type = 'IGBT'
-$Device | Add-Member -NotePropertyName thresholdVoltage -NotePropertyValue 5
-$Circuit.experiment | Add-Member -NotePropertyName gateVoltage -NotePropertyValue 15
-Write-Manifest $Initial $Circuit
-$PwmExample = Get-Content -LiteralPath $Initial -Encoding UTF8 -Raw | ConvertFrom-Json
-$PwmExample.experiment.endTime = 0.001
-$Command = [ordered]@{ id = 'Step_PWM'; type = 'Step'; stepTime = 0.0004; initialValue = 0.2; finalValue = 0.7 }
-$PwmExample.experiment | Add-Member -NotePropertyName dutySource -NotePropertyValue $Command
-Write-Manifest (Join-Path $Example 'buck_pwm_step.ddec') $PwmExample
-$Load = $Circuit.components | Where-Object id -EQ $Change.component
-$Source = [ordered]@{ id = 'Step_load'; type = 'Step'; stepTime = $Change.time; initialValue = $Load.value; finalValue = $Change.value }
-$Load.type = 'VariableResistor'
-$Load.PSObject.Properties.Remove('value')
-$Load | Add-Member -NotePropertyName resistanceSource -NotePropertyValue $Source.id
-$Circuit.experiment | Add-Member -NotePropertyName signals -NotePropertyValue @($Source)
-Write-Manifest (Join-Path $Example 'buck_load_step.ddec') $Circuit
+# 发布示例由编辑器编译器生成，打包时只读核验，不再修改原理图或注入隐式驱动。
+foreach ($Name in 'high_side_pwm','gate_rc','divider','energy','closed_loop_buck','buck_step','cell','two_cells','adc_isr_pwm','overcurrent_protection','eka-buck-2phase') {
+    $Example = Join-Path $Bundle "fixtures\wired\$Name.ddec"
+    $Circuit = Get-Content -LiteralPath $Example -Encoding UTF8 -Raw | ConvertFrom-Json
+    if ($Circuit.experiment.wiringVersion -ne 2 -or -not $Circuit.experiment.wiring) {
+        throw "示例 $Name 缺少接线图。"
+    }
+}
 Copy-Item -LiteralPath (Join-Path $RepoRoot 'tests\platform\fixtures\pi.ddea') -Destination (Join-Path $Bundle 'fixtures')
 $Pfc = Join-Path $Bundle 'fixtures\pfc'
 New-Item -ItemType Directory -Path $Pfc | Out-Null

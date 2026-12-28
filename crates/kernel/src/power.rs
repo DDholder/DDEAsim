@@ -3,6 +3,22 @@ use crate::{Kind, Network, Resolved, State, observe};
 use anyhow::{Result, ensure};
 use std::collections::BTreeMap;
 
+/// 统计实际执行的观测运算，便于检查接线变化是否引入额外开销。
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct MeasurementWork {
+    pub currents: usize,
+    pub capacitor_derivatives: usize,
+    pub terminal_power: usize,
+    pub energy_steps: usize,
+    pub analysis_steps: usize,
+}
+
+#[derive(Clone, Default)]
+pub(crate) struct TerminalEnergy {
+    pub ports: BTreeMap<String, (String, String, String)>,
+    pub joules: crate::Storage,
+}
+
 #[derive(Default, Debug, Clone, Copy)]
 pub struct PowerReading {
     pub watts: f64,
@@ -96,11 +112,8 @@ fn visit(
         let volts = v(&e.p)? - v(&e.n)?;
         let (supply, watts) = match e.kind {
             Kind::L | Kind::C => (false, 0.),
-            Kind::R => (false, volts * (volts / e.value)),
-            Kind::Current => (
-                true,
-                -volts * e.signal.as_ref().map_or(e.value, |f| f(state.time)),
-            ),
+            Kind::R => (false, volts * (volts / e.value_at(state.time)?)),
+            Kind::Current => (true, -volts * e.value_at(state.time)?),
             Kind::VCCS => (
                 true,
                 -volts * ((v(&e.control_p)? - v(&e.control_n)?) * e.value),

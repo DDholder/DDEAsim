@@ -181,23 +181,32 @@ pub(super) fn source(ops: &ProjectOps, request: &Value) -> Result<Option<PathBuf
             "请传递完整的通用 L1 电路修订，测点必须属于冻结的实验。",
         ));
     }
-    if request["sourcePath"].is_null()
+    let bound = if request["sourcePath"].is_null()
         && doc["experiment"]["workload"]["mode"] != "unified"
         && standalone(doc)
     {
-        return Ok(None);
-    }
-    if let Some(path) = request["sourcePath"].as_str().map(Path::new)
+        None
+    } else if let Some(path) = request["sourcePath"].as_str().map(Path::new)
         && Some(path) == ops.root_path.as_deref()
         && path.is_file()
     {
-        return Ok(Some(path.to_path_buf()));
-    }
-    Err(error(
-        "circuit.source",
-        "/sourcePath",
-        "工程路径未绑定或临时电路包含外部依赖。",
-    ))
+        Some(path.to_path_buf())
+    } else {
+        return Err(error(
+            "circuit.source",
+            "/sourcePath",
+            "工程路径未绑定或临时电路包含外部依赖。",
+        ));
+    };
+    // 空白画布和已打开工程都可能直接提交内存草稿，必须校验本次实际预检的版本。
+    ddea_project::check_wiring_version(doc).map_err(|reason| {
+        error(
+            "circuit.wiring_version",
+            "/experiment/wiringVersion",
+            &reason.to_string(),
+        )
+    })?;
+    Ok(bound)
 }
 
 fn receipt(source: Option<PathBuf>, request: &Value, digest: &str) -> Receipt {
@@ -361,6 +370,7 @@ pub(super) fn smoke_file(
 }
 
 fn validate_template(doc: &Value) -> Result<()> {
+    let wired = doc["experiment"]["wiringVersion"] == 2;
     let allowed = [
         "schemaVersion",
         "interfaceVersion",
@@ -374,14 +384,19 @@ fn validate_template(doc: &Value) -> Result<()> {
     ];
     ensure!(
         doc.as_object()
-            .is_some_and(|obj| obj.keys().all(|k| allowed.contains(&k.as_str())))
+            .is_some_and(|obj| obj.keys().all(|k| allowed.contains(&k.as_str())
+                || (wired && matches!(k.as_str(), "clocks" | "experiment" | "connections"))))
             && standalone(doc)
             && doc["view"]
                 .get("openNets")
                 .is_none_or(|nets| nets.as_array().is_some_and(Vec::is_empty))
             && doc["components"]
                 .as_array()
-                .is_some_and(|parts| !parts.is_empty())
+                .is_some_and(|parts| !parts.is_empty()
+                    || (wired
+                        && doc["experiment"]["wiring"]["components"]
+                            .as_array()
+                            .is_some_and(|c| !c.is_empty())))
             && doc.get("parameters").is_none_or(Value::is_array),
         "模板只能包含完整的独立电路、端口、参数、绑定与视图。"
     );
@@ -391,22 +406,34 @@ fn validate_template(doc: &Value) -> Result<()> {
         .context("模板缺少端口绑定。")?;
     ensure!(
         !ports.is_empty()
-            && ports.len() == bindings.len()
-            && ports.iter().all(|port| port["kind"] == "physical"
-                && port["direction"] == "inout"
-                && bindings
-                    .iter()
-                    .filter(|b| b["instanceId"] == "self"
-                        && b["portId"] == port["portId"]
-                        && b["node"].as_str().is_some_and(|s| !s.is_empty())
-                        && doc["components"]
+            && ports.iter().filter(|p| p["kind"] == "physical").count() == bindings.len()
+            && ports.iter().all(|port| (wired
+                && port["kind"] == "signal"
+                && port["width"] == 1
+                && (port["direction"] == "input"
+                    || port["direction"] == "output"
+                        && doc["experiment"]["signalBindings"]
                             .as_array()
-                            .unwrap()
+                            .into_iter()
+                            .flatten()
+                            .filter(|b| b["instanceId"] == "self" && b["portId"] == port["portId"])
+                            .count()
+                            == 1))
+                || port["kind"] == "physical"
+                    && port["direction"] == "inout"
+                    && bindings
+                        .iter()
+                        .filter(|b| b["instanceId"] == "self"
+                            && b["portId"] == port["portId"]
+                            && b["node"].as_str().is_some_and(|s| !s.is_empty())
+                            && doc["components"].as_array().unwrap().iter().any(|c| [
+                                "p", "n", "controlP", "controlN", "gate"
+                            ]
                             .iter()
-                            .any(|c| c["p"] == b["node"] || c["n"] == b["node"]))
-                    .count()
-                    == 1),
-        "每个模板端口必须唯一绑定到本电路的实际节点。"
+                            .any(|key| c[*key] == b["node"])))
+                        .count()
+                        == 1),
+        "模板电气端口须绑定实际节点，信号输出须有唯一来源。"
     );
     Ok(())
 }
@@ -661,7 +688,7 @@ pub(super) fn divider() -> Value {
             {"type":"R","id":"rb","p":"b","n":"0","value":2000},
             {"type":"Ground","id":"ref"}
         ],
-        "experiment":{"workload":{"kind":"circuit-l1"},"samplePeriod":0.00001,
+        "experiment":{"wiringVersion":2,"workload":{"kind":"circuit-l1"},"samplePeriod":0.00001,
             "endTime":0.000025,"observations":{"version":1,"pairs":[{"p":"0","n":"b"},{"p":"b","n":"b"}]}}
     })
 }
@@ -678,6 +705,8 @@ mod tests {
         doc["components"][0]["id"] = json!("Vin");
         doc["components"][0]["modelLevel"] = json!("engineering");
         doc["components"][0]["internalResistance"] = json!(0.05);
+        doc["experiment"]["measurementPlan"] =
+            json!({"version":1,"analysis":false,"channels":[r#"W["Vin",1]"#]});
         let mut req = json!({"requestId":"vin","frozenRevision":1,"frozenDocument":doc});
         let report = compile(&mut ops, &req);
         assert_eq!(report["ok"], true, "{report}");
@@ -688,8 +717,9 @@ mod tests {
                 .iter()
                 .any(|ch| ch["component"] == "Vin"
                     && ch["kind"] == "power"
-                    && ch["role"] == "loss")
+                    && ch["role"] == "terminal")
         );
+        assert_eq!(report["channels"].as_array().unwrap().len(), 1);
 
         req["frozenDocument"]["components"][0]["unknownField"] = json!(1);
         let rejected = compile(&mut ops, &req);
@@ -754,6 +784,7 @@ mod tests {
             "components":[{"id":"R","type":"R","p":"bus","n":"out","parameter":"r"},
                 {"id":"C","type":"C","p":"out","n":"0","value":0.001,"initialVoltage":0}],
             "netBindings":[{"instanceId":"self","portId":"line","node":"bus"}],
+            "experiment":{"wiringVersion":2,"workload":{"kind":"circuit-l1"}},
             "view":{}
         });
         let request = json!({"requestId":"template","document":doc});
@@ -853,7 +884,7 @@ mod tests {
     }
 
     #[test]
-    fn uc31_joint_new_reopens_before_preflight_and_never_overwrites() -> Result<()> {
+    fn uc31_joint_legacy_copy_never_overwrites_or_replaces_wired_workspace() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let mut request = blank_joint(dir.path())?;
         let old = dir.path().join("old.ddec");
@@ -890,15 +921,15 @@ mod tests {
         assert!(save_as(&ops, &changed, false, false, pick).is_err());
         assert_eq!(ddea_project::read_json(&path)?, request["document"]);
         let (loaded, trust, failed) = ops.open_path(&path);
-        assert!(!failed && loaded["readOnly"] == false, "{loaded}");
+        assert!(failed && loaded["document"].is_null(), "{loaded}");
+        assert_eq!(loaded["diagnostics"][0]["code"], "circuit.wiring_version");
+        assert_eq!(ops.root_path.as_ref(), Some(&old));
         assert_eq!(trust["trustGranted"], false);
         assert!(ops.circuit_receipt.is_none());
-        let mut bound = json!({"requestId":"review","sourcePath":path,
-            "frozenRevision":1,"frozenDocument":loaded["document"]});
-        let review = compile(&mut ops, &bound);
-        assert_eq!(review["ok"], true, "{review}");
-        bound["circuitPlanDigest"] = review["planDigest"].clone();
-        check_receipt(&ops, &bound, &review["planDigest"])?;
+        assert_eq!(
+            compile(&mut ops, &unbound)["diagnostics"][0]["code"],
+            "circuit.source"
+        );
         Ok(())
     }
 
@@ -998,7 +1029,7 @@ mod tests {
     }
 
     #[test]
-    fn joint_dual_entry_binds_frozen_template_and_rejects_stale_edits() -> Result<()> {
+    fn joint_dual_entry_rejects_legacy_root_and_redirect_without_receipt() -> Result<()> {
         let fixtures =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/control/unified/joint");
         let dir = tempfile::tempdir()?;
@@ -1011,79 +1042,52 @@ mod tests {
             fs::copy(fixtures.join(name), dir.path().join(name))?;
         }
         let root = dir.path().join("m2.ddec");
+        let original = fs::read(&root)?;
         let mut ops = ProjectOps::default();
-        let doc = ddea_project::read_json(&root)?;
-        let mut request =
-            json!({"requestId":"joint","frozenDocument":doc,"sourcePath":root,"frozenRevision":1});
-        let mut digest = Value::Null;
+        let request = json!({"requestId":"joint","sourcePath":root,"frozenRevision":1,
+            "frozenDocument":ddea_project::read_json(&root)?});
         for entry in ["m2.ddec", "m2-control.ddea"] {
-            let (loaded, _, bad) = ops.open_path(&dir.path().join(entry));
-            assert!(!bad && loaded["readOnly"] == false, "{loaded}");
-            assert_eq!(ops.root_path.as_deref(), Some(root.as_path()));
-            let report = compile(&mut ops, &request);
-            assert_eq!(report["ok"], true, "{report}");
-            assert_eq!(report["controlPlan"]["mode"], "unified");
-            assert_eq!(report["controlInspection"]["plan"], report["controlPlan"]);
-            assert_eq!(loaded["controlInspection"]["plan"], report["controlPlan"]);
-            assert_eq!(report["coupling"]["drivers"][0]["dutyPort"], "duty");
-            let channels = report["channels"].as_array().unwrap();
-            assert!(
-                channels
-                    .iter()
-                    .any(|v| v["kind"] == "control" && v["block"] == "duty")
+            let (loaded, trust, failed) = ops.open_path(&dir.path().join(entry));
+            assert!(failed && loaded["document"].is_null(), "{loaded}");
+            assert_eq!(loaded["diagnostics"][0]["code"], "circuit.wiring_version");
+            assert_eq!(trust["trustGranted"], false);
+            assert!(ops.root_path.is_none());
+            assert_eq!(
+                compile(&mut ops, &request)["diagnostics"][0]["code"],
+                "circuit.source"
             );
-            if digest != Value::Null {
-                assert_eq!(digest, report["planDigest"]);
-            }
-            digest = report["planDigest"].clone();
+            assert!(ops.circuit_receipt.is_none());
         }
-        request["circuitPlanDigest"] = digest.clone();
-        check_receipt(&ops, &request, &digest)?;
-        let mut changed = request.clone();
-        changed["frozenDocument"]["instances"][0]["overrides"]["kp"] = json!(0.0199);
-        assert!(check_receipt(&ops, &changed, &digest).is_err());
-        let control = dir.path().join("controller.ddea");
-        let mut child = ddea_project::read_json(&control)?;
-        child["components"][0]["weights"]["in2"] = json!(-0.9);
-        fs::write(control, child.to_string())?;
-        let mut runner = super::super::job_runner::JobRunner::default();
-        let status = runner
-            .start_job(&mut ops, None, &request)
-            .initial_job_status;
-        assert_eq!(status["status"], "failed", "{status}");
-        assert_eq!(
-            status["diagnostics"][0]["code"], "circuit.stale_plan",
-            "{status}"
-        );
+        assert_eq!(fs::read(&root)?, original);
         assert!(!dir.path().join(".ddea_runs").exists());
         Ok(())
     }
 
     #[test]
     fn topology_dual_entry_rejects_changes_to_preflight_dependencies() -> Result<()> {
-        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../tests/app/fixtures/a3/v06_buck_coupled");
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/app/fixtures/wired");
         let dir = tempfile::tempdir()?;
-        for name in [
-            "buck_circuit_entry.ddec",
-            "buck_control_entry.ddea",
-            "buck_pi.ddea",
-            "buck_coupled.ddec",
-            "buck-model.json",
-        ] {
-            fs::copy(fixtures.join(name), dir.path().join(name))?;
-        }
-        let mut ops = ProjectOps::default();
-        let root = dir.path().join("buck_coupled.ddec");
-        let mut doc = ddea_project::read_json(&root)?;
-        doc["experiment"]["workload"]["kind"] = json!("circuit-l1");
-        doc["experiment"]["feedback"] = json!({"p":"out","n":"0"});
+        let root = dir.path().join("two_cells.ddec");
+        let child = dir.path().join("cell.ddec");
+        fs::copy(fixtures.join("two_cells.ddec"), &root)?;
+        fs::copy(fixtures.join("cell.ddec"), &child)?;
+        let alias = dir.path().join("entry.ddea");
+        fs::write(&alias, json!({
+            "schemaVersion":"1.0", "interfaceVersion":"1.0", "projectId":"entry", "kind":"control",
+            "ports":[], "experimentRoot":{"targetProjectId":"two_cells",
+                "relativePath":"two_cells.ddec", "interfaceVersion":"1.0"}
+        }).to_string())?;
+        let original = fs::read(&root)?;
+        let doc = ddea_project::read_json(&root)?;
         let mut request =
-            json!({"requestId":"v06","frozenDocument":doc,"sourcePath":root,"frozenRevision":1});
+            json!({"requestId":"cells","frozenDocument":doc,"sourcePath":root,"frozenRevision":1});
+        let mut ops = ProjectOps::default();
         let mut previous = Value::Null;
-        for alias in ["buck_circuit_entry.ddec", "buck_control_entry.ddea"] {
-            let (_, _, bad) = ops.open_path(&dir.path().join(alias));
-            assert!(!bad);
+        for entry in [&root, &alias] {
+            let (loaded, trust, failed) = ops.open_path(entry);
+            assert!(!failed && loaded["readOnly"] == false, "{loaded}");
+            assert_eq!(trust["trustGranted"], false);
+            assert_eq!(ops.root_path.as_ref(), Some(&root));
             let report = compile(&mut ops, &request);
             assert_eq!(report["ok"], true, "{report}");
             if previous != Value::Null {
@@ -1092,44 +1096,17 @@ mod tests {
             previous = report["planDigest"].clone();
         }
         request["circuitPlanDigest"] = previous.clone();
-        let original = fs::read(&root)?;
+        check_receipt(&ops, &request, &previous)?;
+        let mut changed = request.clone();
+        changed["frozenDocument"]["experiment"]["controls"][0]["value"] = json!(9.5);
+        assert!(check_receipt(&ops, &changed, &previous).is_err());
+        // 新版工程拒绝套用旧格式迁移请求，不能因此覆盖根文件。
         let migration = json!({"requestId":"save","sourcePath":root,"document":doc});
-        assert!(ops.save(Some(&root), &doc, false).is_err());
-        // 控制入口整定后会校验通用 L1 草稿。它只能另存，不能覆盖旧格式根文件。
-        ops.validate_tree(Some(&root), &doc);
-        assert_eq!(ops.root_document.as_ref(), Some(&doc));
-        assert!(ops.save(Some(&root), &doc, false).is_err());
-        let copy = save_as(&ops, &migration, false, false, || unreachable!())?.unwrap();
-        let second = save_as(&ops, &migration, false, false, || unreachable!())?.unwrap();
-        assert_eq!(copy, root.with_file_name("buck_coupled.circuit-l1.ddec"));
-        assert_eq!(
-            second,
-            root.with_file_name("buck_coupled.circuit-l1-2.ddec")
-        );
-        assert_eq!(ddea_project::read_json(&copy)?, doc);
-        assert_eq!(fs::read(&root)?, original);
-        let mut invalid = migration.clone();
-        invalid["sourcePath"] = json!(copy);
-        assert!(save_as(&ops, &invalid, false, false, || unreachable!()).is_err());
-        assert_eq!(ops.root_path.as_ref(), Some(&root));
-        let mut external = ddea_project::read_json(&root)?;
-        external["view"] = json!({"zoom":2});
-        fs::write(&root, external.to_string())?;
         assert!(save_as(&ops, &migration, false, false, || unreachable!()).is_err());
-        fs::write(&root, &original)?;
-        let mut restored = ProjectOps::default();
-        let (loaded, trust, bad) = restored.open_path(&copy);
-        assert!(!bad);
-        assert_eq!(trust["trustGranted"], false);
-        let mut reopened = request.clone();
-        reopened["sourcePath"] = json!(copy);
-        reopened["frozenDocument"] = loaded["document"].clone();
-        assert_eq!(compile(&mut restored, &reopened)["planDigest"], previous);
-        restored.save(Some(&copy), &doc, false)?;
-        let control = dir.path().join("buck_pi.ddea");
-        let mut changed = ddea_project::read_json(&control)?;
-        changed["probes"][0]["name"] = json!("新控制通道");
-        fs::write(control, changed.to_string())?;
+        assert_eq!(fs::read(&root)?, original);
+        let mut template = ddea_project::read_json(&child)?;
+        template["components"][1]["value"] = json!(18);
+        fs::write(child, template.to_string())?;
         let mut runner = super::super::job_runner::JobRunner::default();
         let response = runner
             .start_job(&mut ops, None, &request)
@@ -1140,6 +1117,37 @@ mod tests {
             "{response}"
         );
         assert!(!dir.path().join(".ddea_runs").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn topology_preflight_rejects_legacy_drafts_with_or_without_bound_source() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let file = dir.path().join("divider.ddec");
+        fs::write(&file, divider().to_string())?;
+        let mut ops = ProjectOps::default();
+        let (_, _, failed) = ops.open_path(&file);
+        assert!(!failed);
+        let mut legacy = divider();
+        legacy["experiment"]
+            .as_object_mut()
+            .unwrap()
+            .remove("wiringVersion");
+        for path in [Value::Null, json!(file)] {
+            let mut req = json!({"requestId":"legacy","sourcePath":path,
+                "frozenRevision":1,"frozenDocument":divider()});
+            assert_eq!(compile(&mut ops, &req)["ok"], true);
+            assert!(ops.circuit_receipt.is_some());
+            req["frozenDocument"] = legacy.clone();
+            let denied = compile(&mut ops, &req);
+            assert_eq!(denied["diagnostics"][0]["code"], "circuit.wiring_version");
+            assert_eq!(
+                denied["diagnostics"][0]["pointer"],
+                "/experiment/wiringVersion"
+            );
+            assert!(ops.circuit_receipt.is_none());
+        }
+        assert_eq!(ddea_project::read_json(&file)?, divider());
         Ok(())
     }
 

@@ -288,36 +288,12 @@ pub fn handle_model_preview_diff(project_ops: &ProjectOps, payload_val: &Value) 
     json!(preview_model_diff(project_dir.as_deref(), doc))
 }
 
-fn pick_gate_signal_id(ds: &WaveformDataset, requested: Option<&str>) -> String {
-    if let Some(req) = requested.filter(|s| !s.trim().is_empty()) {
-        return req.to_owned();
-    }
-    for cand in ["gate", "duty", "pwm", "vgs"] {
-        if ds.find_signal(cand).is_some() {
-            return cand.to_owned();
-        }
-    }
-    if let Some(sig) = ds
-        .signals
-        .iter()
-        .find(|s| s.descriptor.kind != "analog")
-        .or_else(|| ds.signals.first())
-    {
-        return sig.descriptor.id.clone();
-    }
-    "gate".into()
-}
-
-fn build_short_window_spec(ds: Option<&WaveformDataset>, payload_val: &Value) -> ShortWindowSpec {
-    let gate_signal_id = ds
-        .map(|d| pick_gate_signal_id(d, payload_val["gateSignalId"].as_str()))
-        .unwrap_or_else(|| {
-            payload_val["gateSignalId"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or("gate")
-                .to_owned()
-        });
+fn build_short_window_spec(payload_val: &Value) -> ShortWindowSpec {
+    // 只能重放显式选择的器件状态，缺少标识时交由短窗校验返回诊断。
+    let gate_signal_id = payload_val["gateSignalId"]
+        .as_str()
+        .unwrap_or_default()
+        .to_owned();
     ShortWindowSpec {
         start_time: payload_val["startTime"].as_f64().unwrap_or(0.0),
         end_time: payload_val["endTime"].as_f64().unwrap_or(0.0),
@@ -342,7 +318,7 @@ pub fn handle_l2_preview_short_window(
     dataset: Option<&WaveformDataset>,
     payload_val: &Value,
 ) -> Value {
-    let spec = build_short_window_spec(dataset, payload_val);
+    let spec = build_short_window_spec(payload_val);
     let Some(ds) = dataset else {
         return json!({
             "startTime": spec.start_time,
@@ -403,7 +379,7 @@ pub fn handle_l2_run_short_window(
     if let Some(result) = l2_record::requested(payload_val, true) {
         return result;
     }
-    let spec = build_short_window_spec(dataset, payload_val);
+    let spec = build_short_window_spec(payload_val);
     let Some(ds) = dataset else {
         return json!({
             "runId": "l2-openloop-error",
@@ -497,11 +473,11 @@ pub fn handle_l2_load_double_pulse(
         && let Some(comps) = d["components"].as_array()
     {
         let comp_id = payload_val["componentId"].as_str();
-        let target = comps.iter().find(|c| {
-            comp_id.is_some_and(|id| c["id"].as_str() == Some(id))
-                || c.get("l2Model").is_some()
-                || c.get("l2Config").is_some()
+        let mut candidates = comps.iter().filter(|c| match comp_id {
+            Some(id) => c["id"] == id,
+            None => c.get("l2Model").is_some() || c.get("l2Config").is_some(),
         });
+        let target = candidates.next().filter(|_| candidates.next().is_none());
         if let Some(c) = target {
             if let Some(m) = c["l2Model"].as_str() {
                 eval_cfg.model_source = m.to_owned();

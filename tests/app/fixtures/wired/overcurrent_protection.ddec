@@ -1,0 +1,510 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "overcurrent_protection",
+  "kind": "circuit",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [],
+  "parameters": [],
+  "components": [
+    {
+      "id": "Vin",
+      "type": "Voltage",
+      "p": "bus",
+      "n": "0",
+      "value": 12
+    },
+    {
+      "id": "A1",
+      "type": "Ammeter",
+      "p": "bus",
+      "n": "feed"
+    },
+    {
+      "id": "Rload",
+      "type": "VariableResistor",
+      "p": "feed",
+      "n": "c",
+      "signalControl": "LoadStep"
+    },
+    {
+      "id": "Q1",
+      "type": "IGBT",
+      "p": "c",
+      "n": "0",
+      "gate": "g",
+      "thresholdVoltage": 5
+    },
+    {
+      "id": "GND",
+      "type": "Ground"
+    },
+    {
+      "id": "PWM1",
+      "type": "Voltage",
+      "p": "drive",
+      "n": "0",
+      "pwmDrive": "PWM1",
+      "value": 15,
+      "lowVoltage": 0
+    },
+    {
+      "id": "Rg",
+      "type": "R",
+      "p": "drive",
+      "n": "g",
+      "value": 10
+    },
+    {
+      "id": "Cge",
+      "type": "C",
+      "p": "g",
+      "n": "0",
+      "value": 1e-8,
+      "initialVoltage": 0
+    }
+  ],
+  "instances": [],
+  "pathOverrides": [],
+  "connections": [],
+  "probes": [],
+  "resources": [],
+  "view": {
+    "viewport": {
+      "panX": 0,
+      "panY": 0,
+      "zoom": 1
+    },
+    "components": {
+      "Vin": {
+        "x": 100,
+        "y": 270,
+        "rotation": 0
+      },
+      "A1": {
+        "x": 270,
+        "y": 140,
+        "rotation": 90
+      },
+      "Rload": {
+        "x": 475,
+        "y": 140,
+        "rotation": 90
+      },
+      "Q1": {
+        "x": 710,
+        "y": 140,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "GND": {
+        "x": 100,
+        "y": 410,
+        "rotation": 0
+      },
+      "LoadStep": {
+        "x": 470,
+        "y": 300,
+        "rotation": 0
+      },
+      "HoldEnable": {
+        "x": 130,
+        "y": 655,
+        "rotation": 0
+      },
+      "Limit": {
+        "x": 130,
+        "y": 515,
+        "rotation": 0
+      },
+      "Permit": {
+        "x": 335,
+        "y": 515,
+        "rotation": 0
+      },
+      "Duty": {
+        "x": 520,
+        "y": 655,
+        "rotation": 0
+      },
+      "PWM1": {
+        "x": 655,
+        "y": 515,
+        "rotation": 0,
+        "showMeasurements": true
+      },
+      "Rg": {
+        "x": 835,
+        "y": 455,
+        "rotation": 90
+      },
+      "Cge": {
+        "x": 955,
+        "y": 520,
+        "rotation": 0
+      },
+      "VGE": {
+        "x": 940,
+        "y": 275,
+        "rotation": 0
+      },
+      "Protection": {
+        "x": 1180,
+        "y": 155,
+        "rotation": 0
+      },
+      "Gate": {
+        "x": 1180,
+        "y": 420,
+        "rotation": 0
+      }
+    },
+    "instances": {},
+    "ports": {},
+    "wires": {},
+    "gridSize": 20,
+    "snapToGrid": true,
+    "zoom": 0.85
+  },
+  "experiment": {
+    "seed": 1,
+    "toolchain": "DDEAsim",
+    "endTime": 0.00001,
+    "maxStep": 5e-9,
+    "samplePeriod": 1e-8,
+    "workload": {
+      "kind": "circuit-l1"
+    },
+    "wiringVersion": 2,
+    "controls": [
+      {
+        "id": "LoadStep",
+        "type": "Source",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [],
+        "source": {
+          "id": "LoadStep",
+          "type": "Step",
+          "stepTime": 0.000005,
+          "initialValue": 12,
+          "finalValue": 4
+        },
+        "unit": "Ω"
+      },
+      {
+        "id": "HoldEnable",
+        "type": "UnitDelay",
+        "period": 1e-7,
+        "phase": 0,
+        "inputs": [
+          "Permit"
+        ],
+        "initial": 1,
+        "unit": "1"
+      },
+      {
+        "id": "Limit",
+        "type": "Gain",
+        "period": 1e-7,
+        "phase": 0,
+        "inputs": [
+          "HoldEnable"
+        ],
+        "gain": 2.1,
+        "bias": -0.1,
+        "unit": "A"
+      },
+      {
+        "id": "Permit",
+        "type": "Comparator",
+        "period": 1e-7,
+        "phase": 0,
+        "inputs": [
+          "Limit",
+          "I[\"A1\"]"
+        ],
+        "unit": "1"
+      },
+      {
+        "id": "Duty",
+        "type": "Constant",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [],
+        "value": 1,
+        "unit": "1"
+      }
+    ],
+    "drives": [
+      {
+        "id": "PWM1",
+        "control": "Duty",
+        "frequency": 100000,
+        "phase": 0,
+        "deadTime": 0,
+        "inverted": false,
+        "enable": "Permit"
+      }
+    ],
+    "observations": {
+      "version": 1,
+      "pairs": [
+        {
+          "p": "g",
+          "n": "0"
+        }
+      ]
+    },
+    "wiring": {
+      "components": [
+        {
+          "id": "Rload",
+          "type": "VariableResistor"
+        },
+        {
+          "id": "PWM1",
+          "type": "PWM",
+          "triggerMode": "wired",
+          "gateVoltage": 15,
+          "lowVoltage": 0,
+          "switchFrequency": 100000
+        },
+        {
+          "id": "LoadStep",
+          "type": "Step",
+          "stepTime": 0.000005,
+          "initialValue": 12,
+          "finalValue": 4,
+          "unit": "Ω"
+        },
+        {
+          "id": "HoldEnable",
+          "type": "UnitDelay",
+          "samplePeriod": 1e-7,
+          "samplePhase": 0,
+          "initialValue": 1
+        },
+        {
+          "id": "Limit",
+          "type": "Gain",
+          "samplePeriod": 1e-7,
+          "samplePhase": 0,
+          "gain": 2.1,
+          "bias": -0.1,
+          "outputUnit": "A"
+        },
+        {
+          "id": "Permit",
+          "type": "Comparator",
+          "samplePeriod": 1e-7,
+          "samplePhase": 0,
+          "outputMode": "numeric"
+        },
+        {
+          "id": "Duty",
+          "type": "Constant",
+          "value": 1
+        },
+        {
+          "id": "VGE",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "Protection",
+          "type": "Scope",
+          "inputCount": 3
+        },
+        {
+          "id": "Gate",
+          "type": "Scope",
+          "inputCount": 3
+        }
+      ],
+      "connections": [
+        {
+          "id": "w0",
+          "from": {
+            "instanceId": "LoadStep",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Rload",
+            "portId": "resistance"
+          }
+        },
+        {
+          "id": "w1",
+          "from": {
+            "instanceId": "Permit",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "HoldEnable",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w2",
+          "from": {
+            "instanceId": "HoldEnable",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Limit",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w3",
+          "from": {
+            "instanceId": "Limit",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Permit",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w4",
+          "from": {
+            "instanceId": "A1",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Permit",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "w5",
+          "from": {
+            "instanceId": "Permit",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "PWM1",
+            "portId": "enable"
+          }
+        },
+        {
+          "id": "w6",
+          "from": {
+            "instanceId": "Duty",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "PWM1",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "w7",
+          "from": {
+            "instanceId": "Q1",
+            "portId": "drive"
+          },
+          "to": {
+            "instanceId": "VGE",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "w8",
+          "from": {
+            "instanceId": "Q1",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "VGE",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "w9",
+          "from": {
+            "instanceId": "A1",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Protection",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w10",
+          "from": {
+            "instanceId": "Limit",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Protection",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "w11",
+          "from": {
+            "instanceId": "Permit",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Protection",
+            "portId": "in3"
+          }
+        },
+        {
+          "id": "w12",
+          "from": {
+            "instanceId": "PWM1",
+            "portId": "gateState"
+          },
+          "to": {
+            "instanceId": "Gate",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w13",
+          "from": {
+            "instanceId": "VGE",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Gate",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "w14",
+          "from": {
+            "instanceId": "Q1",
+            "portId": "gateState"
+          },
+          "to": {
+            "instanceId": "Gate",
+            "portId": "in3"
+          }
+        }
+      ]
+    },
+    "measurementPlan": {
+      "version": 1,
+      "channels": [
+        "I[\"A1\"]",
+        "Y[\"Limit\"]",
+        "Y[\"Permit\"]",
+        "G[\"PWM1\"]",
+        "V[\"g\",\"0\"]",
+        "G[\"Q1\"]"
+      ],
+      "analysis": false
+    }
+  }
+}

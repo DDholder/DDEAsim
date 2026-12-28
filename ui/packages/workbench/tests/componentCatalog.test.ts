@@ -8,7 +8,7 @@ describe('元件目录和放置参数', () => {
     const doc = createEmptyDocument(kind, 'catalog');
     const before = structuredClone(doc);
     const entries = filterCatalog(kind).flatMap(group => group.items);
-    expect(entries).toHaveLength(kind === 'circuit' ? 30 : 25);
+    expect(entries).toHaveLength(kind === 'circuit' ? 37 : 29);
     if (kind === 'circuit') {
       expect(entries.map(entry => entry.type)).toEqual(expect.arrayContaining(['Ammeter', 'MeasurementProbe']));
     }

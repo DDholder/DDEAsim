@@ -208,7 +208,8 @@ pub fn run(config: &Launch, report: &mut Report) -> Result<()> {
             // WebView2 finishes closing asynchronously on this STA. A plain
             // WaitForSingleObject blocks those messages, leaving profile files
             // open when the temporary directory gets dropped.
-            let until = Instant::now() + Duration::from_secs(8);
+            // 并行构建时退出可能较慢，仅冒烟测试使用临时配置目录并等待其进程退出。
+            let until = Instant::now() + Duration::from_secs(16);
             let mut msg = MSG::default();
             while let Some(left) = until.checked_duration_since(Instant::now()) {
                 let signal = MsgWaitForMultipleObjectsEx(

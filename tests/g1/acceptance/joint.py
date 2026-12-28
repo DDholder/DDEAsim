@@ -3,6 +3,7 @@
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -11,6 +12,8 @@ import tempfile
 
 
 HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+MODES = ('open', 'pi', 'native', 'hardware', 'native-hardware')
 
 
 def check(ok, message):
@@ -94,6 +97,30 @@ def compare(first, second):
         check(a == b, f'first different commit: {i+1} ({first.name} vs {second.name})')
 
 
+def history_inputs(cli, work):
+    """旧格式在用户入口必须被拒绝。台架只为五个固定工况生成历史记录。"""
+    for mode in MODES:
+        doc = read(HERE/'buck.ddec')
+        doc['experiment']['workload']['mode'] = mode
+        project = work/(mode + '.ddec')
+        project.write_text(json.dumps(doc), encoding='utf-8')
+        before = project.read_bytes()
+        refused = work/('refused-' + mode)
+        for op in [('validate', project), ('compile', project, '--target', 'L1'), ('run', project, '--out', refused)]:
+            result = invoke(cli, *op, expected=2)
+            check(result['diagnostics'][0]['code'] == 'circuit.wiring_version'
+                  and not refused.exists() and project.read_bytes() == before, f'{mode} 旧版输入未正确拒绝')
+    archives = work/'test-archives'
+    # 只构建独立的测试目标，不重链接待验 CLI、工作进程或变体程序。
+    cmd = ['cargo', 'test', '--release', '--locked', '-p', 'ddea-g1', '--no-default-features',
+           '--target-dir', ROOT/'target', '--test', 'fixed_archive', '--', 'fixed_g1_archives', '--exact']
+    print('>', subprocess.list2cmdline(cmd), flush=True)
+    subprocess.run(cmd, cwd=ROOT, env=dict(os.environ, DDEA_G1_TEST_ARCHIVES=str(archives)),
+                   check=True, timeout=600)
+    check((archives/'model.json').read_bytes() == (work/'model.json').read_bytes(), '历史模型与参考模型不一致')
+    return archives
+
+
 def main():
     parser = argparse.ArgumentParser()
     for key in ('cli', 'diff', 'variants', 'host', 'ui'):
@@ -102,16 +129,20 @@ def main():
     work = Path(tempfile.mkdtemp(prefix='g1-', dir=Path.cwd())).resolve()
     print('Evidence:', work, flush=True)
     shutil.copyfile(HERE/'model.json', work/'model.json')
+    archives = history_inputs(args.cli, work)
     report = {}
-    for mode in ('open', 'pi', 'native', 'hardware', 'native-hardware'):
-        doc = read(HERE/'buck.ddec')
-        doc['experiment']['workload']['mode'] = mode
-        project, run = work/(mode + '.ddec'), work/mode
-        project.write_text(json.dumps(doc), encoding='utf-8')
-        digest = invoke(args.cli, 'validate', project)['digest']
-        response = invoke(args.cli, 'run', project, '--out', run)
-        check(response['simulated'] and response['digest'] == digest and response['mode'] == mode
+    for mode in MODES:
+        archive, run = archives/mode, work/mode
+        frozen = read(archive/'snapshot/input.json')
+        manifest = read(archive/'manifest.json')
+        check(frozen['model'] == read(work/(mode + '.ddec')) and manifest['digest'] == frozen['digest']
+              and manifest['recordComplete'] and manifest['D'] == manifest['S'] == 2001,
+              f'{mode} 的历史记录未绑定完整固定工况')
+        response = invoke(args.cli, 'replay', archive, '--out', run)
+        check(response['executor'] == 'worker' and response['match'] and response['workload'] == 'buck-g1'
+              and response['simulated'] and response['digest'] == frozen['digest'] and response['mode'] == mode
               and response['D'] == response['S'] == 2001, 'wrong workload, snapshot or prefix')
+        compare(archive, run)
         verify_events(run, mode)
         if mode.startswith('native'):
             compare(work/('pi' if mode == 'native' else 'hardware'), run)

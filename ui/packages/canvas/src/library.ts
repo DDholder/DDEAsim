@@ -1,5 +1,6 @@
-import { classifyPort } from './portRules.js';
+import { classifyPort, isPowerSwitch } from './portRules.js';
 import { instancePortList } from './instanceInterface.js';
+import { isNetworkTag, isSignalTag } from './tagKind.js';
 import type {
   ComponentDecl,
   InstanceDecl,
@@ -72,7 +73,41 @@ const voltageControlledPins: ComponentPortTemplate[] = [
   { ...controlledOutput[1], portId: 'controlN', name: '控制 −', side: 'left', offsetRatio: 0.75 },
 ];
 
+function signalInput(portId: string, name: string, unit: string, offsetRatio = 0.5): ComponentPortTemplate {
+  return { portId, name, unit, offsetRatio, direction: 'input', kind: 'signal', dtype: 'double', width: 1, side: 'left' };
+}
+
 const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
+  ControlledVoltage: {
+    type: 'ControlledVoltage', domain: 'bridge', width: 108, height: 76,
+    isControlledSource: true, isIdealVoltageSource: true,
+    ports: [...controlledOutput, signalInput('in', '控制电压', 'V')],
+  },
+  ControlledCurrent: {
+    type: 'ControlledCurrent', domain: 'bridge', width: 108, height: 76, isControlledSource: true,
+    ports: [...controlledOutput, signalInput('in', '控制电流', 'A')],
+  },
+  PowerMeter: {
+    type: 'PowerMeter', domain: 'bridge', width: 88, height: 48,
+    ports: [
+      signalInput('voltage', '电压', 'V', 0.25), signalInput('current', '电流', 'A', 0.75),
+      { portId: 'out', name: '瞬时功率', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: 'W', side: 'right', directFeedthrough: true },
+    ],
+  },
+  EnergyMeter: {
+    type: 'EnergyMeter', domain: 'bridge', width: 88, height: 48,
+    ports: [
+      signalInput('power', '功率', 'W'),
+      { portId: 'out', name: '累计能量', direction: 'output', kind: 'signal', dtype: 'double', width: 1, unit: 'J', side: 'right' },
+    ],
+  },
+  SystemAnalysis: {
+    type: 'SystemAnalysis', domain: 'circuit', width: 116, height: 72,
+    ports: [
+      signalInput('input', '输入功率', 'W', 0.2), signalInput('load', '负载功率', 'W'),
+      signalInput('loss', '损耗功率', 'W', 0.8),
+    ],
+  },
   CCVS: { type: 'CCVS', domain: 'circuit', width: 108, height: 76, isIdealVoltageSource: true, ports: controlledOutput },
   CCCS: { type: 'CCCS', domain: 'circuit', width: 108, height: 76, ports: controlledOutput },
   // 互感通过两条电感支路的标识引用同名端，无额外电气节点。
@@ -224,6 +259,25 @@ const CIRCUIT_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
 
 // Clock 输出仿真时间数值；只有 ClockSource 产生离散触发事件。
 export const COMPONENT_DRAG_TYPE = 'application/x-ddea-component';
+
+// 与控制编译器共用标量通道编号。未设置时保留元件库默认的四个输入。
+export const MAX_SCOPE_INPUTS = 256;
+export function scopeInputCount(comp: ComponentDecl): number {
+  const n = comp.inputCount ?? 4;
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= MAX_SCOPE_INPUTS ? n : 4;
+}
+
+export function isScopeInput(comp: ComponentDecl | undefined, port: string): boolean {
+  return comp?.type === 'Scope' && /^in[1-9]\d*$/.test(port) && Number(port.slice(2)) <= scopeInputCount(comp);
+}
+
+function scopeTemplates(count: number): ComponentPortTemplate[] {
+  return Array.from({ length: count }, (_, i) => ({
+    portId: `in${i + 1}`, name: `通道 ${i + 1}`, direction: 'input', kind: 'signal', dtype: 'double',
+    width: 1, unit: '', side: 'left', offsetRatio: (i + 0.5) / count,
+  }));
+}
+export const scopeInputPorts = (comp: ComponentDecl): ComponentPortTemplate[] => scopeTemplates(scopeInputCount(comp));
 export const SIGNAL_SOURCE_TYPES: readonly string[] = [
   'Constant', 'Step', 'Ramp', 'SineWave', 'PulseGenerator', 'TriangleWave', 'Sawtooth', 'Clock',
 ];
@@ -249,10 +303,7 @@ const CONTROL_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
   ...Object.fromEntries(SIGNAL_SOURCE_TYPES.map(type => [type, signalSource(type)])),
   Scope: {
     type: 'Scope', domain: 'control', width: 120, height: 96,
-    ports: [1, 2, 3, 4].map((n): ComponentPortTemplate => ({
-      portId: `in${n}`, name: `通道 ${n}`, direction: 'input', kind: 'signal', dtype: 'double',
-      width: 1, unit: '', side: 'left', offsetRatio: (n - 0.5) / 4,
-    })),
+    ports: scopeTemplates(4),
   },
   PI: {
     type: 'PI',
@@ -439,7 +490,26 @@ const CONTROL_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
   },
 };
 
+const tagDescriptors = new Map<string, ComponentTypeDescriptor>();
 export function getComponentTypeDescriptor(type: string): ComponentTypeDescriptor | undefined {
+  if (isNetworkTag(type)) {
+    const known = tagDescriptors.get(type);
+    if (known) return known;
+    const signal = isSignalTag(type);
+    const output = type === 'From' || type === 'SignalInput';
+    const descriptor: ComponentTypeDescriptor = {
+      type, domain: signal ? 'control' : 'circuit', width: 114, height: 42,
+      ports: [{
+        portId: signal ? output ? 'out' : 'in' : 'node',
+        name: signal ? output ? '输出' : '输入' : '电气端子',
+        kind: signal ? 'signal' : 'physical', direction: signal ? output ? 'output' : 'input' : 'inout',
+        dtype: 'double', width: 1, unit: signal ? '1' : 'V', side: output ? 'right' : 'left',
+      }],
+    };
+    tagDescriptors.set(type, descriptor);
+    return descriptor;
+  }
+  if (type === 'Mosfet') return CIRCUIT_DESCRIPTORS.MOSFET;
   if (Object.hasOwn(CIRCUIT_DESCRIPTORS, type)) return CIRCUIT_DESCRIPTORS[type];
   const key = type === 'TransferFunction' ? 'TransferFn' : type === 'Limit' ? 'Saturation' : type;
   return Object.hasOwn(CONTROL_DESCRIPTORS, key) ? CONTROL_DESCRIPTORS[key] : undefined;
@@ -454,6 +524,83 @@ export function hasControlVoltage(comp: ComponentDecl) {
 
 export function isLocalSignalBlock(type: string): boolean {
   return type === 'Scope' || type === 'PWM' || SIGNAL_SOURCE_TYPES.includes(type);
+}
+
+export function isWiredSignalBlock(type: string): boolean {
+  return isLocalSignalBlock(type) ||
+    ['Gain', 'Sum', 'Saturation', 'Comparator', 'PI', 'PID', 'UnitDelay', 'Hold', 'ClockSource', 'ADC', 'ISR'].includes(type);
+}
+
+export function isWiringV2(doc: SchematicDocument): boolean {
+  return doc.experiment?.wiringVersion === 2;
+}
+
+/** 只为已声明的电气端子分配模型节点。电压表和网络标签各自保存接线，不额外分配节点。 */
+export function physicalBindings(part: ComponentDecl, version2 = true): { portId: string; field: string }[] {
+  const desc = getComponentTypeDescriptor(part.type);
+  if (!desc || isMeasurementProbeComponent(part) || isNetworkTag(part.type)) return [];
+  const templates = hasControlVoltage(part) ? voltageControlledPins : desc.ports;
+  const bindings = [];
+  for (const { portId, kind } of templates) {
+    if (kind !== 'physical' ||
+        (part.ports?.length && !part.ports.some(p => p.portId === portId && p.kind === 'physical'))) continue;
+    let field = portId;
+    if (part.type === 'PWM') {
+      if (!version2) continue;
+      field = portId === 'out' ? 'p' : 'n';
+    } else if (isPowerSwitch(part.type) && portId === 'drive') {
+      if (!version2) continue;
+      field = 'gate';
+    }
+    bindings.push({ portId, field });
+  }
+  return bindings;
+}
+
+export function electricalField(part: ComponentDecl | undefined, portId: string, version2 = true): string | undefined {
+  return part && physicalBindings(part, version2).find(b => b.portId === portId)?.field;
+}
+
+export function electricalNode(part: ComponentDecl | undefined, portId: string, version2 = true): string | undefined {
+  const field = electricalField(part, portId, version2);
+  if (!part || !field) return;
+  const value = field === 'gnd' ? part.gnd || '0' : part[field];
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+export function powerTarget(part: ComponentDecl): boolean {
+  return !!part.p && !!part.n && ['R', 'VariableResistor', 'Voltage', 'Current', 'L', 'C', 'Diode',
+    'Switch', 'IGBT', 'MOSFET', 'Mosfet', 'VCVS', 'CCVS', 'VCCS', 'CCCS', 'StateSpace',
+    'ControlledVoltage', 'ControlledCurrent', 'PWM'].includes(part.type);
+}
+
+/** 只列已有支路未知量、器件状态或电容的储能状态。串联寄生后电容端压需要额外测量。 */
+export function solvedOutput(part?: ComponentDecl): ComponentPortTemplate | undefined {
+  if (!part) return;
+  const base = { direction: 'output', kind: 'signal', dtype: 'double', width: 1 } as const;
+  if (part.type === 'PWM' && (part.switchFrequency !== undefined || part.p || part.n)) {
+    return { ...base, portId: 'appliedDuty', name: '实际占空比', unit: '1', side: 'top' };
+  }
+  if (part.type === 'C' && !(part.modelLevel === 'engineering' && (Number(part.esr) > 0 || Number(part.esl) > 0))) {
+    return { ...base, portId: 'voltage', name: '端电压', unit: 'V', side: 'right' };
+  }
+  if ((part.type === 'StateSpace' && hasControlVoltage(part)) ||
+      ['L', 'Voltage', 'ControlledVoltage', 'VCVS', 'CCVS', 'Diode', 'Switch', 'IGBT', 'MOSFET', 'Mosfet'].includes(part.type)) {
+    const side = ['Voltage', 'ControlledVoltage', 'VCVS', 'CCVS', 'StateSpace'].includes(part.type) ? 'right' : 'top';
+    return { ...base, portId: 'current', name: '支路电流', unit: 'A', side };
+  }
+}
+
+export function solvedOutputs(part?: ComponentDecl): ComponentPortTemplate[] {
+  const first = solvedOutput(part);
+  if (!first || !part) return [];
+  const gate = { ...first, portId: 'gateState', name: '开关状态', unit: '1' };
+  if (part.type === 'PWM') return [
+    { ...first, portId: 'commandDuty', name: '指令占空比', offsetRatio: 0.2 },
+    first, { ...gate, name: '脉冲状态', offsetRatio: 0.8 },
+  ];
+  if (isPowerSwitch(part.type)) return [{ ...first, offsetRatio: 0.3 }, { ...gate, offsetRatio: 0.7 }];
+  return [first];
 }
 
 export function isResistanceInput(type: string | undefined, portId: string): boolean {
@@ -527,7 +674,7 @@ export function getComponentSize(comp: ComponentDecl): { width: number; height: 
   const desc = getComponentTypeDescriptor(comp.type);
   const baseW = desc?.width ?? 116;
   const baseH = desc?.height ?? 64;
-  const portCount = comp.type === 'CBlock' && comp.cblock
+  const portCount = comp.type === 'Scope' ? scopeInputCount(comp) : comp.type === 'CBlock' && comp.cblock
     ? (comp.cblock.inputs?.length ?? 0) + (comp.cblock.outputs?.length ?? 0)
     : comp.ports?.length || desc?.ports.length || 0;
   const extraH = portCount > 4 ? (portCount - 4) * 14 : 0;
@@ -536,11 +683,12 @@ export function getComponentSize(comp: ComponentDecl): { width: number; height: 
 
 export function getInstanceSize(inst: InstanceDecl): { width: number; height: number } {
   const ports = inst.ports ?? [];
+  const physical = ports.filter(p => p.direction === 'inout').length;
   const leftCount = ports.filter((p) => p.direction === 'input').length;
   const rightCount = ports.filter((p) => p.direction !== 'input').length;
   const rows = Math.max(2, leftCount, rightCount);
   return {
-    width: 168,
+    width: Math.max(168, (Math.ceil(physical / 2) + 1) * 54),
     height: Math.max(84, 34 + rows * 22),
   };
 }
@@ -553,6 +701,7 @@ export function resolveComponentPorts(
   comp: ComponentDecl,
   defaultClockId = 'sample',
   connections?: SchematicDocument['connections'],
+  showMeasurements = false,
 ): ResolvedPortInstance[] {
   const compClock = typeof comp.clockId === 'string' && comp.clockId ? comp.clockId : defaultClockId;
 
@@ -583,7 +732,7 @@ export function resolveComponentPorts(
   }
 
   // 2. Explicit ports[] on the component
-  if (Array.isArray(comp.ports) && comp.ports.length > 0) {
+  if (comp.type !== 'Scope' && Array.isArray(comp.ports) && comp.ports.length > 0) {
     return layoutPortList('component', comp.id, comp.ports, getComponentSize(comp), comp.type);
   }
 
@@ -591,10 +740,26 @@ export function resolveComponentPorts(
   const desc = getComponentTypeDescriptor(comp.type);
   if (desc) {
     // 旧版 PWM 输出触发事件；编辑频率也不能破坏已保存的 duty/gate 接线。
-    const legacy = comp.type === 'PWM' && (comp.switchFrequency === undefined || connections?.some(c =>
+    const legacy = comp.type === 'PWM' && comp.triggerMode !== 'wired' && ((!comp.p && !comp.n && comp.switchFrequency === undefined) || connections?.some(c =>
       ((c.from.componentId ?? c.from.instanceId) === comp.id && c.from.portId === 'gate') ||
       ((c.to.componentId ?? c.to.instanceId) === comp.id && c.to.portId === 'duty')));
-    const templates = legacy ? legacyPwmPorts : hasControlVoltage(comp) ? voltageControlledPins : desc.ports;
+    const base: ComponentPortTemplate[] = comp.type === 'Scope' ? scopeInputPorts(comp)
+      : comp.triggerMode === 'wired' && comp.type === 'ADC' ? [
+        ...desc.ports,
+        { ...CONTROL_DESCRIPTORS.ISR.ports[0], name: '采样触发' },
+        { ...CONTROL_DESCRIPTORS.ClockSource.ports[0], portId: 'ready', name: '转换完成', side: 'bottom' },
+      ]
+      : comp.triggerMode === 'wired' && comp.type === 'PWM' ? [
+        signalInput('in', '占空比', '1', 0.25), signalInput('enable', '使能', '1', 0.75), ...desc.ports.slice(1),
+      ]
+      : comp.controlMode === 'wired' && (comp.type === 'CCVS' || comp.type === 'CCCS')
+        ? [...controlledOutput, signalInput('in', '控制支路电流', 'A')]
+      : legacy ? legacyPwmPorts : hasControlVoltage(comp) ? voltageControlledPins
+      : comp.type === 'Comparator' && comp.outputMode === 'numeric' ? desc.ports.map((p): ComponentPortTemplate =>
+        p.portId === 'out' ? { ...p, name: '比较结果', kind: 'signal', dtype: 'double' } : p)
+      : desc.ports;
+    const templates = showMeasurements ? [...base, ...solvedOutputs(comp)] : base;
+    const height = comp.type === 'Scope' ? getComponentSize(comp).height : desc.height;
     const inputIds = templates.filter((p) => p.direction === 'input').map((p) => p.portId);
     const hasExplicitDirect = Array.isArray(comp.directInputs);
 
@@ -608,6 +773,10 @@ export function resolveComponentPorts(
               ? [...inputIds]
               : []
           : undefined;
+      const specifiedUnit = isNumericSource(comp.type) ? comp.unit : comp.outputUnit;
+      const unit = tpl.portId === 'out' && tpl.kind === 'signal'
+        ? typeof specifiedUnit === 'string' && specifiedUnit ? specifiedUnit : tpl.unit
+        : tpl.unit;
       const port: PortDecl = {
         portId: tpl.portId,
         name: tpl.name,
@@ -615,7 +784,7 @@ export function resolveComponentPorts(
         kind: tpl.kind,
         dtype: tpl.dtype,
         width: tpl.width,
-        unit: tpl.unit,
+        unit,
         clockId: portClock,
         ...(directInputs !== undefined ? { directInputs } : {}),
       };
@@ -626,7 +795,7 @@ export function resolveComponentPorts(
         ownerId: comp.id,
         port,
         side,
-        localOffset: computeSideOffset(desc.width, desc.height, side, tpl.offsetRatio ?? 0.5),
+        localOffset: computeSideOffset(desc.width, height, side, tpl.offsetRatio ?? 0.5),
       };
     });
   }
@@ -685,7 +854,7 @@ export function resolveAllPortsInDocument(doc: SchematicDocument): ResolvedPortI
     result.push(resolveProjectPort(p));
   }
   for (const c of doc.components ?? []) {
-    result.push(...resolveComponentPorts(c, defaultClockId, doc.connections));
+    result.push(...resolveComponentPorts(c, defaultClockId, doc.connections, doc.view?.components?.[c.id]?.showMeasurements));
   }
   for (const inst of doc.instances ?? []) {
     result.push(...resolveInstancePorts(inst, doc));

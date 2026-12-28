@@ -288,6 +288,137 @@ fn raw_exports_retain_grid_when_metrics_window_is_narrow() {
     );
 }
 #[test]
+fn scope_export_mixes_local_and_native_grids_without_changing_the_cache() {
+    let ds = WaveformDataset {
+        fixture_id: "混合测量".into(),
+        signals: vec![series("native", vec![sample(0., 5.), sample(2., 8.)])],
+        ..Default::default()
+    };
+    let extra = series(
+        "local.out",
+        vec![sample(0., 1.), sample(1., 2.), sample(2., 3.)],
+    );
+    let channels = ["local.out", "native"].map(|id| RawExportChannel {
+        id: id.into(),
+        source: id.into(),
+        factor: 1,
+    });
+    let folder = temporary();
+    let path = folder.path().join("mixed.json");
+    let result = export_with_instruments(
+        &ds,
+        &path,
+        &RawExportOptions::default(),
+        Some(&channels),
+        vec![extra],
+    )
+    .unwrap();
+    assert_eq!(result.total_raw_samples, 5);
+    let doc = ddea_project::read_json(&path).unwrap();
+    assert_eq!(doc["signals"][0]["samples"][1]["time"], 1.);
+    assert_eq!(doc["signals"][1]["samples"][1]["time"], 2.);
+    assert!(ds.find_signal("local.out").is_none());
+    assert!(
+        export_with_instruments(
+            &ds,
+            &path,
+            &RawExportOptions::default(),
+            Some(&channels),
+            ds.signals.clone()
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn scope_raw_exports_keep_polarity_sides_and_only_wired_channels() {
+    let mut voltage = series(
+        "v",
+        vec![
+            sample(0., 1.),
+            WaveformSample {
+                side: SampleSide::Left,
+                ..sample(1., 2.)
+            },
+            WaveformSample {
+                side: SampleSide::Right,
+                ..sample(1., -3.)
+            },
+            sample(2., -1.),
+        ],
+    );
+    voltage.descriptor.quantity = SignalQuantity::Voltage;
+    voltage.descriptor.unit = "V".into();
+    let ds = WaveformDataset {
+        fixture_id: "测量".into(),
+        signals: vec![
+            series("other", vec![sample(0., 5.), sample(2., 8.)]),
+            voltage,
+        ],
+        events: ["v", "other"]
+            .into_iter()
+            .map(|id| DiscreteEventRecord {
+                source: id.into(),
+                ..Default::default()
+            })
+            .collect(),
+        ..Default::default()
+    };
+    let tmp = temporary();
+    let channels = [("反接", -1), ("正接", 1), ("短接", 0)].map(|(id, factor)| RawExportChannel {
+        id: id.into(),
+        source: "v".into(),
+        factor,
+    });
+    let json_path = tmp.path().join("trace.json");
+    let result = export_channels(
+        &ds,
+        &json_path,
+        &RawExportOptions::default(),
+        Some(&channels),
+    )
+    .unwrap();
+    assert_eq!(result.total_raw_samples, 12);
+    let payload = ddea_project::read_json(&json_path).unwrap();
+    assert_eq!(payload["events"].as_array().unwrap().len(), 1);
+    assert_eq!(payload["events"][0]["source"], "v");
+    assert_eq!(payload["signalDictionary"][0]["id"], "反接");
+    assert!(!payload.to_string().contains("other"));
+    assert_eq!(
+        payload["signals"][0]["samples"][1],
+        json!({"side":"left","time":1.,"value":-2.})
+    );
+    assert_eq!(
+        payload["signals"][0]["samples"][2],
+        json!({"side":"right","time":1.,"value":3.})
+    );
+    assert_eq!(
+        payload["signals"][1]["samples"],
+        json!(ds.signals[1].samples)
+    );
+    assert_eq!(result.online_metrics["反接"].min, -2.);
+    assert_eq!(result.online_metrics["反接"].max, 3.);
+    assert_eq!(result.online_metrics["短接"].rms, 0.);
+    let csv_path = tmp.path().join("trace.csv");
+    let options = RawExportOptions {
+        format: RawExportFormat::Csv,
+        statistical_window: None,
+    };
+    let csv = export_channels(&ds, &csv_path, &options, Some(&channels)).unwrap();
+    let text = fs::read_to_string(csv_path).unwrap();
+    assert!(text.starts_with("time_s,side,反接,正接,短接"));
+    assert!(text.contains("1,left,-2,2,0"));
+    assert!(text.contains("1,right,3,-3,0"));
+    assert!(
+        !fs::read_to_string(csv.sidecar_meta_path.unwrap())
+            .unwrap()
+            .contains("other")
+    );
+    assert!(export_channels(&ds, &json_path, &options, Some(&[])).is_err());
+    assert_eq!(ds.signals[1].samples[1].value, 2.);
+}
+
+#[test]
 fn cli_reports_distinct_exit_codes_and_writes_regression_report() {
     let run = |args: &[&str], code: i32| {
         let out = Command::new(env!("CARGO_BIN_EXE_ddea_diff"))

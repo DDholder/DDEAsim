@@ -4,7 +4,9 @@ import {
   createUpdateOverridesCommand,
   getDefaultL2Pins,
   legacyControllerInterface,
+  powerTarget, solvedOutput, solvedOutputs, isWiringV2, updateNodePlacement, resolveNodePlacement,
   isSwitchingDeviceType,
+  isNetworkTag,
   type CanvasCommand,
   type ComponentDecl,
   type FidelityLevel,
@@ -16,6 +18,7 @@ import {
 } from '@ddea/canvas';
 import { componentLabel } from './ComponentLibrary.js';
 import { endpointId, isSignalSource } from '../signals.js';
+import { ScopeInputs } from './ScopeInputs.js';
 import { controllerPwmId } from '../controllerWiring.js';
 import { ComponentParameters } from './ComponentParameters.js';
 import { changeResistance, initialResistance } from '../resistance.js';
@@ -23,6 +26,7 @@ import { referenceChoices, referenceIssue } from '../circuitReferences.js';
 import { isCircuitL1 } from '../circuitExperiment.js';
 import { isUnifiedControl } from '../controlInspection.js';
 import './parameters.css';
+import { NetworkTagEditor } from './NetworkTagEditor.js';
 
 export interface InspectorPanelProps {
   document: SchematicDocument;
@@ -110,16 +114,27 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const declaredParams = document.parameters ?? [];
 
   if (selectedComp) {
+    if (isNetworkTag(selectedComp.type)) {
+      return <NetworkTagEditor key={JSON.stringify([selectedComp.id, selectedComp.tagName])}
+        document={document} part={selectedComp} readOnly={readOnly} execute={onExecuteCommand} />;
+    }
+    const v2 = isWiringV2(document);
     const label = componentLabel(selectedComp.type);
     const igbt = selectedComp.type === 'IGBT' || selectedComp.type === 'Switch';
     const drivenBy = document.connections?.find(w => endpointId(w.to) === selectedComp.id && w.to.portId === 'drive')?.from;
-    const gateSource = drivenBy ? endpointId(drivenBy)
+    const gateSource = v2 ? selectedComp.gate : drivenBy ? endpointId(drivenBy)
       : selectedComp.drive === legacyControllerInterface(document)?.command ? '未连接' : selectedComp.drive;
     const controlsPwm = document.connections?.some(w => endpointId(w.from) === selectedComp.id &&
       ['in', 'duty'].includes(w.to.portId) && document.components?.some(c => c.id === endpointId(w.to) && c.type === 'PWM'));
     const mutual = selectedComp.type === 'Mutual';
-    const currentControlled = ['CCCS', 'CCVS'].includes(selectedComp.type);
+    const currentControlled = !v2 && ['CCCS', 'CCVS'].includes(selectedComp.type);
     const reference = referenceIssue(document, selectedComp);
+    const available = v2 ? solvedOutputs(selectedComp) : [];
+    const output = v2 ? available[0] : isCircuitL1(document) && (selectedComp.type !== 'PWM' || controllerPwmId(document) === selectedComp.id)
+      ? solvedOutput(selectedComp) : undefined;
+    const placement = resolveNodePlacement(document, 'component', selectedComp.id);
+    const wired = output && document.connections?.some(w => endpointId(w.from) === selectedComp.id && (w.from.portId === output.portId || available.some(p => p.portId === w.from.portId)));
+    const target = document.components?.find(c => c.id === selectedComp.targetId && powerTarget(c));
     return (
       <div className="inspector-panel component-inspector" data-testid="inspector-component">
         <div className="parameter-heading">
@@ -127,6 +142,39 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <span>{label}</span>
           {label !== selectedComp.type && <code>{selectedComp.type}</code>}
         </div>
+        {selectedComp.type === 'Scope' && <ScopeInputs key={selectedComp.id + '/' + selectedComp.inputCount}
+          diagram={document} part={selectedComp} disabled={!!readOnly} execute={onExecuteCommand} />}
+        {output && <section className="inspector-section">
+          <label><input type="checkbox" data-testid="expand-measurements" checked={!!placement.showMeasurements}
+            disabled={readOnly || !!wired} onChange={e => {
+              const showMeasurements = e.target.checked;
+              onExecuteCommand({
+                category: 'view', label: showMeasurements ? '展开测量端口' : '收起测量端口',
+                apply: doc => updateNodePlacement(doc, 'component', selectedComp.id, { ...placement, showMeasurements }),
+                revert: doc => updateNodePlacement(doc, 'component', selectedComp.id, placement),
+              });
+            }} />展开{available.length > 1 ? available.map(p => p.name).join("、") : `${output.name}（${output.unit}）`}</label>
+          <div className="empty-hint">{v2 && selectedComp.type === 'PWM' ? '指令占空比、实际装载值和脉冲状态均可接线。测量输出电压请在正负端并接电压表。'
+            : output.portId === 'appliedDuty' ? '按载波周期读取驱动实际使用的占空比。'
+            : output.portId === 'current' ? '电流以 p → n 为正。' : '电压取 p 端减 n 端。'}{wired && '断开输出后可收起端口。'}</div>
+        </section>}
+        {['PowerMeter', 'EnergyMeter'].includes(selectedComp.type) && <section className="inspector-section">
+          {v2 && <div className="empty-hint">{selectedComp.type === 'PowerMeter' ? '将电压和电流信号分别接到两个输入端。' : '将功率信号接到输入端进行积分。'}</div>}
+          {!v2 && <label className="inspector-kv">被测支路
+            <select className="a3-input" data-testid="meter-target" value={target?.id ?? ''} disabled={readOnly}
+              onChange={e => onExecuteCommand(createUpdateComponentPropsCommand(selectedComp.id, { targetId: e.target.value }))}>
+              <option value="">请选择</option>
+              {document.components?.filter(powerTarget).map(c => <option key={c.id} value={c.id}>{c.id} · {componentLabel(c.type)}</option>)}
+            </select></label>}
+          <label className="inspector-kv">正方向
+            <select className="a3-input" data-testid="meter-sign" value={selectedComp.sign === -1 ? -1 : 1} disabled={readOnly}
+              onChange={e => onExecuteCommand(createUpdateComponentPropsCommand(selectedComp.id, { sign: Number(e.target.value) }))}>
+              <option value={1}>{v2 ? '按输入方向' : '吸收为正'}</option><option value={-1}>{v2 ? '反向' : '输出为正'}</option>
+            </select></label>
+          <div className="empty-hint">{target && `电压取 ${target.p} − ${target.n}，电流以 ${selectedComp.sign === -1 ? 'n → p' : 'p → n'} 为正。`}
+            接通输出后才{selectedComp.type === 'EnergyMeter' ? '按仿真时间积分功率。' : '计算瞬时功率。'}</div>
+        </section>}
+        {selectedComp.type === 'SystemAnalysis' && <div className="empty-hint">{v2 ? '接入输入功率和负载功率，损耗功率可选。各信号单位均为 W。' : '运行时统计电源输入、输出负载和内部损耗。删除整机分析元件即可停用。'}</div>}
         {(mutual || currentControlled) && <section className="inspector-section">
           <div className="empty-hint">{mutual ? '两电感的正端为同名端。反向耦合可填写负互感。' : '控制电流以所选支路从正端到负端为正。'}</div>
           {(mutual ? ['p', 'n'] : ['controlBranch']).map(key => <label key={key} className="inspector-kv">
@@ -145,7 +193,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div>控制节点 {String(selectedComp.controlP || '未连接')} − {String(selectedComp.controlN || '未连接')}</div>
             {selectedComp.type === 'StateSpace' && <div>连续模型　x′ = ax + bu，y = cx + du</div>}
           </section>}
-        {!mutual && (['p', 'n', 'gnd', 'drive'] as const).map(key => (selectedComp[key] || (key === 'drive' && drivenBy)) && (
+        {!mutual && (['p', 'n', 'gnd', 'drive'] as const).map(key => (selectedComp[key] || (key === 'drive' && (v2 ? selectedComp.gate : drivenBy))) && (
           <div className="inspector-kv" key={key}>
             <span>{igbt ? { p: '集电极 C', n: '发射极 E', gnd: '接地', drive: '栅极 G' }[key]
               : { p: '正端 p', n: '负端 n', gnd: '接地', drive: '驱动' }[key]}</span>
@@ -159,21 +207,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           </div>
         )}
 
-        {isCircuitL1(document) &&
+        {!v2 && isCircuitL1(document) &&
           ['R', 'VariableResistor'].includes(selectedComp.type) && <ResistanceControls
             key={JSON.stringify([selectedComp.id, selectedComp.type, initialResistance(document, selectedComp)])}
             doc={document} part={selectedComp} disabled={readOnly} execute={onExecuteCommand} />}
         <ComponentParameters
           component={selectedComp}
+          wiringV2={v2}
           independentControl={document.kind === 'control' && isUnifiedControl(document)}
           taskPeriod={document.clocks?.find(clock => clock.clockId === selectedComp.clockId)?.period}
           legacyCircuit={document.kind === 'circuit' && !!document.experiment && !isCircuitL1(document)}
-          synchronous={selectedComp.type === 'PWM' && controllerPwmId(document) === selectedComp.id}
-          sharedGateVoltage={isCircuitL1(document) && selectedComp.type === 'PWM' &&
+          synchronous={!v2 && selectedComp.type === 'PWM' && controllerPwmId(document) === selectedComp.id}
+          sharedGateVoltage={!v2 && isCircuitL1(document) && selectedComp.type === 'PWM' &&
             document.components?.some(c => c.type === 'PWM' && c.id !== selectedComp.id)}
           resistanceDrive={document.components?.some(c => c.type === 'VariableResistor' && c.resistanceSource === selectedComp.id)}
-          fixedDrive={controlsPwm && selectedComp.type === 'Constant'}
-          dynamicDrive={controlsPwm && selectedComp.type !== 'Constant' && isSignalSource(selectedComp.type)}
+          fixedDrive={!v2 && controlsPwm && selectedComp.type === 'Constant'}
+          dynamicDrive={!v2 && controlsPwm && selectedComp.type !== 'Constant' && isSignalSource(selectedComp.type)}
           endTime={Number(document.experiment?.endTime)}
           readOnly={readOnly}
           onExecuteCommand={onExecuteCommand}

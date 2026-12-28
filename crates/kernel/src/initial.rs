@@ -115,12 +115,13 @@ fn constrained(
 }
 pub fn operating_point(plan: &CircuitPlan, time: f64) -> Result<State> {
     let b = plan.rhs(time)?;
-    match LinearSolver::new(0).solve(plan.g(), &b, Default::default()) {
+    let g = plan.g_at(time)?;
+    match LinearSolver::new(0).solve(&g, &b, Default::default()) {
         Ok(r) => Ok(State { time, x: r.x }),
         Err(e) => {
             let n = b.len();
             ensure!(
-                constrained(plan.g().clone(), b, n, plan)?.is_some(),
+                constrained(g.into_owned(), b, n, plan)?.is_some(),
                 "floating or underdetermined initial state: {}",
                 labels(plan)
             );
@@ -132,7 +133,8 @@ pub fn from_storage(plan: &CircuitPlan, values: &Storage, time: f64) -> Result<S
     let c = plan.constraints();
     let b = plan.rhs(time)?;
     let (n, k, s) = (b.len(), c.q.nr, c.ids.len());
-    let algebraic = c.q.mul(plan.g());
+    let g = plan.g_at(time)?;
+    let algebraic = c.q.mul(&g);
     let mut a = Matrix::zeros(k + s, n);
     a.insert(0, 0, &algebraic);
     a.insert(k, 0, &c.storage);
@@ -154,10 +156,14 @@ pub fn from_storage(plan: &CircuitPlan, values: &Storage, time: f64) -> Result<S
     // Differentiate QGx=Qb only for constant excitation. Keep the original
     // differential equations as well as all specified storage constraints.
     for el in plan.elements() {
-        ensure!(el.signal.is_none(), "source derivative required: {}", el.id);
+        ensure!(
+            el.signal.is_none(),
+            "时刻 {time} s，支路 {} 需要连续激励的导数，请检查理想源回路和储能初值约束。",
+            el.id
+        );
     }
     let mut ext = Matrix::zeros(n + k + s, 2 * n);
-    ext.insert(0, 0, plan.g());
+    ext.insert(0, 0, &g);
     ext.insert(0, n, plan.e());
     ext.insert(n, n, &algebraic);
     ext.insert(n + k, 0, &c.storage);

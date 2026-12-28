@@ -1,0 +1,343 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "two_cells",
+  "kind": "circuit",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [],
+  "parameters": [],
+  "components": [
+    {
+      "id": "Uref",
+      "type": "Voltage",
+      "p": "ref",
+      "n": "0",
+      "value": 1
+    },
+    {
+      "id": "Rref",
+      "type": "R",
+      "p": "ref",
+      "n": "0",
+      "value": 12
+    },
+    {
+      "id": "GND",
+      "type": "Ground"
+    }
+  ],
+  "instances": [
+    {
+      "instanceId": "A",
+      "targetProjectId": "cell",
+      "relativePath": "cell.ddec",
+      "interfaceVersion": "1.0",
+      "fidelity": "L1",
+      "overrides": {}
+    },
+    {
+      "instanceId": "B",
+      "targetProjectId": "cell",
+      "relativePath": "cell.ddec",
+      "interfaceVersion": "1.0",
+      "fidelity": "L1",
+      "overrides": {}
+    }
+  ],
+  "pathOverrides": [],
+  "connections": [],
+  "probes": [],
+  "resources": [],
+  "view": {
+    "viewport": {
+      "panX": 0,
+      "panY": 0,
+      "zoom": 1
+    },
+    "components": {
+      "Uref": {
+        "x": 120,
+        "y": 500,
+        "rotation": 0
+      },
+      "Rref": {
+        "x": 380,
+        "y": 500,
+        "rotation": 0
+      },
+      "GND": {
+        "x": 255,
+        "y": 620,
+        "rotation": 0
+      },
+      "SourceA": {
+        "x": 130,
+        "y": 140,
+        "rotation": 0
+      },
+      "SourceB": {
+        "x": 130,
+        "y": 355,
+        "rotation": 0
+      },
+      "Scope1": {
+        "x": 780,
+        "y": 240,
+        "rotation": 0
+      }
+    },
+    "instances": {
+      "A": {
+        "x": 420,
+        "y": 140,
+        "rotation": 0
+      },
+      "B": {
+        "x": 420,
+        "y": 355,
+        "rotation": 0
+      }
+    },
+    "ports": {},
+    "wires": {},
+    "gridSize": 20,
+    "snapToGrid": true,
+    "zoom": 0.85,
+    "instancePorts": {
+      "A": [
+        {
+          "portId": "input",
+          "name": "输入",
+          "kind": "signal",
+          "direction": "input",
+          "dtype": "double",
+          "unit": "V",
+          "width": 1,
+          "clockId": "sample"
+        },
+        {
+          "portId": "output",
+          "name": "输出",
+          "kind": "signal",
+          "direction": "output",
+          "dtype": "double",
+          "unit": "V",
+          "width": 1,
+          "clockId": "sample",
+          "directInputs": [
+            "input"
+          ]
+        }
+      ],
+      "B": [
+        {
+          "portId": "input",
+          "name": "输入",
+          "kind": "signal",
+          "direction": "input",
+          "dtype": "double",
+          "unit": "V",
+          "width": 1,
+          "clockId": "sample"
+        },
+        {
+          "portId": "output",
+          "name": "输出",
+          "kind": "signal",
+          "direction": "output",
+          "dtype": "double",
+          "unit": "V",
+          "width": 1,
+          "clockId": "sample",
+          "directInputs": [
+            "input"
+          ]
+        }
+      ]
+    }
+  },
+  "experiment": {
+    "seed": 1,
+    "toolchain": "DDEAsim",
+    "endTime": 0.0001,
+    "maxStep": 0.000001,
+    "samplePeriod": 0.000001,
+    "workload": {
+      "kind": "circuit-l1"
+    },
+    "wiringVersion": 2,
+    "controls": [
+      {
+        "id": "SourceA",
+        "type": "Constant",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [],
+        "value": 6,
+        "unit": "V"
+      },
+      {
+        "id": "SourceB",
+        "type": "Constant",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [],
+        "value": 12,
+        "unit": "V"
+      }
+    ],
+    "drives": [],
+    "signalBindings": [
+      {
+        "instanceId": "A",
+        "portId": "input",
+        "source": "Y[\"SourceA\"]",
+        "unit": "V"
+      },
+      {
+        "instanceId": "B",
+        "portId": "input",
+        "source": "Y[\"SourceB\"]",
+        "unit": "V"
+      }
+    ],
+    "wiring": {
+      "components": [
+        {
+          "id": "SourceA",
+          "type": "Constant",
+          "value": 6,
+          "unit": "V"
+        },
+        {
+          "id": "SourceB",
+          "type": "Constant",
+          "value": 12,
+          "unit": "V"
+        },
+        {
+          "id": "Scope1",
+          "type": "Scope",
+          "inputCount": 2
+        }
+      ],
+      "connections": [
+        {
+          "id": "w0",
+          "from": {
+            "instanceId": "SourceA",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "A",
+            "portId": "input"
+          }
+        },
+        {
+          "id": "w1",
+          "from": {
+            "instanceId": "SourceB",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "B",
+            "portId": "input"
+          }
+        },
+        {
+          "id": "w2",
+          "from": {
+            "instanceId": "A",
+            "portId": "output"
+          },
+          "to": {
+            "instanceId": "Scope1",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "w3",
+          "from": {
+            "instanceId": "B",
+            "portId": "output"
+          },
+          "to": {
+            "instanceId": "Scope1",
+            "portId": "in2"
+          }
+        }
+      ],
+      "interfaces": [
+        {
+          "instanceId": "A",
+          "ports": [
+            {
+              "portId": "input",
+              "name": "输入",
+              "kind": "signal",
+              "direction": "input",
+              "dtype": "double",
+              "unit": "V",
+              "width": 1,
+              "clockId": "sample"
+            },
+            {
+              "portId": "output",
+              "name": "输出",
+              "kind": "signal",
+              "direction": "output",
+              "dtype": "double",
+              "unit": "V",
+              "width": 1,
+              "clockId": "sample",
+              "directInputs": [
+                "input"
+              ]
+            }
+          ]
+        },
+        {
+          "instanceId": "B",
+          "ports": [
+            {
+              "portId": "input",
+              "name": "输入",
+              "kind": "signal",
+              "direction": "input",
+              "dtype": "double",
+              "unit": "V",
+              "width": 1,
+              "clockId": "sample"
+            },
+            {
+              "portId": "output",
+              "name": "输出",
+              "kind": "signal",
+              "direction": "output",
+              "dtype": "double",
+              "unit": "V",
+              "width": 1,
+              "clockId": "sample",
+              "directInputs": [
+                "input"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "measurementPlan": {
+      "version": 1,
+      "channels": [
+        "B[\"A\",\"output\"]",
+        "B[\"B\",\"output\"]"
+      ],
+      "analysis": false
+    }
+  }
+}

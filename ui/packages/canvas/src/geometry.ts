@@ -154,7 +154,7 @@ export function resolveAllWorldPorts(doc: SchematicDocument): WorldPortInfo[] {
   }
   for (const comp of doc.components ?? []) {
     add(resolveNodePlacement(doc, 'component', comp.id), getComponentSize(comp),
-      resolveComponentPorts(comp, defaultClockId, doc.connections));
+      resolveComponentPorts(comp, defaultClockId, doc.connections, doc.view?.components?.[comp.id]?.showMeasurements));
   }
   for (const inst of doc.instances ?? []) {
     add(resolveNodePlacement(doc, 'instance', inst.instanceId), getInstanceSize(inst), resolveInstancePorts(inst, doc));

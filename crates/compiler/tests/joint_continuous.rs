@@ -75,6 +75,10 @@ fn run(steps: usize, cache: usize) -> Result<(Vec<Value>, f64)> {
     let exp = &mut p.document["experiment"];
     exp["maxStep"] = json!(1e-3 / steps as f64);
     exp["cacheCapacity"] = json!(cache);
+    // 连续 PI 的对照项同时校验输入功率、负载能量与储能变化，显式请求能量分析。
+    exp["measurementPlan"] = json!({"version":1,"analysis":true,"channels":[
+        r#"V["v","0"]"#, r#"V["u","0"]"#, r#"V["y","0"]"#, r#"I["pi"]"#
+    ]});
     let (root, snapshot) = prepare_input(&p)?;
     let report = preflight(&snapshot, &root)?;
     let (mut job, plan) = CircuitRun::start(&snapshot, &root)?;

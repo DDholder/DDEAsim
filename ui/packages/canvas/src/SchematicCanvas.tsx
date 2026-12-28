@@ -1,5 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { editCanvasSegment, planCanvasConnection } from './editorGraph.js';
+import { MeterDialog } from './MeterDialog.js';
+import type { ElectricalPickup } from './autoMeasurement.js';
+import { isBoundaryTag, isNetworkTag } from './tagKind.js';
 import { copySelection, planPaste, type CanvasSelection } from './selection.js';
 import { resizeHandles, resizePlacement, type ResizeHandle } from './nodeResize.js';
 import { buildCircuitScene, fitDiagram, resolveCustomPath } from './circuitScene.js';
@@ -33,11 +36,14 @@ import {
 } from './history.js';
 import {
   COMPONENT_DRAG_TYPE,
+  scopeInputCount,
   getComponentSize,
   getComponentTypeDescriptor,
   getInstanceSize,
   getProjectPortSize,
   isLocalSignalBlock,
+  isWiredSignalBlock,
+  isWiringV2,
 } from './library.js';
 import {
   DEFAULT_GRID_SIZE,
@@ -324,6 +330,7 @@ function drawCircuitGlyph(
   ctx: CanvasRenderingContext2D,
   comp: ComponentDecl,
   placement: NodePlacement,
+  wiringV2: boolean,
 ): void {
   ctx.save();
   ctx.translate(placement.x, placement.y);
@@ -343,7 +350,7 @@ function drawCircuitGlyph(
     ctx.stroke();
   };
   const t = comp.type;
-  if (['Voltage', 'Current', 'VCVS', 'VCCS', 'CCVS', 'CCCS', 'ControlledSource'].includes(t)) {
+  if (['Voltage', 'Current', 'VCVS', 'VCCS', 'CCVS', 'CCCS', 'ControlledSource', 'ControlledVoltage', 'ControlledCurrent'].includes(t)) {
     line(0, -y, 0, -16);
     line(0, y, 0, 16);
     if (t !== 'Voltage' && t !== 'Current') {
@@ -354,7 +361,7 @@ function drawCircuitGlyph(
           line(-x + 16, offset, -x + 24, offset);
           if (sign === -1) line(-x + 20, offset - 4, -x + 20, offset + 4);
         }
-      } else if (t !== 'CCVS' && t !== 'CCCS') line(-x, 0, -16, 0);
+      } else if (comp.controlMode === 'wired' || (t !== 'CCVS' && t !== 'CCCS')) line(-x, 0, -16, 0);
       ctx.beginPath();
       ctx.moveTo(0, -16);
       ctx.lineTo(16, 0);
@@ -368,7 +375,7 @@ function drawCircuitGlyph(
       ctx.stroke();
     }
     ctx.lineWidth = 1.6;
-    if (t === 'Current' || t === 'VCCS' || t === 'CCCS') {
+    if (t === 'Current' || t === 'VCCS' || t === 'CCCS' || t === 'ControlledCurrent') {
       line(0, -8, 0, 8);
       line(-4, 3, 0, 8);
       line(4, 3, 0, 8);
@@ -453,7 +460,7 @@ function drawCircuitGlyph(
     pinLabel(ctx, 'G', -11, 25, placement.rotation);
   }
   ctx.restore();
-  drawPartLabel(ctx, comp, placement, COLORS, scale);
+  drawPartLabel(ctx, comp, placement, COLORS, scale, wiringV2);
 }
 
 // 波形和运算符均按局部坐标绘制，不改变模型尺寸、端子和布线路径。
@@ -559,6 +566,31 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
   ctx.lineJoin = ctx.lineCap = 'round';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  if (isNetworkTag(comp.type)) {
+    const output = comp.type === 'From' || comp.type === 'SignalInput';
+    const electrical = comp.type === 'NetLabel' || comp.type === 'NetPort';
+    const notch = 10 * scale;
+    ctx.beginPath();
+    ctx.moveTo(-x + (electrical ? notch : 0), -y);
+    ctx.lineTo(x - (output || electrical ? 0 : notch), -y);
+    ctx.lineTo(x, 0);
+    ctx.lineTo(x - (output || electrical ? 0 : notch), y);
+    ctx.lineTo(-x + (electrical ? notch : 0), y);
+    ctx.lineTo(-x + (output ? notch : 0), 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = ctx.strokeStyle;
+    const label = { Goto: '对内发送', From: '对内接收', SignalInput: '对外输入', SignalOutput: '对外输出',
+      NetLabel: '对内电气', NetPort: '对外电气' }[comp.type];
+    const vertical = Math.abs(Math.sin(angle)) > 0.5;
+    upright();
+    ctx.font = '500 10px "Microsoft YaHei", sans-serif';
+    ctx.fillText(label, 0, -9, vertical ? 34 : 80);
+    ctx.font = '600 13px "Microsoft YaHei", sans-serif';
+    ctx.fillText(String(comp.tagName ?? comp.id), 0, 7, vertical ? 34 : 88);
+    return;
+  }
   const triangle = !comp.ports?.length && (comp.type === 'Gain' || comp.type === 'Comparator');
   const sum = !comp.ports?.length && comp.type === 'Sum';
   if (triangle) {
@@ -581,6 +613,24 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
   ctx.stroke();
   ctx.setLineDash([]);
   ctx.fillStyle = ctx.strokeStyle;
+  if (['PowerMeter', 'EnergyMeter', 'SystemAnalysis'].includes(comp.type)) {
+    const system = comp.type === 'SystemAnalysis';
+    if (system) {
+      polarity('输入', -x + 20 * scale, -0.6 * y);
+      polarity('负载', -x + 20 * scale, 0);
+      polarity('损耗', -x + 20 * scale, 0.6 * y);
+    } else if (comp.type === 'PowerMeter') {
+      polarity('V', -x + 11 * scale, -y / 2);
+      polarity('A', -x + 11 * scale, y / 2);
+    } else polarity('W', -x + 11 * scale, 0);
+    ctx.translate((system ? 18 : 6) * scale, 0);
+    upright();
+    ctx.font = '600 15px "Segoe UI", sans-serif';
+    ctx.fillText(comp.type === 'PowerMeter' ? 'W' : comp.type === 'EnergyMeter' ? 'J' : '整机分析', 0, -7);
+    ctx.font = '11px "Segoe UI", sans-serif';
+    ctx.fillText(system ? '损耗与效率' : String(comp.targetId || (comp.type === 'PowerMeter' ? '瞬时功率' : '累计能量')), 0, 10, 64);
+    return;
+  }
   if (comp.type === 'MeasurementProbe' || comp.type === 'Ammeter') {
     const current = comp.type === 'Ammeter';
     const inset = x - 11 * scale;
@@ -593,18 +643,24 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
     return;
   }
   if (voltageSource) {
+    if (comp.triggerMode === 'wired') {
+      polarity('D', -x + 12 * scale, -y / 2);
+      polarity('EN', -x + 12 * scale, y / 2);
+    }
     polarity('+', x - 12 * scale, -y / 2);
     polarity('−', x - 12 * scale, y / 2);
     upright();
     ctx.translate(0, -8);
     drawFunction(ctx, 'PWM');
-    pinLabel(ctx, engineeringValue(comp.gateVoltage ?? 15, 'V'), 0, 25);
+    const low = comp.lowVoltage ? engineeringValue(comp.lowVoltage, 'V') + ' / ' : '';
+    pinLabel(ctx, low + engineeringValue(comp.gateVoltage ?? 15, 'V'), 0, 25);
     return;
   }
   if (comp.type === 'Scope') {
-    for (let i = 0; i < 4; i++) {
+    const count = scopeInputCount(comp);
+    for (let i = 0; i < count; i++) {
       ctx.save();
-      ctx.translate(-x + 13 * scale, (i - 1.5) * height / 4);
+      ctx.translate(-x + 13 * scale, ((i + 0.5) / count - 0.5) * height);
       upright();
       ctx.font = '600 12px "Segoe UI", sans-serif';
       ctx.fillText(String(i + 1), 0, 0);
@@ -1219,7 +1275,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           ctx.stroke();
           ctx.restore();
         }
-        drawCircuitGlyph(ctx, comp, placement);
+        drawCircuitGlyph(ctx, comp, placement, isWiringV2(doc));
         continue;
       }
 
@@ -1231,7 +1287,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       drawControlGlyph(ctx, comp, placement, size, currentWiring.resistanceSources.has(comp.id),
         comp.type === 'PWM' && voltageSources.has(comp.id));
       ctx.restore();
-      caption(comp.id, rect);
+      if (!isNetworkTag(comp.type)) caption(comp.id, rect);
     }
 
     // 6. Sub-project Instances
@@ -1294,6 +1350,19 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
     // 8. Port Pins
     for (const wp of pins) {
+      if (wp.resolved.ownerKind === 'instance') {
+        const { side, position } = wp;
+        const horizontal = side === 'left' || side === 'right';
+        ctx.save();
+        ctx.fillStyle = COLORS.text;
+        ctx.textAlign = horizontal ? side === 'left' ? 'left' : 'right' : 'center';
+        ctx.textBaseline = 'middle';
+        ctx.font = '500 11px "Microsoft YaHei", sans-serif';
+        ctx.fillText(wp.resolved.port.name || wp.resolved.port.portId,
+          position.x + (side === 'left' ? 10 : side === 'right' ? -10 : 0),
+          position.y + (side === 'top' ? 11 : side === 'bottom' ? -11 : 0), 44);
+        ctx.restore();
+      }
       const isStart =
         wireStart &&
         wireStart.resolved.ownerId === wp.resolved.ownerId &&
@@ -1459,9 +1528,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
   useEffect(cancelWire, [document.kind, document.projectId, activePlacementType, readOnly]);
 
+  const [pickup, setPickup] = useState<ElectricalPickup>();
+  useEffect(() => { setPickup(undefined); }, [document.kind, document.projectId, readOnly]);
   const finishWire = (result: ReturnType<typeof wiring.connect>) => {
     cancelWire();
     if ('error' in result) return setWireError(result.error);
+    if (result.pickup) return setPickup(result.pickup);
     const plan = planCanvasConnection(document, result.connection, result.tap);
     if ('error' in plan) return setWireError(plan.error);
     if ('duplicate' in plan) return;
@@ -1479,7 +1551,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     e.preventDefault();
     const type = e.dataTransfer.getData(COMPONENT_DRAG_TYPE);
     const descriptor = getComponentTypeDescriptor(type);
-    if (!descriptor || descriptor.type !== type || (!isLocalSignalBlock(type) &&
+    const shared = isWiringV2(document) ? isWiredSignalBlock(type) : isLocalSignalBlock(type);
+    if (!descriptor || descriptor.type !== type || (!shared &&
         (descriptor.domain === 'control') !== (document.kind === 'control'))) return;
     place(type, toWorldFromPointer(e));
   };
@@ -1936,8 +2009,14 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
   };
 
-  const removeSelection = () => {
+  const boundaryDialog = useRef<HTMLDialogElement>(null);
+  const boundarySelection = document.components?.filter(c => selectedIds.includes(c.id) && isBoundaryTag(c.type)) ?? [];
+  const removeSelection = (confirmed = false) => {
     cancelWire();
+    if (boundarySelection.length && !confirmed) {
+      boundaryDialog.current?.showModal();
+      return;
+    }
     const parts: string[] = [], lines: string[] = [];
     const commands: CanvasCommand[] = [];
     for (const id of new Set(selectedIds)) {
@@ -2074,6 +2153,21 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         background: COLORS.bg,
       }}
     >
+      {pickup && !readOnly && <MeterDialog doc={document} pickup={pickup} execute={onExecuteCommand} close={() => setPickup(undefined)} />}
+      {!!boundarySelection.length && !readOnly && <dialog ref={boundaryDialog} data-testid="delete-boundary-confirm"
+        aria-label="删除对外端口" onKeyDown={event => event.stopPropagation()}
+        style={{ width: 360, maxWidth: '90vw', padding: 20, borderRadius: 8, border: '1px solid #94a3b8', color: '#1e334e' }}>
+        <strong>删除对外端口</strong>
+        <p>删除「{boundarySelection.map(c => String(c.tagName)).join('、')}」后，引用该模板的上一级实例将失去对应端口。
+          如果只想修改名称，请在属性面板中改名，以保留已有接线。</p>
+        <form method="dialog" style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <button className="btn" type="submit" data-testid="cancel-boundary-delete">取消</button>
+          <button className="btn btn-primary" type="button" data-testid="apply-boundary-delete" onClick={() => {
+            boundaryDialog.current?.close();
+            removeSelection(true);
+          }}>确认删除</button>
+        </form>
+      </dialog>}
       <canvas
         ref={canvasRef}
         data-testid="schematic-canvas"
@@ -2136,7 +2230,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
                   : 'default',
         }}
       />
-      <div className="schematic-view-tools" role="group" aria-label="画布视图">
+      <div className="schematic-view-tools" data-testid="canvas-view-tools" role="group" aria-label="画布视图">
         <button type="button" data-testid="canvas-zoom-out" title="缩小" aria-label="缩小" disabled={zoomPercent <= 5} onClick={() => zoomAt(1 / 1.2)}>
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M4 10h12" /></svg>
         </button>
@@ -2152,7 +2246,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       </div>
       {!readOnly && !pendingWireStart && !wireError && selectedIds.length === 1 && (selectedEdge || wirePaths.has(selectedIds[0])) &&
         <button type="button" className="schematic-delete-wire" data-testid="canvas-delete-wire"
-          onClick={removeSelection} title="删除选中连线（Delete 或 Backspace）">删除连线</button>}
+          onClick={() => removeSelection()} title="删除选中连线（Delete 或 Backspace）">删除连线</button>}
       {!readOnly && lastGap && !pendingWireStart && !wireError &&
         <button type="button" className="schematic-delete-wire" data-testid="canvas-reconnect-wire"
           style={{ left: selectedEdge || wirePaths.has(selectedIds[0]) ? 118 : 12, color: COLORS.selected, borderColor: COLORS.selected }}

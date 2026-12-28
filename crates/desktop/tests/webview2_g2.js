@@ -137,12 +137,12 @@
     await click('scope-dock');
     await until(() => document.querySelector('[data-testid="scope-waveform"]'), '手动停靠');
     await capture('scope-drawer', total);
-    if (!scopeChannel('scope-solo',channel('G','duty')) || !scopeChannel('scope-solo',output))
+    if (!scopeChannel('scope-solo',channel('G','Q1')) || !scopeChannel('scope-solo',output))
       throw Error('通用示波器缺少门极或输出电压');
     const drawer = test('scope-tracks');
     drawer.scrollTop = drawer.scrollHeight;
     await frame();
-    if (!drawer.scrollTop) throw Error('无法滚动到末轨');
+    if (drawer.scrollHeight > drawer.clientHeight && !drawer.scrollTop) throw Error('无法滚动到末轨');
     await click('scope-expand');
     await until(() => popup && !popup.closed && popup.document.querySelector('[data-testid="scope-details"]'), '独立示波器');
     const chart = await capture('scope', total);
@@ -150,7 +150,8 @@
     for (let i = 0; i < 5; i++) {
       const previous = chart.dataset.drawnWindow;
       chart.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true,
-        deltaY: -100, clientX: box.left + Number(chart.dataset.plotLeft) + (box.width - Number(chart.dataset.plotLeft) - 16) / 6 }));
+        deltaY: -100, clientY: box.top + box.height / 2,
+        clientX: box.left + Number(chart.dataset.plotLeft) + (box.width - Number(chart.dataset.plotLeft) - 16) / 6 }));
       await until(() => chart.dataset.drawnWindow !== previous, '完成示波器缩放重绘');
       await frame();
     }
@@ -176,12 +177,65 @@
     await until(() => !test('studio-dialog'), '应用断点');
   }
 
-  async function connectScope() {
-    const { pin, place, press, canvas } = await driveCanvas();
+  async function inputCount(scope, count) {
+    await click('dock-tab-probes');
+    const panel = await until(() => test('probe-tree-panel'), '测量面板');
+    if (panel.querySelector('[data-probe-key]') || !test('place-scope')) throw Error('测量面板未切换到示波器接线');
+    const section = await until(() => panel.querySelector(`[data-scope-id="${scope}"]`)?.parentElement, '选择示波器');
+    const input = await until(() => section.querySelector('[data-testid="scope-input-count"]'), '示波器端口设置');
+    setInput(input, String(count));
+    const apply = section.querySelector('[data-testid="scope-input-apply"]');
+    await until(() => !apply.disabled, '应用端口数量');
+    apply.click();
+    await click('dialog-close');
+    await until(() => !test('studio-dialog'), '关闭端口设置');
+  }
+
+  async function measureNode(ui, scope, input, component, port, type = 'MeasurementProbe', target) {
+    await ui.press(ui.pin(scope, input));
+    await ui.press(target ?? ui.pin(component, port));
+    const field = await until(() => test('meter-type'), '选择电气测量');
+    if (field.value !== type) {
+      setInput(field, type);
+      await ui.frame();
+    }
+    if (type === 'MeasurementProbe' && test('meter-reference')?.value !== '0') throw Error('电压表未选用本地参考点');
+    if (type === 'Ammeter') {
+      const branches = await until(() => test('meter-branch'), '选择电流支路');
+      const chosen = [...branches.options].find(item => item.text.endsWith(' → ' + component + '.' + port) ||
+        item.text.startsWith(component + '.' + port + ' → '));
+      if (!chosen) throw Error('未找到测量支路 ' + branches.innerText);
+      setInput(branches, chosen.value);
+      await ui.frame();
+      const positive = chosen.text.startsWith(component + '.' + port + ' → ') === (port === 'n');
+      if (!positive) await click('meter-reverse');
+    }
+    await click('insert-meter');
+    await until(() => !test('meter-dialog'), '完成插表');
+    await ui.frame();
+  }
+
+  async function connectDriveScope() {
+    const ui = await driveCanvas();
+    const { pin, pins, pwm, press, place, canvas } = ui;
+    const saved = pins().find(p => p.instanceId.startsWith('Scope_') && p.portId === 'in1');
+    if (saved) return saved.instanceId;
     const scope = await place('Scope');
+    await measureNode(ui, scope, 'in1', 'C1', 'p');
+    await press(pin(scope,'in2'));
+    await press(pin('Q1','gateState'));
+    await press(pin(scope,'in3'));
+    await press(pin(pwm,'commandDuty'));
+    if (loadTest) await measureNode(ui, scope, 'in4', 'load', 'n', 'Ammeter');
+    await until(() => +canvas.dataset.measurementCount === (loadTest ? 4 : 3), '输出电压、门极和实际占空比接线');
+    return scope;
+  }
+
+  async function connectScope(scope) {
+    await inputCount(scope, 1);
+    await inputCount(scope, 2);
+    const { pin, place, press, canvas } = await driveCanvas();
     const source = await place('Constant');
-    await press(pin(scope,'in1'));
-    await press(pin('C1','p'));
     await press(pin(scope,'in2'));
     await press(pin(source,'out'));
     await until(() => +canvas.dataset.measurementCount === 2, '独立常量与输出电压接线');
@@ -203,8 +257,8 @@
     const pins = () => JSON.parse(canvas.dataset.ports);
     const pwm = await until(() => pins().find(p => p.portId === 'ref' &&
       pin(p.instanceId, 'in') && pin(p.instanceId, 'out'))?.instanceId, '普通 PWM 元件');
-    const controller = pins().find(p => p.portId === 'duty' && p.instanceId !== 'self')?.instanceId;
-    if (!controller || pin('self','duty') || pin('self','vout')) throw Error('旧信号边界未转换为普通接线');
+    const controller = 'PI1';
+    if (pin('self','duty') || pin('self','vout')) throw Error('存在未连接的旧信号边界');
     canvas.dataset.inspectWires = '1';
     canvas.dispatchEvent(new PointerEvent('pointermove', options(pin(pwm, 'in'))));
     const wires = () => JSON.parse(canvas.dataset.wires || '[]');
@@ -254,8 +308,9 @@
       await until(() => wire(existing, pin(pwm,'in')) && !test('job-run-btn').disabled, '重开后保留固定驱动');
       const value = await inspectPart(existing.instanceId, 'value');
       const saved = value.value;
-      setInput(value, '35');
-      await until(() => test('parameters-error') && test('parameters-apply').disabled, '拒绝超范围占空比');
+      // 通用常量允许大于 1 的实数，输入端使用普通数值校验。
+      setInput(value, 'bad');
+      await until(() => test('parameters-error') && test('parameters-apply').disabled, '拒绝非法数值');
       setInput(value, '0.4');
       await click('parameters-apply');
       await click('dialog-close');
@@ -263,8 +318,8 @@
       return send('/result', { saved, position: position() });
     }
     await until(() => !test('job-run-btn').disabled, '原控制回路编译');
-    await removeWire(pin(controller, 'duty'), pin(pwm,'in'));
-    await press(pin(controller,'duty'));
+    await removeWire(pin(controller, 'out'), pin(pwm,'in'));
+    await press(pin(controller,'out'));
     await press(pin(pwm,'in'));
     await until(() => !test('job-run-btn').disabled, '从 PI 直接接回 PWM');
     await removeWire(pin('Q1','drive'), pin(pwm,'out'));
@@ -279,6 +334,7 @@
     await frame();
     canvas.dispatchEvent(new PointerEvent('pointerup', options(end)));
     await until(() => position() > previous + 25, '移动 PWM');
+    await removeWire(pin(controller, 'out'), pin(pwm,'in'));
     const name = await place('Constant');
     setInput(await inspectPart(name, 'value'), '0.35');
     await click('parameters-apply');
@@ -289,9 +345,10 @@
     const moved = position();
     const result = await runAndSaveDrive(canvas);
     const reopened = await driveCanvas();
-    await reopened.press(reopened.pin(controller,'duty'));
+    await reopened.removeWire(reopened.pin(name,'out'), reopened.pin(pwm,'in'));
+    await reopened.press(reopened.pin(controller,'out'));
     await reopened.press(reopened.pin(pwm,'in'));
-    await until(() => reopened.wire(reopened.pin(controller,'duty'), reopened.pin(pwm,'in')) &&
+    await until(() => reopened.wire(reopened.pin(controller,'out'), reopened.pin(pwm,'in')) &&
       !test('job-run-btn').disabled, '重新接回 PI 闭环');
     await send('/result', { ...result, pwm, position: moved });
   }
@@ -312,6 +369,7 @@
 
   async function runAndSaveDrive(canvas, soloGate = false) {
     if (+canvas.dataset.wireErrors) throw Error('电路存在接线错误');
+    await connectDriveScope();
     await click('simulation-settings-btn');
     setInput(await until(() => test('circuit-endTime'), '停止时间'), '0.001');
     setInput(test('circuit-samplePeriod'), '0.00001');
@@ -323,8 +381,8 @@
     if (wave.engine !== 'circuit-l1/1' || !wave.simulated || !frozen.circuitPlanDigest ||
         frozen.frozenRevision !== result.frozenRevision) throw Error('运行身份或冻结修订不符');
     const channels = new Map(wave.signals);
-    const gate = channel('G','duty');
-    for (const id of [gate, channel('Y','duty'), channel('V','out','0')]) {
+    const gate = channel('G','Q1');
+    for (const id of [gate, channel('Y','PWM1'), channel('V','out','0')]) {
       if (!channels.has(id)) throw Error('缺少通用波形 ' + id);
     }
     await until(() => +test('scope-waveform')?.dataset.drawnTracks > 0, '显示实际仿真波形');
@@ -358,7 +416,7 @@
       await press(pin(pwm,'ref'));
       await until(() => !test('job-run-btn').disabled && canvas.dataset.refCount === '1', '发射极接回负端');
       await click('canvas-undo');
-      await until(() => canvas.dataset.refCount === '0' && test('job-run-btn').disabled, '撤销接线');
+      await until(() => canvas.dataset.wireGaps === '1' && test('job-run-btn').disabled, '撤销接线');
       await click('canvas-redo');
       await until(() => canvas.dataset.refCount === '1' && !test('job-run-btn').disabled, '恢复接线');
     } else if (canvas.dataset.refCount !== '1') throw Error('重开工程后参考端丢失');
@@ -371,7 +429,7 @@
   }
 
   async function testPwmStep() {
-    const { canvas, pin, pwm, wire, place, pins, press } = await driveCanvas();
+    const { canvas, pin, pwm, wire, place, pins, press, removeWire } = await driveCanvas();
     const field = key => find(`[data-parameter="${key}"]`);
     if (pwmStep === 'reopen') {
       const source = await until(() => pins().find(p => p.instanceId.startsWith('Step_') &&
@@ -392,7 +450,8 @@
     setInput(field('finalValue'), '0.6');
     await click('parameters-apply');
     await click('dialog-close');
-    // 直接替换驱动，随后再改终值，防止求解使用接线时的旧参数。
+    // 输入只允许一个来源。先断开控制器，再接入阶跃。
+    await removeWire(pin('PI1','out'), pin(pwm,'in'));
     await press(pin(id,'out'));
     await press(pin(pwm,'in'));
     await until(() => wire(pin(id,'out'), pin(pwm,'in')) && !test('job-run-btn').disabled, '阶跃替换 PI 驱动');
@@ -455,7 +514,9 @@
   }
 
   async function testVoltageProbe() {
-    const { canvas, place, press, pin, pins, wire } = await driveCanvas();
+    const ui = await driveCanvas();
+    const { canvas, place, press, pin, pins, wire } = ui;
+    const count = editorTest === 'differential' ? 3 : 2;
     const scopePin = pins().find(p => p.instanceId.startsWith('Scope_') && p.portId === 'in1');
     if (!scopePin) {
       const meter = await place('MeasurementProbe');
@@ -467,15 +528,15 @@
       await press(pin(meter, 'n'));
       await press(pin(meter, 'out'));
       await press(pin(scope, 'in1'));
-      await press(pin(scope, 'in2'));
-      await press(pin('C1', 'p'));
-      if (+canvas.dataset.measurementCount !== 2) throw Error('电压表或参考通道未接通');
+      await measureNode(ui, scope, 'in2', 'C1', 'p');
+      if (count === 3) await measureNode(ui, scope, 'in3', 'L1', 'p');
+      if (+canvas.dataset.measurementCount !== count) throw Error('电压表或参考通道未接通');
       await until(() => !test('job-run-btn').disabled, '表笔与示波器接线完成后可运行');
       return send('/result', { meter, reopened: false, path: await saveCircuit() });
     }
     const meter = await until(() => pins().find(p => p.instanceId.startsWith('MeasurementProbe_') &&
       p.portId === 'out' && wire(p, scopePin))?.instanceId, '重开示波器与电压表接线');
-    if (+canvas.dataset.measurementCount !== 2 || +canvas.dataset.wireErrors) throw Error('重开后电压表接线异常');
+    if (+canvas.dataset.measurementCount !== count || +canvas.dataset.wireErrors) throw Error('重开后电压表接线异常');
     await click('job-run-btn');
     const job = await reply('job.status', 0, p => p.status === 'completed');
     const details = await until(() => test('scope-details'), '查看示波器读数');
@@ -485,7 +546,7 @@
       const values = row && [row.cells[1].textContent, row.cells[2].textContent];
       return values?.every(v => v.includes('V')) && values;
     };
-    const reference = await until(() => readings(channel('V','out','0')), '原生输出电压读数');
+    const reference = await until(() => readings(channel('V','out','0') + (count === 2 ? ' · 通道 2' : '')), '输出电压参考通道读数');
     const pair = editorTest === 'differential' ? ['sw','out'] : ['out','0'];
     const values = await until(() => readings(channel('V',...pair)), '电压表双光标读数');
     popup?.close();
@@ -524,9 +585,16 @@
     if (![middle.x - quarter, middle.x + quarter].every(x => blue({ x, y: middle.y }))) {
       throw Error('选中线段未完整高亮');
     }
-    if (blue(span('Vin','D1')) || blue(span('C1','load')) || blue(stub)) throw Error('高亮越过分支结点');
+    const outside = [span('Vin','D1'), span('C1','load'), { x: stub.x, y: (stub.y + pin('C1','n').y) / 2 }];
+    const highlighted = outside.filter(blue);
+    if (highlighted.length) {
+      await press({ x: 4, y: 4 });
+      if (!highlighted.every(blue)) throw Error('高亮越过分支结点 ' + JSON.stringify(highlighted));
+      await press(middle);
+      checkMiddle();
+    }
     await diagram('segment-selected');
-    document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key:'Delete', bubbles:true, cancelable:true }));
+    await click('canvas-delete-wire');
     await until(() => canvas.dataset.wireGaps === '1' && test('job-run-btn').disabled, '删除单段后断路保护');
     await diagram('segment-open');
     await press(middle);
@@ -621,10 +689,102 @@
   }
 
   async function run() {
+    if (editorTest === 'output-ammeter') {
+      await reply('project.loaded');
+      const ui = await driveCanvas();
+      const { pin, place, press, canvas, wire } = ui;
+      const scope = await place('Scope');
+      await measureNode(ui, scope, 'in1', 'Vin', 'p');
+      await press(pin(scope, 'in2'));
+      await press(pin('Vout', 'out'));
+      await until(() => +canvas.dataset.measurementCount === 2, '接通输入电压与 PI 反馈电压');
+      // 点中电感与电容之间的导线，避免直接点端子跳过分支选择。
+      const left = pin('L1', 'n'), right = pin('C1', 'p');
+      await measureNode(ui, scope, 'in3', 'L1', 'n', 'Ammeter', { x: (left.x + right.x) / 2, y: left.y });
+      const meter = ui.pins().find(p => p.instanceId.startsWith('Ammeter_') && p.portId === 'out');
+      if (!meter || !wire(meter, pin(scope, 'in3')) || +canvas.dataset.measurementCount !== 3 ||
+          +canvas.dataset.wireErrors) throw Error('电流表未接入第三通道。' + document.body.innerText.slice(0, 320));
+      await click('job-run-btn');
+      const job = await reply('job.status', 0, p => p.status === 'completed');
+      const wave = await reply('run.loaded', 0, p => p.runId === job.runId && p.complete);
+      await until(() => +test('scope-waveform')?.dataset.drawnTracks === 3, '显示输入电压、反馈电压与电感电流');
+      popup?.close();
+      return send('/result', { meter: meter.instanceId, channels: wave.signals, outDir: job.outDir, path: await saveCircuit() });
+    }
+    if (editorTest === 'two-scopes') {
+      await reply('project.loaded');
+      const { pin, pins, place, press, pwm, canvas, frame } = await driveCanvas();
+      const a = await place('Scope');
+      const b = await place('Scope');
+      for (const id of [a, b]) {
+        await press(pin(id, 'in1'));
+        await press(pin('Q1', 'gateState'));
+      }
+      await press(pin(b, 'in3'));
+      await press(pin('C1', 'p'));
+      await click('insert-meter');
+      await until(() => +canvas.dataset.measurementCount === 3, '接通两台示波器');
+      await click('simulation-settings-btn');
+      setInput(await until(() => test('circuit-endTime'), '停止时间'), '0.002');
+      setInput(test('circuit-samplePeriod'), '0.000001');
+      setInput(test('job-breakpoint-input'), '500');
+      await click('simulation-apply');
+      const open = async id => {
+        const inputs = pins().filter(p => p.instanceId === id);
+        const box = canvas.getBoundingClientRect();
+        canvas.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2,
+          clientX: box.left + inputs[0].x + 40 * +canvas.dataset.zoom,
+          clientY: box.top + inputs.reduce((y, p) => y + p.y, 0) / inputs.length }));
+        await until(() => popup?.document.querySelector('[data-testid="scope-window"]')?.dataset.scopeId === id, id);
+        return popup;
+      };
+      const first = await open(a), second = await open(b);
+      if (first === second || first.closed) throw Error('两台示波器复用了窗口');
+      await click('job-run-btn');
+      const pause = await reply('job.status', 0, p => p.status === 'paused');
+      const trace = win => win.document.querySelector('[data-testid="scope-waveform"]');
+      await until(() => trace(first)?.dataset.drawnTracks === '1' && trace(second)?.dataset.drawnTracks === '2' &&
+        trace(first).dataset.envelope === 'true' && trace(second).dataset.envelope === 'true', '暂停时两台示波器绘制独立包络');
+      const names = win => [...win.document.querySelectorAll('[data-testid="scope-solo"]')].map(btn => btn.dataset.signalId);
+      const gate = channel('G','Q1'), out = channel('V','out','0');
+      if (JSON.stringify(names(first)) !== JSON.stringify([gate]) ||
+          JSON.stringify(names(second)) !== JSON.stringify([gate, out])) throw Error('接线归属错误');
+      const chart = trace(first);
+      const initial = chart.dataset.drawnWindow;
+      const rect = chart.getBoundingClientRect();
+      chart.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: -100,
+        clientX: rect.left + +chart.dataset.plotLeft + 40, clientY: rect.bottom - 5 }));
+      await until(() => chart.dataset.drawnWindow !== initial, '第一台缩放');
+      const frozen = chart.dataset.drawnWindow;
+      await click('job-resume-btn');
+      const done = await reply('run.loaded', 0, p => p.runId === pause.runId && p.complete);
+      await until(() => +JSON.parse(trace(second).dataset.drawnWindow)[1] >= 0.002, '第二台跟随至末点');
+      await frame();
+      if (trace(first).dataset.drawnWindow !== frozen) throw Error('恢复时覆盖了第一台的手动窗口');
+      first.document.querySelector('[data-testid="scope-follow"]').click();
+      await until(() => +JSON.parse(trace(first).dataset.drawnWindow)[1] >= 0.002, '第一台恢复跟随');
+      first.close();
+      second.close();
+      return send('/result', { channels: done.signals, start: pause.D, end: done.D });
+    }
     if (editorTest === 'redock') {
       await reply('project.loaded');
+      const { pin, place, press, pwm, canvas } = await driveCanvas();
+      const scope = await place('Scope');
+      await press(pin(scope, 'in1'));
+      await press(pin('Q1', 'gateState'));
+      await press(pin(scope, 'in2'));
+      const cap = pin('C1', 'p');
+      await press(cap);
+      await click('insert-meter');
+      await click('simulation-settings-btn');
+      setInput(await until(() => test('circuit-endTime'), '停止时间'), '0.002');
+      setInput(test('circuit-samplePeriod'), '0.000001');
+      await click('simulation-apply');
       await click('job-run-btn');
-      await reply('run.loaded', 0, p => p.D === 2001);
+      const wave = await reply('run.loaded', 0, p => p.complete && p.D === 2001);
+      if (wave.signals.length !== 2 || !new Map(wave.signals).has(channel('V','out','0')) ||
+          !new Map(wave.signals).has(channel('G','Q1'))) throw Error('示波器未按两路接线记录');
       return checkScope();
     }
     if (editorTest === 'draft') {
@@ -655,19 +815,20 @@
       await reply('project.loaded');
       const canvas = await until(() => test('schematic-canvas')?.dataset.ports && test('schematic-canvas'), '电路图');
       const pin = () => JSON.parse(canvas.dataset.ports).find(p => p.instanceId === 'load' && p.portId === 'resistance');
-      if (pin()) {
-        const saved = (await inspectPart('Step_load', 'stepTime')).value;
+      if (!pin()) throw Error('未显示阻值输入');
+      const step = await inspectPart('LoadStep', 'stepTime');
+      if (+step.value === 0.0004) {
+        const saved = step.value;
         await click('dialog-close');
-        await inspectPart('load', 'initialValue');
-        await click('resistor-fixed');
-        await until(() => !pin() && !test('load-error'), '改回恒阻');
+        const ui = await driveCanvas();
+        await ui.removeWire(ui.pin('LoadStep','out'), pin());
+        await ui.press(ui.pin('LoadStep','out'));
+        await ui.press(pin());
+        await until(() => !test('job-run-btn').disabled, '重接负载阻值输入');
         return send('/result', { saved });
       }
-      await inspectPart('load', 'value');
-      await click('resistor-step');
-      await until(pin, '可变电阻输入');
-      await click('dialog-close');
-      setInput(await inspectPart('Step_load', 'stepTime'), '0.0004');
+      setInput(step, '0.0004');
+      setInput(find('[data-parameter="initialValue"]'), '12');
       setInput(find('[data-parameter="finalValue"]'), '9');
       await click('parameters-apply');
       await click('dialog-close');
@@ -703,6 +864,7 @@
       await click('mode-btn-control');
       const control = (await inspectPart(pi, 'kp')).value;
       await click('dialog-close');
+      await insert('Scope');
       await click('mode-btn-scope');
       await until(() => test('scope-window') && test('active-project'), '查看独立窗口波形');
       popup.close();
@@ -748,59 +910,21 @@
     const loaded = await reply('project.loaded');
     const receipt = await until(() => rendered?.payload, 'React render');
     const evidence = { receipt, plan: loaded.normalizedPlan };
-    const circuit = loaded.document.kind === 'circuit';
-    if (circuit) {
-      evidence.circuit = await diagram('circuit');
-      await click('dock-tab-project');
-      const card = await until(() => find('[data-instance-id="ctrl_pi"]'), 'PI instance');
-      card.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, detail: 2 }));
-      evidence.peer = await reply('editor.peerOpened');
-      const child = await reply('project.loaded', 0, p => p.document?.projectId === 'buck-pi');
-      const childReceipt = await until(() => rendered?.payload?.projectId === 'buck-pi' && rendered.payload, '控制算法回执');
-      await send('/peer', { sourcePath: child.sourcePath, receipt: childReceipt });
-      evidence.control = await diagram('control');
-      await click('dock-tab-project');
-      await until(() => test('implicit-pi'), '模板端口');
-      if (!test('implicit-pi') || !test('job-run-btn').disabled) throw Error('PI 模板视图或运行状态错误');
-      find('[data-component-id="PI1"]').click();
-      const kp = await until(() => find('[data-parameter="kp"]'), 'PI 比例系数');
-      setInput(kp, '0.018');
-      await click('parameters-apply');
-      await until(() => test('active-project').textContent.includes('*'), '控制草稿');
-      await click('dialog-close');
-      await click('mode-btn-circuit');
-      await click('stay-btn');
-      if ((await inspectPart('PI1', 'kp')).value !== '0.018') throw Error('取消切换丢失 PI 草稿');
-      await click('dialog-close');
-      await click('mode-btn-circuit');
-      const from = replies.length;
-      await click('discard-btn');
-      await reply('project.loaded', from, p => p.sourcePath === loaded.sourcePath);
-      await until(() => test('active-project')?.textContent.includes('buck-coupled') && !test('project-back-btn'), '返回电路');
-      await click('mode-btn-control');
-      await until(() => test('project-back-btn'), '进入子工程');
-      await click('dock-tab-project');
-      await until(() => test('implicit-pi'), '顶部入口进入子工程');
-      await click('dialog-close');
-      await click('project-back-btn');
-      await until(() => test('active-project')?.textContent.includes('buck-coupled') && !test('project-back-btn'), '再次返回电路');
-    }
-
+    const circuit = editorTest === 'circuit';
+    evidence.circuit = await diagram('circuit');
+    if (loaded.document.experiment?.wiringVersion !== 2) throw Error('电路不是接线版');
+    const scope = await connectDriveScope();
     await setBreakpoint('50');
     await click('job-run-btn');
     evidence.pause = await reply('job.status', 0, p => p.status === 'paused');
     evidence.preview = await reply('run.loaded', 0, p => p.D === 50);
     await until(() => test('job-status-badge')?.textContent.includes('已暂停'), 'paused UI');
     if (!test('mode-btn-control').disabled) throw Error('暂停期间仍允许切换工程');
-    test('dock-tab-probes').click();
-    const row = await until(() => find('[data-probe-key="p_vout"]'), 'root probe');
-    row.querySelector('button').click();
-    const input = await until(() => row.querySelector('input[type=text]'), 'rename field');
-    setInput(input, 'Measured voltage');
-    row.querySelector('button').click();
-    await until(() => row.querySelector('.probe-display-name')?.textContent === 'Measured voltage', 'rename');
-    evidence.selected = row.querySelector('input[type=checkbox]').checked;
-    await click('dialog-close');
+    await inputCount(scope, 5);
+    const { pin } = await driveCanvas();
+    await until(() => pin(scope, 'in5'), '暂停期间编辑示波器');
+    evidence.editedScope = scope;
+    evidence.frozenInputs = frozen.frozenDocument.experiment.wiring.components.find(c => c.id === scope).inputCount ?? 4;
     evidence.pausedAfterEdit = test('job-status-badge').textContent;
     await click('job-resume-btn');
     evidence.baseline = await reply('job.status', 0, p => p.status === 'completed');
@@ -826,7 +950,7 @@
       setInput(test('job-breakpoint-input'), '');
       await click('simulation-apply');
       await until(() => !test('studio-dialog'), '应用 L1 时间与频率');
-      await connectScope();
+      await connectScope(scope);
       const from = replies.length;
       await click('job-run-btn');
       const timed = await reply('job.status', from, p => p.status === 'completed');
@@ -836,7 +960,7 @@
       evidence.timed = timed;
       await until(() => test('scope-window') && test('scope-waveform')?.dataset.trackCount === '2' &&
         scopeChannel('scope-solo',channel('V','out','0')) &&
-        find('[data-signal-id^="Constant_"]'), '示波器接线通道');
+        find('[data-signal-id^="Y["]'), '示波器接线通道');
       evidence.path = await saveCircuit();
     }
 
@@ -858,8 +982,14 @@
       evidence.pi = pi.l1Pi;
       evidence.analysis = pi.buckAnalysis;
       evidence.rates = pi.multirate.rates;
-      await click('tuning-apply-l1');
-      evidence.validated = await reply('project.treeValidated');
+      // PI 是可见的接线元件。整定后直接修改元件参数，不再通过旧实例强制注入。
+      await click('tab-schematic');
+      setInput(await inspectPart('PI1', 'kp'), String(evidence.pi.kp));
+      setInput(find('[data-parameter="ki"]'), String(evidence.pi.ki));
+      setInput(find('[data-parameter="bias"]'), String(evidence.pi.bias));
+      setInput(find('[data-parameter="initial"]'), '0');
+      await click('parameters-apply');
+      await click('dialog-close');
       await setBreakpoint('');
       const from = replies.length;
       await click('job-run-btn'); // no save: must freeze the edited in-memory root

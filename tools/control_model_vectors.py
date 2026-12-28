@@ -18,6 +18,11 @@ class Trace:
         self.name = name
         self.period_ps = round(doc["clocks"][0]["period"] * 1e12)
         self.previous = initial
+        scopes = {c["id"] for c in doc["components"] if c["type"] == "Scope"}
+        self.recorded = {
+            f"{wire['from']['componentId']}.{wire['from']['portId']}"
+            for wire in doc["controlLinks"] if wire["to"].get("componentId") in scopes
+        } if scopes else set(initial)
         self.errors = {}
         self.rows = suite.run(name, doc)
         self.result = suite.cases[name]
@@ -62,7 +67,7 @@ class Trace:
                                  ("inputs", inputs), ("state", state)):
                 self.compare(event[field], value, n, f"{key}.{field}")
             self.previous[key] = right
-        self.compare(frame["values"], self.previous, n, "values")
+        self.compare(frame["values"], {key: self.previous[key] for key in self.recorded}, n, "values")
 
     def finish(self, **details):
         self.result.update(maxAbsError=max(self.errors.values()), maxByField=self.errors, **details)

@@ -3,7 +3,6 @@ import {
   canonicalJson,
   computeModelDigest,
   createEmptyDocument,
-  createRenameProbeCommand,
   createUpdateComponentPropsCommand,
   createUpdateOverridesCommand,
   ensureDocumentView,
@@ -52,7 +51,8 @@ import { tuningPreview, type TuningEdit } from './controlTuning.js';
 import type { JointTarget } from './jointTuning.js';
 import { isUnifiedControl } from './controlInspection.js';
 import { resolveCircuitDocument } from './measurements.js';
-import { circuitTarget, isCircuitL1, isLegacyCircuit } from './circuitExperiment.js';
+import { newWiredCircuit } from './wiredCircuit.js';
+import { isCircuitL1, isLegacyCircuit } from './circuitExperiment.js';
 
 export type SurfaceMode = 'scope' | 'circuit' | 'control';
 export type CenterTabId = 'schematic' | 'scope' | 'tuning' | 'l2' | 'sweep' | 'batch';
@@ -109,8 +109,6 @@ export interface WorkbenchState {
   treeSummary: CompositeTreeSummary | null;
   probeTree: ProbeTreeNode | null;
   normalizedPlan: InstancePlan | null;
-  selectedProbeKeys: string[];
-  highlightedProbeKey: string | null;
   selectedIds: string[];
   activePlacementType: string | null;
   highlightedNetId: string | null;
@@ -285,8 +283,6 @@ export function createInitialWorkbenchState(
     treeSummary: null,
     probeTree: buildFallbackProbeTree(doc),
     normalizedPlan: null,
-    selectedProbeKeys: [],
-    highlightedProbeKey: null,
     selectedIds: [],
     activePlacementType: null,
     highlightedNetId: null,
@@ -337,9 +333,9 @@ export function isWorkbenchDirty(state: WorkbenchState): boolean {
 }
 
 export function createBlankWorkspace(kind: 'control' | 'circuit'): WorkbenchState {
-  const doc = kind === 'control' ? createEmptyDocument('control') : circuitTarget(createEmptyDocument('circuit'));
+  const doc = kind === 'control' ? createEmptyDocument('control') : newWiredCircuit(createEmptyDocument('circuit'));
   const state = createInitialWorkbenchState(kind, doc);
-  return { ...state, projectLoaded: false, selectedProbeKeys: flattenProbeTreeItems(state.probeTree).map(p => p.key) };
+  return { ...state, projectLoaded: false };
 }
 
 export type Navigation = 'child' | 'back' | 'open';
@@ -357,7 +353,6 @@ export function navigateProject(state: WorkbenchState, payload: ProjectLoadedPay
     next.history = parent.history;
     next.savedRevision = parent.savedRevision;
     next.selectedIds = parent.selectedIds;
-    next.selectedProbeKeys = parent.selectedProbeKeys.filter(key => next.selectedProbeKeys.includes(key));
     if (parent.treeSummary?.contentDigest === next.treeSummary?.contentDigest) next.job = parent.job;
   }
   return next;
@@ -501,7 +496,6 @@ export function applyProjectLoaded(
   const history = new CommandHistory(doc).getState();
   const digest = computeModelDigest(doc);
   const probeTree = payload.probeTree ?? buildFallbackProbeTree(doc);
-  const allKeys = flattenProbeTreeItems(probeTree).map((p) => p.key);
   const nextMode: SurfaceMode = payload.document.kind === 'control' ? 'control' : 'circuit';
 
   return {
@@ -523,7 +517,6 @@ export function applyProjectLoaded(
     treeSummary: payload.tree,
     probeTree,
     normalizedPlan: payload.normalizedPlan,
-    selectedProbeKeys: allKeys,
     selectedIds: [],
     activePlacementType: null,
     highlightedNetId: null,
@@ -735,17 +728,6 @@ export function applyDockLayoutChange(
   return applyCanvasCommand(state, createSetDockLayoutCommand(prevLayout, nextLayout));
 }
 
-export function renameProbeInWorkbench(
-  state: WorkbenchState,
-  probeId: string,
-  nextName: string,
-): WorkbenchState {
-  const trimmed = nextName.trim();
-  if (!trimmed) return state;
-  // Persistent keys in selectedProbeKeys remain untouched!
-  return applyCanvasCommand(state, createRenameProbeCommand(probeId, trimmed));
-}
-
 export function canApplyPiTuning(state: WorkbenchState): boolean {
   const doc = state.history.present;
   const workload = doc.experiment?.workload as { kind?: string; mode?: string } | undefined;
@@ -770,16 +752,6 @@ export function applyPiTuning(state: WorkbenchState, pi: L1PiParameters): Workbe
   return applyCanvasCommand(state, { ...createUpdateOverridesCommand(controller.instanceId, {
     ...controller.overrides, kp: pi.kp, ki: pi.ki, bias: pi.bias,
   }), label: `整定 L1 实例 ${controller.instanceId}`, id: 'tuning.apply' });
-}
-
-export function toggleProbeSelection(state: WorkbenchState, persistentKey: string): WorkbenchState {
-  const exists = state.selectedProbeKeys.includes(persistentKey);
-  return {
-    ...state,
-    selectedProbeKeys: exists
-      ? state.selectedProbeKeys.filter((k) => k !== persistentKey)
-      : [...state.selectedProbeKeys, persistentKey],
-  };
 }
 
 export function applyProjectSaved(

@@ -2,7 +2,8 @@ import type { ComponentDecl, NodePlacement, Point } from './types.js';
 import type { buildCircuitScene } from './circuitScene.js';
 
 const units = new Map([['Voltage', 'V'], ['Current', 'A'], ['R', 'Ω'], ['L', 'H'], ['C', 'F']]);
-const symbols = new Set([...units.keys(), 'VariableResistor', 'VCVS', 'VCCS', 'CCVS', 'CCCS', 'ControlledSource', 'Switch', 'IGBT', 'MOSFET', 'Ground', 'Diode']);
+const verticalSources = ['Voltage', 'Current', 'VCVS', 'VCCS', 'CCVS', 'CCCS', 'ControlledSource', 'ControlledVoltage', 'ControlledCurrent'];
+const symbols = new Set([...units.keys(), 'VariableResistor', ...verticalSources, 'Switch', 'IGBT', 'MOSFET', 'Mosfet', 'Ground', 'Diode']);
 
 export function hasCircuitGlyph(comp: ComponentDecl) {
   return symbols.has(comp.type) && !comp.ports?.length;
@@ -26,10 +27,10 @@ interface Palette {
 }
 
 export function drawPartLabel(ctx: CanvasRenderingContext2D, comp: ComponentDecl, pos: NodePlacement, colors: Palette,
-  scale: Point = { x: 1, y: 1 }) {
+  scale: Point = { x: 1, y: 1 }, wiringV2 = false) {
   const igbt = comp.type === 'Switch' || comp.type === 'IGBT';
   const variable = comp.type === 'VariableResistor';
-  const vertical = ['Voltage', 'Current', 'C', 'VCVS', 'VCCS', 'CCVS', 'CCCS', 'ControlledSource'].includes(comp.type) !==
+  const vertical = (comp.type === 'C' || verticalSources.includes(comp.type)) !==
     !!((pos.rotation ?? 0) % 180);
   const ground = comp.type === 'Ground';
   // 可变电阻的标识始终放在阻值信号端的对侧。
@@ -46,7 +47,7 @@ export function drawPartLabel(ctx: CanvasRenderingContext2D, comp: ComponentDecl
   ctx.textBaseline = 'middle';
   ctx.font = '600 15px Consolas, monospace';
   ctx.fillStyle = colors.text;
-  ctx.fillText(igbt ? `${comp.id} · IGBT` : comp.id, x, y, 96);
+  ctx.fillText(igbt ? `${comp.id} · ${wiringV2 && comp.type === 'Switch' ? '开关' : 'IGBT'}` : comp.id, x, y, 96);
   if (value) {
     ctx.font = '14px Segoe UI, sans-serif';
     ctx.fillStyle = colors.muted;

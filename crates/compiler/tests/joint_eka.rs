@@ -3,7 +3,10 @@ use anyhow::Result;
 use ddea_compiler::CircuitRun;
 use ddea_project::{prepare_input, read_project};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 struct Trace {
     plan: Value,
@@ -16,6 +19,19 @@ impl Trace {
         let mut project = read_project(
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/pcb/studies/eka-buck.ddec"),
         )?;
+        // 对比原双相电路中的全部节点电压、支路电流、门极状态及整机能量，不依赖默认记录策略。
+        let mut channels = BTreeSet::new();
+        for part in project.document["components"].as_array().unwrap() {
+            channels.insert(format!("I{}", json!([part["id"]])));
+            for node in [&part["p"], &part["n"]] {
+                if node != "0" {
+                    channels.insert(format!("V{}", json!([node, "0"])));
+                }
+            }
+            if let Some(drive) = part["drive"].as_str() {
+                channels.insert(format!("G{}", json!([drive])));
+            }
+        }
         let exp = &mut project.document["experiment"];
         assert_eq!(exp["maxStep"], 5e-8);
         if half {
@@ -23,7 +39,9 @@ impl Trace {
         }
         if probe {
             exp["observations"] = json!({"version":1,"pairs":[{"p":"HS1","n":"OUT"}]});
+            channels.insert(r#"V["HS1","OUT"]"#.into());
         }
+        exp["measurementPlan"] = json!({"version":1,"analysis":true,"channels":channels});
         let (root, snapshot) = prepare_input(&project)?;
         let (mut job, plan) = CircuitRun::start(&snapshot, &root)?;
         assert_eq!(plan["samples"], 801);

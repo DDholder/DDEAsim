@@ -187,35 +187,12 @@ impl Bridge {
                         ),
                     )?;
                 }
-                JobEvent::Progress {
-                    run_id,
-                    out_dir,
-                    snapshot,
-                    s,
-                    d,
-                    time_s,
-                    frozen_revision,
-                } => {
-                    let prefix =
-                        load_live_run_prefix(&out_dir, &snapshot, &run_id, "running", Some(s), d);
-                    if prefix.ok && prefix.has_waveforms {
-                        self.apply_run_result(host, report, &out_dir, prefix)?;
+                JobEvent::Waveforms(batch) => {
+                    self.detach(host)?;
+                    if let Some(data) = self.append_preview(*batch) {
+                        self.send_run(host, data)?;
+                        self.envelope(host, report)?;
                     }
-                    host.send(
-                        "job.status",
-                        payload::job_status(
-                            &run_id,
-                            "running",
-                            s,
-                            d,
-                            time_s,
-                            None,
-                            &frozen_revision,
-                            false,
-                            Some(&out_dir),
-                            &[],
-                        ),
-                    )?;
                 }
                 JobEvent::Paused {
                     run_id,
@@ -504,6 +481,79 @@ impl Bridge {
             }
         }
         Ok(())
+    }
+
+    /// 通道样本只追加一次。包括暂时关闭的示波器在内，各窗口从同一缓存按各自视图取数。
+    fn append_preview(&mut self, batch: job_runner::WaveformBatch) -> Option<Value> {
+        let job_runner::WaveformBatch {
+            out_dir,
+            engine,
+            previous,
+            s,
+            d,
+            mut dataset,
+        } = batch;
+        let run_id = dataset.fixture_id.clone();
+        let native = engine == "cblock-runner/1";
+        if previous == 0 {
+            self.last_view = None;
+            self.run_id = Some(run_id.clone());
+            self.cache.configure(&dataset.timescale, &[]);
+            self.dataset = Some(WaveformDataset {
+                fixture_id: run_id.clone(),
+                timescale: dataset.timescale.clone(),
+                ..Default::default()
+            });
+        } else if self.run_id.as_ref() != Some(&run_id)
+            || self.status["verifiedPrefixD"] != previous
+        {
+            // 切换工程、重跑或缺少前一批时，不能把不同前缀拼成同一次运行。
+            return None;
+        }
+        let current = self.dataset.as_mut()?;
+        let offset = current.events.len();
+        if native {
+            for event in &mut dataset.events {
+                event.key.priority += offset as u32;
+                event.key.sequence += offset as u64;
+            }
+            if !dataset.events.is_empty() {
+                current.timescale = dataset.timescale;
+            }
+        }
+        current.events.append(&mut dataset.events);
+        for (i, mut series) in dataset.signals.into_iter().enumerate() {
+            // 不同原生实例的输出可能在不同拍首次出现，统一按稳定标识追加。
+            let index = if current
+                .signals
+                .get(i)
+                .is_some_and(|old| old.descriptor.id == series.descriptor.id)
+            {
+                Some(i)
+            } else {
+                current
+                    .signals
+                    .iter()
+                    .position(|old| old.descriptor.id == series.descriptor.id)
+            };
+            if let Some(index) = index {
+                self.cache.append_samples(index, &series.samples);
+                current.signals[index].samples.append(&mut series.samples);
+            } else {
+                self.cache.ingest_signal(&series);
+                current.signals.push(series);
+            }
+        }
+        let data = json!({
+            "runId":run_id, "sourcePath":out_dir, "engine":engine, "status":"running",
+            "format": if native { "ddea.cblock-debug/1" } else { "ddea.p2/1" },
+            "isComplete":false,"inferredCrash":false,"simulated":false,
+            "hasWaveforms":!current.signals.is_empty(), "verifiedPrefixD":d,
+            "lastCommitS":s,"hasGap":false,"hasPartialTail":false,"diagnostics":[],
+            "eventOffset":offset
+        });
+        self.set_status(&data);
+        Some(data)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1477,8 +1527,18 @@ impl Bridge {
                 return Ok(false);
             }
             "scope.requestEnvelope" => {
-                self.last_view = Some(payload::view(p, self.cache.time_bounds()));
-                self.envelope(host, report)?;
+                if p["runId"]
+                    .as_str()
+                    .is_some_and(|id| Some(id) != self.run_id.as_deref())
+                {
+                    return Ok(false);
+                }
+                let view = payload::view(p, self.cache.time_bounds());
+                // 单台示波器的视图只作用于本次请求，不覆盖全局或另一台的时间窗。
+                if !p["scopeId"].is_string() {
+                    self.last_view = Some(view);
+                }
+                self.send_envelope(host, report, view, p)?;
                 return Ok(false);
             }
             "export.raw" => {
@@ -1656,6 +1716,7 @@ impl Bridge {
     }
     fn send_run(&self, host: &mut Host, mut data: Value) -> Result<()> {
         let ds = self.dataset.as_ref().context("尚未加载运行记录")?;
+        let offset = data["eventOffset"].as_u64().unwrap_or(0) as usize;
         data["timescale"] = json!(ds.timescale);
         data["signals"] = Value::Array(payload::signals(ds, host.supports_shared()));
         data["envelopeMode"] = json!(if host.supports_shared() {
@@ -1668,20 +1729,36 @@ impl Bridge {
             "run.loaded",
             payload::RunLoaded {
                 data,
-                events: &ds.events,
+                events: &ds.events[offset..],
             },
         )
     }
     fn envelope(&mut self, host: &Host, report: &mut Report) -> Result<()> {
+        let view = self
+            .last_view
+            .unwrap_or_else(|| payload::view(&Value::Null, self.cache.time_bounds()));
+        self.send_envelope(host, report, view, &Value::Null)
+    }
+
+    fn send_envelope(
+        &mut self,
+        host: &Host,
+        report: &mut Report,
+        view: (f64, f64, usize),
+        request: &Value,
+    ) -> Result<()> {
         if !host.supports_shared() || self.run_id.is_none() {
             return Ok(());
         }
-        let (a, b, width) = self
-            .last_view
-            .unwrap_or_else(|| payload::view(&Value::Null, self.cache.time_bounds()));
-        let bytes = serialize_envelope_buffer(&self.cache.build_screen_envelope(a, b, width));
+        let bytes = serialize_envelope_buffer(&self.build_envelope(view, request));
         self.generation += 1;
         let mut data = self.status.clone();
+        if let Some(scope) = request["scopeId"].as_str() {
+            data["scopeId"] = json!(scope);
+        }
+        if let Some(seq) = request["requestSeq"].as_u64() {
+            data["requestSeq"] = json!(seq);
+        }
         data["runId"] = json!(self.run_id);
         data["protocolVersion"] = json!("1.0");
         data["type"] = json!("scope.envelopeBuffer");
@@ -1691,6 +1768,17 @@ impl Bridge {
         host.post_buffer(&bytes, data)?;
         report.buffer_bytes = bytes.len();
         Ok(())
+    }
+    fn build_envelope(&self, (a, b, width): (f64, f64, usize), request: &Value) -> EnvelopeFrame {
+        if request["scopeId"].is_string()
+            && let Some(ids) = request["signalIds"].as_array()
+        {
+            let ids: std::collections::HashSet<_> = ids.iter().filter_map(Value::as_str).collect();
+            self.cache
+                .build_screen_envelope_for(a, b, width, |id| ids.contains(id))
+        } else {
+            self.cache.build_screen_envelope(a, b, width)
+        }
     }
     fn detach(&mut self, host: &Host) -> Result<()> {
         if self.consumer.is_attached() {
@@ -1759,6 +1847,42 @@ impl Bridge {
         let Some(ds) = self.dataset.as_ref() else {
             return error(host, "export.no_dataset", "当前未加载可导出的数据集");
         };
+        let channels = if p.get("scopeId").is_some() || p.get("channels").is_some() {
+            if self.run_id.is_none() || self.run_id.as_deref() != p["runId"].as_str() {
+                return error(
+                    host,
+                    "export.run_changed",
+                    "运行记录已切换，请等待新波形后再导出。",
+                );
+            }
+            match serde_json::from_value::<Vec<RawExportChannel>>(p["channels"].clone()) {
+                Ok(channels)
+                    if field(p, "scopeId").is_some() && (1..=256).contains(&channels.len()) =>
+                {
+                    Some(channels)
+                }
+                _ => return error(host, "export.channel", "缺少有效的示波器导出通道。"),
+            }
+        } else {
+            None
+        };
+        let instruments = if let Some(data) = p.get("instruments") {
+            if channels.is_none() || data.as_array().is_none_or(|items| items.len() > 256) {
+                return error(host, "export.local_measurement", "本地仪器通道数量无效。");
+            }
+            match serde_json::from_value(data.clone()) {
+                Ok(signals) => signals,
+                Err(_) => {
+                    return error(
+                        host,
+                        "export.local_measurement",
+                        "无法读取本地仪器原始采样。",
+                    );
+                }
+            }
+        } else {
+            vec![]
+        };
         let label = p["format"].as_str().unwrap_or("json");
         let format = match label {
             "json" => RawExportFormat::Json,
@@ -1792,7 +1916,7 @@ impl Bridge {
             format,
             statistical_window,
         };
-        match export_raw_waveform(ds, &output, &options) {
+        match export_with_instruments(ds, &output, &options, channels.as_deref(), instruments) {
             Ok(result) => host.send(
                 "export.completed",
                 json!({

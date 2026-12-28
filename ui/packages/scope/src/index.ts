@@ -40,3 +40,4 @@ export {
   type OscilloscopeCanvasProps,
   type SignalDisplayMode,
 } from './OscilloscopeCanvas.js';
+export type { VerticalRange } from './scopeLayout.js';

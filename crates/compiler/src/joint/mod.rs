@@ -104,6 +104,15 @@ impl Joint {
         !self.hardware.is_empty()
     }
 
+    pub(super) fn modulation(&self, values: &mut Modulation) {
+        for drive in &self.drivers {
+            drive.modulation(values);
+        }
+        for hw in &self.hardware {
+            hw.modulation(values, &self.values);
+        }
+    }
+
     pub(super) fn protect(&mut self, fault: &Gates, protection: &Protection) {
         for h in &mut self.hardware {
             h.protect(fault, protection);

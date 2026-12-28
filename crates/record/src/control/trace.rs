@@ -139,6 +139,7 @@ pub struct Trace {
     digest: Value,
     units: Value,
     channels: Vec<Channel>,
+    recorded: Vec<usize>,
     tasks: Vec<Task>,
     interrupts: Option<Vec<u64>>,
     period: u64,
@@ -150,7 +151,20 @@ pub struct Trace {
 
 impl Trace {
     pub fn new(snapshot: &Value, worker: &Value) -> Result<Self> {
-        let (mut expected, trace, _) = Self::derive(snapshot)?;
+        Self::checked(snapshot, worker, false)
+    }
+
+    /// 旧版独立控制把每个块的输出都写入采样字典。只在读取历史记录时兼容完整旧字典。
+    pub fn from_record(snapshot: &Value, worker: &Value) -> Result<Self> {
+        Self::checked(snapshot, worker, true)
+    }
+
+    fn checked(snapshot: &Value, worker: &Value, history: bool) -> Result<Self> {
+        let (mut expected, mut trace, _) = Self::derive(snapshot)?;
+        if history && worker["channels"] != expected["channels"] {
+            let plan = crate::trust::control::plan(snapshot)?;
+            (expected, trace, _) = Self::build(&plan, &snapshot["model"]["experiment"], true)?;
+        }
         if let Some(pid) = worker
             .get("pid")
             .filter(|v| v.as_u64().is_some_and(|n| n > 0))
@@ -173,6 +187,10 @@ impl Trace {
     }
 
     fn from_plan(plan: &Value, experiment: &Value) -> Result<(Value, Self, usize)> {
+        Self::build(plan, experiment, false)
+    }
+
+    fn build(plan: &Value, experiment: &Value, legacy_all: bool) -> Result<(Value, Self, usize)> {
         let period = ticks(
             &experiment["samplePeriod"],
             "/experiment/samplePeriod",
@@ -220,7 +238,13 @@ impl Trace {
                     .push(to["portId"].as_str().unwrap().to_owned());
             }
         }
+        let observed = if legacy_all {
+            None
+        } else {
+            ddea_project::recorded_control_outputs(plan)
+        };
         let mut channels = vec![];
+        let mut recorded = vec![];
         let mut dictionary = vec![];
         let mut units = json!({});
         let mut held = vec![];
@@ -251,10 +275,13 @@ impl Trace {
                 .ok_or_else(|| invalid("/components", "缺少控制块输出端口标识。"))?;
             let id = format!("{name}.{port}");
             task.outputs.push(channels.len());
-            units[&id] = output["unit"].clone();
-            dictionary.push(
-                json!({"id":id,"unit":output["unit"],"name":name,"kind":"control","side":"right"}),
-            );
+            if observed.as_ref().is_none_or(|ids| ids.contains(&id)) {
+                recorded.push(channels.len());
+                units[&id] = output["unit"].clone();
+                dictionary.push(
+                    json!({"id":id,"unit":output["unit"],"name":name,"kind":"control","side":"right"}),
+                );
+            }
             held.push(initial(block)?);
             let p = &block["parameters"];
             let order = match block["type"].as_str() {
@@ -277,7 +304,7 @@ impl Trace {
                 inputs: inputs.remove(name).unwrap_or_default(),
             });
         }
-        if channels.is_empty() || samples * channels.len() as u64 > 10_000_000 {
+        if channels.is_empty() || samples * recorded.len() as u64 > 10_000_000 {
             return Err(limit(
                 "/components",
                 "需要至少一个观测通道，通道数乘以帧数不得超过 10000000。",
@@ -327,6 +354,7 @@ impl Trace {
                 digest: plan["digest"].clone(),
                 units,
                 channels,
+                recorded,
                 tasks,
                 interrupts,
                 period,
@@ -354,7 +382,7 @@ impl Trace {
                 .is_none_or(|m| m.len() != 6 + usize::from(seq == 1))
             || frame["values"]
                 .as_object()
-                .is_none_or(|m| m.len() != self.channels.len())
+                .is_none_or(|m| m.len() != self.recorded.len())
         {
             return Err(invalid(
                 "/waves",
@@ -402,10 +430,9 @@ impl Trace {
         }
         if events.next().is_some()
             || self
-                .channels
+                .recorded
                 .iter()
-                .zip(&held)
-                .any(|(ch, &value)| frame["values"][&ch.id].as_f64() != Some(value))
+                .any(|&i| frame["values"][&self.channels[i].id].as_f64() != Some(held[i]))
         {
             return Err(invalid(
                 "/waves",

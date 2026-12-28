@@ -11,6 +11,7 @@ pub struct WindowMap {
     /// 起止均为 P2 提交序号，编号从 1 开始，包含两端。
     pub start_commit: u64,
     pub end_commit: u64,
+    /// 电气栅极按器件实例标识选择，不可使用调制器标识或模拟电压。
     pub high_drive: String,
     pub low_drive: String,
     pub bus_node: String,
@@ -144,7 +145,11 @@ impl WindowMap {
         let voltage = |node| find("voltage", "V", &[("p", node), ("n", &self.reference_node)]);
         let gate = |drive: &String, p: &String, n: &String| -> Result<String> {
             let mut chips = parts.iter().filter(|c| {
-                c["drive"] == drive.as_str()
+                (if c["gate"].is_string() {
+                    &c["id"]
+                } else {
+                    &c["drive"]
+                }) == drive.as_str()
                     && c["p"] == p.as_str()
                     && c["n"] == n.as_str()
                     && matches!(c["type"].as_str(), Some("Mosfet" | "Switch" | "IGBT"))
@@ -152,7 +157,7 @@ impl WindowMap {
             if chips.next().is_none() || chips.next().is_some() {
                 return Err(problem(
                     drive,
-                    "门极没有唯一绑定到所选半桥的高侧或低侧，须核对端序",
+                    "请指定半桥高侧或低侧开关器件的唯一标识，并核对端序和器件状态通道",
                 ));
             }
             find("gate", "1", &[("drive", drive)])
@@ -511,6 +516,33 @@ mod tests {
         let mut bad = mapping;
         std::mem::swap(&mut bad.high_drive, &mut bad.low_drive);
         assert!(from_l1(dir, &bad).is_err());
+    }
+
+    #[test]
+    fn electrical_window_maps_device_ids_and_excludes_modulators() -> anyhow::Result<()> {
+        let (_, snapshot) = ddea_project::prepare_entry(example("eka-l1.ddec"))?;
+        let mut plan = circuit_plan(&snapshot)?;
+        let mut map = WindowMap::eka();
+        for drive in [&mut map.high_drive, &mut map.low_drive] {
+            let switch = plan["components"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .find(|c| c["drive"] == *drive)
+                .unwrap();
+            switch.as_object_mut().unwrap().remove("drive");
+            switch["gate"] = json!(format!("g_{drive}"));
+            let id = switch["id"].as_str().unwrap().to_owned();
+            plan["channels"].as_array_mut().unwrap().push(json!({
+                "kind":"gate","unit":"1","side":"right","drive":id,"id":format!("G{}",json!([id]))
+            }));
+            *drive = id;
+        }
+        let selected = map.channels(&plan).unwrap();
+        assert_eq!(selected.sources[0], format!("gate.{}", map.high_drive));
+        assert_eq!(selected.sources[1], format!("gate.{}", map.low_drive));
+        assert!(WindowMap::eka().channels(&plan).is_err());
+        Ok(())
     }
 
     #[test]

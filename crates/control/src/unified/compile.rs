@@ -297,7 +297,7 @@ pub(super) fn compile_inner(
                 ..Window::default()
             });
             Signal::Held(slot)
-        } else if source_task == target_task {
+        } else if source_task == target_task || matches!(blocks[dest].op, Operator::Scope) {
             source
         } else {
             return Err(format!(
@@ -327,6 +327,13 @@ pub(super) fn compile_inner(
             }
         }
         for name in block.inputs.keys() {
+            if matches!(block.op, Operator::Scope)
+                && list(raw, "ports")?
+                    .iter()
+                    .any(|p| p["portId"] == name.as_str())
+            {
+                continue;
+            }
             if !list(cap, "inputs")?
                 .iter()
                 .chain(list(cap, "optionalInputs")?)

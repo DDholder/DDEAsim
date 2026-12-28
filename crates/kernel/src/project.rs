@@ -65,7 +65,15 @@ fn add_linear(net: &mut Network, item: &Value, mut part: Element) -> Result<()> 
             "esl",
             "leakageResistance",
         ],
-        Kind::Voltage => &["value", "modelLevel", "internalResistance"],
+        Kind::Voltage => &[
+            "value",
+            "modelLevel",
+            "internalResistance",
+            "pwmDrive",
+            "lowVoltage",
+            "signalControl",
+        ],
+        Kind::Current => &["value", "signalControl"],
         Kind::R => &["value", "powerRole"],
         _ => &["value"],
     };
@@ -155,7 +163,7 @@ pub fn circuit_network(snapshot: &Value, root: &Path) -> Result<Network> {
         .iter_mut()
         .filter(|c| c["type"] != "Mutual")
     {
-        for key in ["p", "n", "controlP", "controlN"] {
+        for key in ["p", "n", "controlP", "controlN", "gate"] {
             if let Some(name) = c[key].as_str()
                 && domains[name] == name
             {
@@ -285,6 +293,16 @@ fn compile_network(
             continue;
         }
         if ty == "VariableResistor" {
+            if flat.is_some() && item.get("signalControl").is_some() {
+                fields(item, &["signalControl", "powerRole", "value"])?;
+                text(item, "signalControl")?;
+                // 在第一次装配前，编译器会写入所连接信号的初值。
+                let initial = item
+                    .get("value")
+                    .map_or(Ok(1.), |_| number(item, "value", id))?;
+                net.linear.push(Element::new(Kind::R, id, p, n, initial));
+                continue;
+            }
             fields(item, &["resistanceSource", "powerRole"])?;
             let initial = loads
                 .get(id)
@@ -301,7 +319,26 @@ fn compile_network(
             _ => None,
         };
         if let Some(kind) = kind {
-            let value = number(item, "value", id)?;
+            let value = if flat.is_some()
+                && matches!(kind, Kind::Voltage | Kind::Current)
+                && item.get("signalControl").is_some()
+            {
+                text(item, "signalControl")?;
+                item.get("value")
+                    .map_or(Ok(0.), |_| number(item, "value", id))?
+            } else {
+                number(item, "value", id)?
+            };
+            if item.get("lowVoltage").is_some() || item.get("pwmDrive").is_some() {
+                ensure!(
+                    flat.is_some() && kind == Kind::Voltage && item.get("signalControl").is_none(),
+                    "{id} 的 PWM 输出必须是独立的双端电压源。"
+                );
+                text(item, "pwmDrive")?;
+                if item.get("lowVoltage").is_some() {
+                    number(item, "lowVoltage", id)?;
+                }
+            }
             if matches!(kind, Kind::R | Kind::L | Kind::C) {
                 ensure!(
                     value > 0. && (kind != Kind::R || value.recip().is_finite()),
@@ -320,43 +357,50 @@ fn compile_network(
         };
         let mut d = Device::new(kind, id, p, n, "");
         if kind != DeviceKind::Diode {
-            if matches!(kind, DeviceKind::Igbt | DeviceKind::Switch) {
-                if kind == DeviceKind::Igbt {
-                    fields(
-                        item,
-                        &[
-                            "model",
-                            "drive",
-                            "thresholdVoltage",
-                            "modelLevel",
-                            "saturationVoltage",
-                            "onResistance",
-                        ],
-                    )?;
-                    let drop = parasitic(item, "saturationVoltage")?;
-                    let resistance = parasitic(item, "onResistance")?;
-                    if engineering(item)? {
-                        d.forward_voltage = drop;
-                        d.on_resistance = resistance;
-                    }
-                } else {
-                    fields(item, &["model", "drive", "thresholdVoltage"])?;
-                }
-                if item.get("thresholdVoltage").is_some() {
-                    ensure!(
-                        number(item, "thresholdVoltage", id)? > 0.,
-                        "{id}：门极阈值须为有限正数。"
-                    );
+            if kind == DeviceKind::Igbt {
+                fields(
+                    item,
+                    &[
+                        "model",
+                        "drive",
+                        "gate",
+                        "thresholdVoltage",
+                        "modelLevel",
+                        "saturationVoltage",
+                        "onResistance",
+                    ],
+                )?;
+                let drop = parasitic(item, "saturationVoltage")?;
+                let resistance = parasitic(item, "onResistance")?;
+                if engineering(item)? {
+                    d.forward_voltage = drop;
+                    d.on_resistance = resistance;
                 }
             } else {
-                fields(item, &["model", "drive"])?;
+                fields(item, &["model", "drive", "gate", "thresholdVoltage"])?;
             }
-            let drive = text(item, "drive")?;
-            ensure!(
-                flat.is_some() || gates.contains(drive),
-                "{id}: expected scalar dimensionless signal input: {drive}"
-            );
-            d.drive = drive.into();
+            if item.get("thresholdVoltage").is_some() {
+                ensure!(
+                    number(item, "thresholdVoltage", id)? > 0.,
+                    "{id}：门极阈值须为有限正数。"
+                );
+            }
+            if item.get("gate").is_some() {
+                ensure!(
+                    flat.is_some() && item.get("drive").is_none(),
+                    "{id} 的电气栅极与逻辑驱动不能同时使用。"
+                );
+                text(item, "gate")?;
+                // 求解器的模式向量按器件索引。每个器件由其 G−E 或 G−S 独立判定。
+                d.drive = id.into();
+            } else {
+                let drive = text(item, "drive")?;
+                ensure!(
+                    flat.is_some() || gates.contains(drive),
+                    "{id}: expected scalar dimensionless signal input: {drive}"
+                );
+                d.drive = drive.into();
+            }
         } else {
             fields(item, &["model"])?;
         }

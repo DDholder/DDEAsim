@@ -24,7 +24,17 @@ ROOT = Path(__file__).resolve().parents[3]
 HOST = Path(os.getenv('DDEA_DESKTOP_HOST', ROOT / 'target/release/desktop_host.exe'))
 UI = ROOT / 'ui/packages/workbench/dist'
 A3_FIXTURES = ROOT / 'tests/app/fixtures/a3'
-PLATFORM_FIXTURES = ROOT / 'tests/platform/fixtures'
+WIRED = ROOT / 'tests/app/fixtures/wired'
+
+
+def prepare_buck(folder):
+    folder.mkdir()
+    for item in ('buck_pi.ddea', 'buck_circuit_entry.ddec', 'buck_control_entry.ddea'):
+        shutil.copy2(A3_FIXTURES / 'v06_buck_coupled' / item, folder / item)
+    doc = json.loads((WIRED / 'closed_loop_buck.ddec').read_bytes())
+    doc['projectId'] = 'buck-coupled'
+    doc['experiment']['samplePeriod'] = 5e-7
+    (folder / 'buck_coupled.ddec').write_text(json.dumps(doc), encoding='utf-8')
 
 
 E2E_HTML = r"""<!doctype html>
@@ -92,7 +102,7 @@ E2E_HTML = r"""<!doctype html>
       const timer = setTimeout(() => {
         const idx = waiters.findIndex((x) => x.resolve === done);
         if (idx >= 0) waiters.splice(idx, 1);
-        reject(new Error('Timeout waiting for ' + label + '; seen=' + log.map((m) => m.type).join(',')));
+        reject(new Error('等待超时 ' + label + '，收到 ' + log.map((m) => m.type + (m.payload?.diagnostics?.[0]?.message ?? '')).join(',')));
       }, timeoutMs);
       function done() {
         clearTimeout(timer);
@@ -173,7 +183,7 @@ E2E_HTML = r"""<!doctype html>
     // Validate with model change invalidates trust
     cursor = log.length;
     const modelEditedDoc = JSON.parse(JSON.stringify(viewOnlyDoc));
-    modelEditedDoc.components[5].value = 24;
+    modelEditedDoc.experiment.workload.samples[0] = 24;
     send('project.validateTree', { path: cfg.nativeProject, document: modelEditedDoc });
     const invalidatedTrust = await nextMessage('trust.status', cursor, (p) => p.trustGranted === false);
     evidence.nativeInvalidated = invalidatedTrust.msg.payload;
@@ -187,10 +197,14 @@ E2E_HTML = r"""<!doctype html>
 
     cursor = log.length;
     const sbStart = sharedBuffers.length;
+    const request = { frozenDocument: cfg.coupledDoc, frozenRevision: 1, sourcePath: v06RootPath };
+    send('circuit.compile.v1', { ...request, requestId: 'a3-preflight' });
+    const compiled = (await nextMessage('circuit.compiled.v1', cursor)).msg.payload;
+    if (!compiled.ok) throw new Error(JSON.stringify(compiled.diagnostics));
+    evidence.planDigest = compiled.planDigest;
     send('job.run', {
-      frozenDocument: v06Doc,
-      frozenRevision: 1,
-      sourcePath: cfg.controlEntry,
+      ...request,
+      circuitPlanDigest: compiled.planDigest,
       breakpoints: [50],
     });
 
@@ -224,7 +238,7 @@ E2E_HTML = r"""<!doctype html>
     // Save-during-run to root file with modified load resistor (must NOT unfreeze active run)
     cursor = log.length;
     const editedV06 = JSON.parse(JSON.stringify(cfg.coupledDoc));
-    editedV06.components[5].value = 24;
+    editedV06.components.find(c => c.id === 'Vin').value = 36;
     editedV06.view = { pan: [50, 60], zoom: 2.0 };
     send('project.save', { path: v06RootPath, document: editedV06, viewOnly: false });
     const savedDuringRun = await nextMessage('project.saved', cursor);
@@ -323,6 +337,10 @@ E2E_HTML = r"""<!doctype html>
 
 
 class WebView2A3(unittest.TestCase):
+    def setUp(self):
+        self.buck = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'buck'
+        prepare_buck(self.buck)
+
     def smoke(self, *args, code=0, timeout=40):
         with tempfile.TemporaryDirectory() as temp:
             output = Path(temp) / 'a3_report.json'
@@ -340,15 +358,15 @@ class WebView2A3(unittest.TestCase):
     def test_project_circuit_mode_renders_a3_workbench(self):
         report = self.smoke(
             '--project',
-            A3_FIXTURES / 'v06_buck_coupled/buck_coupled.ddec',
+            self.buck / 'buck_coupled.ddec',
         )
         self.assertEqual(report['stage'], 'a3.rendered')
         self.assertTrue(report['a3Rendered'])
         self.assertEqual(report['mode'], 'circuit')
         self.assertEqual(report['surfaceMode'], 'circuit')
         self.assertEqual(report['projectId'], 'buck-coupled')
-        self.assertEqual(report['instanceCount'], 1)
-        self.assertEqual(report['probeCount'], 2)
+        self.assertEqual(report['instanceCount'], 0)
+        self.assertEqual(report['probeCount'], 0)
         self.assertFalse(report['trustGranted'])
 
     def test_project_control_mode_renders_a3_workbench(self):
@@ -368,11 +386,11 @@ class WebView2A3(unittest.TestCase):
     def test_v06_dual_entry_smoke_reports_equivalent_project(self):
         circ = self.smoke(
             '--project',
-            A3_FIXTURES / 'v06_buck_coupled/buck_circuit_entry.ddec',
+            self.buck / 'buck_circuit_entry.ddec',
         )
         ctrl = self.smoke(
             '--project',
-            A3_FIXTURES / 'v06_buck_coupled/buck_control_entry.ddea',
+            self.buck / 'buck_control_entry.ddea',
         )
         self.assertTrue(circ['a3Rendered'] and ctrl['a3Rendered'])
         self.assertEqual(circ['mode'], 'circuit')
@@ -381,15 +399,15 @@ class WebView2A3(unittest.TestCase):
         self.assertEqual(ctrl['mode'], 'control')
         self.assertEqual(ctrl['surfaceMode'], 'control')
         self.assertEqual(ctrl['projectId'], 'buck-control-entry')
-        self.assertEqual(circ['probeCount'], 2)
-        self.assertEqual(ctrl['probeCount'], 2)
+        self.assertEqual(circ['probeCount'], 0)
+        self.assertEqual(ctrl['probeCount'], 0)
         self.assertFalse(circ['trustGranted'])
         self.assertFalse(ctrl['trustGranted'])
 
     def test_peer_unavailable_flag_recorded_in_smoke_report(self):
         report = self.smoke(
             '--project',
-            A3_FIXTURES / 'v06_buck_coupled/buck_coupled.ddec',
+            self.buck / 'buck_coupled.ddec',
             '--peer-unavailable',
         )
         self.assertTrue(report['a3Rendered'])
@@ -408,15 +426,14 @@ class WebView2A3(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work_str:
             work = Path(work_str)
             v06_dir = work / 'v06_buck_coupled'
-            shutil.copytree(A3_FIXTURES / 'v06_buck_coupled', v06_dir)
+            prepare_buck(v06_dir)
 
             native_dir = work / 'native_proj'
             native_dir.mkdir()
-            shutil.copy2(PLATFORM_FIXTURES / 'buck-model.json', native_dir / 'buck-model.json')
-            native_doc = json.loads((PLATFORM_FIXTURES / 'buck.ddec').read_text(encoding='utf-8'))
-            native_doc['experiment']['workload'] = {'kind': 'buck-g1', 'mode': 'native'}
-            native_path = native_dir / 'buck_native.ddec'
-            native_path.write_text(json.dumps(native_doc, indent=2), encoding='utf-8')
+            native_path = native_dir / 'native.ddea'
+            native_doc = json.loads((A3_FIXTURES / 'cblock_sample/cblock_project.ddea').read_bytes())
+            native_doc['experiment']['workload']['mode'] = 'native'
+            native_path.write_text(json.dumps(native_doc), encoding='utf-8')
 
             circuit_entry = v06_dir / 'buck_circuit_entry.ddec'
             control_entry = v06_dir / 'buck_control_entry.ddea'
@@ -525,7 +542,8 @@ class WebView2A3(unittest.TestCase):
             peer = ev['peerUnavailable']
             self.assertEqual(peer['targetKind'], 'control')
             self.assertIn('--peer-unavailable', peer['reason'])
-            self.assertIn('buck-pi', peer.get('targetSummary', ''))
+            self.assertEqual(peer['targetSummary'], 'buck_pi.ddea')
+            self.assertEqual(Path(peer['targetPath']).name, 'buck_pi.ddea')
 
             # 4. TrustGate host-pinned read-only block vs grant vs view-edit vs model-edit revocation
             self.assertEqual(ev['nativeDeniedJob']['status'], 'failed')
@@ -563,9 +581,9 @@ class WebView2A3(unittest.TestCase):
             self.assertEqual(ev['savedDuringRun']['savedRevision'], 2)
             out_dir = Path(paused_job['outDir'])
             frozen_snap = json.loads((out_dir / 'snapshot/input.json').read_text(encoding='utf-8'))
-            self.assertEqual(frozen_snap['model']['components'][5]['value'], 12)
+            self.assertEqual(next(c for c in frozen_snap['model']['components'] if c['id'] == 'Vin')['value'], 24)
             saved_disk = json.loads((v06_dir / 'buck_coupled.ddec').read_text(encoding='utf-8'))
-            self.assertEqual(saved_disk['components'][5]['value'], 24)
+            self.assertEqual(next(c for c in saved_disk['components'] if c['id'] == 'Vin')['value'], 36)
 
             # Resume -> completed with manifest.json
             comp = ev['completedJob']
@@ -574,6 +592,7 @@ class WebView2A3(unittest.TestCase):
             self.assertEqual(comp['S'], 2001)
             self.assertEqual(comp['D'], 2001)
             self.assertTrue((out_dir / 'manifest.json').is_file())
+            self.assertEqual(json.loads((out_dir / 'manifest.json').read_bytes())['worker']['planDigest'], ev['planDigest'])
             self.assertTrue(ev['completedRunLoaded']['isComplete'])
             self.assertEqual(ev['completedRunLoaded']['verifiedPrefixD'], 2001)
             self.assertEqual(ev['completedSharedBuffer']['magic'], 'DDEAENV1')

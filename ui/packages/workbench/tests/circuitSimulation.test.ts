@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { SchematicDocument } from '@ddea/canvas';
+import { ensureDocumentView, type SchematicDocument } from '@ddea/canvas';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { circuitSettingsIssue } from '../src/components/CircuitSimulation.js';
@@ -12,14 +12,16 @@ function doc(patch: Record<string, unknown>): SchematicDocument {
     experiment: { workload: { kind: 'circuit-l1' }, endTime: 1e-3, samplePeriod: 1e-5, ...patch } };
 }
 describe('通用 L1 参数', () => {
-  it('允许纯理想电路主动记录功率，并在使用工程参数时提示自动统计', () => {
-    const document = doc({ powerAnalysis: true });
+  it('只有专用整机分析元件启用统计，工程模型和用途标记不会开启', () => {
+    const document = ensureDocumentView(doc({}));
     document.components = [{ id: 'C', type: 'C', modelLevel: 'engineering', esr: 0.02 }];
-    const html = renderToStaticMarkup(createElement(SimulationSettings, {
+    const render = () => renderToStaticMarkup(createElement(SimulationSettings, {
       local: false, selection: null, document, settings: defaultRun, onClose() {}, onApply() {},
     }));
-    expect(html).toMatch(/data-testid="circuit-power-analysis"[^>]*checked/);
-    expect(html).toContain('自动开启统计');
+    expect(render()).toContain('请在画布上放置整机分析元件');
+    document.view!.instruments = { components: [{ id: 'report', type: 'SystemAnalysis' }], connections: [] };
+    expect(render()).toContain('已放置整机分析元件');
+    expect(render()).not.toContain('自动开启统计');
   });
   it('通用电路将既有调制器计入驱动数量，显示实际连接状态', () => {
     const document = resolveCircuitDocument(createDemoCircuitDocument());

@@ -72,6 +72,43 @@ impl ControlSource {
     pub fn sample(&self, time: f64) -> Result<f64> {
         self.0.sample(time, &self.1)
     }
+
+    /// 连续信号直接接入能量表时，按源函数从零时刻积分，避免记录或控制时钟改变能量。
+    pub fn integral(&self, time: f64) -> Result<f64> {
+        let value = match &self.0 {
+            Signal::Clock { .. } => 0.5 * time * time,
+            Signal::Ramp {
+                start_time,
+                initial_value,
+                slope,
+                ..
+            } => initial_value * time + 0.5 * slope * (time - start_time).max(0.).powi(2),
+            Signal::SineWave(p) => {
+                let half = 0.5 * TAU * p.frequency * time;
+                // 采用和差化积，避免短时间段两个接近的余弦值相减。
+                let sinc = if half == 0. { 1. } else { half.sin() / half };
+                time * (p.bias + p.amplitude * (p.phase + half).sin() * sinc)
+            }
+            Signal::TriangleWave(p) => {
+                // 完整周期的交流分量积分为零，只需计算两个端点的周期内原函数。
+                let primitive = |cycles: f64| {
+                    let phase = cycles - cycles.floor();
+                    let local = if phase <= 0.5 { phase } else { phase - 1. };
+                    local * (2. * local.abs() - 1.)
+                };
+                let start = p.phase / TAU;
+                p.bias * time
+                    + p.amplitude * (primitive(start + p.frequency * time) - primitive(start))
+                        / p.frequency
+            }
+            _ => return Err(invalid(&self.1, "此信号应按离散保持区间积分。")),
+        };
+        if value.is_finite() {
+            Ok(value)
+        } else {
+            Err(invalid(&self.1, "连续信号积分溢出。"))
+        }
+    }
 }
 
 /// 电阻取值与拓扑无关，阶跃按秒精确排入事件队列，其余波形由求值器采样。
@@ -134,6 +171,15 @@ pub fn circuit_loads(exp: &Value, parts: &[Value]) -> Result<BTreeMap<String, Re
         .enumerate()
         .filter(|(_, c)| c["type"] == "VariableResistor")
     {
+        if part.get("signalControl").is_some() {
+            if part.get("resistanceSource").is_some() {
+                return Err(invalid(
+                    "/components/signalControl",
+                    "可变电阻只能有一个阻值输入。",
+                ));
+            }
+            continue;
+        }
         let id = part["resistanceSource"].as_str().unwrap_or("");
         let source = sources.get(id).ok_or_else(|| {
             invalid(

@@ -6,8 +6,8 @@ import './powerReport.css';
 const measure = (value: number | undefined, unit: string) =>
   value !== undefined && Number.isFinite(value) ? formatSIValue(value, unit) : '—';
 
-export function PowerReport({ signals, incomplete, onShow }: {
-  signals: SignalSeries[]; incomplete: boolean; onShow: (id: string) => void;
+export function PowerReport({ signals, incomplete }: {
+  signals: SignalSeries[]; incomplete: boolean;
 }) {
   const report = useMemo(() => powerReport(signals), [signals]);
   if (!report) return null;
@@ -16,11 +16,12 @@ export function PowerReport({ signals, incomplete, onShow }: {
   </div>;
 
   const { duration, totals, rows, efficiency, reason } = report;
+  const lossMeasured = rows.some(row => row.role === 'loss');
   return <details className="power-report" data-testid="power-report">
     <summary>
       <strong>损耗与效率</strong>
       <span data-testid="power-efficiency">整机效率 {efficiency === undefined ? '不可用' : `${efficiency.toFixed(2)}%`}</span>
-      <span>平均损耗 {measure(totals.loss / duration, 'W')}</span>
+      <span>平均损耗 {lossMeasured ? measure(totals.loss / duration, 'W') : '未测量'}</span>
       <span>平均输入 {measure(totals.input / duration, 'W')}</span>
       <span>平均输出 {measure(totals.load / duration, 'W')}</span>
     </summary>
@@ -30,14 +31,11 @@ export function PowerReport({ signals, incomplete, onShow }: {
         <thead><tr><th>元件</th><th>用途</th><th>末帧瞬时功率</th><th>全程平均功率</th><th>累计能量</th></tr></thead>
         <tbody>{rows.map(row => <tr key={row.powerId} data-component={row.component} data-power-role={row.role}>
           <td>{row.component}</td><td>{powerRoles[row.role]}</td>
-          <td><button type="button" className="power-trace" title="单看瞬时功率波形"
-            aria-label={`单看 ${row.component} 的${powerRoles[row.role]}功率 ${measure(row.power, 'W')}`}
-            data-testid="power-trace" data-signal-id={row.powerId}
-            onClick={() => row.powerId && onShow(row.powerId)}>{measure(row.power, 'W')}</button></td>
+          <td data-testid="power-trace" data-signal-id={row.powerId}>{measure(row.power, 'W')}</td>
           <td>{measure(row.average, 'W')}</td><td>{measure(row.energy, 'J')}</td>
         </tr>)}</tbody>
       </table>
-      <p>输入包含独立源和受控源的净供电，电压源按内阻前的功率计算。信号驱动不计功耗。点击瞬时功率可单看对应波形。</p>
+      <p>输入与负载均按测量方向计入。未测量的损耗不参与统计。需要支路波形时，请将功率表或能量表接至示波器。</p>
     </div>
   </details>;
 }

@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -24,7 +25,14 @@ def test_records(ddea, diff, fixtures, temp):
     pi, replay, stimulus = (temp / name for name in ("闭环输入", "replay", "stimulus"))
     run(ddea, "run", fixtures / "pi.ddea", "--out", pi)
     run(ddea, "replay", pi, "--out", replay)
-    run(ddea, "run", fixtures / "buck.ddec", "--out", stimulus)
+    refused = run(ddea, "run", fixtures / "buck.ddec", "--out", stimulus, expected=2)
+    assert refused["diagnostics"][0]["code"] == "circuit.wiring_version" and not stimulus.exists()
+    archive = temp / "固定历史样本"
+    env = dict(os.environ, DDEA_STIMULUS_DIR=str(archive),
+               DDEA_STIMULUS_WORKER=str(ddea.with_name("ddea_worker.exe").resolve()))
+    subprocess.run(["cargo", "test", "--release", "--locked", "-p", "ddea-runtime", "--test", "archived_stimulus"],
+                   env=env, cwd=Path(__file__).resolve().parents[2], check=True, timeout=300)
+    assert run(ddea, "replay", archive / "archive", "--out", stimulus)["match"]
     before = snapshot(temp)
     report = run(diff, "--metrics", pi, "--json")
     assert report["passed"] and report["isComplete"] and report["simulated"] is False

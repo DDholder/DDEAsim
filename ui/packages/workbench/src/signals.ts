@@ -1,4 +1,4 @@
-import { isPwmTerminal, isLocalSignalBlock, isNumericSource, type ComponentDecl, type ConnectionEndpoint, type SchematicDocument } from '@ddea/canvas';
+import { isPwmTerminal, isLocalSignalBlock, isNumericSource, isScopeInput, type ComponentDecl, type ConnectionEndpoint, type SchematicDocument } from '@ddea/canvas';
 import type { SignalSeries, WaveformDataset } from '@ddea/scope';
 
 export const defaultPwmFrequency = 100;
@@ -41,7 +41,7 @@ function outputPort(type: string, port: string): boolean {
   return type !== 'Scope' && (port === 'out' || (type === 'PWM' && port === 'gate'));
 }
 
-/** 按示波器、输入序号排列；同一信号的多个分支只需一条曲线。 */
+/** 记录层按源去重；查看单台时每个已接端口保留自己的位置。 */
 export function measuredOutputs(
   doc: SchematicDocument, scopeId?: string, nativeSignal?: (endpoint: ConnectionEndpoint) => string | undefined,
 ): string[] {
@@ -61,7 +61,7 @@ export function measuredOutputs(
     const inputs = scopes.get(target);
     if (!inputs) continue;
     const port = wire.to.portId;
-    if (!/^in[1-4]$/.test(port)) throw new Error(`示波器 ${target} 的输入端口 ${port} 无效。`);
+    if (!isScopeInput(components.get(target), port)) throw new Error(`示波器 ${target} 的输入端口 ${port} 无效。`);
     if (inputs.has(port)) throw new Error(`示波器 ${target}.${port} 存在多个驱动。`);
     const component = components.get(source);
     const id = nativeSignal?.(wire.from) ?? (component && (doc.kind === 'control' || isLocalSignalBlock(component.type)) && outputPort(component.type, wire.from.portId)
@@ -69,15 +69,13 @@ export function measuredOutputs(
     if (!id) throw new Error(`示波器 ${target}.${port} 不支持测量 ${source}.${wire.from.portId}，请选择可测信号。`);
     inputs.set(port, id);
   }
-  const ids = new Set<string>();
+  const ids: string[] = [];
   for (const inputs of scopes.values()) {
-    for (const port of ['in1', 'in2', 'in3', 'in4']) {
-      const id = inputs.get(port);
-      if (id) ids.add(id);
-    }
+    const ordered = [...inputs.keys()].sort((a, b) => Number(a.slice(2)) - Number(b.slice(2)));
+    ids.push(...ordered.map(port => inputs.get(port)!));
   }
-  if (!ids.size) throw new Error(`示波器${scopeId ? ` ${scopeId} ` : ''}未接入信号，请将线路接至输入端口。`);
-  return [...ids];
+  if (scopeId !== undefined) return ids;
+  return [...new Set(ids)];
 }
 
 function finite(value: unknown, field: string): number {
@@ -160,6 +158,7 @@ interface Block {
   ports: string[];
   inputs: Block[];
   series: SignalSeries;
+  values: [number, number];
   sample: (timeS: number, index: number) => number;
 }
 
@@ -167,7 +166,8 @@ function compile(component: ComponentDecl, inputs: Block[], stepS: number): Bloc
   const { id, type } = component;
   const param = (key: string, fallback: number) =>
     component[key] === undefined ? fallback : finite(component[key], `${id} 的参数 ${key} `);
-  const input = (index: number, port = 0) => inputs[port].series.samples[index].value;
+  // 数值块只读本拍或上一拍。未接示波器的中间信号不需要保留完整数组。
+  const input = (index: number, port = 0) => inputs[port].values[index & 1];
   switch (type) {
     case 'PWM': {
       const { switchFrequency, gateVoltage } = parameters(component);
@@ -259,7 +259,7 @@ function plan(doc: SchematicDocument, stepS: number): { blocks: Block[]; order: 
       },
       samples: [],
     };
-    byId.set(id, { component, inputs, ports, series, sample: compile(component, inputs, stepS) });
+    byId.set(id, { component, inputs, ports, series, values: [0, 0], sample: compile(component, inputs, stepS) });
   }
   for (const connection of doc.connections ?? []) {
     if (!connection?.from || !connection.to) throw new Error('接线缺少源端口或目标端口。');
@@ -306,7 +306,7 @@ function plan(doc: SchematicDocument, stepS: number): { blocks: Block[]; order: 
 
 const maxSteps = 100000, maxSamples = 500000;
 
-function sampleGraph(doc: SchematicDocument, stopTimeS: number, stepS: number): SignalSeries[] {
+function* sampleBatches(doc: SchematicDocument, stopTimeS: number, stepS: number, batchSize: number): Generator<SignalSeries[]> {
   const count = doc.components?.length ?? 0;
   if (!count) throw new Error('图中没有元件，请先添加信号源。');
   if (count > 128 || (doc.connections?.length ?? 0) > 256) {
@@ -314,22 +314,31 @@ function sampleGraph(doc: SchematicDocument, stopTimeS: number, stepS: number): 
   }
   const steps = stopTimeS === 0 ? 0 : snapInteger(stopTimeS / stepS);
   const last = Math.floor(steps);
-  const outputs = count - (doc.components?.filter(c => c.type === 'Scope').length ?? 0);
+  const measured = measuredOutputs(doc);
+  const scoped = doc.components?.some(c => c.type === 'Scope');
+  if (scoped && !measured.length) throw new Error('示波器未接入信号，请将线路接至输入端口。');
+  const outputs = scoped ? measured.length : count;
   if (last > maxSteps || (last + 1) * outputs > maxSamples) {
     throw new Error('每路最多 100001 个采样点，总计最多 500000 点。请增大步长或缩短停止时间。');
   }
-  const measured = measuredOutputs(doc);
   const { blocks, order } = plan(doc, stepS);
+  const series = new Map(blocks.map(block => [block.series.descriptor.id, block.series]));
+  const selected = measured.length ? measured.map(id => series.get(id)!) : [...series.values()];
+  const recorded = new Set(selected);
   for (let i = 0; i <= last; i++) {
     const time = i === steps ? stopTimeS : i * stepS;
     for (const block of order) {
       const value = block.sample(time, i);
       if (!Number.isFinite(value)) throw new Error(`${block.component.id} 在 ${time} s 的输出不是有限数值。`);
-      block.series.samples.push({ time, value, side: 'continuous' });
+      block.values[i & 1] = value;
+      if (recorded.has(block.series)) block.series.samples.push({ time, value, side: 'continuous' });
     }
+    if (i === last || (i + 1) % batchSize === 0) yield selected;
   }
-  const series = new Map(blocks.map(block => [block.series.descriptor.id, block.series]));
-  return measured.length ? measured.map(id => series.get(id)!) : [...series.values()];
+}
+
+function sampleGraph(doc: SchematicDocument, stopTimeS: number, stepS: number): SignalSeries[] {
+  return sampleBatches(doc, stopTimeS, stepS, Infinity).next().value;
 }
 
 /** 原生运行的独立仪器与原生记录同起止。零时刻暂停时只算初值，不预采下一拍。 */
@@ -351,11 +360,16 @@ export function sampleInstrumentGraph(doc: SchematicDocument, stopTimeS: number)
 
 /** 本地单速率采样，步长即一拍，不调用原生求解器，也不修改工程时钟。 */
 export function simulateSignals(doc: SchematicDocument, stopTimeS = 1, stepS = 0.001): WaveformDataset {
+  return previewSignalBatches(doc, stopTimeS, stepS, Infinity).next().value;
+}
+
+/** 各批沿用同一组求解状态和只追加的样本数组。调度由工作台负责。 */
+export function* previewSignalBatches(doc: SchematicDocument, stopTimeS: number, stepS: number, batchSize = 4096): Generator<WaveformDataset> {
   if (!Number.isFinite(stopTimeS) || !Number.isFinite(stepS) || stepS <= 0 || stopTimeS < stepS) {
     throw new Error('停止时间和步长须为正有限秒数，且步长不能超过停止时间。');
   }
-  return {
+  for (const signals of sampleBatches(doc, stopTimeS, stepS, batchSize)) yield {
     schemaVersion: '1.0', fixtureId: 'local-control', timescale: { timeUnit: 's', tickSeconds: stepS },
-    signals: sampleGraph(doc, stopTimeS, stepS), events: [],
+    signals: signals.map(s => ({ ...s })), events: [],
   };
 }

@@ -13,7 +13,13 @@ fn array<'a>(doc: &'a Value, key: &str, prefix: &str) -> Result<&'a [Value]> {
 
 fn document(doc: &Value, root: bool) -> Result<()> {
     profile::tree_fields(doc, doc["kind"] == "circuit")?;
-    if !root && (doc.get("experiment").is_some() || doc.get("templates").is_some()) {
+    if !root && doc["experiment"]["wiringVersion"] == 2 {
+        experiment(&doc["experiment"])?;
+    }
+    if !root
+        && ((doc.get("experiment").is_some() && doc["experiment"]["wiringVersion"] != 2)
+            || doc.get("templates").is_some())
+    {
         return Err(deny("", "子系统不能引入独立实验或另一份模板目录。"));
     }
     if !root && !array(doc, "resources", "")?.is_empty() {
@@ -38,7 +44,15 @@ fn document(doc: &Value, root: bool) -> Result<()> {
         let allowed: &[&str] = match part["type"].as_str() {
             Some("Ground") => &["id", "type"],
             Some("Ammeter") => &["id", "type", "p", "n"],
-            Some("Current") => &["id", "type", "p", "n", "value", "parameter"],
+            Some("Current") => &[
+                "id",
+                "type",
+                "p",
+                "n",
+                "value",
+                "parameter",
+                "signalControl",
+            ],
             Some("Voltage") => &[
                 "id",
                 "type",
@@ -48,6 +62,9 @@ fn document(doc: &Value, root: bool) -> Result<()> {
                 "parameter",
                 "modelLevel",
                 "internalResistance",
+                "pwmDrive",
+                "lowVoltage",
+                "signalControl",
             ],
             Some("R") => &["id", "type", "p", "n", "value", "parameter", "powerRole"],
             Some("C") => &[
@@ -74,7 +91,16 @@ fn document(doc: &Value, root: bool) -> Result<()> {
                 "modelLevel",
                 "dcr",
             ],
-            Some("VariableResistor") => &["id", "type", "p", "n", "resistanceSource", "powerRole"],
+            Some("VariableResistor") => &[
+                "id",
+                "type",
+                "p",
+                "n",
+                "resistanceSource",
+                "powerRole",
+                "signalControl",
+                "value",
+            ],
             Some("IGBT") => &[
                 "id",
                 "type",
@@ -82,14 +108,22 @@ fn document(doc: &Value, root: bool) -> Result<()> {
                 "n",
                 "model",
                 "drive",
+                "gate",
                 "thresholdVoltage",
                 "modelLevel",
                 "saturationVoltage",
                 "onResistance",
             ],
-            Some("Switch" | "Mosfet" | "MOSFET") => {
-                &["id", "type", "p", "n", "model", "drive", "thresholdVoltage"]
-            }
+            Some("Switch" | "Mosfet" | "MOSFET") => &[
+                "id",
+                "type",
+                "p",
+                "n",
+                "model",
+                "drive",
+                "gate",
+                "thresholdVoltage",
+            ],
             Some("Diode") => &["id", "type", "p", "n", "model"],
             Some("StateSpace") => &[
                 "id", "type", "p", "n", "controlP", "controlN", "a", "b", "c", "d", "initial",
@@ -139,6 +173,117 @@ fn signal(source: &Value, path: &str) -> Result<()> {
     fields(source, path, allowed, &[])
 }
 
+fn wiring(graph: &Value) -> Result<()> {
+    let path = "/experiment/wiring";
+    fields(
+        graph,
+        path,
+        &[],
+        &["components", "connections", "interfaces"],
+    )?;
+    for (i, interface) in array(graph, "interfaces", path)?.iter().enumerate() {
+        let at = format!("{path}/interfaces/{i}");
+        fields(interface, &at, &["instanceId"], &["ports"])?;
+        for (j, port) in array(interface, "ports", &at)?.iter().enumerate() {
+            let location = format!("{at}/ports/{j}");
+            fields(
+                port,
+                &location,
+                &[
+                    "portId",
+                    "name",
+                    "kind",
+                    "dtype",
+                    "width",
+                    "direction",
+                    "unit",
+                    "clockId",
+                ],
+                &["directInputs"],
+            )?;
+            scalar_array(port, "directInputs", &location)?;
+        }
+    }
+    for (i, c) in array(graph, "components", path)?.iter().enumerate() {
+        let at = format!("{path}/components/{i}");
+        fields(
+            c,
+            &at,
+            &[
+                "id",
+                "type",
+                "unit",
+                "outputUnit",
+                "samplePhase",
+                "samplePeriod",
+                "value",
+                "sign",
+                "initialValue",
+                "finalValue",
+                "stepTime",
+                "slope",
+                "startTime",
+                "amplitude",
+                "frequency",
+                "bias",
+                "phase",
+                "period",
+                "pulseWidth",
+                "phaseDelay",
+                "gateVoltage",
+                "lowVoltage",
+                "switchFrequency",
+                "tickPeriod",
+                "deadTime",
+                "inverted",
+                "inputCount",
+                "targetId",
+                "gain",
+                "outputMode",
+                "lowerLimit",
+                "upperLimit",
+                "min",
+                "max",
+                "kp",
+                "ki",
+                "kd",
+                "initial",
+                "powerRole",
+                "controlMode",
+                "latency",
+                "bits",
+                "window",
+                "clockId",
+                "dutyCycle",
+                "delay",
+                "width",
+                "offset",
+                "sampleWindow",
+                "conversionTime",
+                "executionTime",
+                "triggerMode",
+                "windowTime",
+                "writeDelay",
+            ],
+            &["signs"],
+        )?;
+        scalar_array(c, "signs", &at)?;
+    }
+    for (i, edge) in array(graph, "connections", path)?.iter().enumerate() {
+        let at = format!("{path}/connections/{i}");
+        fields(edge, &at, &["id", "netName", "label"], &["from", "to"])?;
+        for key in ["from", "to"] {
+            fields(
+                &edge[key],
+                &format!("{at}/{key}"),
+                &["instanceId", "componentId", "portId"],
+                &[],
+            )?;
+        }
+    }
+    Ok(())
+}
+
 fn experiment(exp: &Value) -> Result<()> {
     fields(
         exp,
@@ -152,15 +297,19 @@ fn experiment(exp: &Value) -> Result<()> {
             "initialization",
             "cacheCapacity",
             "powerAnalysis",
+            "wiringVersion",
             "switchFrequency",
             "gateVoltage",
             "fixedDuty",
         ],
         &[
             "workload",
+            "wiring",
+            "signalBindings",
             "drives",
             "faults",
             "observations",
+            "measurementPlan",
             "feedback",
             "step",
             "sources",
@@ -170,7 +319,27 @@ fn experiment(exp: &Value) -> Result<()> {
             "coupling",
         ],
     )?;
+    if let Some(graph) = exp.get("wiring") {
+        if exp["wiringVersion"] != 2 {
+            return Err(deny(
+                "/experiment/wiringVersion",
+                "请使用新版电气接线工程。",
+            ));
+        }
+        wiring(graph)?;
+    }
     let work = &exp["workload"];
+    for (i, b) in array(exp, "signalBindings", "/experiment")?
+        .iter()
+        .enumerate()
+    {
+        fields(
+            b,
+            &format!("/experiment/signalBindings/{i}"),
+            &["instanceId", "portId", "source", "unit"],
+            &[],
+        )?;
+    }
     fields(work, "/experiment/workload", &["kind", "mode"], &[])?;
     if let Some(mode) = work.get("mode")
         && mode != "pi"
@@ -183,6 +352,29 @@ fn experiment(exp: &Value) -> Result<()> {
     }
     if let Some(feedback) = exp.get("feedback") {
         fields(feedback, "/experiment/feedback", &["p", "n"], &[])?;
+    }
+    if let Some(plan) = exp.get("measurementPlan") {
+        let path = "/experiment/measurementPlan";
+        fields(
+            plan,
+            path,
+            &["version", "analysis"],
+            &["channels", "groups"],
+        )?;
+        for (i, group) in array(plan, "groups", path)?.iter().enumerate() {
+            fields(
+                group,
+                &format!("{path}/groups/{i}"),
+                &["id", "input", "load", "loss"],
+                &[],
+            )?;
+        }
+        if array(plan, "channels", path)?
+            .iter()
+            .any(|v| !v.is_string())
+        {
+            return Err(deny(path, "测量通道必须使用字符串标识。"));
+        }
     }
     if let Some(obs) = exp.get("observations") {
         fields(obs, "/experiment/observations", &["version"], &["pairs"])?;
@@ -240,6 +432,8 @@ fn experiment(exp: &Value) -> Result<()> {
                 "phase",
                 "deadTime",
                 "inverted",
+                "tickPeriod",
+                "enable",
             ],
             &["dutySource"],
         )?;
@@ -254,6 +448,12 @@ fn experiment(exp: &Value) -> Result<()> {
             Some(
                 "Gain"
                     | "Sum"
+                    | "Comparator"
+                    | "Source"
+                    | "Product"
+                    | "Integrator"
+                    | "ADC"
+                    | "ISR"
                     | "Constant"
                     | "Limit"
                     | "UnitDelay"
@@ -273,11 +473,15 @@ fn experiment(exp: &Value) -> Result<()> {
             &path,
             &[
                 "id", "type", "period", "phase", "gain", "value", "min", "max", "initial", "kp",
-                "ki", "kd", "bias", "a", "b", "c", "d",
+                "ki", "kd", "bias", "a", "b", "c", "d", "unit", "window", "latency", "bits",
             ],
-            &["inputs"],
+            &["inputs", "weights", "source"],
         )?;
         scalar_array(block, "inputs", &path)?;
+        scalar_array(block, "weights", &path)?;
+        if let Some(source) = block.get("source") {
+            signal(source, &format!("{path}/source"))?;
+        }
     }
     Ok(())
 }

@@ -1,6 +1,6 @@
 //! 通用 L1 黑盒回归，必须使用真实的 CLI、隔离工作进程和 P2 记录器。
 use anyhow::Result;
-use ddea_project::{prepare_entry, read_json};
+use ddea_project::{Project, prepare_entry, prepare_input, read_json};
 use ddea_record::{CircuitTrace, Recorder, circuit_worker};
 use ddea_runtime::RunSession;
 use serde_json::{Value, json};
@@ -34,7 +34,7 @@ fn divider() -> Value {
             {"type":"R","id":"lower","p":"middle","n":"0","value":2000},
             {"type":"Ground","id":"ref"}
         ],
-        "experiment":{"workload":{"kind":"circuit-l1"},"samplePeriod":0.00001,"endTime":0.000025,
+        "experiment":{"wiringVersion":2,"workload":{"kind":"circuit-l1"},"samplePeriod":0.00001,"endTime":0.000025,
             "observations":{"version":1,"pairs":[{"p":"0","n":"middle"},{"p":"middle","n":"middle"}]}}
     })
 }
@@ -45,6 +45,15 @@ fn measure(frame: &Value, id: &str, expected: f64) {
         (value - expected).abs() <= 1e-6 + 1e-5 * expected.abs(),
         "{id} {value} ≠ {expected}"
     );
+}
+
+fn ideal_drive(input: &mut Value, frequency: f64, duty: f64, reference: &str) {
+    input["components"].as_array_mut().unwrap().push(json!({
+        "id":"gate","type":"Voltage","p":"g","n":reference,"value":15.,"pwmDrive":"gate"
+    }));
+    input["experiment"]["controls"] =
+        json!([{"type":"Constant","id":"cmd","value":duty,"unit":"1"}]);
+    input["experiment"]["drives"] = json!([{"id":"gate","frequency":frequency,"control":"cmd"}]);
 }
 
 #[test]
@@ -98,6 +107,45 @@ fn q05_divider_compile_run_replay_and_polarity() -> Result<()> {
 }
 
 #[test]
+fn circuit_wired_measurements_have_no_implicit_channels() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let mut input = divider();
+    input["components"] = json!([
+        {"type":"Voltage","id":"source","p":"bus","n":"0","value":12,"modelLevel":"engineering"},
+        {"type":"Ammeter","id":"Ammeter_1","p":"bus","n":"middle"},
+        {"type":"R","id":"R","p":"middle","n":"0","value":6,"powerRole":"loss"}
+    ]);
+    input["experiment"]["measurementPlan"] = json!({"version":1,"analysis":false,"channels":[]});
+    fs::write(root.join(FILE), input.to_string())?;
+    let empty = cli(root, &["run", FILE, "--out", "empty"], 0);
+    assert_eq!(empty["channels"], json!([]));
+    assert_eq!(
+        Recorder::read_verified(&root.join("empty"))[0]["values"],
+        json!({})
+    );
+    input["experiment"]["measurementPlan"]["channels"] = json!([
+        r#"I["Ammeter_1"]"#,
+        r#"V["middle","0"]"#,
+        r#"W["R",1]"#,
+        r#"J["R",1]"#
+    ]);
+    fs::write(root.join(FILE), input.to_string())?;
+    let result = cli(root, &["run", FILE, "--out", "observed"], 0);
+    assert_eq!(result["channels"].as_array().unwrap().len(), 4);
+    let frames = Recorder::read_verified(&root.join("observed"));
+    for frame in &frames {
+        measure(frame, r#"I["Ammeter_1"]"#, 2.);
+        measure(frame, r#"V["middle","0"]"#, 12.);
+        measure(frame, r#"W["R",1]"#, 24.);
+        measure(frame, r#"J["R",1]"#, 24. * frame["time"].as_f64().unwrap());
+    }
+    let replay = cli(root, &["replay", "observed", "--out", "replayed"], 0);
+    assert_eq!(replay["match"], true);
+    Ok(())
+}
+
+#[test]
 fn engineering_losses_balance_and_replay_from_frozen_channels() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let root = dir.path();
@@ -105,14 +153,34 @@ fn engineering_losses_balance_and_replay_from_frozen_channels() -> Result<()> {
     input["components"] = json!([
         {"type":"Voltage","id":"source","p":"bus","n":"0","value":14,
             "modelLevel":"engineering","internalResistance":0.25},
-        {"type":"IGBT","id":"Q","p":"bus","n":"sw","drive":"gate",
+        {"type":"IGBT","id":"Q","p":"bus","n":"sw","gate":"g",
             "modelLevel":"engineering","saturationVoltage":1.5,"onResistance":0.25},
         {"type":"L","id":"L1","p":"sw","n":"middle","value":1e-3,"initialCurrent":2,
             "modelLevel":"engineering","dcr":0.25},
         {"type":"R","id":"wire","p":"middle","n":"out","value":0.5,"powerRole":"loss"},
-        {"type":"R","id":"load","p":"out","n":"0","value":5,"powerRole":"load"}
+        {"type":"R","id":"load","p":"out","n":"0","value":5,"powerRole":"load"},
+        {"type":"Voltage","id":"Emf","p":"emf","n":"0","value":14.}
     ]);
-    input["experiment"]["drives"] = json!([{"id":"gate","frequency":10000,"duty":0.5}]);
+    ideal_drive(&mut input, 10000., 0.5, "sw");
+    // 电源的电动势和内阻压降分别与实测源电流配对。其余支路在稳态下端口功率等于耗散功率。
+    let meters = [
+        (json!(["source", -1, "emf", "0"]), 28.),
+        (json!(["source", -1, "emf", "bus"]), 1.),
+        (json!(["Q", 1]), 4.),
+        (json!(["L1", 1]), 1.),
+        (json!(["wire", 1]), 2.),
+        (json!(["load", 1]), 20.),
+    ];
+    let mut channels = vec![
+        r#"V["bus","0"]"#.to_owned(),
+        r#"V["out","0"]"#.to_owned(),
+        r#"I["L1"]"#.to_owned(),
+    ];
+    for (key, _) in &meters {
+        channels.extend([format!("W{key}"), format!("J{key}")]);
+    }
+    input["experiment"]["measurementPlan"] =
+        json!({"version":1,"analysis":false,"channels":channels});
     fs::write(root.join(FILE), input.to_string())?;
     let plan = compile(root, FILE);
     let result = cli(root, &["run", FILE, "--out", "power"], 0);
@@ -125,20 +193,12 @@ fn engineering_losses_balance_and_replay_from_frozen_channels() -> Result<()> {
         measure(frame, r#"V["bus","0"]"#, 13.5);
         measure(frame, r#"V["out","0"]"#, 10.);
         measure(frame, r#"I["L1"]"#, 2.);
-        for (role, id, watts) in [
-            ("input", "source", 28.),
-            ("loss", "source", 1.),
-            ("loss", "Q", 4.),
-            ("loss", "L1", 1.),
-            ("loss", "wire", 2.),
-            ("load", "load", 20.),
-        ] {
-            let key = json!([role, id]);
-            let p = format!("P{key}");
-            let e = format!("E{key}");
+        for (key, watts) in &meters {
+            let p = format!("W{key}");
+            let e = format!("J{key}");
             assert_eq!(frame["units"][&p], "W");
             assert_eq!(frame["units"][&e], "J");
-            measure(frame, &p, watts);
+            measure(frame, &p, *watts);
             let energy = frame["values"][&e].as_f64().unwrap();
             assert!((energy - watts * time).abs() < 1e-11, "{e} {energy}");
         }
@@ -164,7 +224,8 @@ fn engineering_ideal_selection_and_parameter_validation() -> Result<()> {
     let frame = &Recorder::read_verified(&root.join("ideal"))[0];
     measure(frame, r#"V["middle","0"]"#, 8.);
     assert!(frame["values"].get(r#"P["input","source"]"#).is_none());
-    input["experiment"]["powerAnalysis"] = json!(true);
+    input["experiment"]["measurementPlan"] = json!({"version":1,"analysis":false,"channels":[],
+        "groups":[{"id":"source","input":r#"W["source",-1]"#,"load":r#"W["lower",1]"#,"loss":r#"W["upper",1]"#}]});
     fs::write(root.join(FILE), input.to_string())?;
     cli(root, &["run", FILE, "--out", "enabled"], 0);
     let frame = &Recorder::read_verified(&root.join("enabled"))[0];
@@ -196,8 +257,9 @@ fn engineering_capacitor_reports_terminal_current_and_dissipation() -> Result<()
         {"type":"C","id":"filter","p":"middle","n":"0","value":1e-3,"initialVoltage":6,
             "modelLevel":"engineering","esr":1,"esl":1e-3,"leakageResistance":1}
     ]);
-    input["experiment"] = json!({"workload":{"kind":"circuit-l1"},"endTime":0.001,
+    input["experiment"] = json!({"wiringVersion":2,"workload":{"kind":"circuit-l1"},"endTime":0.001,
         "samplePeriod":0.0001,"maxStep":0.000002});
+    input["experiment"]["measurementPlan"] = json!({"version":1,"analysis":false,"channels":[r#"I["filter"]"#,r#"I["source"]"#,r#"W["filter",1]"#,r#"J["filter",1]"#]});
     fs::write(root.join(FILE), input.to_string())?;
     cli(root, &["run", FILE, "--out", "filter"], 0);
     let frames = Recorder::read_verified(&root.join("filter"));
@@ -209,9 +271,15 @@ fn engineering_capacitor_reports_terminal_current_and_dissipation() -> Result<()
         let v = 6. * (1. - (-x).exp() * x.sin());
         measure(frame, r#"I["filter"]"#, i);
         measure(frame, r#"I["source"]"#, -i);
-        measure(frame, r#"P["loss","filter"]"#, i * i + v * v);
+        // 从端口功率中扣除 ESL 与电容的瞬时储能变化，独立复核等效内损耗。
+        let di = 6. * (-x).exp() * (x.cos() + x.sin());
+        let dv = 6. * (-x).exp() * (x.sin() - x.cos());
+        let dissipation = frame["values"][r#"W["filter",1]"#].as_f64().unwrap() - (i * di + v * dv);
+        let expected = i * i + v * v;
+        assert!((dissipation - expected).abs() <= 1e-6 + 1e-5 * expected.abs());
         let joules = (72. * x - 12. * i + 18. * (1. - (-2. * x).exp())) * 1e-3;
-        let loss = frame["values"][r#"E["loss","filter"]"#].as_f64().unwrap();
+        let stored_change = 0.5e-3 * (i * i + v * v - 36.);
+        let loss = frame["values"][r#"J["filter",1]"#].as_f64().unwrap() - stored_change;
         assert!((loss - joules).abs() < 1e-7, "{x} {loss} ≠ {joules}");
     }
     Ok(())
@@ -223,9 +291,11 @@ fn engineering_igbt_integrates_pwm_edges_between_samples() -> Result<()> {
     let root = dir.path();
     let mut input = divider();
     input["components"][1] = json!({"type":"IGBT","id":"Q","p":"bus","n":"middle",
-        "drive":"gate","modelLevel":"engineering","saturationVoltage":1.5,"onResistance":0.25});
+        "gate":"g","modelLevel":"engineering","saturationVoltage":1.5,"onResistance":0.25});
     input["components"][2]["value"] = json!(5);
-    input["experiment"]["drives"] = json!([{"id":"gate","frequency":100000,"duty":0.4}]);
+    ideal_drive(&mut input, 100000., 0.4, "middle");
+    input["experiment"]["measurementPlan"] = json!({"version":1,"analysis":false,"channels":[r#"J["Q",1]"#],
+            "groups":[{"id":"Q","input":r#"W["source",-1]"#,"load":r#"W["lower",1]"#,"loss":r#"W["Q",1]"#}]});
     fs::write(root.join(FILE), input.to_string())?;
     cli(root, &["run", FILE, "--out", "pwm"], 0);
     let frames = Recorder::read_verified(&root.join("pwm"));
@@ -234,6 +304,7 @@ fn engineering_igbt_integrates_pwm_edges_between_samples() -> Result<()> {
     for (j, frame) in frames.iter().enumerate() {
         measure(frame, r#"P["loss","Q"]"#, if j < 3 { 4. } else { 0. });
         let energy = frame["values"][r#"E["loss","Q"]"#].as_f64().unwrap();
+        measure(frame, r#"J["Q",1]"#, energy);
         assert!((energy - j as f64 * 16e-6).abs() < 1e-11);
     }
     Ok(())
@@ -246,16 +317,32 @@ fn q08_q09_same_time_protection_precedes_mosfet_turn_on_and_survives_replay() ->
     let root = dir.path();
     fs::copy(source.join("ideal.json"), root.join("ideal.json"))?;
     let mut project = read_json(source.join("v02.ddec"))?;
-    project["experiment"]["workload"] = json!({"kind":"circuit-l1"});
-    project["experiment"]["samplePeriod"] = json!(1e-6);
+    project["ports"] = json!([]);
+    project["experiment"] = json!({"wiringVersion":2,"workload":{"kind":"circuit-l1"},"endTime":1e-5,"samplePeriod":1e-6});
+    for (index, id, node, reference) in [(2, "hi", "gh", "sw"), (3, "lo", "gl", "0")] {
+        project["components"][index]
+            .as_object_mut()
+            .unwrap()
+            .remove("drive");
+        project["components"][index]["gate"] = json!(node);
+        project["components"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":id,"type":"Voltage","p":node,"n":reference,
+            "value":15.,"pwmDrive":id}));
+    }
     project["experiment"]["drives"] = json!([
-        {"id":"hi","frequency":100000,"duty":0.4},
-        {"id":"lo","frequency":100000,"duty":0.4,"inverted":true}
+        {"id":"hi","frequency":100000,"control":"duty"},
+        {"id":"lo","frequency":100000,"control":"duty","inverted":true,"enable":"permit"}
     ]);
     for (name, fault) in [("synchronous", false), ("protected", true)] {
+        project["experiment"]["controls"] = json!([
+            {"id":"duty","type":"Constant","value":0.4},
+            {"id":"permit","type":"Source","source":{"type":"Step","id":"permit","stepTime":4e-6,
+                "initialValue":1.,"finalValue":if fault {0.} else {1.}}}
+        ]);
         if fault {
             project["components"][3]["type"] = json!("MOSFET");
-            project["experiment"]["faults"] = json!([{"time":4e-6,"drive":"lo","active":true}]);
         }
         fs::write(root.join(FILE), project.to_string())?;
         let plan = compile(root, FILE);
@@ -274,8 +361,15 @@ fn q08_q09_same_time_protection_precedes_mosfet_turn_on_and_survives_replay() ->
         measure(&frames[10], r#"I["L1"]"#, if fault { 0. } else { -0.24 });
         measure(&frames[4], r#"G["lo"]"#, if fault { 0. } else { 1. });
         let events = frames[4]["events"].as_array().unwrap();
-        assert_eq!(events.iter().any(|e| e["source"] == "fault.lo"), fault);
+        measure(&frames[3], r#"Y["permit"]"#, 1.);
+        measure(&frames[4], r#"Y["permit"]"#, if fault { 0. } else { 1. });
+        assert!(
+            events
+                .iter()
+                .any(|e| e["source"] == "gate.hi" && e["right"] == 0.)
+        );
         assert_eq!(events.iter().any(|e| e["source"] == "gate.lo"), !fault);
+        assert_eq!(events.iter().any(|e| e["source"] == "gate.QL"), !fault);
         assert_eq!(
             read_json(root.join(name).join("snapshot/input.json"))?["model"],
             project
@@ -441,13 +535,57 @@ fn q04_and_q13_block_before_output_or_execution() -> Result<()> {
     Ok(())
 }
 
+// 只用于测试等价电路的黑盒对照。旧文件在所有正式入口均应拒绝，不能由 CLI 自动改写。
+fn wired_buck(original: &Value, mode: &str) -> Value {
+    let mut doc = original.clone();
+    for field in ["probes", "instances", "connections"] {
+        doc.as_object_mut().unwrap().remove(field);
+    }
+    doc["ports"] = json!([]);
+    let old = &original["experiment"];
+    let source = if let Some(step) = old.get("step") {
+        json!({"type":"Step","id":"profile","stepTime":step["time"],"initialValue":12.,"finalValue":step["value"]})
+    } else {
+        old["signals"][0].clone()
+    };
+    let mut controls = vec![json!({"type":"Source","id":"profile","source":source,"unit":"Ω"})];
+    match mode {
+        "pi"=>controls.extend([
+            json!({"type":"Constant","id":"ref","value":12.,"unit":"V"}),
+            json!({"type":"ADC","id":"adc","period":1e-5,"window":0.,"latency":0.,"inputs":[r#"V["out","0"]"#],"unit":"V"}),
+            json!({"type":"Sum","id":"error","period":1e-5,"weights":[1.,-1.],"inputs":["ref","adc"],"unit":"V"}),
+            json!({"type":"PI","id":"ctrl","period":1e-5,"inputs":["error"],"kp":0.01,"ki":10.,"bias":0.5,"min":0.05,"max":0.95,"unit":"1"}),
+            json!({"type":"ISR","id":"cmd","period":1e-5,"latency":0.,"inputs":["ctrl"],"unit":"1"})
+        ]),
+        "fixed"=>controls.push(json!({"type":"Constant","id":"cmd","value":old["fixedDuty"],"unit":"1"})),
+        "ramp"=>controls.push(json!({"type":"Source","id":"cmd","period":1e-5,"source":old["dutySource"],"unit":"1"})),
+        _=>unreachable!()
+    }
+    doc["components"][1]
+        .as_object_mut()
+        .unwrap()
+        .remove("drive");
+    doc["components"][1]["gate"] = json!("g");
+    doc["components"][5] =
+        json!({"type":"VariableResistor","id":"load","p":"out","n":"0","signalControl":"profile"});
+    doc["components"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"Voltage","id":"duty","p":"g","n":"sw","value":15.,"pwmDrive":"duty"}));
+    doc["experiment"] = json!({"wiringVersion":2,"workload":{"kind":"circuit-l1"},"toolchain":"DDEAsim","seed":1,
+        "endTime":old["endTime"],"samplePeriod":1e-5,"maxStep":1e-7,"controls":controls,
+        "drives":[{"id":"duty","frequency":100000,"control":"cmd","tickPeriod":1e-7}]});
+    doc
+}
+
 #[test]
-fn q01_q10_v06_preview_is_read_only_and_both_entries_bind_the_new_branch() -> Result<()> {
+fn q01_q10_rejects_legacy_and_both_wired_entries_bind_the_new_branch() -> Result<()> {
     const CIRCUIT: &str = "buck_circuit_entry.ddec";
     const CONTROL: &str = "buck_control_entry.ddea";
     const BUCK: &str = "buck_coupled.ddec";
     const CARD: &str = "buck-model.json";
     const PI: &str = "buck_pi.ddea";
+    const WIRED_PI: &str = "buck_pi.ddec";
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/app/fixtures/a3/v06_buck_coupled");
     let dir = tempfile::tempdir()?;
@@ -464,15 +602,39 @@ fn q01_q10_v06_preview_is_read_only_and_both_entries_bind_the_new_branch() -> Re
     buck["experiment"]["endTime"] = json!(4e-5);
     buck["experiment"]["step"]["time"] = json!(2e-5);
     fs::write(root.join(BUCK), buck.to_string())?;
-    let preview = compile(root, CONTROL);
-    assert_eq!(preview["migrationPreview"], true);
-    assert_ne!(preview["digest"], preview["originalDigest"]);
+    let old = cli(
+        root,
+        &["compile", CONTROL, "--target", "L1", "--explain"],
+        2,
+    );
+    assert_eq!(old["diagnostics"][0]["code"], "circuit.wiring_version");
     assert_eq!(read_json(root.join(BUCK))?, buck);
-    let denied = cli(root, &["run", CIRCUIT, "--out", "legacy"], 5);
-    assert_eq!(denied["diagnostics"][0]["code"], "trust.denied");
+    let denied = cli(root, &["run", CIRCUIT, "--out", "legacy"], 2);
+    assert_eq!(denied["diagnostics"][0]["code"], "circuit.wiring_version");
     assert!(!root.join("legacy").exists());
-    buck["experiment"]["workload"]["kind"] = json!("circuit-l1");
+    assert_eq!(fs::read(source.join(PI))?, fs::read(root.join(PI))?);
+    // 以可见的子电路端口传递采样电压和占空比，参考电压取自子图内真实的电气端子。
+    let mut buck = wired_buck(&buck, "pi");
+    let mut child_controls = buck["experiment"]["controls"]
+        .as_array_mut()
+        .unwrap()
+        .split_off(2);
+    child_controls[0]["inputs"] = json!([r#"B["self","vout"]"#]);
+    child_controls[1]["inputs"] = json!([r#"V["ref","0"]"#, "adc"]);
+    let template = json!({"schemaVersion":"1.0","interfaceVersion":"1.0","kind":"circuit","projectId":"buck-pi",
+        "clocks":[{"clockId":"sample","period":1e-5}],"ports":read_json(root.join(PI))?["ports"],
+        "components":[{"type":"Voltage","id":"reference","p":"ref","n":"0","value":12.},{"type":"Ground","id":"gnd"}],
+        "experiment":{"wiringVersion":2,"workload":{"kind":"circuit-l1"},"controls":child_controls,
+        "signalBindings":[{"instanceId":"self","portId":"duty","source":r#"Y["cmd"]"#,"unit":"1"}]}});
+    buck["experiment"]["controls"][1] = json!({"id":"cmd","type":"ZOH","inputs":[r#"B["ctrl_pi","duty"]"#],"period":1e-5,"unit":"1"});
+    buck["experiment"]["signalBindings"] =
+        json!([{"instanceId":"ctrl_pi","portId":"vout","source":r#"V["out","0"]"#,"unit":"V"}]);
+    buck["instances"] = json!([{"instanceId":"ctrl_pi","relativePath":WIRED_PI,"targetProjectId":"buck-pi","interfaceVersion":"1.0","fidelity":"L1"}]);
+    fs::write(root.join(WIRED_PI), template.to_string())?;
     fs::write(root.join(BUCK), buck.to_string())?;
+    let preview = compile(root, CONTROL);
+    assert_ne!(preview["migrationPreview"], true);
+    assert_eq!(read_json(root.join(BUCK))?, buck);
     let mut previous = None;
     for (entry, output) in [(CIRCUIT, "circuit"), (CONTROL, "control")] {
         let plan = compile(root, entry);
@@ -495,18 +657,19 @@ fn q01_q10_v06_preview_is_read_only_and_both_entries_bind_the_new_branch() -> Re
         }
         previous = Some(frames);
     }
+    assert_eq!(read_json(root.join(WIRED_PI))?, template);
     assert_eq!(fs::read(source.join(PI))?, fs::read(root.join(PI))?);
     // 修改下一版子模板不能改变冻结运行，改动外部模型卡必须拒绝。
-    let mut pi = read_json(root.join(PI))?;
+    let mut pi = read_json(root.join(WIRED_PI))?;
     pi["components"][0]["type"] = json!("CBlock");
-    fs::write(root.join(PI), pi.to_string())?;
+    fs::write(root.join(WIRED_PI), pi.to_string())?;
     let blocked = cli(root, &["run", CONTROL, "--out", "blocked"], 5);
     assert_eq!(blocked["diagnostics"][0]["code"], "trust.denied");
     assert!(
         blocked["diagnostics"][0]["pointer"]
             .as_str()
             .unwrap()
-            .starts_with("/templates/buck_pi.ddea/")
+            .starts_with("/templates/buck_pi.ddec/")
     );
     assert!(!root.join("blocked").exists());
     let replay = cli(root, &["replay", "control", "--out", "replayed"], 0);
@@ -553,7 +716,7 @@ fn q03_q13_shared_rc_template_has_independent_nodes_and_frozen_overrides() -> Re
     let root = dir.path();
     let mut project = divider();
     project["components"] = json!([{"type":"Voltage","id":"supply","p":"bus","n":"0","value":1}]);
-    project["experiment"] = json!({"workload":{"kind":"circuit-l1"},"samplePeriod":0.0001,
+    project["experiment"] = json!({"wiringVersion":2,"workload":{"kind":"circuit-l1"},"samplePeriod":0.0001,
         "maxStep":0.000002,"endTime":0.002});
     let port = |id: &str| {
         json!({"portId":id,"name":id,"direction":"inout","kind":"physical",
@@ -561,6 +724,7 @@ fn q03_q13_shared_rc_template_has_independent_nodes_and_frozen_overrides() -> Re
     };
     let filter = json!({
         "schemaVersion":"1.0","interfaceVersion":"1.0","projectId":"filter","kind":"circuit",
+        "experiment":{"wiringVersion":2,"workload":{"kind":"circuit-l1"}},
         "clocks":[{"clockId":"sample","period":0.0001}],
         "ports":[port("line"),port("ref")],
         "parameters":[{"parameterId":"ohms","default":1000,"min":1,"max":10000,"unit":"ohm","visible":true,"structural":false}],
@@ -613,7 +777,7 @@ fn q03_q13_shared_rc_template_has_independent_nodes_and_frozen_overrides() -> Re
 }
 
 #[test]
-fn q15_migrated_v06_keeps_pi_pwm_input_series_and_variable_load() -> Result<()> {
+fn q15_wired_pi_pwm_input_series_and_variable_load_match_reference() -> Result<()> {
     const BUCK: &str = "buck_coupled.ddec";
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/app/fixtures/a3/v06_buck_coupled");
@@ -643,37 +807,48 @@ fn q15_migrated_v06_keeps_pi_pwm_input_series_and_variable_load() -> Result<()> 
             _ => {}
         }
         fs::write(root.join(BUCK), legacy.to_string())?;
-        let before = cli(root, &["run", BUCK, "--out", "before"], 0);
-        let preview = compile(root, BUCK);
-        assert_eq!(before["digest"], preview["originalDigest"]);
-        let mut copy = legacy.clone();
-        copy["experiment"]["workload"]["kind"] = json!("circuit-l1");
+        let before = cli(root, &["run", BUCK, "--out", "before"], 2);
+        assert_eq!(before["diagnostics"][0]["code"], "circuit.wiring_version");
+        assert!(!root.join("before").exists());
+        // 旧同步 PI 仅作为测试内部的独立数值基准，真实 CLI 必须执行新版信号图并接受重放检查。
+        let mut reference = legacy.clone();
+        reference["experiment"]["workload"]["kind"] = json!("circuit-l1");
+        reference["experiment"]["maxStep"] = json!(1e-7);
+        let (base, snapshot) = prepare_input(&Project {
+            source: root.join(BUCK),
+            document: reference,
+        })?;
+        let (mut oracle, plan) = ddea_compiler::CircuitRun::start(&snapshot, &base)?;
+        let copy = wired_buck(&legacy, mode);
         fs::write(root.join(FILE), copy.to_string())?;
+        let preview = compile(root, FILE);
         let after = cli(root, &["run", FILE, "--out", "after"], 0);
         assert_eq!(after["digest"], preview["digest"]);
+        assert_eq!(after["planDigest"], preview["planDigest"]);
         assert_eq!(read_json(root.join(BUCK))?, legacy);
-        let old = Recorder::read_verified(&root.join("before"));
         let new = Recorder::read_verified(&root.join("after"));
-        assert_eq!(old.len(), 4);
-        assert_eq!(old.len(), new.len());
-        for (a, b) in old.iter().zip(&new) {
+        assert_eq!(plan["samples"], 4);
+        assert_eq!(new.len(), 4);
+        for b in &new {
+            let a = oracle.step()?;
             assert!((a["time"].as_f64().unwrap() - b["time"].as_f64().unwrap()).abs() < 1e-15);
-            for (key, channel) in [
-                ("vout", r#"V["out","0"]"#),
-                ("iL", r#"I["L1"]"#),
-                ("duty", r#"Y["duty"]"#),
-                ("gate", r#"G["duty"]"#),
+            for channel in [
+                r#"V["out","0"]"#,
+                r#"I["L1"]"#,
+                r#"Y["duty"]"#,
+                r#"G["duty"]"#,
             ] {
-                measure(b, channel, a["values"][key].as_f64().unwrap());
+                let position = plan["channels"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .position(|c| c["id"] == channel)
+                    .unwrap();
+                measure(b, channel, a["values"][position].as_f64().unwrap());
             }
             for event in a["events"].as_array().unwrap() {
                 let source = event["source"].as_str().unwrap();
-                let source = if source == "gate" {
-                    "gate.duty"
-                } else {
-                    source
-                };
-                let time = event["tick"].as_f64().unwrap() * 1e-7;
+                let time = event["eventTime"].as_f64().unwrap();
                 assert!(
                     b["events"]
                         .as_array()
@@ -685,7 +860,11 @@ fn q15_migrated_v06_keeps_pi_pwm_input_series_and_variable_load() -> Result<()> 
                 );
             }
         }
-        for name in ["before", "after"] {
+        // 第二次真实执行验证冻结后的源定义、数值和事件均可稳定重现。
+        let repeated = cli(root, &["run", FILE, "--out", "repeat"], 0);
+        assert_eq!(repeated["digest"], after["digest"]);
+        assert_eq!(Recorder::read_verified(&root.join("repeat")), new);
+        for name in ["repeat", "after"] {
             let reply = cli(
                 root,
                 &["replay", name, "--out", &format!("{name}-replay")],

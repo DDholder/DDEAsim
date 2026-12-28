@@ -20,6 +20,7 @@ pub fn compile(snapshot: &Value, root: &Path) -> Result<Value> {
 }
 mod controls;
 mod drive;
+mod electrical;
 pub mod feedback;
 pub mod independent;
 mod joint;
@@ -29,7 +30,8 @@ use anyhow::{Context, ensure};
 use controls::Controls;
 use ddea_kernel::{Gates, Kind, Sample, Storage, SwitchOptions, Transient, circuit_network};
 use ddea_project::{Diagnostics, ResistanceInput, SampledPi, circuit_loads, circuit_plan};
-use drive::{Pwm, SampledPwm};
+use drive::{Modulation, Pwm, SampledPwm};
+use electrical::Electrical;
 use feedback::{AcceptedControl, builtin};
 use joint::{Joint, Protection};
 use serde_json::json;
@@ -92,6 +94,8 @@ pub struct CircuitRun {
     seq: u64,
     drives: Vec<Pwm>,
     gates: Gates,
+    electrical: Electrical,
+    modulation: Modulation,
     commanded: Gates,
     blocked: Gates,
     faults: VecDeque<Fault>,
@@ -105,6 +109,7 @@ pub struct CircuitRun {
     parameters: Storage,
     loads: BTreeMap<String, ResistanceInput>,
     initial: Vec<Value>,
+    initial_values: Option<Vec<f64>>,
     profile: Option<CircuitProfile>,
 }
 fn numerical(error: anyhow::Error) -> anyhow::Error {
@@ -134,6 +139,7 @@ fn numerical(error: anyhow::Error) -> anyhow::Error {
 struct Structure {
     plan: Value,
     channels: Vec<Value>,
+    energy_ports: Vec<Value>,
     drives: Vec<Pwm>,
     sampled: Option<SampledPi>,
     joint: Option<Joint>,
@@ -143,7 +149,6 @@ struct Structure {
 impl Structure {
     fn new(snapshot: &Value) -> Result<Self> {
         let plan = circuit_plan(snapshot)?;
-        let exp = &snapshot["model"]["experiment"];
         let end = plan["endTime"].as_f64().unwrap();
         let period = plan["samplePeriod"].as_f64().unwrap();
         let joint = Joint::compile(&plan)?;
@@ -154,12 +159,23 @@ impl Structure {
         };
         // 求值使用内核的统一参考端。计划、通道和摘要仍保留原始物理端子。
         let mut channels = plan["channels"].as_array().unwrap().clone();
+        let recorded = channels.len();
+        channels.extend(
+            plan["feedbackChannels"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .cloned(),
+        );
         let normalize = |node: &mut String| {
             if plan["referenceDomains"][node.as_str()] == node.as_str() {
                 *node = "0".into();
             }
         };
-        for c in channels.iter_mut().filter(|c| c["kind"] == "voltage") {
+        for c in channels
+            .iter_mut()
+            .filter(|c| c["kind"] == "voltage" || c["role"] == "terminal")
+        {
             for key in ["p", "n"] {
                 if let Value::String(node) = &mut c[key] {
                     normalize(node);
@@ -170,14 +186,20 @@ impl Structure {
             normalize(p);
             normalize(n);
         }
-        let controls = Controls::new(exp, period, end, &channels)?;
-        let drives = exp["drives"]
+        let controls = Controls::new(&plan, period, end, &channels)?;
+        let energy_ports = channels
+            .iter()
+            .filter(|c| c["kind"] == "energy" && c["role"] == "terminal")
+            .cloned()
+            .collect();
+        channels.truncate(recorded);
+        let drives = plan["drives"]
             .as_array()
             .into_iter()
             .flatten()
             .map(|v| {
                 let pwm = Pwm::parse(v, end)?;
-                if let Some(id) = &pwm.control {
+                for id in pwm.control.iter().chain(&pwm.enable) {
                     ensure!(controls.outputs.contains_key(id), "找不到驱动控制量 {id}。");
                 }
                 Ok(pwm)
@@ -186,6 +208,7 @@ impl Structure {
         Ok(Self {
             plan,
             channels,
+            energy_ports,
             drives,
             sampled,
             joint,
@@ -198,6 +221,9 @@ impl Structure {
 struct Workspace {
     structure: Structure,
     plant: Transient,
+    electrical: Electrical,
+    gates: Gates,
+    modulation: Modulation,
     enabled: Gates,
     faults: Vec<Fault>,
     changes: Vec<Change>,
@@ -213,7 +239,7 @@ impl Workspace {
     fn prepare(
         snapshot: &Value,
         root: &Path,
-        structure: Structure,
+        mut structure: Structure,
         study: Option<CacheStudy>,
     ) -> Result<Self> {
         let plan = &structure.plan;
@@ -296,6 +322,11 @@ impl Workspace {
                     .filter(|x| kind != Kind::R || (*x > 0. && x.recip().is_finite()))
                     .context("阶跃右值无效。")?;
                 ensure!(!loads.contains_key(id), "可变电阻不能绑定两个激励。");
+                ensure!(
+                    !parts.iter().any(|c| c["id"] == id
+                        && (c.get("pwmDrive").is_some() || c.get("signalControl").is_some())),
+                    "支路 {id} 已有控制信号，不能再绑定独立源阶跃。"
+                );
                 changes.push(Change {
                     time,
                     id: id.to_owned(),
@@ -332,34 +363,29 @@ impl Workspace {
                 "驱动 {id} 绑定了使能条件不同的开关。"
             );
         }
+        let mut modulation = Modulation::default();
+        for pwm in parts.iter().filter_map(|c| c["pwmDrive"].as_str()) {
+            enabled.insert(pwm.into(), true);
+        }
         let mut preview = Gates::new();
         if let Some(joint) = &structure.joint {
             preview.extend(joint.gates(&enabled)?);
+            joint.modulation(&mut modulation);
         }
-        for pwm in &structure.drives {
-            if pwm.control.is_none() {
-                let h = pwm.initial(&Storage::new())?;
-                preview.insert(pwm.id.clone(), h && enabled[&pwm.id]);
+        for pwm in &mut structure.drives {
+            if let Some(source) = &pwm.control {
+                modulation.inputs.insert(pwm.id.clone(), source.clone());
+            }
+            if pwm.control.is_none() || parts.iter().any(|c| c["pwmDrive"] == pwm.id) {
+                let h = pwm.update(0., &structure.controls.outputs, &mut modulation, None)?;
+                preview.insert(pwm.id.clone(), h == Some(true) && enabled[&pwm.id]);
             }
         }
         if let Some(pi) = &structure.sampled {
-            preview.insert(
-                pi.drive.clone(),
-                drive::initial_duty(pi)? > 0. && enabled[&pi.drive],
-            );
-        }
-        if exp["initialization"] == "dc" {
-            ensure!(net.devices.is_empty(), "开关网络暂仅支持储能初值。");
-            let p = ddea_kernel::CircuitPlan::new(net.linear.clone())?;
-            net.initial = ddea_kernel::storage_at(
-                &p,
-                &ddea_kernel::operating_point(&p, 0.).map_err(numerical)?,
-            )?;
-        } else {
-            ensure!(
-                exp.get("initialization").is_none() || exp["initialization"] == "storage",
-                "未知初始化方式。"
-            );
+            let initial = drive::initial_duty(pi)?;
+            let counts = (initial * pi.period as f64).round();
+            modulation.set(&pi.drive, initial, counts / pi.period as f64);
+            preview.insert(pi.drive.clone(), counts > 0. && enabled[&pi.drive]);
         }
         let mut faults: Vec<Fault> = exp
             .get("faults")
@@ -389,21 +415,67 @@ impl Workspace {
                 preview.insert(f.drive.clone(), false);
             }
         }
+        let mut electrical =
+            Electrical::new(plan, &mut net, &preview, &structure.controls.outputs)?;
+        if exp["initialization"] == "dc" {
+            ensure!(net.devices.is_empty(), "开关网络暂仅支持储能初值。");
+            let p = ddea_kernel::CircuitPlan::new(net.linear.clone())?;
+            net.initial = ddea_kernel::storage_at(
+                &p,
+                &ddea_kernel::operating_point(&p, 0.).map_err(numerical)?,
+            )?;
+        } else {
+            ensure!(
+                exp.get("initialization").is_none() || exp["initialization"] == "storage",
+                "未知初始化方式。"
+            );
+        }
         let parameters = net.linear.iter().map(|e| (e.id.clone(), e.value)).collect();
+        let initial = electrical.plant_gates(&preview);
         let mut plant = match study {
-            None => Transient::with_gates(net, options, &preview),
+            None => Transient::with_gates(net, options, initial),
             Some(CacheStudy::LuAndTopology(capacity)) => {
-                Transient::profiled(net, options, &preview, capacity)
+                Transient::profiled(net, options, initial, capacity)
             }
-            Some(_) => Transient::profiled(net, options, &preview, 0),
+            Some(_) => Transient::profiled(net, options, initial, 0),
         }
         .map_err(numerical)?;
-        if structure.channels.iter().any(|c| c["kind"] == "power") {
+        if electrical.active() {
+            electrical
+                .settle(&mut plant, &mut preview, &[])
+                .map_err(numerical)?;
+        } else {
+            preview.clear();
+        }
+        if structure
+            .channels
+            .iter()
+            .any(|c| c["kind"] == "power" && c["role"] != "terminal" && c["role"] != "signal")
+        {
             plant.enable_power_meter()?;
         }
+        for c in &structure.energy_ports {
+            plant.measure_port_energy(
+                c["meter"].as_str().unwrap(),
+                c["component"].as_str().unwrap(),
+                c["p"].as_str().unwrap(),
+                c["n"].as_str().unwrap(),
+            )?;
+        }
+        plant.request_left_currents(
+            structure.plan["coupling"]["measurements"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|m| m["kind"] == "current")
+                .filter_map(|m| m["component"].as_str().map(str::to_owned)),
+        );
         Ok(Self {
             structure,
             plant,
+            gates: preview,
+            electrical,
+            modulation,
             enabled,
             faults,
             changes,
@@ -413,7 +485,7 @@ impl Workspace {
     }
 
     fn check(mut self) -> Result<Value> {
-        let s = self.structure;
+        let mut s = self.structure;
         // 与启动时相同的物理侧别：先处理零时刻源项，再读传感器。没有消费事件队列。
         self.plant.set_values(
             self.changes
@@ -422,22 +494,23 @@ impl Workspace {
                 .map(|c| (c.id.as_str(), c.kind, c.value)),
         )?;
         let mut gates = Gates::new();
-        let mut sampled = None;
         if let Some(pi) = &s.sampled {
-            let (duty, high) = drive::preview_sampled(pi, &self.plant.sample())?;
-            sampled = Some((pi.drive.as_str(), duty));
+            let (duty, high) = drive::preview_sampled(pi, self.plant.settled())?;
+            self.modulation.commands.insert(pi.drive.clone(), duty);
             gates.insert(pi.drive.clone(), high && self.enabled[&pi.drive]);
         }
         let outputs = if let Some(joint) = &s.joint {
             gates.extend(joint.gates(&self.enabled)?);
             joint.preview(&self.plant)?
         } else {
-            s.controls.preview(&self.plant)?
+            s.controls
+                .preview(&self.plant, &self.gates, &self.modulation.duties)?
         };
-        for pwm in &s.drives {
+        for pwm in &mut s.drives {
             gates.insert(
                 pwm.id.clone(),
-                pwm.initial(&outputs)? && self.enabled[&pwm.id],
+                pwm.update(0., &outputs, &mut self.modulation, None)? == Some(true)
+                    && self.enabled[&pwm.id],
             );
         }
         for f in self.faults.iter().take_while(|f| same(f.time, 0.)) {
@@ -446,8 +519,10 @@ impl Workspace {
             }
         }
         // 同时刻只求门极约束的右极限，不做积分，不进入控制调度器。
-        self.plant.advance(0., &gates)?;
-        read_values(&self.plant, &s.channels, &gates, sampled, &outputs)?;
+        self.electrical
+            .update(&mut self.plant, &gates, &outputs, &mut Vec::new())?;
+        self.electrical.settle(&mut self.plant, &mut gates, &[])?;
+        read_values(&self.plant, &s.channels, &gates, &self.modulation, &outputs)?;
         Ok(ready(s.plan, &self.plant))
     }
 
@@ -457,6 +532,7 @@ impl Workspace {
         let Structure {
             plan,
             channels,
+            energy_ports: _,
             drives,
             sampled,
             mut joint,
@@ -473,7 +549,9 @@ impl Workspace {
             count: plan["samples"].as_u64().unwrap(),
             seq: 0,
             drives,
-            gates: Gates::new(),
+            gates: self.gates,
+            electrical: self.electrical,
+            modulation: self.modulation,
             blocked: Gates::new(),
             commanded: Gates::new(),
             faults: self.faults.into(),
@@ -488,6 +566,7 @@ impl Workspace {
             loads: self.loads,
             channels,
             initial: Vec::new(),
+            initial_values: None,
         };
         Ok(InitializedCircuit { run, plan })
     }
@@ -520,7 +599,7 @@ impl InitializedCircuit {
         run.apply(0., None, &mut initial, &mut builtin)
             .map_err(numerical)?;
         run.initial = initial;
-        run.values().map_err(numerical)?;
+        run.initial_values = Some(run.values().map_err(numerical)?);
         let plan = ready(plan, &run.plant);
         Ok((run, plan))
     }
@@ -642,6 +721,12 @@ impl CircuitRun {
             self.protection.update(&self.plant, &[], events)?;
         }
         if t >= self.end {
+            // 控制任务在 [0,T) 内执行。终点只处理已经抵达的电气过零。
+            if self.electrical.active() && stop.is_some_and(|s| s.left.is_some()) {
+                let mut next = self.gates.clone();
+                self.electrical.settle(&mut self.plant, &mut next, hits)?;
+                self.publish_gates(t, next, events);
+            }
             return Ok(());
         }
         while self.faults.front().is_some_and(|f| same(f.time, t)) {
@@ -660,17 +745,33 @@ impl CircuitRun {
         let mut next = self.commanded.clone();
         if due {
             if let Some(pi) = &mut self.sampled {
-                let high = pi.sample(self.tick, &self.plant.sample(), events)?;
+                let high = pi.sample(self.tick, self.plant.settled(), events)?;
+                self.modulation.set(&pi.id, pi.duty, pi.loaded());
                 next.insert(pi.id.clone(), high && self.enabled[&pi.id]);
             }
             self.tick += 1;
         }
-        if same(self.controls.next(), t) {
-            self.controls.sample(t, &self.plant)?;
+        let control_due = same(self.controls.next(), t);
+        if control_due {
+            self.controls
+                .sample(t, &self.plant, &self.gates, &self.modulation.duties, events)?;
         }
+        let sampled_outputs = if self.drives.is_empty() {
+            std::borrow::Cow::Borrowed(&self.controls.outputs)
+        } else {
+            self.controls.record_outputs(t)?
+        };
         for drive in &mut self.drives {
-            if same(drive.next, t) {
-                let h = drive.update(t, &self.controls.outputs)?;
+            if (t == 0.
+                || same(drive.next, t)
+                || control_due && (drive.control.is_some() || drive.enable.is_some()))
+                && let Some(h) = drive.update(
+                    t,
+                    sampled_outputs.as_ref(),
+                    &mut self.modulation,
+                    Some(events),
+                )?
+            {
                 next.insert(drive.id.clone(), h && self.enabled[&drive.id]);
             }
         }
@@ -692,13 +793,15 @@ impl CircuitRun {
         for (id, high) in &mut next {
             *high &= self.blocked.get(id) != Some(&true);
         }
-        if t == 0. || self.gates != next {
+        if t == 0. || self.gates != next || self.electrical.active() {
             // 换流可使比较器再次翻转。先得到稳定的电气右极限，再发布真实门极。
             loop {
                 if let Some(profile) = &mut self.profile {
                     profile.gate_iterations += 1;
                 }
-                self.plant.advance(t, &next)?;
+                self.electrical
+                    .update(&mut self.plant, &next, &self.controls.outputs, events)?;
+                self.electrical.settle(&mut self.plant, &mut next, hits)?;
                 if !self.protection.update(&self.plant, &[], events)? {
                     break;
                 }
@@ -711,23 +814,13 @@ impl CircuitRun {
                     *high &= self.blocked.get(id) != Some(&true);
                 }
             }
-            for (id, high) in &next {
-                let prev = self.gates.get(id) == Some(&true);
-                if prev != *high {
-                    events.push(event(
-                        &format!("gate.{id}"),
-                        t,
-                        u8::from(prev) as f64,
-                        u8::from(*high) as f64,
-                    ));
-                }
-            }
-            self.gates = next;
+            self.publish_gates(t, next, events);
         }
         self.commanded = commanded;
         if let Some(mut joint) = trial {
             let timer = self.profile.as_ref().map(|_| Instant::now());
             joint.finish(t, &self.plant, &left, events, control)?;
+            joint.modulation(&mut self.modulation);
             self.joint = Some(joint);
             if let (Some(timer), Some(profile)) = (timer, &mut self.profile) {
                 profile.joint += timer.elapsed();
@@ -735,15 +828,31 @@ impl CircuitRun {
         }
         Ok(())
     }
+    fn publish_gates(&mut self, t: f64, next: Gates, events: &mut Vec<Value>) {
+        for (id, high) in &next {
+            let prev = t != 0. && self.gates.get(id) == Some(&true);
+            if prev != *high {
+                events.push(event(
+                    &format!("gate.{id}"),
+                    t,
+                    u8::from(prev) as f64,
+                    u8::from(*high) as f64,
+                ));
+            }
+        }
+        self.gates = next;
+    }
     fn values(&self) -> Result<Vec<f64>> {
+        let outputs = match &self.joint {
+            Some(joint) => std::borrow::Cow::Borrowed(&joint.values),
+            None => self.controls.record_outputs(self.plant.time())?,
+        };
         read_values(
             &self.plant,
             &self.channels,
             &self.gates,
-            self.sampled.as_ref().map(|pi| (pi.id.as_str(), pi.duty)),
-            self.joint
-                .as_ref()
-                .map_or(&self.controls.outputs, |j| &j.values),
+            &self.modulation,
+            &outputs,
         )
     }
 }
@@ -752,19 +861,45 @@ fn read_values(
     plant: &Transient,
     channels: &[Value],
     gates: &Gates,
-    sampled: Option<(&str, f64)>,
+    modulation: &Modulation,
     outputs: &Storage,
 ) -> Result<Vec<f64>> {
-    let point = plant.sample();
-    let currents = plant.currents()?;
+    if channels.is_empty() {
+        return Ok(Vec::new());
+    }
+    let point = plant.settled();
+    let currents = plant.selected_currents(
+        channels
+            .iter()
+            .filter(|c| c["kind"] == "current" || c["kind"] == "power" && c["role"] == "terminal")
+            .filter_map(|c| c["component"].as_str()),
+    )?;
+    let mut watts = BTreeMap::new();
     let power = plant.power_readings()?;
     channels
         .iter()
         .map(|c| {
             let get = |k: &str| c[k].as_str().unwrap_or("");
             let value = match get("kind") {
-                "voltage" => voltage(&point, get("p"))? - voltage(&point, get("n"))?,
+                "voltage" => voltage(point, get("p"))? - voltage(point, get("n"))?,
                 "current" => *currents.get(get("component")).context("支路电流缺失。")?,
+                "energy" if get("role") == "terminal" => {
+                    plant.terminal_energy(get("meter"))? * c["sign"].as_f64().unwrap()
+                }
+                "power" if get("role") == "terminal" => {
+                    let id = get("component");
+                    if let std::collections::btree_map::Entry::Vacant(entry) =
+                        watts.entry(get("meter"))
+                    {
+                        let amps = *currents.get(id).context("功率表支路电流缺失。")?;
+                        let volts = voltage(point, get("p"))? - voltage(point, get("n"))?;
+                        entry.insert(plant.terminal_power(volts, amps));
+                    }
+                    watts[get("meter")] * c["sign"].as_f64().unwrap()
+                }
+                "power" | "energy" if get("role") == "signal" => {
+                    *outputs.get(get("block")).context("整机分析信号缺失。")?
+                }
                 "power" | "energy" => {
                     let component = power.get(get("component")).context("元件功率缺失。")?;
                     let reading = if get("role") == "input" {
@@ -778,10 +913,17 @@ fn read_values(
                         reading.joules
                     }
                 }
-                "gate" => u8::from(gates[get("drive")]) as f64,
-                "control" => sampled
-                    .filter(|(id, _)| *id == get("block"))
-                    .map(|(_, duty)| duty)
+                "gate" => u8::from(*gates.get(get("drive")).context("未找到门极状态。")?) as f64,
+                "duty" => *modulation
+                    .duties
+                    .get(get("drive"))
+                    .context("未找到 PWM 装载值。")?,
+                "control" => modulation
+                    .inputs
+                    .get(get("block"))
+                    .and_then(|source| outputs.get(source))
+                    .copied()
+                    .or_else(|| modulation.commands.get(get("block")).copied())
                     .or_else(|| outputs.get(get("block")).copied())
                     .context("未找到控制输出。")?,
                 _ => anyhow::bail!("通道未绑定。"),
@@ -792,6 +934,9 @@ fn read_values(
         .collect()
 }
 impl CircuitRun {
+    pub fn measurement_work(&self) -> ddea_kernel::MeasurementWork {
+        self.plant.measurement_work()
+    }
     pub fn stats(&self) -> ddea_kernel::RunStats {
         self.plant.stats()
     }
@@ -827,16 +972,17 @@ impl CircuitRun {
                 t > self.plant.time() && appointments <= 200_000 && events.len() < 16384,
                 "事件密度超限或时间没有推进，请调整周期和记录间隔。"
             );
+            let gates = self.electrical.plant_gates(&self.gates);
             let stop = if self.protection.is_empty()
+                && !self.electrical.active()
                 && !self.joint.as_ref().is_some_and(Joint::hardware)
             {
-                self.plant.advance(t, &self.gates)?;
+                self.plant.advance(t, gates)?;
                 None
             } else {
-                Some(
-                    self.plant
-                        .advance_until(t, &self.gates, &self.protection.monitors())?,
-                )
+                let mut monitors = self.protection.monitors();
+                self.electrical.monitors(&self.plant, &mut monitors)?;
+                Some(self.plant.advance_until(t, gates, &monitors)?)
             };
             for root in self.plant.roots() {
                 events.push(json!({"source":root.id,"eventTime":root.time,"left":root.left,"right":root.right,"unit":"A","before":format!("{:?}",root.before),"after":format!("{:?}",root.after),"kind":"root"}));
@@ -851,7 +997,11 @@ impl CircuitRun {
             }
         }
         let timer = self.profile.as_ref().map(|_| Instant::now());
-        let values = self.values()?;
+        // 初值已在接受作业时校验，第一帧复用同一截面。外部控制路径在这里首次取样。
+        let values = match self.initial_values.take() {
+            Some(values) => values,
+            None => self.values()?,
+        };
         if let (Some(timer), Some(profile)) = (timer, &mut self.profile) {
             profile.observations += timer.elapsed();
         }

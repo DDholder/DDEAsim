@@ -1,14 +1,16 @@
 import { resolveCustomPath, type buildCircuitScene } from './circuitScene.js';
 import { findWorldPortForEndpoint, getDocumentObstacleRects, nearestPath, type WorldPortInfo } from './geometry.js';
-import { isLocalSignalBlock, isNumericSource, isResistanceInput } from './library.js';
+import { electricalNode, isLocalSignalBlock, isNumericSource, isResistanceInput, isWiringV2, solvedOutputs } from './library.js';
 import { formatEndpointKey, getConnectionId } from './model.js';
 import { controlClock, isPowerSwitch, isPwmTerminal, portMismatch, wiringDirection } from './portRules.js';
 import { routeOrthogonalWire } from './routing.js';
+import { isSignalTag } from './tagKind.js';
+import type { ElectricalPickup } from './autoMeasurement.js';
 import type { ConnectionDecl, ConnectionEndpoint, Point, SchematicDocument } from './types.js';
 
 type TapPath = { source: ConnectionEndpoint; path: Point[] };
-type WireResult = { connection: ConnectionDecl; tap?: Point } | { error: string };
-const unavailable = '此处没有可测信号。请选择数值输出、电压表或电流表输出、非接地节点、PWM 正端或开关栅极。';
+type WireResult = { connection: ConnectionDecl; tap?: Point; pickup?: ElectricalPickup } | { error: string };
+const unavailable = '此处没有可测信号。请选择数值输出，或从已接线的电气端子、导线上插入仪表。';
 
 export function endpoint({ resolved }: WorldPortInfo): ConnectionEndpoint {
   return { instanceId: resolved.ownerId, portId: resolved.port.portId };
@@ -17,18 +19,20 @@ export function endpoint({ resolved }: WorldPortInfo): ConnectionEndpoint {
 export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[], paths: Map<string, Point[]>,
   scene?: ReturnType<typeof buildCircuitScene>) {
   const parts = new Map(doc.components?.map(c => [c.id, c]));
+  const v2 = isWiringV2(doc);
   const typeOf = (p: WorldPortInfo) => parts.get(p.resolved.ownerId)?.type ?? '';
   const isPwmPin = (p: WorldPortInfo) => isPwmTerminal(typeOf(p), p.resolved.port.portId);
   const isNode = (p: WorldPortInfo) => {
     const pin = p.resolved.port.portId;
     const part = parts.get(p.resolved.ownerId);
+    if (v2) return !!electricalNode(part, pin);
     const name = part?.[pin];
     return (pin === 'p' || pin === 'n') && part?.type !== 'MeasurementProbe' &&
       typeof name === 'string' && !!name && name !== '0';
   };
   const isScope = (p: WorldPortInfo) => p.resolved.role === 'measurement';
   const direction = (p: WorldPortInfo, other: WorldPortInfo) => wiringDirection(doc.kind, p.resolved.port,
-    p.resolved.ownerKind === 'projectPort', other.resolved.ownerKind === 'instance');
+    p.resolved.ownerKind === 'projectPort', !v2 && other.resolved.ownerKind === 'instance');
   const incoming = new Map(doc.connections?.map(c => [formatEndpointKey(c.to), c.from]));
   const resistanceSources = new Set<string>();
   const measurements = new Set<string>();
@@ -42,7 +46,9 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
   function sourceFor(p: WorldPortInfo, followInput = true): ConnectionEndpoint | undefined {
     const ep = endpoint(p);
     if (isScope(p)) return;
+    if (v2 && p.resolved.port.kind === 'trigger') return;
     if (p.resolved.role === 'terminal') {
+      if (v2) return isNode(p) ? ep : undefined;
       // 非接地节点取对地电压，差分电压由电压表的输出提供。
       if (isNode(p) || (isPwmPin(p) && ep.portId === 'out') ||
           (isPowerSwitch(typeOf(p)) && ep.portId === 'drive')) return ep;
@@ -53,10 +59,11 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
       const pin = findWorldPortForEndpoint(ports, driver);
       return pin && sourceFor(pin, false);
     }
-    if (doc.kind === 'control') {
+    if (doc.kind === 'control' || v2) {
       return p.resolved.port.direction === (ep.instanceId === 'self' ? 'input' : 'output') ? ep : undefined;
     }
-    if (['MeasurementProbe', 'Ammeter'].includes(typeOf(p)) && ep.portId === 'out') return ep;
+    if (['MeasurementProbe', 'Ammeter', 'From', 'SignalInput', 'PowerMeter', 'EnergyMeter'].includes(typeOf(p)) && ep.portId === 'out') return ep;
+    if (solvedOutputs(parts.get(ep.instanceId)).some(out => out.portId === ep.portId)) return ep;
     if (isLocalSignalBlock(typeOf(p)) && p.resolved.port.direction === 'output') return ep;
     if (p.resolved.ownerKind !== 'component' && p.resolved.port.direction === 'output') return ep;
   }
@@ -83,7 +90,7 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
       numeric.push({ source: c.from, path });
     }
     // 从正极线上抽头始终保存电源端点，即使原连接以栅极为起点。
-    const source = end && isPwmPin(end) && end.resolved.port.portId === 'out' ? endpoint(end)
+    const source = !v2 && end && isPwmPin(end) && end.resolved.port.portId === 'out' ? endpoint(end)
       : (pin && sourceFor(pin, false)) ?? (end?.resolved.role === 'terminal' && sourceFor(end, false));
     if (path && source) targets.push({ source, path });
   });
@@ -135,6 +142,7 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
     const pin = findWorldPortForEndpoint(ports, c.from);
     const source = pin && sourceFor(pin, false);
     if (path && source) targets.push({ source, path });
+    if (v2 && path && source && pin?.resolved.role === 'signal') numeric.push({ source, path });
   });
 
   function measure(scope: WorldPortInfo, source?: ConnectionEndpoint, tap?: Point): WireResult {
@@ -144,31 +152,50 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
     return { connection: { from: source, to }, tap };
   }
 
+  const circuit = (v2 && doc.kind === 'circuit') || (doc.experiment?.workload as { kind?: string })?.kind === 'circuit-l1';
+  function connectScope(scope: WorldPortInfo, pin: WorldPortInfo): WireResult {
+    const terminal = endpoint(pin);
+    if (!circuit || pin.resolved.role !== 'terminal' || (!v2 && !['p', 'n', 'gnd'].includes(terminal.portId)) ||
+        typeOf(pin) === 'MeasurementProbe') return measure(scope, sourceFor(pin));
+    const result = measure(scope, terminal);
+    if ('error' in result) return result;
+    const key = `term:${terminal.instanceId}.${terminal.portId}`;
+    const node = electricalNode(parts.get(terminal.instanceId), terminal.portId, v2);
+    if (typeof node !== 'string' || !node) return { error: '请先将被测端子接入电气网络。' };
+    const tap = pin.position;
+    const graph = scene?.conductors.find(c => c.netId === node && c.graph.pins.some(p => p.key === key))?.graph ??
+      { netId: node, pins: [{ key, point: tap }], removed: [], segments: [] };
+    const keys = graph.segments.filter(s => nearestPath([s], tap, 1e-5)).map(s => s.key);
+    return { ...result, pickup: { scope: endpoint(scope), terminal, graph, tap, keys } };
+  }
+
   function connect(a: WorldPortInfo, b: WorldPortInfo): WireResult {
-    if (isScope(a)) return measure(a, sourceFor(b));
-    if (isScope(b)) return measure(b, sourceFor(a));
+    if (isScope(a)) return connectScope(a, b);
+    if (isScope(b)) return connectScope(b, a);
     const mismatch = portMismatch(doc.kind, a.resolved, b.resolved);
     if (mismatch) return { error: mismatch };
     if (a.resolved.role === 'terminal') {
       // 两端均为无向电气端子。仅统一存储次序，反向点击仍是同一条线。
-      const reverse = isPwmPin(b) && !isPwmPin(a);
+      const reverse = !v2 && isPwmPin(b) && !isPwmPin(a);
       return { connection: { from: endpoint(reverse ? b : a), to: endpoint(reverse ? a : b) } };
     }
     const [source, target] = direction(a, b) === 'output' ? [a, b] : [b, a];
-    if (typeOf(source) === 'Ammeter') return { error: '电流表的数值输出只能接示波器。' };
+    // 先允许接入尚未确定源类型的标签，解析后按真实端口重新检查。
+    const tagged = isSignalTag(typeOf(source)) || isSignalTag(typeOf(target));
+    if (!v2 && !tagged && typeOf(source) === 'Ammeter') return { error: '电流表的数值输出只能接示波器。' };
     if (direction(source, target) !== 'output' || direction(target, source) !== 'input') {
       return { error: '请将一个输出端口接到一个输入端口。' };
     }
     const from = endpoint(source), to = endpoint(target);
     const out = source.resolved.port, input = target.resolved.port;
-    if (out.dtype !== input.dtype || out.width !== input.width) return { error: '端口的数据类型或位宽不匹配。' };
-    if (doc.kind === 'control' && out.unit !== input.unit) return { error: '端口的单位不匹配。' };
-    if (doc.kind === 'control' && controlClock(parts.get(from.instanceId), out) !== controlClock(parts.get(to.instanceId), input)) {
+    if (!tagged && (out.dtype !== input.dtype || out.width !== input.width)) return { error: '端口的数据类型或位宽不匹配。' };
+    if (!tagged && doc.kind === 'control' && out.unit !== input.unit) return { error: '端口的单位不匹配。' };
+    if (!tagged && doc.kind === 'control' && controlClock(parts.get(from.instanceId), out) !== controlClock(parts.get(to.instanceId), input)) {
       return { error: '端口的时钟域不匹配，请插入 Hold 或 ZOH 模块。' };
     }
     const existing = incoming.get(formatEndpointKey(to));
     // 单输入替换由一次编辑提交，避免短暂存在两个驱动。示波器通道仍需先断线。
-    const replace = doc.kind === 'circuit' && ((typeOf(target) === 'PWM' && input.portId === 'in') ||
+    const replace = !v2 && doc.kind === 'circuit' && ((typeOf(target) === 'PWM' && input.portId === 'in') ||
       (target.resolved.ownerKind === 'instance' && typeOf(source) === 'MeasurementProbe'));
     if (existing && !replace) {
       return { error: '该输入已接线，请先删除原连线。' };
@@ -204,6 +231,19 @@ export function buildScopeWiring(doc: SchematicDocument, ports: WorldPortInfo[],
       return 'error' in result ? result : { ...result, tap: hit.tap };
     }
     const match = nearestPath(targets, at, tolerance);
+    const conductor = electricalAt(at, tolerance);
+    if (circuit && conductor && (!match || conductor.distance <= match.distance + 1e-5) &&
+        (v2 || (!isPwmPin(conductor.target.source) && conductor.target.source.resolved.port.portId !== 'drive'))) {
+      const { graph } = conductor.target;
+      const result = measure(port, endpoint(conductor.target.source), conductor.tap);
+      if ('error' in result) return result;
+      if (nearestPath(scene!.conductors.filter(c => c.graph !== graph), conductor.tap, 1e-5)) {
+        return { error: '此处有多个电气网络交叉，请沿目标导线移开一点。' };
+      }
+      const near = 4 / (doc.view?.viewport?.zoom || 1);
+      const keys = graph.segments.filter(s => nearestPath([s], conductor.tap, near)).map(s => s.key);
+      return { ...result, pickup: { scope: endpoint(port), graph, tap: conductor.tap, keys } };
+    }
     return measure(port, match?.target.source, match?.tap);
   }
 

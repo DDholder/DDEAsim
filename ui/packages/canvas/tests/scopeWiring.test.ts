@@ -34,6 +34,20 @@ function variableBuck() {
 }
 
 describe('直接接入已有导线', () => {
+  it('通过箭头方向连接发送与接收端，接收端可送示波器，电气标签不能当作信号源', () => {
+    const doc = ensureDocumentView({ ...createEmptyDocument('circuit'), components: [scope,
+      { id: 'meter', type: 'Ammeter' }, { id: 'tx', type: 'Goto', tagName: '电流' },
+      { id: 'rx', type: 'From', tagName: '电流' }, { id: 'node', type: 'NetLabel', tagName: '母线' }] });
+    const { connect, pin } = setup(doc);
+    expect(connect(pin('tx', 'in'), pin('meter', 'out'))).toEqual({
+      connection: { from: ep('meter', 'out'), to: ep('tx', 'in') },
+    });
+    expect(connect(pin('scope', 'in1'), pin('rx', 'out'))).toMatchObject({
+      connection: { from: ep('rx', 'out'), to: ep('scope', 'in1') },
+    });
+    expect(connect(pin('node', 'node'), pin('tx', 'in'))).toHaveProperty('error');
+    expect(connect(pin('node', 'node'), pin('meter', 'p'))).toHaveProperty('connection');
+  });
   it('电流表沿支路串联，顶部安培输出可双向接示波器，不能代替占空比', () => {
     const doc = ensureDocumentView({ ...createEmptyDocument('circuit'),
       components: [scope, pwm, { id: 'A1', type: 'Ammeter' }] });

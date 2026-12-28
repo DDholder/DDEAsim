@@ -3,6 +3,7 @@ use super::*;
 use ddea_project::{read_json, verify_snapshot};
 mod formal;
 pub(crate) mod p2;
+pub use p2::LiveWaveformReader;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]

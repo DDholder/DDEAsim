@@ -31,13 +31,14 @@ describe('电路功率与损耗统计', () => {
     expect(report).toMatchObject({ totals: { input: 20, loss: 4, load: 16 }, duration: 2, efficiency: 80 });
     expect(report?.rows?.[0]).toMatchObject({ role: 'input', component: 'V1', average: 11, power: 40 });
     expect(report?.rows?.[3]).toMatchObject({ role: 'loss', component: 'L"1,2', energy: 3 });
-    const html = renderToStaticMarkup(<PowerReport signals={signals} incomplete={false} onShow={() => {}} />);
+    const html = renderToStaticMarkup(<PowerReport signals={signals} incomplete={false} />);
     expect(html).toContain('data-testid="power-efficiency"');
     expect(html).toContain('整机效率 80.00%');
     expect(html).toContain('平均损耗 2.000 W');
     expect(html).toContain('data-power-role="loss"');
     expect(html).toContain('data-testid="power-trace"');
-    expect(renderToStaticMarkup(<PowerReport signals={signals} incomplete onShow={() => {}} />)).not.toContain('80.00%');
+    expect(html).not.toContain('<button');
+    expect(renderToStaticMarkup(<PowerReport signals={signals} incomplete />)).not.toContain('80.00%');
   });
 
   it('储能释放时效率可以超过 100%，无负载、零时长或非正净输入不可用', () => {

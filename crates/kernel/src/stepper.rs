@@ -1,4 +1,4 @@
-//! TR-BDF2 with a shared stage matrix and step-doubling LTE controller.
+//! TR-BDF2 与步长加倍误差控制。常系数电路在两阶段共享矩阵。
 use crate::{
     CircuitPlan, FactorKey, LinearSolver, Method, Quantity, StageSolver, State, Storage,
     from_storage, positive,
@@ -112,9 +112,8 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
     }
     // Independent KCL/KVL gate in the original equations: a small h may mask
     // a large algebraic residual in E + gamma*h/2 G.
-    fn check(&self, state: &State, b: &[f64]) -> Result<()> {
+    fn check(&self, state: &State, b: &[f64], g: &crate::Matrix) -> Result<()> {
         let q = &self.plan.constraints().q;
-        let g = self.plan.g();
         for i in 0..q.nr {
             let (mut residual, mut scale) = (0., 0.);
             for (j, &weight) in q.row(i).iter().enumerate() {
@@ -157,12 +156,14 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
             ..self.key
         };
         let b0 = p.rhs(start.time)?;
-        self.check(start, &b0)?;
-        let matrix = p.e().add_scaled(p.g(), ah);
+        let g0 = p.g_at(start.time)?;
+        self.check(start, &b0, &g0)?;
+        let gg = p.g_at(t)?;
+        let matrix = p.e().add_scaled(&gg, ah);
         let bg = p.rhs(t)?;
         let mut tr = p.e().mv(&start.x);
         for (i, v) in tr.iter_mut().enumerate() {
-            *v += ah * (b0[i] - dot(p.g().row(i), &start.x) + bg[i]);
+            *v += ah * (b0[i] - dot(g0.row(i), &start.x) + bg[i]);
         }
         let stage = State {
             time: t,
@@ -172,8 +173,14 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
             stage.x.len() == tr.len(),
             "TR-BDF2: invalid stage dimension"
         );
-        self.check(&stage, &bg)?;
+        self.check(&stage, &bg, &gg)?;
         let b1 = p.rhs(end)?;
+        let g1 = p.g_at(end)?;
+        let matrix = if matches!(g1, std::borrow::Cow::Borrowed(_)) {
+            matrix
+        } else {
+            p.e().add_scaled(&g1, ah)
+        };
         let mix: Vec<_> = stage
             .x
             .iter()
@@ -192,7 +199,7 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
             end.x.len() == bdf.len(),
             "TR-BDF2: invalid endpoint dimension"
         );
-        self.check(&end, &b1)?;
+        self.check(&end, &b1, &g1)?;
         Ok(FixedStep { stage, end })
     }
     pub fn fixed(&mut self, start: &State, h: f64) -> Result<FixedStep> {
@@ -306,8 +313,9 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
         let lu = Lu::full(p.e().clone());
         let slope = |x: &State| -> Result<Vec<f64>> {
             let mut b = p.rhs(x.time)?;
+            let g = p.g_at(x.time)?;
             for (i, v) in b.iter_mut().enumerate() {
-                *v -= dot(p.g().row(i), &x.x);
+                *v -= dot(g.row(i), &x.x);
             }
             Ok(c.storage.mv(&lu.solve(&b)))
         };

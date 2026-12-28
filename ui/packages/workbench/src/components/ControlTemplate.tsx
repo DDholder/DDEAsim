@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { SchematicDocument } from '@ddea/canvas';
+import { scopeInputPorts, type SchematicDocument } from '@ddea/canvas';
 import { controlCapability } from '../controlInspection.js';
 import {
   addPort, buildTemplate, candidates, connect, deletePort, pinValue, rateRule, removeClock, templateDraft,
@@ -20,6 +20,7 @@ const value = (n: number) => Number.isFinite(n) ? n : '';
 export function ControlTemplate({ document, onApply, onClose }: Props) {
   const [draft, set] = useState(() => templateDraft(document));
   const { blocks, ports, clocks, continuous } = draft;
+  const tagged = document.view?.networkTags;
   const patch = (next: Partial<Template>) => set({ ...draft, ...next });
   const inputs = ports.filter(p => p.direction === 'input');
   const outputs = ports.filter(p => p.direction === 'output');
@@ -50,6 +51,7 @@ export function ControlTemplate({ document, onApply, onClose }: Props) {
     return <div className="ct-wire" key={JSON.stringify(to)}>
       <label><span>{to.componentId ? dest : '输出 · ' + dest}{optional ? '（可选）' : ''}</span>
         <select data-testid="control-template-source" {...attrs} value={link ? pinValue(draft, link.from) : ''}
+          disabled={!!link?.id && tagged?.generated.includes(link.id)}
           onChange={e => set(connect(draft, to, options.find(o => pinValue(draft, o.pin) === e.target.value)?.pin))}>
           <option value="">未连接</option>
           {options.map(({ pin, label }, i) => <option key={i} value={pinValue(draft, pin)}>{label}</option>)}
@@ -107,15 +109,16 @@ export function ControlTemplate({ document, onApply, onClose }: Props) {
         <button className="btn" data-testid="control-template-input-add" onClick={() => set(addPort(draft, 'input'))}>添加输入</button>
         <button className="btn" data-testid="control-template-output-add" onClick={() => set(addPort(draft, 'output'))}>添加输出</button>
       </div>
+      {!!tagged?.components.length && <p>飞线和对外标签的接线由画布管理。请在画布修改接线或删除标签，保留端口标识可避免上一级接线失效。</p>}
       {ports.map((p, i) => <div key={p.key} className="ct-port">
         <label>{p.direction === 'input' ? '输入标识' : '输出标识'}
-          <input data-testid="control-template-port-id" data-index={i} value={p.portId}
+          <input data-testid="control-template-port-id" data-index={i} value={p.portId} readOnly={tagged?.ports.includes(p.key)}
             onChange={e => patch({ ports: replace(ports, i, { portId: e.target.value }) })} /></label>
         <label>显示名称<input data-testid="control-template-port-name" data-index={i} placeholder={p.portId} value={p.name}
           onChange={e => patch({ ports: replace(ports, i, { name: e.target.value }) })} /></label>
         <label>单位<select data-testid="control-template-port-unit" data-index={i} value={p.unit}
           onChange={e => patch({ ports: replace(ports, i, { unit: e.target.value }) })}>{units}</select></label>
-        <button className="btn" data-testid="control-template-port-remove" data-index={i}
+        <button className="btn" data-testid="control-template-port-remove" data-index={i} disabled={tagged?.ports.includes(p.key)}
           aria-label={'删除端口 ' + p.portId} onClick={() => set(deletePort(draft, p.key))}>删除</button>
       </div>)}
       <p>外部端口跟随相连块的时钟，联合执行需要零相位。模板输出的单位同时用于源块输出。</p>
@@ -138,7 +141,8 @@ export function ControlTemplate({ document, onApply, onClose }: Props) {
                 value={external?.unit ?? unit} onChange={e => patch({ blocks: replace(blocks, i, { unit: e.target.value }) })}>{units}</select></label>}
           </div>
           {cap?.inputs.map(portId => sourceRow({ componentId: part.id, portId }))}
-          {!continuous && cap?.optionalInputs.map(portId => sourceRow({ componentId: part.id, portId }, true))}
+          {!continuous && (part.type === 'Scope' ? scopeInputPorts(part).map(p => p.portId) : cap?.optionalInputs)
+            ?.map(portId => sourceRow({ componentId: part.id, portId }, true))}
         </section>;
       })}
       {outputs.map(p => sourceRow({ portId: p.key }))}
