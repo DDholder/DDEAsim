@@ -1,0 +1,51 @@
+{
+  "ok": true,
+  "sha256": "98b55fa098cdc26f5a5dd123c7bffef585f7779c73cf1e962e6bb0e2b6d8f290",
+  "comparisons": {
+    "circuit": {
+      "frames": 2001,
+      "framesSha256": "5e01977b5613abd683ad4d1be32c54c9bc2e2c57ed491e25f259a1fa63987e0d",
+      "events": {
+        "pwm.load": 2000,
+        "control.sample": 2000,
+        "controller.out": 2000,
+        "enabled.out": 2000,
+        "error.out": 2000,
+        "isr.write": 2000,
+        "gate.duty": 4000,
+        "D1": 3,
+        "load": 1
+      },
+      "planDigest": "aa5f792e050999abdfb498260de71dbb2af550e2312d4fecfb89c53e24b0d6c3",
+      "digest": "00afecbe3a4b5acdb01f8cb19a2ad640884625ae074e54da66601a7c639808fb",
+      "runId": "53fa7cc054ad47eab2e88650d1128d6b",
+      "eventCount": 16004,
+      "firstDifference": null,
+      "replayRunId": "be425b36f7c14351aa574040967f7049",
+      "replayed": true
+    },
+    "control": {
+      "frames": 2001,
+      "framesSha256": "5e01977b5613abd683ad4d1be32c54c9bc2e2c57ed491e25f259a1fa63987e0d",
+      "events": {
+        "pwm.load": 2000,
+        "control.sample": 2000,
+        "controller.out": 2000,
+        "enabled.out": 2000,
+        "error.out": 2000,
+        "isr.write": 2000,
+        "gate.duty": 4000,
+        "D1": 3,
+        "load": 1
+      },
+      "planDigest": "aa5f792e050999abdfb498260de71dbb2af550e2312d4fecfb89c53e24b0d6c3",
+      "digest": "00afecbe3a4b5acdb01f8cb19a2ad640884625ae074e54da66601a7c639808fb",
+      "runId": "fcf2b3ddae824afa81b6412e0bd17fb0",
+      "eventCount": 16004,
+      "firstDifference": null,
+      "replayRunId": "06026291053a4f53b2fb197ad0a2b9f7",
+      "replayed": true
+    }
+  },
+  "scope": "运行记录比对，入口来源、独立操作、干净环境及调试回退由现场另验"
+}

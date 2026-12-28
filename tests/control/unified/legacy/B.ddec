@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "uc01-clock",
+  "kind": "circuit",
+  "ports": [],
+  "components": [
+    {"id": "V", "type": "Voltage", "p": "in", "n": "0", "value": 1},
+    {"id": "R", "type": "R", "p": "in", "n": "0", "value": 1000}
+  ],
+  "experiment": {
+    "workload": {"kind": "circuit-l1"},
+    "endTime": 0.0002,
+    "samplePeriod": 0.00001,
+    "controls": [
+      {"id": "ref", "type": "Constant", "value": 1, "period": 0.00001},
+      {"id": "delayed", "type": "UnitDelay", "inputs": ["ref"], "initial": 0},
+      {"id": "integral", "type": "PI", "inputs": ["delayed"], "initial": 0, "kp": 0, "ki": 1000, "bias": 0, "period": 0.00001}
+    ]
+  }
+}

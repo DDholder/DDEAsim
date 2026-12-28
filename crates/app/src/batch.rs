@@ -113,6 +113,8 @@ pub struct BatchCaseResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub result_format: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub study: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub open_loop: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub simulated: Option<bool>,

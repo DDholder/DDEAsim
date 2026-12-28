@@ -1,11 +1,15 @@
 import { legacyControllerInterface, type SchematicDocument } from '@ddea/canvas';
 import { circuitArrays, circuitNodes, powerSwitch, type CircuitControl } from '../circuitExperiment.js';
 import { endpointId } from '../signals.js';
+import { couplingIssue, isCoupled, startJoint } from '../coupling.js';
+import { useState } from 'react';
+import { JointBindings } from './JointBindings.js';
 import type { RunSettings } from './SimulationSettings.js';
 import './circuitSimulation.css';
 
 type Props = {
   draft: SchematicDocument; run: RunSettings;
+  jointPorts?: unknown[];
   set: (next: SchematicDocument) => void;
   update: (settings: RunSettings) => void;
 };
@@ -62,9 +66,11 @@ export function circuitSettingsIssue(doc: SchematicDocument, breakpoint: string)
   }
   if (sources.some(s => !(s.time > 0 && s.time <= Number(e.endTime)))) return '阶跃时间应大于 0 且不超过停止时间。';
   if ([...sources, ...controls, ...drives].some(item => Object.values(item).some(x => typeof x === 'number' && !Number.isFinite(x)))) return '请填写完整的参数值。';
+  return couplingIssue(doc);
 }
 
-export function CircuitSimulation({ draft, run, set, update }: Props) {
+export function CircuitSimulation({ draft, run, set, update, jointPorts }: Props) {
+  const [jointError, setJointError] = useState('');
   const e = draft.experiment!;
   const { drives, sources, controls } = circuitArrays(e);
   const components = draft.components ?? [];
@@ -122,6 +128,15 @@ export function CircuitSimulation({ draft, run, set, update }: Props) {
         <button className="btn" type="button" data-testid="source-add" disabled={!generator.length} onClick={() =>
           patch({ sources: [...sources, { component: generator[0].id, time: Number(e.endTime) / 2, value: 1 }] })}>添加阶跃</button>
       </details>
+      {isCoupled(draft) ? <JointBindings draft={draft} set={set} ports={jointPorts} /> : <>
+      {!pi && <section>
+        <button type="button" className="btn" data-testid="joint-create" onClick={() => {
+          try { set(startJoint(draft)); setJointError(''); }
+          catch (error) { setJointError(error instanceof Error ? error.message : '无法创建联合实验。'); }
+        }}>创建联合实验</button>
+        <p>使用已保存的控制模板连接电路测量与驱动。应用前可取消设置，保留原电路。</p>
+        {jointError && <p role="alert" data-testid="joint-create-error">{jointError}</p>}
+      </section>}
       <details data-testid="circuit-controls"><summary>控制块与采样时钟（{controls.length}）</summary>
         {controls.map((c, i) => {
           const field = (properties: Record<string, unknown>) => change('controls', i, properties);
@@ -198,5 +213,6 @@ export function CircuitSimulation({ draft, run, set, update }: Props) {
           patch({ drives: [...drives, { id: 'gate' + k, frequency: 100000, duty: 0.5, phase: 0, deadTime: 0, inverted: false }] });
         }}>添加独立 PWM</button>
       </details>
+      </>}
   </>;
 }

@@ -440,7 +440,9 @@ const CONTROL_DESCRIPTORS: Record<string, ComponentTypeDescriptor> = {
 };
 
 export function getComponentTypeDescriptor(type: string): ComponentTypeDescriptor | undefined {
-  return CIRCUIT_DESCRIPTORS[type] ?? CONTROL_DESCRIPTORS[type];
+  if (Object.hasOwn(CIRCUIT_DESCRIPTORS, type)) return CIRCUIT_DESCRIPTORS[type];
+  const key = type === 'TransferFunction' ? 'TransferFn' : type === 'Limit' ? 'Saturation' : type;
+  return Object.hasOwn(CONTROL_DESCRIPTORS, key) ? CONTROL_DESCRIPTORS[key] : undefined;
 }
 
 /** 旧控制图的状态空间块和信号桥保留原端口。连续电气模型用两个只读端子感测控制电压。 */
@@ -506,7 +508,7 @@ export function isUnitDelayLike(comp: ComponentDecl): boolean {
   if (t === 'unitdelay' || t === 'unit_delay' || t === 'zoh' || t === 'hold' || t === 'clocksource' || t === 'adc' || t === 'buckaverageplant') {
     return true;
   }
-  if (t === 'transferfn' || t === 'transfer_fn') {
+  if (t === 'transferfn' || t === 'transfer_fn' || t === 'transferfunction') {
     const num = Array.isArray(comp.num) ? comp.num : null;
     const den = Array.isArray(comp.den) ? comp.den : null;
     if (num && den) {

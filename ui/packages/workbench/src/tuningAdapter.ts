@@ -360,11 +360,13 @@ function computeMarginsLocal(points: BodePoint[]): StabilityMargins {
  * When `desktop_host.exe` is attached, `tuning.analyze` runs on Rust `crates/app/src/tuning.rs`.
  */
 export function computeLocalTuningFallback(req: HostTuningAnalyzeRequest): TuningAnalyzeResult {
-  if (req.buckDesign) {
+  if (req.buckDesign || req.format === 'ddea.control-loop/1') {
     return {
+      requestId: req.requestId,
       ok: false, continuous: null, discrete: null, discretePoles: [],
       margins: { continuous: null, discrete: null }, multirate: null, algebraicLoop: null,
-      diagnostics: [{ code: 'tuning.host_required', message: 'C3 Buck 分析需要连接桌面宿主运行。' }],
+      diagnostics: [{ code: 'tuning.host_required', message: req.format
+        ? '实际控制环路分析需要连接桌面宿主。' : 'C3 Buck 分析需要连接桌面宿主运行。' }],
     };
   }
   const grid =
@@ -489,6 +491,7 @@ export function computeLocalTuningFallback(req: HostTuningAnalyzeRequest): Tunin
 
   return {
     ok: true,
+    requestId: req.requestId,
     buckOperatingPoint,
     continuous,
     discrete,

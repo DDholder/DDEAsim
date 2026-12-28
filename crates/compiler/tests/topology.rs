@@ -168,7 +168,15 @@ fn run(d: &Value) -> Result<(CircuitRun, Value)> {
         source: "model.ddec".into(),
         document: d.clone(),
     })?;
-    CircuitRun::start(&s, &root)
+    let preview = ddea_compiler::preflight(&s, &root);
+    let started = CircuitRun::start(&s, &root);
+    match (&preview, &started) {
+        (Ok(report), Ok((_, actual))) => assert_eq!(report, actual),
+        (Err(a), Err(b)) => assert_eq!(a.to_string(), b.to_string()),
+        (Ok(_), Err(e)) => panic!("预检漏报了启动错误：{e}"),
+        (Err(e), Ok(_)) => panic!("预检误拒绝了可启动工况：{e}"),
+    }
+    started
 }
 fn read(plan: &Value, f: &Value, id: &str) -> f64 {
     let i = plan["channels"]
@@ -189,6 +197,59 @@ fn last(r: &mut CircuitRun) -> Result<Value> {
             return Ok(f);
         }
     }
+}
+
+#[test]
+fn uc05_static_checks_and_numeric_preview_are_distinct() -> Result<()> {
+    let mut project = Project {
+        source: "control.ddec".into(),
+        document: doc(json!([
+            part("V", "Voltage", "x", "0", 1.),
+            part("R", "R", "x", "0", 1e3)
+        ])),
+    };
+    for controls in [
+        json!([{"type":"Sum","id":"loop","bias":1,"inputs":["loop"]}]),
+        json!([{"type":"Constant","value":1,"id":"one"},
+               {"type":"StateSpace","id":"overflow","a":1e100,"inputs":["one"]}]),
+    ] {
+        project.document["experiment"]["controls"] = controls;
+        let (root, s) = prepare_input(&project)?;
+        assert_eq!(ddea_compiler::compile_static(&s)?["stage"], "structural");
+        let err = ddea_compiler::compile(&s, &root).unwrap_err();
+        let diagnostics = err.downcast_ref::<ddea_project::Diagnostics>().unwrap();
+        assert_eq!(diagnostics.0[0].code, "circuit.initialization");
+        assert!(run(&project.document).is_err());
+    }
+    // 通用 L1 未授权任何原生执行路径，不得为未知算法代入零输出。
+    project.document["experiment"]["controls"] =
+        json!([{"type":"CBlock","id":"external","source":"never.c"}]);
+    let (root, s) = prepare_input(&project)?;
+    assert!(ddea_compiler::compile_static(&s).is_err());
+    assert!(ddea_compiler::preflight(&s, &root).is_err());
+    assert!(CircuitRun::initialize(&s, &root).is_err());
+    Ok(())
+}
+
+#[test]
+fn uc05_preview_checks_zero_time_sources_and_gate_constraints() -> Result<()> {
+    let mut d = doc(json!([
+        part("V", "Voltage", "x", "0", 10.),
+        part("R", "R", "x", "0", 1e3),
+        {"type":"Switch","id":"S","p":"x","n":"0","drive":"gate"}
+    ]));
+    let exp = &mut d["experiment"];
+    exp["step"] = json!({"component":"R","time":0.,"value":10.});
+    exp["controls"] = json!([{"type":"Gain","id":"command","inputs":["I[\"R\"]"],"gain":1.}]);
+    exp["drives"] = json!([{"id":"gate","frequency":100000.,"control":"command"}]);
+    // 闭合的理想开关短接电源。若预检只检查初始关断模式，将漏报此冲突。
+    assert!(run(&d).is_err());
+    d["experiment"]["faults"] = json!([{"time":0.,"drive":"gate","active":true}]);
+    let (mut run, report) = run(&d)?;
+    let frame = run.step()?;
+    near(read(&report, &frame, r#"Y["command"]"#), 1., 1e-12);
+    near(read(&report, &frame, r#"G["gate"]"#), 0., 1e-12);
+    Ok(())
 }
 
 #[test]
@@ -463,11 +524,20 @@ fn sampled_pi_uses_bound_ids_parameters_and_differential_input() -> Result<()> {
     std::fs::write(folder.path().join("buck_pi.ddea"), child.to_string())?;
     let (root, snapshot) = prepare_input(&parent)?;
     let (mut r, plan) = CircuitRun::start(&snapshot, &root)?;
+    assert_eq!(ddea_compiler::preflight(&snapshot, &root)?, plan);
     let first = r.step()?;
     near(read(&plan, &first, r#"V["bus","reference"]"#), 7., 1e-10);
     near(read(&plan, &first, r#"G["pulse"]"#), 1., 1e-10);
     let end = last(&mut r)?;
     near(read(&plan, &end, r#"Y["pulse"]"#), 0.5202, 1e-9);
+    // 初始命令四舍五入到整个周期，旧同步通道明确拒绝这种写入。
+    child["components"][0]["max"] = json!(1.);
+    child["components"][0]["initialIntegral"] = json!(1.);
+    std::fs::write(folder.path().join("buck_pi.ddea"), child.to_string())?;
+    let (root, snapshot) = prepare_input(&parent)?;
+    assert!(ddea_compiler::compile_static(&snapshot).is_ok());
+    assert!(ddea_compiler::preflight(&snapshot, &root).is_err());
+    assert!(CircuitRun::start(&snapshot, &root).is_err());
     Ok(())
 }
 

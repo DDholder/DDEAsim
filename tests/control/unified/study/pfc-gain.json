@@ -1,0 +1,12 @@
+{
+  "format": "ddea.study/1",
+  "caseId": "pfc-gain",
+  "kind": "pfc",
+  "seed": 0,
+  "config": {
+    "start": "warm",
+    "load_ohm": 160,
+    "voltageKp": 0.08,
+    "voltageKi": 2
+  }
+}

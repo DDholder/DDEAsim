@@ -1,0 +1,110 @@
+{
+  "baseline": "fa0e809e83a4b806a439aa1c551758507d1f1790",
+  "platform": "Windows x64 Release",
+  "cliSha256": "847ce1e816f1f9b2351343f25157b4460b4eafe6033bbfaa2fa5c2f9bb511021",
+  "workerSha256": "518f35f6d4e52b0901cc7fdc4cfa7c515d6601b37e083c65494dacaf26e7730a",
+  "absoluteTolerance": 1e-12,
+  "scope": "旧版实测按时间取控制通道。目标来自独立闭式参考，尚未由统一引擎执行。完整计划、样本和重放结果随复跑归档。",
+  "rules": {
+    "A": "duty 为占空比。旧图累积所有误差，CA03 在同向饱和时冻结积分。",
+    "B": "integral 按新图显式 10 µs 任务给目标。旧图保留原先解析出的周期和输出。",
+    "C": "fast 按独立同微步的快任务给目标。显式安排慢任务先发布时保留旧输出。"
+  },
+  "cases": {
+    "A": {
+      "planDigest": "3011822be6c7540fc821e065a3c14a064237d098830651ee09ec78152949de14",
+      "channel": "duty",
+      "points": [
+        {"timeUs": 0, "observed": 0.95, "target": 0.95},
+        {"timeUs": 10, "observed": 0.94, "target": 0.9399},
+        {"timeUs": 50, "observed": 0.9397, "target": 0.9396}
+      ]
+    },
+    "A-zero": {
+      "planDigest": "b93854c44c08ab4f79f2277ca93a49b807f730df0d21cd355c1e95742e887b67",
+      "channel": "duty",
+      "points": [
+        {"timeUs": 0, "observed": 0.5101, "target": 0.5101},
+        {"timeUs": 10, "observed": 0.49, "target": 0.49}
+      ]
+    },
+    "A-lower": {
+      "planDigest": "15d705d8ec047fd25d3e501ad28d76e2115d339b00a1b61ef2f3a773c85d67f7",
+      "channel": "duty",
+      "points": [
+        {"timeUs": 0, "observed": 0.05, "target": 0.05},
+        {"timeUs": 10, "observed": 0.060000000000000005, "target": 0.0601}
+      ]
+    },
+    "A-long": {
+      "planDigest": "7df309da79e851437af614a59643c46d67ace8eb428843f668be61b0801bedde",
+      "channel": "duty",
+      "points": [
+        {"timeUs": 1990, "observed": 0.95, "target": 0.95},
+        {"timeUs": 2000, "observed": 0.95, "target": 0.9399},
+        {"timeUs": 2990, "observed": 0.9499999999999988, "target": 0.93},
+        {"timeUs": 3000, "observed": 0.9498999999999989, "target": 0.9299}
+      ]
+    },
+    "B": {
+      "planDigest": "8cb6f13f203d554080424c2cf45f7aa305d1180b05f44e0f39ed3f4cc3f433dd",
+      "channel": "integral",
+      "points": [
+        {"timeUs": 50, "observed": 0.05, "target": 0.05},
+        {"timeUs": 100, "observed": 0.09999999999999999, "target": 0.1},
+        {"timeUs": 200, "observed": 0.19000000000000003, "target": 0.19}
+      ]
+    },
+    "B-implicit50": {
+      "planDigest": "a5ea7c03c5867bfc373e7079583c795f1a23e3fe19ca77bb7189330d0ab9cc11",
+      "channel": "integral",
+      "points": [
+        {"timeUs": 50, "observed": 0.01, "target": 0.05},
+        {"timeUs": 100, "observed": 0.060000000000000005, "target": 0.1},
+        {"timeUs": 200, "observed": 0.15, "target": 0.19}
+      ]
+    },
+    "B-explicit10": {
+      "planDigest": "3e078f63312da2f1f0a7daa476879e0e6faccf8962788a123e585421d1476393",
+      "channel": "integral",
+      "points": [
+        {"timeUs": 50, "observed": 0.05, "target": 0.05},
+        {"timeUs": 100, "observed": 0.09999999999999999, "target": 0.1},
+        {"timeUs": 200, "observed": 0.19000000000000003, "target": 0.19}
+      ]
+    },
+    "B-explicit50": {
+      "planDigest": "271baea430064195b490f7d0a77db7742f9c865a3b4b6950bc77acf34221b2bc",
+      "channel": "integral",
+      "points": [
+        {"timeUs": 50, "observed": 0.05, "target": 0.05},
+        {"timeUs": 100, "observed": 0.09999999999999999, "target": 0.1},
+        {"timeUs": 200, "observed": 0.19000000000000003, "target": 0.19}
+      ]
+    },
+    "C": {
+      "planDigest": "182c839707ce8cb20deff8193c499f63a101b655c38ea8ed20fe783e4d8e7052",
+      "channel": "fast",
+      "points": [
+        {"timeUs": 200, "observed": 1, "target": 0},
+        {"timeUs": 210, "observed": 1, "target": 1}
+      ]
+    },
+    "C-reversed": {
+      "planDigest": "bd9a3bd3671e729013b99f54531efad504db88e3558602f6412cd591d2274224",
+      "channel": "fast",
+      "points": [
+        {"timeUs": 200, "observed": 1, "target": 0},
+        {"timeUs": 210, "observed": 1, "target": 1}
+      ]
+    },
+    "C-phase": {
+      "planDigest": "e57bf0891e67d303c6dd2c228b5708f969c629634daae8d1fcaa2f80c7ef9489",
+      "channel": "fast",
+      "points": [
+        {"timeUs": 10, "observed": 0, "target": 0},
+        {"timeUs": 15, "observed": 1, "target": 1}
+      ]
+    }
+  }
+}

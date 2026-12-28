@@ -36,6 +36,34 @@ fn load(json: &Value, dir: &Path) -> Result<BatchSummary, ddea_app::Diagnostic> 
 }
 
 #[test]
+fn study_summary_preserves_solver_identity_and_does_not_open_case_directories() {
+    let tmp = tempfile::tempdir().unwrap();
+    let mut raw = report();
+    let pfc = json!({"kind":"pfc","caseId":"warm160","summary":{"blocked_periods":6,"thd":null},
+        "framesSha256":"frames","snapshotSha256":"snapshot"});
+    raw["cases"][2]["result"] = json!({
+        "format":"ddea.study-record/1","caseId":"warm160","kind":"pfc",
+        "framesSha256":"frames","snapshotSha256":"snapshot",
+        "runId":"raw-pfc","ok":true,"status":"completed","simulated":true,
+        "output":"buck-dir/study","summary":pfc["summary"],"metrics":{"voutMean":400.03}
+    });
+    let summary = load(&raw, tmp.path()).unwrap();
+    let case = summary.cases.iter().find(|c| c.case_id == "buck").unwrap();
+    assert_eq!(case.run_id.as_deref(), Some("buck-dir"));
+    assert_eq!(case.result_run_id.as_deref(), Some("raw-pfc"));
+    assert_eq!(case.study.as_ref(), Some(&pfc));
+    assert_eq!(case.metrics.as_ref().unwrap().vout_mean, Some(400.03));
+    let dir = tmp.path().join("buck-dir/study");
+    assert_eq!(case.run_dir.as_ref(), Some(&dir));
+    assert!(!dir.exists());
+    for field in ["summary", "kind", "caseId", "output"] {
+        let mut malformed = raw.clone();
+        malformed["cases"][2]["result"][field] = Value::Null;
+        assert!(load(&malformed, tmp.path()).is_err(), "{field}");
+    }
+}
+
+#[test]
 fn platform_attempt_and_solve_ids_resources_and_dependencies_survive_export() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path();

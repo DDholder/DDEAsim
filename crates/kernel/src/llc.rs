@@ -281,7 +281,6 @@ pub fn run_llc_edges(
     dead_subdivisions: usize,
     mut emit: impl FnMut(LlcSample),
 ) -> Result<LlcRun> {
-    use BridgeGate::{High, Low, Off};
     model.validate()?;
     ensure!(
         positive(max_step)
@@ -293,74 +292,156 @@ pub fn run_llc_edges(
     let mut boundary = 0.;
     for (i, e) in edges.chunks_exact(4).enumerate() {
         ensure!(
-            e[0].time == boundary
-                && e[0].cycle_end.is_finite()
-                && e[3].time < e[0].cycle_end
-                && e.windows(2).all(|w| w[0].time < w[1].time)
-                && e.iter().zip([Off, High, Off, Low]).all(|(edge, gate)| {
-                    edge.gate == gate
-                        && edge.cycle_end == e[0].cycle_end
-                        && edge.version == e[0].version
-                        && edge.dead_time_start
-                            == match gate {
-                                Off => None,
-                                High => Some(e[0].time),
-                                Low => Some(e[2].time),
-                            }
-                }),
-            "LLC: invalid gate sequence or dead-time window in cycle {i}"
+            valid_cycle(e, boundary),
+            "LLC 第 {i} 个周期的门极顺序或死区区间无效。"
         );
         boundary = e[0].cycle_end;
     }
     let mut tank = Tank::new(model, cache_capacity)?;
     let mut cycles = Vec::with_capacity(edges.len() / 4);
     for e in edges.chunks_exact(4) {
-        let start = e[0].time;
-        let end = e[0].cycle_end;
-        let hz = (end - start).recip();
-        let mut fundamental = Fundamental::default();
-        let mut half = |j: usize, stop: f64| -> Result<TurnOn> {
-            let gate = e[j + 1].gate;
-            let initial = tank.sw();
-            let mut window = Window::default();
-            let mut sample = |time: f64, weight: f64, sw: f64, vp: f64| {
-                fundamental.sample(TAU * hz * (time - start), weight, sw, vp);
-            };
-            tank.advance(
-                e[j].gate,
-                e[j + 1].time,
-                max_step.min((e[j + 1].time - e[j].time) / dead_subdivisions as f64),
-                &mut emit,
-                |t, w, v, p, current, rail| {
-                    sample(t, w, v, p);
-                    window.integral += w * current;
-                    if rail == Some(gate) {
-                        window.clamp += w;
-                    } else {
-                        window.clamp = 0.;
-                    }
-                },
-            )?;
-            let turn = TurnOn::measure(model, gate, initial, &tank, window)?;
-            tank.advance(gate, stop, max_step, &mut emit, |t, w, v, p, _, _| {
-                sample(t, w, v, p)
-            })?;
-            Ok(turn)
-        };
-        let high = half(0, e[2].time)?;
-        let low = half(2, end)?;
-        let (gain, phase_deg) = fundamental.ratio()?;
-        cycles.push(LlcCycle {
-            high,
-            low,
-            gain,
-            phase_deg,
-        });
+        cycles.push(integrate_cycle(
+            model,
+            &mut tank,
+            e,
+            max_step,
+            dead_subdivisions,
+            &mut emit,
+        )?);
     }
     Ok(LlcRun {
         cycles,
         accepted_steps: tank.steps,
         segment_changes: tank.changes,
         solver: tank.solver.stats(),
+    })
+}
+
+fn valid_cycle(e: &[PfmEdge], boundary: f64) -> bool {
+    use BridgeGate::{High, Low, Off};
+    e.len() == 4
+        && e[0].time == boundary
+        && e[0].cycle_end.is_finite()
+        && e[3].time < e[0].cycle_end
+        && e.windows(2).all(|w| w[0].time < w[1].time)
+        && e.iter().zip([Off, High, Off, Low]).all(|(edge, gate)| {
+            edge.gate == gate
+                && edge.cycle_end == e[0].cycle_end
+                && edge.version == e[0].version
+                && edge.dead_time_start
+                    == match gate {
+                        Off => None,
+                        High => Some(e[0].time),
+                        Low => Some(e[2].time),
+                    }
+        })
+}
+
+/// 在线控制逐周期提供实际门极。谐振腔、磁化电流、Qoss 区间和求解器跨周期保留。
+pub struct LlcStepper<'a> {
+    model: &'a LlcModel,
+    tank: Tank<'a>,
+    max_step: f64,
+    dead_subdivisions: usize,
+    failed: bool,
+}
+
+impl<'a> LlcStepper<'a> {
+    pub fn new(
+        model: &'a LlcModel,
+        max_step: f64,
+        cache_capacity: usize,
+        dead_subdivisions: usize,
+    ) -> Result<Self> {
+        model.validate()?;
+        ensure!(
+            positive(max_step) && dead_subdivisions > 0,
+            "LLC 积分步长和死区细分数须为正。"
+        );
+        Ok(Self {
+            model,
+            tank: Tank::new(model, cache_capacity)?,
+            max_step,
+            dead_subdivisions,
+            failed: false,
+        })
+    }
+    pub fn accepted_steps(&self) -> usize {
+        self.tank.steps
+    }
+
+    /// 非完整周期在试算前拒绝。积分失败后不允许继续发布残缺的周期。
+    pub fn cycle(
+        &mut self,
+        edges: &[PfmEdge; 4],
+        mut emit: impl FnMut(LlcSample),
+    ) -> Result<LlcCycle> {
+        ensure!(!self.failed, "LLC 求解已终止。");
+        ensure!(
+            valid_cycle(edges, self.tank.time()),
+            "LLC 门极顺序、周期起点、版本或死区区间无效。"
+        );
+        self.failed = true;
+        let cycle = integrate_cycle(
+            self.model,
+            &mut self.tank,
+            edges,
+            self.max_step,
+            self.dead_subdivisions,
+            &mut emit,
+        )?;
+        self.failed = false;
+        Ok(cycle)
+    }
+}
+
+fn integrate_cycle(
+    model: &LlcModel,
+    tank: &mut Tank<'_>,
+    e: &[PfmEdge],
+    max_step: f64,
+    dead_subdivisions: usize,
+    emit: &mut impl FnMut(LlcSample),
+) -> Result<LlcCycle> {
+    let start = e[0].time;
+    let end = e[0].cycle_end;
+    let hz = (end - start).recip();
+    let mut fundamental = Fundamental::default();
+    let mut half = |j: usize, stop: f64| -> Result<TurnOn> {
+        let gate = e[j + 1].gate;
+        let initial = tank.sw();
+        let mut window = Window::default();
+        let mut sample = |time: f64, weight: f64, sw: f64, vp: f64| {
+            fundamental.sample(TAU * hz * (time - start), weight, sw, vp);
+        };
+        tank.advance(
+            e[j].gate,
+            e[j + 1].time,
+            max_step.min((e[j + 1].time - e[j].time) / dead_subdivisions as f64),
+            emit,
+            |t, w, v, p, current, rail| {
+                sample(t, w, v, p);
+                window.integral += w * current;
+                if rail == Some(gate) {
+                    window.clamp += w;
+                } else {
+                    window.clamp = 0.;
+                }
+            },
+        )?;
+        let turn = TurnOn::measure(model, gate, initial, tank, window)?;
+        tank.advance(gate, stop, max_step, emit, |t, w, v, p, _, _| {
+            sample(t, w, v, p)
+        })?;
+        Ok(turn)
+    };
+    let high = half(0, e[2].time)?;
+    let low = half(2, end)?;
+    let (gain, phase_deg) = fundamental.ratio()?;
+    Ok(LlcCycle {
+        high,
+        low,
+        gain,
+        phase_deg,
     })
 }

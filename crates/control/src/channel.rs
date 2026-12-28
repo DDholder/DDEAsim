@@ -43,8 +43,14 @@ pub struct IsrStats {
 pub type Callback<'a> = Box<dyn FnMut(f64, f64, f64) -> Result<f64> + Send + 'a>;
 
 pub struct Isr<'a> {
-    config: IsrConfig,
+    scheduler: IsrSchedule,
     callback: Callback<'a>,
+}
+
+/// 中断的可回滚状态，不持有回调。硬件联合执行由试算实例提供本拍调用。
+#[derive(Clone)]
+pub struct IsrSchedule {
+    config: IsrConfig,
     history: TriggerHistory,
     stats: IsrStats,
     last: Option<Tick>,
@@ -60,12 +66,29 @@ impl<'a> Isr<'a> {
         config: IsrConfig,
         callback: impl FnMut(f64, f64, f64) -> Result<f64> + Send + 'a,
     ) -> Result<Self> {
+        Ok(Self {
+            scheduler: IsrSchedule::new(config)?,
+            callback: Box::new(callback),
+        })
+    }
+    pub fn stats(&self) -> IsrStats {
+        self.scheduler.stats()
+    }
+    pub fn step(&mut self, tick: Tick, request: Option<IsrRequest>) -> Result<IsrFrame> {
+        let seconds = self.scheduler.config.tick_seconds;
+        self.scheduler.step_with(tick, request, |source, dt| {
+            (self.callback)(tick as f64 * seconds, dt as f64 * seconds, source.sample)
+        })
+    }
+}
+
+impl IsrSchedule {
+    pub fn new(config: IsrConfig) -> Result<Self> {
         if !config.tick_seconds.is_finite() || config.tick_seconds <= 0. {
             return Err("invalid ISR configuration".into());
         }
         Ok(Self {
             config,
-            callback: Box::new(callback),
             history: TriggerHistory::default(),
             stats: IsrStats::default(),
             last: None,
@@ -80,7 +103,12 @@ impl<'a> Isr<'a> {
     pub fn stats(&self) -> IsrStats {
         self.stats
     }
-    pub fn step(&mut self, tick: Tick, request: Option<IsrRequest>) -> Result<IsrFrame> {
+    pub fn step_with(
+        &mut self,
+        tick: Tick,
+        request: Option<IsrRequest>,
+        run: impl FnOnce(&IsrRequest, Tick) -> Result<f64>,
+    ) -> Result<IsrFrame> {
         if self.stopped {
             return Err("ISR failed or callback still running".into());
         }
@@ -122,7 +150,7 @@ impl<'a> Isr<'a> {
             frame.missed_deadline = frame.scheduled_write >= source.deadline;
             self.stopped = true;
             self.calls += 1;
-            self.staged = (self.callback)(t, frame.dt as f64 * c.tick_seconds, source.sample)?;
+            self.staged = run(&source, frame.dt)?;
             if !self.staged.is_finite() {
                 return Err("non-finite ISR result".into());
             }
@@ -232,7 +260,7 @@ impl<'a> ControlChannel<'a> {
         self.isr.stats()
     }
     pub fn calls(&self) -> u64 {
-        self.isr.calls
+        self.isr.scheduler.calls
     }
     pub fn step(
         &mut self,

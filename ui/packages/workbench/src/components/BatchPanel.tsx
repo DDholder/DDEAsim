@@ -10,6 +10,7 @@ import type {
   ThdResultData,
 } from '../bridge.js';
 import { normalizeBatchSummary } from '../workbenchState.js';
+import { StudyTable } from './StudyDetails.js';
 
 export interface BatchPanelProps {
   batchSummary: BatchSummary | null;
@@ -308,6 +309,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
       )}
 
       {/* Case Table (strictly sorted by caseId) */}
+      <StudyTable cases={filteredCases} onDrill={onDrillDownCase} />
       <div className="a4-section">
         <div className="panel-title">
           批量用例（按 <code>caseId</code> 排序）
@@ -335,6 +337,7 @@ export const BatchPanel: React.FC<BatchPanelProps> = ({
                 <tr key={c.caseId} data-case-id={c.caseId} data-status={c.status}>
                   <td>
                     <code>{c.caseId}</code>
+                    {c.study && <div className="empty-hint">专项 {c.study.kind === 'pfc' ? 'PFC' : 'LLC'} · {c.study.caseId}</div>}
                     {c.seed !== undefined && (
                       <div className="empty-hint">种子={c.seed}</div>
                     )}

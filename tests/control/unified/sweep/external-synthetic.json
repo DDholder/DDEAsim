@@ -1,0 +1,66 @@
+{
+  "format": "ddea.external-sweep/1",
+  "synthetic": true,
+  "calibration": {
+    "id": "合成校准条目-UC28",
+    "date": "2026-01-01"
+  },
+  "uncertainty": {
+    "gainDb": 0.25,
+    "phaseDeg": 1.5
+  },
+  "curve": {
+    "source": "hardware",
+    "source_id": "UC28 合成记录 · 角频率",
+    "operating_point": "24 V / 12 V / 12 Ω",
+    "injection": "ctrl_pi/duty:X",
+    "response": "ctrl_pi/duty:C",
+    "quantity": "loop_gain",
+    "frequency_unit": "rad/s",
+    "gain_unit": "linear",
+    "phase_unit": "rad",
+    "points": [
+      {
+        "frequency": 785.3981633974482,
+        "gain": 1.9952623149688795,
+        "phase": -2.9670597283903604
+      },
+      {
+        "frequency": 1570.7963267948965,
+        "gain": 0.5011872336272722,
+        "phase": 2.9670597283903604
+      },
+      {
+        "frequency": 3141.592653589793,
+        "gain": 1.9952623149688795,
+        "phase": -2.9670597283903604
+      },
+      {
+        "frequency": 6283.185307179586,
+        "gain": 0.5011872336272722,
+        "phase": 2.9670597283903604
+      },
+      {
+        "frequency": 9424.77796076938,
+        "gain": null,
+        "phase": null,
+        "gap": "合成缺测点"
+      },
+      {
+        "frequency": 12566.370614359172,
+        "gain": 1.9952623149688795,
+        "phase": 2.9670597283903604
+      },
+      {
+        "frequency": 25132.741228718343,
+        "gain": 0.5011872336272722,
+        "phase": -2.9670597283903604
+      },
+      {
+        "frequency": 50265.48245743669,
+        "gain": 1.9952623149688795,
+        "phase": 2.9670597283903604
+      }
+    ]
+  }
+}

@@ -565,6 +565,29 @@ impl Host {
         Ok(path)
     }
 
+    pub fn pick_new_control(&self, template: bool) -> Result<Option<PathBuf>> {
+        let path = self.run_file_dialog(
+            if template {
+                w!("导出内置控制模板（请选择新文件）")
+            } else {
+                w!("保存独立控制实验（请选择新文件）")
+            },
+            w!("DDEAsim 控制算法工程\0*.ddea\0"),
+            w!("ddea"),
+            if template {
+                "控制模板.ddea"
+            } else {
+                "独立控制实验.ddea"
+            },
+            FileAction::CreateNew,
+        );
+        if path.is_none() {
+            let code = unsafe { CommDlgExtendedError() }.0;
+            ensure!(code == 0, "无法打开控制工程文件对话框（错误码 {code}）。");
+        }
+        Ok(path)
+    }
+
     pub fn pick_editor_draft(&self, save: bool) -> Result<Option<PathBuf>> {
         let title = if save {
             w!("另存独立草稿（请选择新文件）")

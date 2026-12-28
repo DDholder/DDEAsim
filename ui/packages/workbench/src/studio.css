@@ -101,6 +101,18 @@
 .studio-dialog .probe-key-badge { background: #f4f7fa; color: #2c4f73; border-color: var(--border); }
 .studio-dialog .device-controls { border-color: var(--border); }
 .studio-dialog .device-controls > label { flex-wrap: wrap; }
+.studio-dialog:has(.hardware-timeline) { width: min(940px, 96vw); }
+.hardware-navigation { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.hardware-navigation input { width: 84px; }
+.hardware-timeline { font-size: 13px; font-variant-numeric: tabular-nums; }
+.hardware-timeline table { width: 100%; border-collapse: collapse; }
+.hardware-timeline :is(td, th) { padding: 6px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--border); }
+.hardware-timeline th { color: #33536e; white-space: nowrap; }
+.hardware-timeline td button { padding: 0; color: #1362a4; background: none; border: none; font: inherit; text-align: left; cursor: pointer; }
+.hardware-timeline td button:hover { text-decoration: underline; }
+.hardware-timeline tr[data-active="true"] { background: #edf7ff; }
+.hardware-timeline tr[data-commit="true"] { background: #d3edff; font-weight: 600; }
+.hardware-timeline tr[data-late="true"] td { color: #9a370d; }
 .simulation-form { display: flex; flex-direction: column; gap: 15px; }
 .simulation-form label { display: flex; flex-direction: column; gap: 4px; }
 .simulation-form .device-controls label { flex-direction: row; align-items: center; }

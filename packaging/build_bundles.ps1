@@ -134,6 +134,39 @@ New-Item -ItemType Directory -Path $Pfc | Out-Null
 foreach ($case in 'warm', 'cold', 'fault') {
     Copy-Item -LiteralPath (Join-Path $RepoRoot "tests\g3\pfc\$case.json") -Destination $Pfc
 }
+# 控制候选只附带明确列出的原始输入。运行记录、编译缓存和用户改动副本不随包。
+$ControlSource = Join-Path $RepoRoot 'tests\control\unified'
+$ControlDest = Join-Path $Bundle 'fixtures\unified'
+$ControlFiles = [ordered]@{
+    independent = @('second-order.ddea', 'local-signals.ddea', 'buck-controller.ddea')
+    continuous = @('pi.ddea', 'rc-pi.ddec')
+    joint = @(
+        'm2.ddec', 'm2-control.ddea', 'm2-pid.ddec', 'm3.ddec', 'controller.ddea',
+        'controller-pid.ddea', 'dual.ddec', 'dual-controller.ddea', 'buck-model.json',
+        'injection-buck.ddec', 'light.ddec', 'reference.json', 'injection.json', 'injection-extended.json',
+        'injection-plant.json', 'injection-closed.json', 'injection-light.json', 'injection-limited.json',
+        'native.c', 'native.h', 'native.ddea', 'native-dual.json', 'vectors.json'
+    )
+    sweep = @('external-hz.json','external-synthetic.json')
+    study = @('llc-batch.json', 'pfc-batch.json', 'llc-feedback.json', 'pfc-gain.json',
+              'pfc-previous-mean.json','pfc-timed.json')
+}
+foreach ($kind in @('llc', 'pfc')) {
+    $grid = Get-Content -Raw -Encoding utf8 -LiteralPath (Join-Path $ControlSource "study\$kind-batch.json") | ConvertFrom-Json
+    foreach ($row in $grid.cases) {
+        if ($row.study -cnotmatch "^$kind-[a-z0-9-]+\.json$" -or $row.study -cne "$($row.caseId).json") {
+            throw "专项样例标识或相对路径无效。"
+        }
+        $ControlFiles.study += $row.study
+    }
+}
+foreach ($section in $ControlFiles.Keys) {
+    $dest = Join-Path $ControlDest $section
+    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    foreach ($file in $ControlFiles[$section]) {
+        Copy-Item -LiteralPath (Join-Path $ControlSource "$section\$file") -Destination $dest
+    }
+}
 # 明确列出模型卡和合成示范库，不探测或下载打包机上的原厂模型、求解器。
 $P4 = Join-Path $Bundle 'fixtures\p4'
 New-Item -ItemType Directory -Path $P4 | Out-Null

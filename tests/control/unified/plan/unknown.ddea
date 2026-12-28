@@ -1,0 +1,7 @@
+{
+  "schemaVersion": "1.0", "interfaceVersion": "1.0",
+  "projectId": "uc04-unknown", "kind": "control", "ports": [],
+  "clocks": [{"clockId": "sample", "period": 0.00001}],
+  "components": [{"id": "missing", "type": "UnregisteredBlock", "clockId": "sample"}],
+  "experiment": {"workload": {"kind": "control-unified"}}
+}

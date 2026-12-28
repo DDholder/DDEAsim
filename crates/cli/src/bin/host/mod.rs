@@ -1,9 +1,13 @@
 mod g3_pfc;
+mod injection;
+mod joint;
 mod p4;
 mod pcb;
+mod study;
 
 use anyhow::{Context, Result};
 use ddea_cli::{BUCK_START, CIRCUIT_START, INSTANCE_START, local_root};
+use ddea_project::control_inspection;
 use ddea_project::{Diagnostics, instance_plan, prepare_entry, read_json, verify_snapshot};
 use ddea_record::{Recorder, RunResult, publish_record, verify_record, verify_record_with};
 use ddea_runtime::{RunSession, authorize_builtin};
@@ -17,12 +21,13 @@ use std::time::Duration;
 use uuid::Uuid;
 
 const USAGE: &str = concat!(
-    "用法：ddea validate <工程> | run <工程> --out <目录> | replay <记录> --out <目录> | recover <记录>",
+    "用法：ddea validate <工程> | run <工程> --out <目录> | replay <记录> [--instance <控制实例>] --out <目录> | recover <记录>",
     " | pcb <inspect|preview|run|verify|compare> ...",
-    " | compile <工程> --target L1 [--explain]",
-    " | tune <design.json> | pfc <replay.json> | g3-pfc <闭环配置> | sweep <sweep.json>",
+    " | compile <工程> --target L1|control [--explain]",
+    " | tune <design.json> | pfc <replay.json> | g3-pfc <闭环配置> | sweep <扫频配置> [--out <L1 记录目录>]",
     " | device-preview <配置> | device <配置> --out <目录> --spice <库> --sha256 <摘要>",
     " | batch <批次> --out <目录> [--spice <库> --sha256 <摘要>]",
+    " | study <专项单案> --out <目录> | study <PFC 单案> --profile [--out <目录>] | study-diff <记录甲> <记录乙>",
 );
 
 fn portable(path: &Path) -> String {
@@ -83,14 +88,41 @@ fn dispatch(args: &[OsString]) -> Reply {
         return p4::dispatch(command, input, &args[2..]);
     }
     let out = match (command, &args[2..]) {
-        ("compile", [flag, target]) if flag == "--target" && target == "L1" => None,
+        ("study", [flag]) if flag == "--profile" => None,
+        ("study", [profile, flag, path])
+            if profile == "--profile" && flag == "--out" && !path.is_empty() =>
+        {
+            Some(Path::new(path))
+        }
+        ("study-diff", [other]) if !other.is_empty() => {
+            return study::compare(input, Path::new(other))
+                .map_err(|e| Failure::from_error(3, input, "study.invalid", e));
+        }
+        ("replay", [flag, instance, output, path])
+            if flag == "--instance" && output == "--out" && !path.is_empty() =>
+        {
+            let id = instance
+                .to_str()
+                .filter(|s| !s.is_empty())
+                .ok_or_else(usage)?;
+            return replay(input, Path::new(path), Some(id));
+        }
+        ("compile", [flag, target])
+            if flag == "--target" && (target == "L1" || target == "control") =>
+        {
+            None
+        }
         ("compile", [flag, target, explain])
-            if flag == "--target" && target == "L1" && explain == "--explain" =>
+            if flag == "--target"
+                && (target == "L1" || target == "control")
+                && explain == "--explain" =>
         {
             None
         }
         ("validate" | "recover" | "tune" | "pfc" | "g3-pfc" | "sweep", []) => None,
-        ("run" | "replay", [flag, path]) if flag == "--out" && !path.is_empty() => {
+        ("run" | "replay" | "study" | "sweep", [flag, path])
+            if flag == "--out" && !path.is_empty() =>
+        {
             Some(Path::new(path))
         }
         _ => return Err(usage()),
@@ -110,19 +142,65 @@ fn dispatch(args: &[OsString]) -> Reply {
         );
     }
     if let ("replay", Some(out)) = (command, out) {
-        return replay(input, out);
+        return replay(input, out, None);
     }
     let path =
         absolute(input).map_err(|e| Failure::from_error(2, input, "input.path", e.into()))?;
     path.parent()
         .filter(|root| local_root(root))
         .ok_or_else(|| Failure::new(2, input, "input.path", "", "Expected a local project"))?;
+    if command == "study" {
+        let snapshot = ddea_record::study::input(&path)
+            .map_err(|e| Failure::from_error(2, input, "study.input", e))?;
+        if args[2] == "--profile" {
+            return study::profile(&snapshot, out)
+                .map_err(|e| Failure::from_error(6, input, "study.failed", e));
+        }
+        let out = out.ok_or_else(usage)?;
+        return study::run(&snapshot, out, None, &|| out.join("CANCEL").exists())
+            .map_err(|e| Failure::from_error(6, input, "study.failed", e));
+    }
     if command == "g3-pfc" {
         return g3_pfc::run(input).map_err(|e| Failure::from_error(2, input, "pfc.closed_loop", e));
     }
     if matches!(command, "tune" | "pfc" | "sweep") {
         let design =
             read_json(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
+        if command == "sweep" {
+            if let Some(out) = out {
+                return injection::run(&design, &path, out)
+                    .map_err(|e| Failure::from_error(2, input, "sweep.injection", e));
+            }
+            if design == json!({"format":"ddea.injection-reference/1"}) {
+                return ddea_control::l1_injection::reference()
+                    .map(|mut report| {
+                        report["ok"] = true.into();
+                        report["sourceKind"] = "software_reference".into();
+                        report
+                    })
+                    .map_err(|e| Failure::new(2, input, "sweep.reference", "", &e));
+            }
+            if design["format"] == "ddea.l1-injection/1" {
+                return Err(Failure::new(
+                    2,
+                    input,
+                    "sweep.output",
+                    "",
+                    "L1 注入必须指定 --out 和新的记录目录。",
+                ));
+            }
+        }
+        if command == "tune" && design["format"] == "ddea.control-loop/1" {
+            let response = ddea_control::loop_analysis::analyze(&design);
+            return if response["ok"] == true {
+                Ok(response)
+            } else {
+                Err(Failure {
+                    status: 2,
+                    response,
+                })
+            };
+        }
         return match command {
             "pfc" => ddea_control::pfc_replay::analyze(design),
             "sweep" => ddea_control::sweep::analyze(design),
@@ -130,8 +208,49 @@ fn dispatch(args: &[OsString]) -> Reply {
         }
         .map_err(|e| Failure::new(2, input, "control.design", "", &e));
     }
-    let (root, snapshot) =
-        prepare_entry(input).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
+    if command == "compile" && args[3] == "control" {
+        let doc =
+            read_json(&path).map_err(|e| Failure::from_error(2, input, "input.invalid", e))?;
+        let mut response = control_inspection::inspect(&path, &doc, "file");
+        response["target"] = "control".into();
+        response["stage"] = "structural".into();
+        if response["ok"] != true {
+            return Err(Failure {
+                status: 2,
+                response,
+            });
+        }
+        response["planDigest"] = response["plan"]["digest"].clone();
+        if args.last().is_some_and(|flag| flag != "--explain") {
+            response.as_object_mut().unwrap().remove("plan");
+        }
+        return Ok(response);
+    }
+    let (root, snapshot) = prepare_entry(input).map_err(|e| {
+        if let Ok(doc) = read_json(&path)
+            && control_inspection::is_unified(&doc)
+        {
+            let source = path.file_name().unwrap_or_default().to_string_lossy();
+            return Failure {
+                status: 2,
+                response: control_inspection::failure(&e, &source, &doc, "file"),
+            };
+        }
+        Failure::from_error(2, input, "input.invalid", e)
+    })?;
+    if control_inspection::is_unified(&snapshot["model"]) && command != "compile" {
+        let source = path.file_name().unwrap_or_default().to_string_lossy();
+        let response = control_inspection::frozen(&snapshot, &source, "file");
+        if response["ok"] != true {
+            return Err(Failure {
+                status: 2,
+                response,
+            });
+        }
+        if command == "validate" {
+            return Ok(response);
+        }
+    }
     if command == "compile" {
         let preview = ddea_g1::is_buck(&snapshot);
         let original = snapshot["digest"].clone();
@@ -240,7 +359,7 @@ fn compile_circuit(snapshot: &Value, root: &Path, source: &Path) -> Reply {
             "authorization",
         )
     })?;
-    ddea_compiler::compile(snapshot, root).map_err(|e| {
+    ddea_compiler::preflight(snapshot, root).map_err(|e| {
         explain(
             Failure::from_error(2, source, "circuit.compile", e),
             "compile",
@@ -252,6 +371,7 @@ fn compile_circuit(snapshot: &Value, root: &Path, source: &Path) -> Reply {
 enum Replay {
     Legacy(Vec<Value>),
     Circuit([u8; 32]),
+    Instance(Vec<[u8; 32]>),
 }
 
 fn trace_digest(frames: impl Iterator<Item = Value>) -> [u8; 32] {
@@ -264,12 +384,18 @@ fn trace_digest(frames: impl Iterator<Item = Value>) -> [u8; 32] {
     hash.finalize().into()
 }
 
-fn replay(record: &Path, out: &Path) -> Reply {
+fn replay(record: &Path, out: &Path, instance: Option<&str>) -> Reply {
     let manifest_path = record.join("manifest.json");
     let frozen_path = record.join("snapshot/input.json");
     let invalid = |e| Failure::from_error(3, &manifest_path, "record.invalid", e);
     let invalid_snapshot = |e| Failure::from_error(3, &frozen_path, "record.invalid", e);
     let manifest = read_json(&manifest_path).map_err(invalid)?;
+    if instance.is_none() && manifest["format"] == ddea_record::study::FORMAT {
+        return study::replay(record, out).map_err(invalid);
+    }
+    if instance.is_none() && manifest["format"] == injection::FORMAT {
+        return injection::replay(record, out, manifest).map_err(invalid);
+    }
     if manifest["format"] != "ddea.p2/1"
         || manifest["status"] != "completed"
         || manifest["recordComplete"] != true
@@ -308,7 +434,12 @@ fn replay(record: &Path, out: &Path) -> Reply {
         ));
     }
     let snapshot = verify_snapshot(&frozen, root).map_err(invalid_snapshot)?;
-    let frames = if ddea_record::is_circuit_l1(&snapshot) {
+    if let Some(id) = instance {
+        return joint::run(record, out, root, &manifest, &snapshot, id);
+    }
+    let frames = if ddea_record::is_circuit_l1(&snapshot)
+        || control_inspection::is_unified(&snapshot["model"])
+    {
         Replay::Circuit(
             verify_record_with(record, &manifest, &snapshot, |frames| trace_digest(frames))
                 .map_err(invalid)?,
@@ -354,7 +485,8 @@ fn run_worker(
     cancel: Option<&dyn Fn() -> bool>,
 ) -> Result<(RunResult, Value, Vec<String>)> {
     let worker = std::env::current_exe()?.with_file_name("ddea_worker.exe");
-    let mut session = RunSession::new(&worker, id, out, Duration::from_secs(10), 64)?;
+    let block_size = ddea_record::control::block_size(&payload["snapshot"]);
+    let mut session = RunSession::new(&worker, id, out, Duration::from_secs(10), block_size)?;
     session.start(payload)?;
     let info = session.started().clone();
     if session.result().status.is_empty() {
@@ -380,14 +512,38 @@ fn execute(
     cancel: Option<&dyn Fn() -> bool>,
 ) -> Reply {
     // 先检查再创建输出目录。回放也只从冻结快照重建计划。
+    let control = control_inspection::is_unified(&snapshot["model"]);
     let circuit = if ddea_record::is_circuit_l1(snapshot) {
         Some(compile_circuit(snapshot, root, source)?)
+    } else if control {
+        None
     } else {
         authorize_builtin(snapshot)
             .map_err(|e| Failure::from_error(5, source, "trust.denied", e))?;
         None
     };
     let model = &snapshot["model"];
+    let control_request = if control {
+        let checked = || -> Result<Value> {
+            let (_, request) = ddea_record::control::prepare_worker(snapshot, |plan| {
+                ddea_compiler::independent::Independent::compile(snapshot, plan)?;
+                Ok(ddea_record::control::start_request(snapshot, root, plan))
+            })?;
+            Ok(request)
+        };
+        Some(checked().map_err(|e| {
+            let name = source.file_name().unwrap_or_default().to_string_lossy();
+            let response = control_inspection::failure(&e, &name, model, "file");
+            let status = if response["diagnostics"][0]["code"] == "trust.denied" {
+                5
+            } else {
+                2
+            };
+            Failure { status, response }
+        })?)
+    } else {
+        None
+    };
     if model.pointer("/experiment/workload").is_none() {
         return Err(Failure::new(
             5,
@@ -410,7 +566,9 @@ fn execute(
     let id = Uuid::new_v4().simple().to_string();
     let root = portable(root);
     let mut envelope;
-    let payload = if let Some(report) = &circuit {
+    let payload = if let Some(request) = &control_request {
+        request
+    } else if let Some(report) = &circuit {
         envelope = json!({"format":CIRCUIT_START,"snapshot":snapshot,"projectRoot":root,
             "planDigest":report["planDigest"]});
         &envelope
@@ -447,7 +605,7 @@ fn execute(
     let mut result = json!({"ok":true,"executor":"worker","simulated":manifest["simulated"],
         "workload":info["workload"],"S":manifest["S"],"D":terminal.durable,"runId":id,
         "digest":snapshot["digest"],"output":portable(out)});
-    if circuit.is_some() {
+    if circuit.is_some() || control {
         result["planDigest"] = info["planDigest"].clone();
         result["channels"] = info["channels"].clone();
     }
@@ -463,6 +621,30 @@ fn execute(
         let matches = match reference {
             Replay::Legacy(frames) => Recorder::verified_frames(out).eq(frames.iter().cloned()),
             Replay::Circuit(digest) => trace_digest(Recorder::verified_frames(out)) == *digest,
+            Replay::Instance(expected) => {
+                let mut n = 0;
+                for frame in Recorder::verified_frames(out) {
+                    for e in frame["events"].as_array().into_iter().flatten() {
+                        if expected.get(n) != Some(&trace_digest(std::iter::once(e.clone()))) {
+                            return Err(Failure::new(
+                                3,
+                                out,
+                                "replay.difference",
+                                "/waves",
+                                &format!(
+                                    "第 {} 个块事件不一致，块 {}，时刻 {} ps。",
+                                    n + 1,
+                                    e["source"],
+                                    e["tick"]
+                                ),
+                            ));
+                        }
+                        n += 1;
+                    }
+                }
+                result["comparedEvents"] = n.into();
+                n == expected.len()
+            }
         };
         if !matches {
             return Err(Failure::new(

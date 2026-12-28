@@ -1,0 +1,110 @@
+{
+  "records": [
+    {
+      "record": "native-2UfUpV/.ddea_runs/0583dc95220a4ae7a0b1dea0570ee796",
+      "status": "completed",
+      "frames": 21,
+      "calls": 20,
+      "inputSides": {
+        "left": 20
+      },
+      "maxError": 0.0,
+      "firstDifference": null
+    },
+    {
+      "record": "native-FK7vQA/.ddea_runs/31c687b6f0804a44a3a344d716d05052",
+      "status": "completed",
+      "frames": 10,
+      "calls": 10,
+      "inputSides": {
+        "left": 10
+      },
+      "maxError": 0.0,
+      "firstDifference": null
+    },
+    {
+      "record": "native-hE5jSg/.ddea_runs/85e8afa7df96486dbe6e6e751b5e7da9",
+      "status": "completed",
+      "frames": 10,
+      "calls": 10,
+      "inputSides": {
+        "left": 5,
+        "right": 5
+      },
+      "maxError": 0.0,
+      "firstDifference": null
+    },
+    {
+      "record": "native-hX0us5/.ddea_runs/065f2b63b2b248a8956d4a14fd4b98e0",
+      "status": "failed",
+      "frames": 1,
+      "calls": 1,
+      "inputSides": {
+        "left": 1
+      },
+      "maxError": 0.0,
+      "firstDifference": null
+    },
+    {
+      "record": "native-KcWF7w/.ddea_runs/affece7a624f495ba451379df5a0dc07",
+      "status": "failed",
+      "frames": 2,
+      "calls": 2,
+      "inputSides": {
+        "left": 2
+      },
+      "maxError": 0.0,
+      "firstDifference": null
+    },
+    {
+      "record": "native-QBaZRl/.ddea_runs/4f00d4564945442aa9c58002efb40e47",
+      "status": "completed",
+      "frames": 21,
+      "calls": 15,
+      "inputSides": {
+        "left": 15
+      },
+      "maxError": 0.0,
+      "firstDifference": null
+    },
+    {
+      "record": "native-qwa0uc/.ddea_runs/bbe52f6b39ee42e096830c515d61212b",
+      "status": "completed",
+      "frames": 10,
+      "calls": 10,
+      "inputSides": {
+        "left": 10
+      },
+      "maxError": 0.0,
+      "firstDifference": null
+    },
+    {
+      "record": "native-u0vmqq/.ddea_runs/cc94c7315cf94a9ca8c804dbbbd7abc7",
+      "status": "cancelled",
+      "frames": 3,
+      "calls": 3,
+      "inputSides": {
+        "left": 3
+      },
+      "maxError": 0.0,
+      "firstDifference": null
+    },
+    {
+      "record": "native-xXgHFg/.ddea_runs/b772c6bead124d4e910a72a3610d8865",
+      "status": "failed",
+      "frames": 1,
+      "calls": 1,
+      "inputSides": {
+        "left": 1
+      },
+      "maxError": 0.0,
+      "firstDifference": null
+    }
+  ],
+  "symbolEvidence": "native-qwa0uc/debugger.log",
+  "ok": true,
+  "runnerSha256": "6866ae35574f9e78b5e359f5ddb38b67559ca4a27d7b69d02c823ef39f585918",
+  "hostTestsSha256": "406c5c83dfd646f1b2bf8c4aa0133661398020286cfaebaa57e6b0c1f60fd544",
+  "symbolLogSha256": "6c92372c783d3c80f8a497e26ec4b0cc632a71436cca9c3e94a0850df8ee0565",
+  "testsLogSha256": "949a76e301734f560fb7b154dacedfe5b2a5e207fd2e1979ac42a33cb5865bd9"
+}

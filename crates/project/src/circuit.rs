@@ -3,6 +3,8 @@ use crate::{Diagnostics, canonical_json, instance_plan, sha256, validate_snapsho
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+mod continuous;
+mod joint;
 mod power;
 
 fn error(code: &str, path: &str, message: impl Into<String>) -> anyhow::Error {
@@ -162,7 +164,7 @@ impl Flat {
         }
         Ok(domains)
     }
-    fn collect(snapshot: &Value, controller: Option<usize>) -> Result<Self> {
+    fn collect(snapshot: &Value, controllers: &BTreeSet<usize>) -> Result<Self> {
         let root = &snapshot["model"];
         let mut flat = Self::default();
         let tree = if !items(root, "instances")?.is_empty() {
@@ -173,7 +175,7 @@ impl Flat {
         let instances = tree.as_ref().map_or(&[][..], |t| t.instances.as_slice());
         if let Some(t) = &tree {
             ensure!(
-                controller.is_some() || t.connections.is_empty(),
+                !controllers.is_empty() || t.connections.is_empty(),
                 "控制连线未绑定，请使用受支持的控制接口。"
             );
         }
@@ -186,11 +188,11 @@ impl Flat {
             } else {
                 &root["templates"][source]
             };
-            if controller == Some(slot) {
+            if controllers.contains(&slot) {
                 continue;
             } // 控制模板由独立端口计划完整校验。
             ensure!(
-                (slot == 0 && controller.is_some()) || items(doc, "connections")?.is_empty(),
+                (slot == 0 && !controllers.is_empty()) || items(doc, "connections")?.is_empty(),
                 "实例 {path} 仍有未解析的信号连线。"
             );
             ensure!(
@@ -442,12 +444,25 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
         "此实验缺少可执行的电路仿真配置。"
     );
     let pi = exp["workload"]["mode"] == "pi";
+    let joint = joint::Joint::compile(snapshot)?;
     ensure!(
-        pi || exp["workload"]["mode"] == "open" || exp["workload"].get("mode").is_none(),
+        pi || joint.is_some()
+            || exp["workload"]["mode"] == "open"
+            || exp["workload"].get("mode").is_none(),
         "未知的控制模式。"
     );
     let sampled = crate::sampled_pi(snapshot)?;
-    let flat = Flat::collect(snapshot, sampled.as_ref().map(|p| p.slot))?;
+    let mut slots = BTreeSet::new();
+    if let Some(pi) = &sampled {
+        slots.insert(pi.slot);
+    }
+    if let Some(j) = &joint {
+        slots.extend(&j.slots);
+    }
+    let mut flat = Flat::collect(snapshot, &slots)?;
+    if let Some(j) = &joint {
+        continuous::assemble(&mut flat, &j.plan, &exp["coupling"])?;
+    }
     flat.check_constraints(exp["initialization"] == "dc")?;
     let domains = flat.domains()?;
     let end = positive(exp, "endTime", 0.)?;
@@ -509,6 +524,9 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
     {
         voltage(p, n)?;
     }
+    if let Some(j) = &joint {
+        j.measurements(&exp["coupling"], &flat, &mut voltage)?;
+    }
     let mut drives = BTreeSet::new();
     for (id, c) in &flat.parts {
         if c["type"] != "Mutual" {
@@ -519,6 +537,14 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
         }
     }
     let mut bound = BTreeSet::new();
+    if let Some(j) = &joint {
+        for drive in items(&j.bindings, "drivers")? {
+            for gate in std::iter::once(&drive["id"]).chain(drive.get("lowDrive")) {
+                let id = name(gate, "/experiment/coupling/drivers/id")?;
+                ensure!(bound.insert(id), "门极 {id} 被多个驱动重复绑定。");
+            }
+        }
+    }
     if let Some(binding) = &sampled {
         bound.insert(binding.drive.as_str());
     }
@@ -569,6 +595,9 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
         channels.push(json!({"id":format!("Y{}",json!([id])),"unit":"1","kind":"control","block":id,"side":"right"}));
     }
     power::append_channels(exp, &flat, &mut channels)?;
+    if let Some(j) = &joint {
+        j.channels(&mut channels)?;
+    }
     let rows = flat.nets.len() - 1
         + flat
             .parts
@@ -619,6 +648,10 @@ pub fn circuit_plan(snapshot: &Value) -> Result<Value> {
         "controls":items(exp,"controls")?,"drives":items(exp,"drives")?,
         "initialization":exp.get("initialization").cloned().unwrap_or(json!("storage"))
     });
+    if let Some(j) = joint {
+        report["controlPlan"] = j.plan;
+        report["coupling"] = j.bindings;
+    }
     report["planDigest"] = json!(sha256(canonical_json(&report).as_bytes()));
     Ok(report)
 }

@@ -228,6 +228,43 @@ fn lu_equilibration_and_diagnostics() -> Result<()> {
     Ok(())
 }
 #[test]
+fn stage_only_keeps_diagnostics_and_cache_behavior() -> Result<()> {
+    let key = FactorKey::default();
+    for capacity in [0, 2] {
+        let mut stage = LinearSolver::new(capacity);
+        let mut full = LinearSolver::new(capacity);
+        let large = Matrix::from([[2., -1.], [1., 3.]]);
+        let small = Matrix::from([[0.25]]);
+        for (a, b) in [
+            (&large, &[7., -3.][..]),
+            (&large, &[-1., 0.]),
+            (&small, &[0.5]),
+            (&large, &[0., 0.]),
+            (&large, &[0.001, 1e6]),
+        ] {
+            let reference = full.solve(a, b, key)?;
+            assert_eq!(reference.row_scale.len(), b.len());
+            assert_eq!(reference.column_scale.len(), b.len());
+            let x = stage.solve_stage(a, b, key)?;
+            assert!(
+                x.iter()
+                    .map(|v| v.to_bits())
+                    .eq(reference.x.iter().map(|v| v.to_bits()))
+            );
+            assert_eq!(stage.stats(), full.stats());
+        }
+        // 缩放溢出后，即使复用右端暂存空间，下一组合法输入也不能读到失败值。
+        let bad = [f64::MAX];
+        assert!(stage.solve_stage(&small, &bad, key).is_err());
+        assert!(full.solve(&small, &bad, key).is_err());
+        assert_eq!(stage.solve_stage(&small, &[2.], key)?, [8.]);
+        assert_eq!(full.solve(&small, &[2.], key)?.x, [8.]);
+        assert_eq!(stage.stats(), full.stats());
+    }
+    Ok(())
+}
+
+#[test]
 fn lu_lru_and_exact_matrix_keys() -> Result<()> {
     let mut solver = LinearSolver::new(2);
     let mut fresh = LinearSolver::new(0);

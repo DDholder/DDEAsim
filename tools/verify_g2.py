@@ -247,6 +247,24 @@ class Gate:
               {c["method"] for c in cases if c["case"] == "buck_pi"} == {"zoh", "tustin"},
               "missing V07 numerical evidence")
         self.command(*build)
+        artifacts, report = self.run_artifacts(cases, cpp_cli)
+        if cpp_cli:
+            cross = report.parent / "cross-check.json"
+            check(len(read(cross)) == 5, "incomplete C++ mode comparison")
+            self.report["crossCheck"] = str(cross)
+            env = dict(os.environ, DDEA_CPP_RECORD=str(report.parent / "cpp-pi"))
+            extra_passed, skipped, text = self.rust_tests("-p", "ddea-record", "--test", "interop", "--", "--ignored", env=env)
+            check((extra_passed, skipped) == (1, 0) and "cpp_round_trip ... ok" in text, "missing C++ replay")
+            passed += extra_passed
+            ignored -= extra_passed
+            skipped_names.remove("cpp_round_trip")
+        self.report["rust"] = {"passed": passed, "ignored": ignored, "ignoredTests": sorted(skipped_names)}
+        for p in artifacts:
+            check(digest(p) == self.report["binaries"][p.name], f"binary changed during acceptance: {p}")
+        self.report["ok"] = True
+
+    def run_artifacts(self, cases, cpp_cli=None):
+        """实跑程序级用例。构建和 Rust 测试由完整 G2 入口执行。"""
         artifacts = [CLI, DIFF, HOST, BIN / "ddea_worker.exe", BIN / "ddea_llc.exe", BIN / "ddea_g1_firmware.dll",
                      BIN / "g1_variants.exe", BIN / "app_snapshot_seed.exe",
                      BIN / "ddea_spice.exe", BIN / "ddea_cblock_runner.exe"]
@@ -268,20 +286,7 @@ class Gate:
         report, = Path(path).glob("g1-*/report.json")
         check(read(report)["ok"], "G1 did not pass")
         self.report["G1"] = str(report)
-        if cpp_cli:
-            cross = report.parent / "cross-check.json"
-            check(len(read(cross)) == 5, "incomplete C++ mode comparison")
-            self.report["crossCheck"] = str(cross)
-            env = dict(os.environ, DDEA_CPP_RECORD=str(report.parent / "cpp-pi"))
-            extra_passed, skipped, text = self.rust_tests("-p", "ddea-record", "--test", "interop", "--", "--ignored", env=env)
-            check((extra_passed, skipped) == (1, 0) and "cpp_round_trip ... ok" in text, "missing C++ replay")
-            passed += extra_passed
-            ignored -= extra_passed
-            skipped_names.remove("cpp_round_trip")
-        self.report["rust"] = {"passed": passed, "ignored": ignored, "ignoredTests": sorted(skipped_names)}
-        for p in artifacts:
-            check(digest(p) == self.report["binaries"][p.name], f"binary changed during acceptance: {p}")
-        self.report["ok"] = True
+        return artifacts, report
 
 
 def main():

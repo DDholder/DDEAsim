@@ -1,14 +1,15 @@
 #[cfg(windows)]
 mod runner {
-    use anyhow::{Context, Result, bail, ensure};
+    mod vectors;
+    use anyhow::{Context, Result, ensure};
     use ddea_app::cblock_header::{CBlockField, CBlockSpec};
     use ddea_project::sha256;
     use serde_json::{Map, Value, json};
-    use std::{ffi::CString, fs, path::Path};
+    use std::{ffi::CString, fs, io::Read, os::windows::fs::OpenOptionsExt, path::Path};
     use windows::{
         Win32::{
             Foundation::{FreeLibrary, HMODULE},
-            System::LibraryLoader::{GetProcAddress, LoadLibraryW},
+            System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW},
         },
         core::{HSTRING, PCSTR},
     };
@@ -29,14 +30,50 @@ mod runner {
     type FnStep = unsafe extern "C" fn(f64, f64, *const u8, *mut u8, *mut u8, *const u8);
     type FnTerminate = unsafe extern "C" fn(*mut u8, *const u8);
 
-    struct LoadedLibrary(HMODULE);
+    struct LoadedLibrary {
+        module: HMODULE,
+        _lock: fs::File,
+    }
 
     impl Drop for LoadedLibrary {
         fn drop(&mut self) {
             unsafe {
-                let _ = FreeLibrary(self.0);
+                let _ = FreeLibrary(self.module);
             }
         }
+    }
+
+    fn load(payload: &Value) -> Result<(LoadedLibrary, String)> {
+        let path = Path::new(payload["dllPath"].as_str().context("未指定 C 模块路径。")?);
+        ensure!(path.is_absolute(), "C 模块路径必须是宿主解析的绝对路径。");
+        let expected = payload["expectedDllSha256"]
+            .as_str()
+            .filter(|s| s.len() == 64)
+            .context("缺少 C 模块摘要。")?;
+        // 核验和装载使用同一份文件，直至卸载都拒绝写入和删除共享。
+        let mut lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(path)
+            .context("无法锁定 C 模块。")?;
+        let mut bytes = Vec::new();
+        lock.read_to_end(&mut bytes).context("无法读取 C 模块。")?;
+        let hash = sha256(&bytes);
+        ensure!(
+            hash.eq_ignore_ascii_case(expected),
+            "C 模块 SHA-256 摘要不匹配。"
+        );
+        let wide = HSTRING::from(path.as_os_str());
+        // SAFETY: 仅在受信运行进程内，绝对路径固定，限制依赖库搜索范围。
+        let module = unsafe { LoadLibraryExW(&wide, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }
+            .context("无法装载 C 模块，请检查平台和依赖。")?;
+        Ok((
+            LoadedLibrary {
+                module,
+                _lock: lock,
+            },
+            hash,
+        ))
     }
 
     #[derive(Clone)]
@@ -57,7 +94,7 @@ mod runner {
         match dtype {
             "double" => (8, 8),
             "float" | "int32_t" => (4, 4),
-            "uint8_t" => (1, 1),
+            "uint8_t" | "bool" => (1, 1),
             _ => (8, 8),
         }
     }
@@ -154,7 +191,7 @@ mod runner {
             "int32_t" if offset + 4 <= buf.len() => {
                 buf[offset..offset + 4].copy_from_slice(&(val.round() as i32).to_le_bytes());
             }
-            "uint8_t" if offset < buf.len() => {
+            "uint8_t" | "bool" if offset < buf.len() => {
                 buf[offset] = val.clamp(0.0, 255.0).round() as u8;
             }
             _ => {}
@@ -175,7 +212,7 @@ mod runner {
                 let bytes: [u8; 4] = buf[offset..offset + 4].try_into().unwrap();
                 i32::from_le_bytes(bytes) as f64
             }
-            "uint8_t" if offset < buf.len() => buf[offset] as f64,
+            "uint8_t" | "bool" if offset < buf.len() => buf[offset] as f64,
             _ => 0.0,
         }
     }
@@ -243,33 +280,6 @@ mod runner {
 
     impl CBlockExecution {
         pub fn start(payload: &Value) -> Result<(Self, Value)> {
-            let dll_path_str = payload["dllPath"]
-                .as_str()
-                .filter(|s| !s.trim().is_empty())
-                .context("Missing dllPath")?;
-            let dll_path = Path::new(dll_path_str);
-            ensure!(
-                dll_path.is_file(),
-                "Compiled C-Block DLL not found: {}",
-                dll_path.display()
-            );
-
-            let bytes = fs::read(dll_path)
-                .with_context(|| format!("Failed reading DLL '{}'", dll_path.display()))?;
-            let actual_sha256 = sha256(&bytes);
-            let expected_sha = payload["expectedDllSha256"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-                .context("Missing or empty expectedDllSha256")?;
-            if !actual_sha256.eq_ignore_ascii_case(expected_sha) {
-                bail!(
-                    "C-Block DLL SHA-256 mismatch (expected {}, got {})",
-                    expected_sha,
-                    actual_sha256
-                );
-            }
-
             let spec: CBlockSpec = if payload.get("spec").is_some_and(Value::is_object) {
                 serde_json::from_value(payload["spec"].clone()).unwrap_or_default()
             } else {
@@ -319,10 +329,8 @@ mod runner {
                 write_values_to_struct(&mut params_buf, &param_layout, &payload["params"]);
             }
 
-            let wide_path = HSTRING::from(dll_path.as_os_str());
-            let module = unsafe { LoadLibraryW(&wide_path) }
-                .with_context(|| format!("LoadLibraryW failed for '{}'", dll_path.display()))?;
-            let lib = LoadedLibrary(module);
+            let (lib, actual_sha256) = load(payload)?;
+            let module = lib.module;
 
             let has_descriptor;
             if let Some(ptr) = resolve_symbol(module, "ddea_descriptor") {
@@ -504,13 +512,22 @@ mod runner {
             return 1;
         }
         let mut active: Option<CBlockExecution> = None;
+        let mut vectors: Option<vectors::Execution> = None;
         let status = ddea_runtime::serve_worker(|cmd, payload| {
             if cmd == "start" {
-                ensure!(active.is_none(), "C-Block execution already started");
+                ensure!(active.is_none() && vectors.is_none(), "C 模块已经启动。");
+                if payload.get("vectors").is_some() {
+                    let (exec, info) = vectors::Execution::start(payload)?;
+                    vectors = Some(exec);
+                    return Ok(info);
+                }
                 let (exec, info) = CBlockExecution::start(payload)?;
                 active = Some(exec);
                 Ok(info)
             } else {
+                if let Some(exec) = &mut vectors {
+                    return exec.command(cmd);
+                }
                 let exec = active
                     .as_mut()
                     .context("Missing active C-Block execution")?;

@@ -1,10 +1,13 @@
 //! P2 run evidence, verified replay and contiguous prefix recovery.
 mod block;
 mod circuit;
+pub mod control;
 mod recorder;
+pub mod study;
 mod trust;
 
 use anyhow::{Result, ensure};
+use ddea_project::control_inspection::is_unified;
 use ddea_project::{BuckGateDrive, BuckPlant, BuckTiming, Diagnostics, canonical_json, read_json};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -33,7 +36,9 @@ fn is_buck(snapshot: &Value) -> bool {
 }
 
 fn engine(snapshot: &Value) -> &'static str {
-    if is_circuit_l1(snapshot) {
+    if is_unified(&snapshot["model"]) {
+        "control-unified/1"
+    } else if is_circuit_l1(snapshot) {
         "circuit-l1/1"
     } else if is_buck(snapshot) {
         "buck-g1/1"
@@ -44,8 +49,8 @@ fn engine(snapshot: &Value) -> &'static str {
 
 // Derive the execution profile from frozen input, never from manifest flags.
 fn matches_worker(snapshot: &Value, info: &Value, count: u64) -> bool {
-    if is_circuit_l1(snapshot) {
-        // 通道和时钟由 CircuitTrace::new 从冻结计划逐项比对。
+    if is_circuit_l1(snapshot) || is_unified(&snapshot["model"]) {
+        // 通道和时钟由对应的逐帧校验器从冻结计划逐项比对。
         return info["steps"].as_u64() == Some(count);
     }
     let model = &snapshot["model"];
@@ -100,6 +105,7 @@ struct Summary {
     valid_trace: bool,
     observations: Option<ddea_project::VoltageObservations>,
     circuit: Option<CircuitTrace>,
+    control: Option<control::Trace>,
 }
 
 impl Summary {
@@ -124,6 +130,9 @@ impl Summary {
             observations,
             circuit: is_circuit_l1(snapshot)
                 .then(|| CircuitTrace::new(snapshot, worker))
+                .transpose()?,
+            control: is_unified(&snapshot["model"])
+                .then(|| control::Trace::new(snapshot, worker))
                 .transpose()?,
         })
     }
@@ -158,6 +167,9 @@ impl Summary {
         self.last_time = frame["time"].clone();
         if let Some(circuit) = &mut self.circuit {
             self.valid_trace &= circuit.observe(frame).is_ok();
+        }
+        if let Some(control) = &mut self.control {
+            self.valid_trace &= control.observe(frame).is_ok();
         }
         if let Some(timing) = self.timing {
             let expected_plan = self
@@ -215,8 +227,13 @@ pub fn publish_record(
     let completed = result.status == "completed";
     // 启动前中止没有进程元数据，仍可发布空的失败记录。
     let fallback;
-    let worker = if !completed && started.is_null() && is_circuit_l1(snapshot) {
-        fallback = circuit_worker(snapshot)?;
+    let unified = is_unified(&snapshot["model"]);
+    let worker = if !completed && started.is_null() && (is_circuit_l1(snapshot) || unified) {
+        fallback = if unified {
+            control::worker(snapshot)?
+        } else {
+            circuit_worker(snapshot)?
+        };
         &fallback
     } else {
         started
@@ -226,12 +243,17 @@ pub fn publish_record(
         summary.observe(&frame);
     }
     let buck = is_buck(snapshot);
-    let simulated = (buck || is_circuit_l1(snapshot)) && completed;
+    let simulated = (buck || is_circuit_l1(snapshot) || unified) && completed;
     ensure!(
         !result.status.is_empty()
             && result.durable <= result.last_seen
             && summary.count == result.durable
-            && (!is_circuit_l1(snapshot) || summary.valid_trace)
+            && (!unified
+                || ((result.last_seen == 0 || !started.is_null())
+                    && worker["steps"]
+                        .as_u64()
+                        .is_some_and(|n| result.last_seen <= n)))
+            && (!(is_circuit_l1(snapshot) || unified) || summary.valid_trace)
             && (!completed
                 || (result.complete
                     && result.final_commit_known
@@ -289,7 +311,8 @@ pub fn verify_record_with<T>(
         || manifest["authorization"] != "builtin-only"
         || manifest["platform"] != "windows"
         || manifest["status"] != "completed"
-        || manifest["simulated"] != (buck || is_circuit_l1(snapshot))
+        || manifest["simulated"]
+            != (buck || is_circuit_l1(snapshot) || is_unified(&snapshot["model"]))
         || manifest["recordComplete"] != true
         || manifest["digest"] != snapshot["digest"]
         || count == 0
@@ -315,6 +338,14 @@ pub fn verify_record_with<T>(
         return Err(
             Diagnostics::one("record.invalid", "/waves", "电路样本与冻结计划不一致。").into(),
         );
+    }
+    if summary.control.is_some() && !summary.valid_trace {
+        return Err(Diagnostics::one(
+            "record.invalid",
+            "/waves",
+            "控制样本或事件与冻结计划不一致。",
+        )
+        .into());
     }
     if summary.count != count {
         return Err(Diagnostics::one(

@@ -27,6 +27,36 @@ export interface IpcEnvelope<T = unknown> {
   payload: T;
 }
 
+export interface ControlInspection {
+  ok: boolean;
+  source?: string;
+  capabilityVersion?: string;
+  mode: 'draft' | 'file' | 'history';
+  plan?: {
+    version: string;
+    digest: string;
+    electricalDigest?: string;
+    instances?: unknown[];
+    ports?: unknown[];
+    blocks: unknown[];
+    tasks: unknown[];
+    routes: unknown[];
+    sources: unknown[];
+  };
+  diagnostics: {
+    code: string;
+    pointer: string;
+    message: string;
+    source: string;
+    path: string[];
+    portId?: string;
+    componentId?: string;
+    suggestion: string;
+  }[];
+  migration: { readOnly: true; changes: string[] };
+  requiresTrust: boolean;
+}
+
 export interface DiagnosticItem {
   severity?: string;
   code?: string;
@@ -97,8 +127,19 @@ export interface EnergyBreakdownData {
   efficiency: number;
 }
 
+export interface StudyRecord {
+  kind: 'pfc' | 'llc';
+  caseId: string;
+  summary: Record<string, unknown>;
+  framesSha256?: string;
+  snapshotSha256?: string;
+}
+
+export type StudyIdentity = Omit<StudyRecord, 'summary'> & { runId: string };
+
 export interface RunLoadedMetadata {
   runId: string;
+  study?: StudyRecord;
   engine?: string;
   format: string;
   sourcePath: string;
@@ -241,6 +282,7 @@ export interface CompositeTreeSummary {
 }
 
 export interface ProjectLoadedPayload {
+  controlInspection?: ControlInspection;
   sourcePath: string;
   document: SchematicDocument | null;
   rootDocument?: SchematicDocument | null;
@@ -261,6 +303,8 @@ export interface ProjectSavedPayload {
 }
 
 export interface ProjectTreeValidatedPayload {
+  requestId?: string;
+  controlInspection?: ControlInspection;
   valid: boolean;
   tree: CompositeTreeSummary | null;
   probeTree: ProbeTreeNode | null;
@@ -310,6 +354,28 @@ export interface CBlockHeaderSpec {
   outputs: CBlockField[];
   state: CBlockField[];
 }
+
+export type CBlockValue = number | boolean | (number | boolean)[];
+export interface CBlockVectorInstance {
+  path: string[];
+  trigger: 'edge' | 'periodic';
+  periodTicks?: number;
+  side: 'left' | 'right';
+  params?: Record<string, CBlockValue>;
+  bindings?: { inputs: Record<string, string | string[]>; outputs: Record<string, string> };
+}
+export interface CBlockInputRow {
+  path: string[];
+  tick: number;
+  sequence: number;
+  inputs: Record<string, CBlockValue>;
+  reset?: boolean;
+  side?: 'left' | 'right';
+  dtTicks?: number;
+}
+export type CBlockVectors = { format: 'ddea.cblock-input/1'; instances: CBlockVectorInstance[] } & (
+  { rows: CBlockInputRow[]; circuit?: never } | { circuit: { relativePath: string }; rows?: never }
+);
 
 export interface CBlockDiffEntry {
   section: string;
@@ -398,7 +464,29 @@ export interface HostAlgebraicEquationSpec {
   directInputs?: string[];
 }
 
+export interface LoopSelection {
+  plantId: string;
+  controllerId: string;
+  injectionId: string;
+  returnId: string;
+}
+
+export interface LoopEdge {
+  from: string;
+  fromPort: string;
+  to: string;
+  toPort: string;
+  gain: number;
+}
+
 export interface HostTuningAnalyzeRequest {
+  requestId?: string;
+  format?: 'ddea.control-loop/1';
+  blocks?: { id: string; kind: string; params: Record<string, unknown> }[];
+  edges?: LoopEdge[];
+  loopSelection?: LoopSelection;
+  clockId?: string;
+  phaseS?: number;
   buckDesign?: Record<string, unknown>;
   plant?: HostPlantModelSpec;
   controller?: HostPlantModelSpec;
@@ -475,6 +563,14 @@ export type L1PiParameters = { kp: number; ki: number; bias: number };
 
 export interface TuningAnalyzeResult {
   ok?: boolean;
+  requestId?: string;
+  parameterVersion?: string;
+  loopSelection?: LoopSelection;
+  pathIds?: string[];
+  responses?: Record<'plant' | 'returnRatio' | 'closedLoop', {
+    continuous: BodeCurveResult | null;
+    discrete: BodeCurveResult | null;
+  }>;
   buckAnalysis?: Record<string, unknown> | null;
   l1Pi?: L1PiParameters | null;
   buckOperatingPoint?: BuckOperatingPoint | null;
@@ -656,6 +752,11 @@ export interface L2ShortWindowResult {
 export type SweepSourceKind = 'L0_analytical' | 'L1_injection' | 'prototype_measured' | 'software';
 
 export interface SweepOperatingCondition {
+  evidence?: { format: 'ddea.l1-sweep/1'; manifestJson: string } | {
+    format: 'ddea.external-sweep/1'; synthetic: boolean;
+    calibration?: { id: string; date: string } | null;
+    uncertainty?: { gainDb: number; phaseDeg: number } | null;
+  };
   vinV?: number;
   voutV?: number;
   ioutA?: number;
@@ -740,8 +841,18 @@ export interface SweepCurveResult {
   invalidPoints?: SweepNormalizedPoint[];
 }
 
+export interface SweepComparison {
+  runId: string;
+  externalId: string | null;
+  status: 'missing' | 'synthetic' | 'unverified' | 'incompatible' | 'pending' | 'limit';
+  message: string;
+  compared: number;
+  differences: { omegaRadS: number; gainDb: number | null; phaseDeg: number | null }[];
+}
+
 export interface SweepOverlayResult {
   ok: boolean;
+  comparisons?: SweepComparison[];
   displayFreqUnit?: 'Hz' | 'rad/s';
   curves: SweepCurveResult[];
   diagnostics: DiagnosticItem[];
@@ -790,6 +901,7 @@ export interface BatchCaseResult {
   attemptDir?: string;
   resultRunId?: string;
   resultFormat?: string;
+  study?: StudyRecord;
   openLoop?: boolean;
   simulated?: boolean;
   status: BatchCaseStatus;
@@ -1184,6 +1296,9 @@ export interface CircuitCompileInput {
 }
 
 export interface CircuitCompileReport {
+  controlInspection?: ControlInspection;
+  controlPlan?: ControlInspection['plan'];
+  coupling?: unknown;
   requestId: string;
   frozenRevision: number;
   ok: boolean;
@@ -1201,11 +1316,31 @@ export interface CircuitCompileReport {
   diagnostics: DiagnosticItem[];
 }
 
+export interface UpgradePreview {
+  token: string;
+  entryPath: string;
+  rootPath: string;
+  changes: string[];
+  files: string[];
+  path?: string;
+}
+
+export function decodeUpgrade(reply: Record<string, unknown>, sourcePath: string, commit?: string): UpgradePreview {
+  const { token, entryPath, rootPath, changes, files, path } = reply;
+  if (typeof token !== 'string' || !token || typeof entryPath !== 'string' || !entryPath ||
+    rootPath !== sourcePath || !Array.isArray(changes) || !changes.length ||
+    !Array.isArray(files) || !files.length || [...changes, ...files].some(v => typeof v !== 'string' || !v) ||
+    (commit ? token !== commit || typeof path !== 'string' || !path || path === entryPath : path !== undefined)) {
+    throw new Error('副本回执缺失或与预览不一致，请重新核对工程。');
+  }
+  return { token, entryPath, rootPath, changes, files, ...(typeof path === 'string' && { path }) };
+}
+
 export class WorkbenchBridge {
   private circuitRequest?: { id: string; finish: (reply: Record<string, unknown>) => void };
   private fileRequest?: {
     id: string;
-    replyType: 'editorDraft.result.v1' | 'circuit.saved.v1' | 'circuit.templateExported.v1';
+    replyType: 'editorDraft.result.v1' | 'circuit.saved.v1' | 'control.saved.v1' | 'circuit.templateExported.v1' | 'control.templateExported.v1' | 'project.upgraded.v1';
     finish: (reply: Record<string, unknown>) => void;
   };
   private callbacks: BridgeCallbacks;
@@ -1307,9 +1442,9 @@ export class WorkbenchBridge {
     }
   }
 
-  public loadRunPath(path: string): void {
+  public loadRunPath(path: string, study?: StudyIdentity): void {
     if (isWebViewHostAvailable()) {
-      this.send('run.loadPath', { path });
+      this.send('run.loadPath', { path, ...(study && { study }) });
     }
   }
 
@@ -1389,12 +1524,12 @@ export class WorkbenchBridge {
   }
 
   /** 宿主独占文件选择，不从页面接收路径。同一工作台只允许一个待处理的文件对话框。 */
-  private requestFile<T>(type: 'editorDraft.save.v1' | 'editorDraft.open.v1' | 'circuit.saveAs.v1' | 'circuit.exportTemplate.v1',
+  private requestFile<T>(type: 'editorDraft.save.v1' | 'editorDraft.open.v1' | 'circuit.saveAs.v1' | 'control.saveAs.v1' | 'control.exportTemplate.v1' | 'circuit.exportTemplate.v1' | 'project.upgrade.v1',
     data: Record<string, unknown>,
     decode: (reply: Record<string, unknown>) => T): Promise<T | undefined> {
     return new Promise((resolve, reject) => {
       if (!isWebViewHostAvailable()) throw new Error('桌面宿主不可用。');
-      if (this.fileRequest) throw new Error('请先完成当前的草稿操作或电路另存。');
+      if (this.fileRequest) throw new Error('请先完成当前的草稿操作或工程另存。');
       const id = createMessageId();
       const finish = (reply: Record<string, unknown>) => {
         clearTimeout(timeout);
@@ -1408,6 +1543,9 @@ export class WorkbenchBridge {
       };
       const timeout = setTimeout(() => finish({ error: '文件操作等待超时，请检查文件后重新尝试。' }), 300_000);
       const replyType = type === 'circuit.exportTemplate.v1' ? 'circuit.templateExported.v1'
+        : type === 'control.exportTemplate.v1' ? 'control.templateExported.v1'
+        : type === 'project.upgrade.v1' ? 'project.upgraded.v1'
+        : type === 'control.saveAs.v1' ? 'control.saved.v1'
         : type === 'circuit.saveAs.v1' ? 'circuit.saved.v1' : 'editorDraft.result.v1';
       this.fileRequest = { id, finish, replyType };
       try {
@@ -1434,6 +1572,11 @@ export class WorkbenchBridge {
     });
   }
 
+  public upgradeProject(sourcePath: string, document?: SchematicDocument, commit?: string) {
+    return this.requestFile('project.upgrade.v1', { sourcePath, ...(document && { document }), ...(commit && { commit }) },
+      reply => decodeUpgrade(reply, sourcePath, commit));
+  }
+
   public openProjectPath(path: string): void {
     this.send('project.openPath', { path });
   }
@@ -1441,6 +1584,20 @@ export class WorkbenchBridge {
   public saveCircuitAs(document: SchematicDocument, sourcePath?: string | null): Promise<string | undefined> {
     return this.requestFile('circuit.saveAs.v1', { document, ...(sourcePath && { sourcePath }) }, reply => {
       if (typeof reply.path !== 'string' || !reply.path) throw new Error('宿主未确认电路保存位置。');
+      return reply.path;
+    });
+  }
+
+  public saveControlAs(document: SchematicDocument): Promise<string | undefined> {
+    return this.requestFile('control.saveAs.v1', { document }, reply => {
+      if (typeof reply.path !== 'string' || !reply.path) throw new Error('宿主未确认独立控制实验保存位置。');
+      return reply.path;
+    });
+  }
+
+  public exportControlTemplate(document: SchematicDocument): Promise<string | undefined> {
+    return this.requestFile('control.exportTemplate.v1', { document }, reply => {
+      if (typeof reply.path !== 'string' || !reply.path) throw new Error('宿主未确认控制模板保存位置。');
       return reply.path;
     });
   }
@@ -1507,8 +1664,10 @@ export class WorkbenchBridge {
   public validateProjectTree(params: {
     path?: string | null;
     document: SchematicDocument;
+    requestId?: string;
   }): void {
     this.send('project.validateTree', {
+      ...(params.requestId ? { requestId: params.requestId, controlPreview: true } : {}),
       ...(params.path ? { path: params.path } : {}),
       document: params.document,
     });
@@ -1524,8 +1683,8 @@ export class WorkbenchBridge {
     });
   }
 
-  public generateCBlockHeader(spec: CBlockHeaderSpec): void {
-    this.send('cblock.generateHeader', { spec });
+  public generateCBlockHeader(spec: CBlockHeaderSpec & { reentrant?: boolean }, vectors = false): void {
+    this.send('cblock.generateHeader', { spec, ...(vectors && { vectors: true }) });
   }
 
   public importCBlockHeader(portTable: CBlockHeaderSpec, headerText?: string): void {
@@ -1573,6 +1732,10 @@ export class WorkbenchBridge {
 
   public stepCircuit(runId: string): void {
     this.send('circuit.step.v1', { runId });
+  }
+
+  public stepControl(runId: string): void {
+    this.send('control.step.v1', { runId });
   }
 
   public resumeJob(runId: string): void {
@@ -1713,6 +1876,8 @@ export class WorkbenchBridge {
     componentId: string;
     config: CBlockBuildConfig;
     samples?: number[];
+    vectors?: CBlockVectors;
+    frozenRevision?: number;
     breakpoints?: number[];
     pauseForDebugger?: boolean;
   }): void {
@@ -1722,6 +1887,8 @@ export class WorkbenchBridge {
       componentId: params.componentId,
       config: params.config,
       ...(params.samples ? { samples: params.samples } : {}),
+      ...(params.vectors ? { vectors: params.vectors } : {}),
+      ...(params.frozenRevision !== undefined ? { frozenRevision: params.frozenRevision } : {}),
       ...(params.breakpoints && params.breakpoints.length > 0
         ? { breakpoints: params.breakpoints }
         : {}),
@@ -1942,8 +2109,11 @@ export class WorkbenchBridge {
         if (this.circuitRequest && reply?.requestId === this.circuitRequest.id) this.circuitRequest.finish(reply);
         return;
       }
+      case 'project.upgraded.v1':
+      case 'control.templateExported.v1':
       case 'circuit.templateExported.v1':
       case 'circuit.saved.v1':
+      case 'control.saved.v1':
       case 'editorDraft.result.v1': {
         const reply = envelope.payload as Record<string, unknown> | undefined;
         if (this.fileRequest?.replyType === envelope.type && reply?.requestId === this.fileRequest.id) {
@@ -2004,6 +2174,8 @@ export class WorkbenchBridge {
           const meta: RunLoadedMetadata = {
             runId: String(payload.runId ?? dataset.fixtureId),
             engine: typeof payload.engine === 'string' ? payload.engine : undefined,
+            study: payload.format === 'ddea.study-record/1' && payload.isComplete === true
+              && payload.status === 'completed' ? payload.study as StudyRecord : undefined,
             format: String(payload.format ?? 'ddea.run/1'),
             sourcePath: String(payload.sourcePath ?? dataset.sourcePath ?? ''),
             status: String(payload.status ?? 'unknown'),

@@ -1,0 +1,27 @@
+{
+  "format": "ddea.l1-injection/1",
+  "project": "injection-buck.ddec",
+  "instance": [
+    "ctrl_pi"
+  ],
+  "command": "duty",
+  "feedback": "measurement",
+  "enable": "enable",
+  "inductor": "L1",
+  "operatingPoint": "24 V / 12 V / 12 Ω",
+  "unit": "1",
+  "direction": "add",
+  "quantity": "plant",
+  "frequenciesHz": [
+    500
+  ],
+  "amplitude": 0.002,
+  "periodPs": 10000000,
+  "warmupTicks": 5000,
+  "stableCycles": 2,
+  "maxSettleCycles": 80,
+  "measureCycles": 3,
+  "settleRtol": 0.003,
+  "linearityRtol": 0.02,
+  "minInput": 1e-9
+}

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "uc01-pi",
+  "kind": "circuit",
+  "ports": [],
+  "components": [
+    {"id": "V", "type": "Voltage", "p": "in", "n": "0", "value": 1},
+    {"id": "R", "type": "R", "p": "in", "n": "0", "value": 1000}
+  ],
+  "experiment": {
+    "workload": {"kind": "circuit-l1"},
+    "endTime": 0.00005,
+    "samplePeriod": 0.00001,
+    "controls": [
+      {"id": "neg", "type": "Constant", "value": -1, "period": 0.00001},
+      {"id": "err", "type": "UnitDelay", "inputs": ["neg"], "initial": 1, "period": 0.00001},
+      {"id": "duty", "type": "PI", "inputs": ["err"], "initial": 0.45, "kp": 0.01, "ki": 10, "bias": 0.5, "min": 0.05, "max": 0.95, "period": 0.00001}
+    ]
+  }
+}

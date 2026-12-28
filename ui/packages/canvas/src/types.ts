@@ -4,7 +4,7 @@ export type PortDirection = 'input' | 'output' | 'inout';
 
 export type PortKind = 'signal' | 'trigger' | 'physical';
 
-export type PortDtype = 'double' | 'float' | 'int32_t' | 'uint8_t';
+export type PortDtype = 'double' | 'float' | 'int32_t' | 'uint8_t' | 'bool';
 
 export type FidelityLevel = 'L0' | 'L1' | 'L2';
 
@@ -136,6 +136,7 @@ export interface CBlockPortEntry {
 
 export interface CBlockSpec {
   blockName: string;
+  reentrant?: boolean;
   params?: CBlockPortEntry[];
   inputs?: CBlockPortEntry[];
   outputs?: CBlockPortEntry[];

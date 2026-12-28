@@ -1,8 +1,8 @@
 use crate::payload;
 use anyhow::{Context, Result, bail, ensure};
 use ddea_app::cblock_build::{
-    CBlockBuildConfig, CBlockBuildProfile, CBlockToolchain, scan_transitive_includes,
-    validate_cblock_build_config,
+    CBlockBuildConfig, CBlockBuildProfile, CBlockToolchain, cblock_compiler_digest,
+    scan_transitive_includes, validate_cblock_build_config,
 };
 use ddea_app::cblock_header::{CBlockSpec, generate_cblock_header, parse_and_diff_cblock_header};
 use ddea_app::project_tree::{
@@ -12,8 +12,8 @@ use ddea_app::tuning::{
     ControlCanvasSubgraph, TuningAnalyzeRequest, analyze_tuning, compile_control_canvas,
 };
 use ddea_project::{
-    ExternalDiffItem, Project, canonical_json, lock_tree_snapshot, read_json, resolve_project_tree,
-    sha256,
+    ExternalDiffItem, Project, canonical_json, control_inspection, lock_tree_snapshot, read_json,
+    resolve_project_tree, sha256,
 };
 use ddea_runtime::{BuildInputs, NativeAction, NativeBoundary, TrustGate, build_cache_key};
 use serde_json::{Value, json};
@@ -27,6 +27,7 @@ use tempfile::NamedTempFile;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PinnedCBlockConfig {
+    pub compiler_digest: Option<String>,
     pub sources: Vec<String>,
     pub include_dirs: Vec<String>,
     pub defines: Vec<String>,
@@ -75,6 +76,9 @@ impl HostTrustPin {
 
 #[derive(Default)]
 pub struct ProjectOps {
+    // 只统计本宿主实例，其他并行测试中的编译和调试不计入预检。
+    #[cfg(test)]
+    pub(super) native_requests: [usize; 2],
     pub(super) circuit_receipt: Option<super::circuit::Receipt>,
     pub entry_path: Option<PathBuf>,
     pub root_path: Option<PathBuf>,
@@ -566,6 +570,7 @@ fn compute_native_cache_key(
             enriched_inputs.headers = header_set.into_iter().collect();
             cblock_closure_digest = scanned.closure_digest.clone();
             pinned_cblock_config = Some(PinnedCBlockConfig {
+                compiler_digest: cblock_compiler_digest(cfg.toolchain).ok(),
                 sources: cfg.sources.iter().map(|s| s.replace('\\', "/")).collect(),
                 include_dirs: cfg
                     .include_dirs
@@ -589,6 +594,7 @@ fn compute_native_cache_key(
             let key = sha256(
                 canonical_json(&json!({
                     "gateKey": gate_key,
+                    "compilerDigest":pinned_cblock_config.as_ref().and_then(|p|p.compiler_digest.as_ref()),
                     "closureDigest": closure_digest,
                     "cblockClosureDigest": cblock_closure_digest,
                     "options": enriched_inputs.options,
@@ -635,6 +641,7 @@ fn compute_native_cache_key(
                 "closureDigest": closure_digest,
                 "cblockClosureDigest": cblock_closure_digest,
                 "toolchain": enriched_inputs.toolchain,
+                "compilerDigest":pinned_cblock_config.as_ref().and_then(|p|p.compiler_digest.as_ref()),
                 "architecture": enriched_inputs.architecture,
                 "options": enriched_inputs.options,
                 "files": file_hashes,
@@ -667,10 +674,41 @@ fn compute_native_cache_key(
 }
 
 impl ProjectOps {
+    /// 只读投影不得替换当前编辑文档、执行回执或原生授权。
+    pub fn control_preview(&self, path: Option<&Path>, doc: &Value) -> Value {
+        let inspection = if let Some(bound) = path.filter(|p| {
+            Some(*p) == self.root_path.as_deref() || Some(*p) == self.entry_path.as_deref()
+        }) {
+            control_inspection::inspect(bound, doc, "draft")
+        } else if doc.get("experimentRoot").is_none()
+            && ["instances", "resources"].into_iter().all(|key| {
+                doc.get(key)
+                    .is_none_or(|v| v.as_array().is_some_and(Vec::is_empty))
+            })
+        {
+            let name = if doc["kind"] == "control" {
+                "unsaved.ddea"
+            } else {
+                "unsaved.ddec"
+            };
+            control_inspection::inspect(Path::new(name), doc, "draft")
+        } else {
+            let e = ddea_project::Diagnostics::one(
+                "reference.path",
+                "/instances",
+                "含外部依赖的预检需要绑定当前工程路径。",
+            )
+            .into();
+            control_inspection::failure(&e, "未绑定的草稿", doc, "draft")
+        };
+        json!({"valid":inspection["ok"],"diagnostics":inspection["diagnostics"],
+            "controlInspection":inspection})
+    }
+
     pub fn restore_editor_numbers(&self, kind: &str, payload: &mut Value) {
         let (path_key, doc_key) = match kind {
             "job.run" | "circuit.compile.v1" => ("sourcePath", "frozenDocument"),
-            "cblock.compile" | "cblock.debugRun" | "circuit.saveAs.v1" => {
+            "cblock.compile" | "cblock.debugRun" | "circuit.saveAs.v1" | "project.upgrade.v1" => {
                 ("sourcePath", "document")
             }
             "project.save" | "project.validateTree" | "project.checkExternalDiff" => {
@@ -727,7 +765,7 @@ impl ProjectOps {
         self.saved_revision = 1;
         self.trust.revoke("只读检视模式（未授予原生信任）");
 
-        let loaded = json!({
+        let mut loaded = json!({
             "sourcePath": report.source_path,
             "document": report.document,
             "rootDocument": report.root_document,
@@ -739,6 +777,19 @@ impl ProjectOps {
             "knownDigests": report.known_digests,
             "diagnostics": report.diagnostics,
         });
+        if control_inspection::relevant(&report.document) {
+            let inspection = control_inspection::inspect(&abs, &report.document, "file");
+            if inspection["ok"] != true
+                && self
+                    .root_document
+                    .as_ref()
+                    .is_some_and(control_inspection::is_unified)
+            {
+                loaded["readOnly"] = true.into();
+                loaded["diagnostics"] = inspection["diagnostics"].clone();
+            }
+            loaded["controlInspection"] = inspection;
+        }
         (loaded, self.trust.to_status_payload(), false)
     }
 
@@ -761,6 +812,12 @@ impl ProjectOps {
         document: &Value,
         view_only: bool,
     ) -> Result<(Value, Option<Value>)> {
+        if control_inspection::is_unified(document) && document["kind"] == "control" {
+            ensure!(
+                path.is_some_and(|target| super::control::is_bound(self, target, document)),
+                "新建控制实验或迁移旧控制图时，请先另存到新的 .ddea 文件。"
+            );
+        }
         if document["experiment"]["workload"]["kind"] == "circuit-l1" {
             ensure!(
                 path.is_some()
@@ -921,13 +978,21 @@ impl ProjectOps {
             None
         };
 
-        let payload = json!({
+        let mut payload = json!({
             "valid": report.valid,
             "tree": report.tree,
             "probeTree": report.probe_tree,
             "normalizedPlan": report.normalized_plan,
             "diagnostics": report.diagnostics,
         });
+        if control_inspection::relevant(document) {
+            let preview = self.control_preview(eff_path.as_deref(), document);
+            if control_inspection::is_unified(document) && preview["valid"] != true {
+                payload["valid"] = false.into();
+                payload["diagnostics"] = preview["diagnostics"].clone();
+            }
+            payload["controlInspection"] = preview["controlInspection"].clone();
+        }
         (payload, trust_update)
     }
 
@@ -1376,7 +1441,11 @@ impl ProjectOps {
             .iter()
             .map(|s| s.replace('\\', "/"))
             .collect();
-        let config_matches = req_sources == pinned.sources
+        let current = cblock_compiler_digest(cfg.toolchain);
+        let config_matches = current
+            .as_ref()
+            .is_ok_and(|d| Some(d) == pinned.compiler_digest.as_ref())
+            && req_sources == pinned.sources
             && req_inc == pinned.include_dirs
             && cfg.defines == pinned.defines
             && cfg.extra_options == pinned.extra_options
@@ -1392,7 +1461,7 @@ impl ProjectOps {
 
         if !config_matches || !files_match {
             self.trust
-                .revoke("自上次授予信任后 C-Block 构建配置或传递依赖源码/头文件已变更");
+                .revoke("C-Block 编译器、构建配置或传递依赖已变化，请重新授权。");
             return Err((
                 Some(self.trust.to_status_payload()),
                 payload::diag_item(
@@ -1463,6 +1532,14 @@ pub fn handle_generate_cblock_header(payload_val: &Value) -> Value {
     } else {
         payload_val
     };
+    if payload_val["vectors"] == true {
+        return match ddea_app::cblock_vectors::header(spec_val) {
+            Ok(text) => json!({"headerText":text}),
+            Err(e) => {
+                json!({"headerText":"","diagnostics":[payload::diag_item("error","cblock.invalid_spec",&format!("无法生成逐端口接口。{e:#}"),"/spec")]})
+            }
+        };
+    }
     match serde_json::from_value::<CBlockSpec>(spec_val.clone()) {
         Ok(spec) => match generate_cblock_header(&spec) {
             Ok(header_text) => json!({ "headerText": header_text }),
@@ -1500,6 +1577,9 @@ pub fn handle_tuning_analyze(payload_val: &Value) -> Value {
         payload_val
     };
 
+    if req_val.get("format").is_some() || req_val.get("loopSelection").is_some() {
+        return ddea_app::tuning::analyze_control_loop(req_val);
+    }
     if req_val.get("blocks").is_some() {
         match serde_json::from_value::<ControlCanvasSubgraph>(req_val.clone()) {
             Ok(sub) => match compile_control_canvas(&sub) {
@@ -1533,7 +1613,16 @@ pub fn handle_tuning_analyze(payload_val: &Value) -> Value {
     }
 
     match serde_json::from_value::<TuningAnalyzeRequest>(req_val.clone()) {
-        Ok(req) => json!(analyze_tuning(&req)),
+        Ok(req) => {
+            let mut result = json!(analyze_tuning(&req));
+            if let Some(design) = &req.buck_design {
+                result["parameterVersion"] = sha256(canonical_json(design).as_bytes()).into();
+            }
+            if let Some(id) = req_val.get("requestId") {
+                result["requestId"] = id.clone();
+            }
+            result
+        }
         Err(e) => json!({
             "ok": false,
             "continuous": null,
@@ -1552,6 +1641,130 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn uc13_control_loop_uses_versioned_graph_or_fails_closed() {
+        let mut q: Value =
+            serde_json::from_str(include_str!("../../../tests/control/unified/loop.json")).unwrap();
+        let first = handle_tuning_analyze(&json!({"request":q}));
+        assert_eq!(first["ok"], true, "{first}");
+        assert_eq!(first["requestId"], "graph-1");
+        assert_eq!(first["parameterVersion"].as_str().unwrap().len(), 64);
+        q["blocks"].as_array_mut().unwrap().reverse();
+        assert_eq!(first, handle_tuning_analyze(&q));
+        q.as_object_mut().unwrap().remove("loopSelection");
+        let missing = handle_tuning_analyze(&q);
+        assert_eq!(missing["ok"], false);
+        assert!(missing["continuous"].is_null());
+        assert!(missing["parameterVersion"].is_null());
+    }
+
+    #[test]
+    fn uc14_control_loop_buck_version_follows_design_not_request_number() {
+        let source: Value =
+            serde_json::from_str(include_str!("../../../tests/control/c3/buck.json")).unwrap();
+        let mut q = json!({"requestId":"test-1","buckDesign":source});
+        let first = handle_tuning_analyze(&q);
+        assert_eq!(first["ok"], true, "{first}");
+        assert!(first["l1Pi"].is_null());
+        assert_eq!(first["requestId"], "test-1");
+        q["requestId"] = json!("test-2");
+        assert_eq!(
+            first["parameterVersion"],
+            handle_tuning_analyze(&q)["parameterVersion"]
+        );
+        q["buckDesign"]["derivative"]["filter_rad_s"] = json!(21_000.);
+        assert_ne!(
+            first["parameterVersion"],
+            handle_tuning_analyze(&q)["parameterVersion"]
+        );
+        let d = &mut q["buckDesign"];
+        d.as_object_mut().unwrap().remove("derivative");
+        d.as_object_mut().unwrap().remove("prewarp_rad_s");
+        d["method"] = json!("zoh");
+        d["kp"] = json!(0.02);
+        let mapped = handle_tuning_analyze(&q);
+        assert!((mapped["l1Pi"]["kp"].as_f64().unwrap() - 0.0199).abs() < 1e-14);
+        assert_eq!(mapped["l1Pi"]["ki"], 10.);
+        assert_eq!(mapped["l1Pi"]["bias"], 0.5);
+    }
+
+    #[test]
+    fn uc04_uc05_read_only_inspection_and_diagnostics() {
+        let fixtures =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/control/unified/plan");
+        let mut files = vec![
+            fixtures.join("standalone.ddea"),
+            fixtures.join("native.ddea"),
+            fixtures.join("control-root.ddea"),
+            fixtures.join("circuit-root.ddec"),
+            fixtures.join("../../../app/fixtures/a3/v06_buck_coupled/buck_control_entry.ddea"),
+            fixtures.join("../../../app/fixtures/a3/v06_buck_coupled/buck_circuit_entry.ddec"),
+            fixtures.join("missing-port.ddea"),
+            fixtures.join("cross-rate.ddea"),
+            fixtures.join("unknown.ddea"),
+        ];
+        let extra = std::env::var_os("DDEA_U1_DESKTOP_CASES").map(PathBuf::from);
+        if let Some(dir) = &extra {
+            files.extend(
+                fs::read_dir(dir)
+                    .unwrap()
+                    .map(|r| r.unwrap().path())
+                    .filter(|p| p.extension().is_some_and(|s| s == "ddea")),
+            );
+        }
+        let mut reports = json!({});
+        for file in files {
+            let file = absolute(file).unwrap();
+            let input = fs::read(&file).unwrap();
+            let doc = read_json(&file).unwrap();
+            let mut ops = ProjectOps::default();
+            let (opened, _, null) = ops.open_path(&file);
+            assert!(!null, "{opened}");
+            assert_eq!(opened["document"], doc);
+            let before = ops.current_document.clone();
+            let inspection = &opened["controlInspection"];
+            assert!(inspection["ok"].is_boolean(), "{opened}");
+            if inspection["ok"] == false {
+                assert_eq!(opened["readOnly"], true);
+                assert!(!inspection["diagnostics"].as_array().unwrap().is_empty());
+            }
+            for _ in 0..3 {
+                let result = ops.control_preview(Some(&file), &doc);
+                let preview = &result["controlInspection"];
+                assert_eq!(preview["plan"], inspection["plan"]);
+                assert_eq!(preview["diagnostics"], inspection["diagnostics"]);
+                assert_eq!(ops.current_document, before);
+                assert!(!ops.trust.granted);
+                assert!(ops.circuit_receipt.is_none());
+                assert!(ops.trust.build_cache_key.is_none());
+                assert_eq!(ops.native_requests, [0, 0]);
+            }
+            if matches!(
+                file.file_name().and_then(|p| p.to_str()),
+                Some(
+                    "native.ddea"
+                        | "standalone.ddea"
+                        | "control-root.ddea"
+                        | "circuit-root.ddec"
+                        | "buck_circuit_entry.ddec"
+                        | "buck_control_entry.ddea"
+                )
+            ) {
+                assert_eq!(inspection["ok"], true, "{inspection}");
+                assert_eq!(inspection["requiresTrust"], file.ends_with("native.ddea"));
+            }
+            assert_eq!(fs::read(&file).unwrap(), input);
+            reports[file.file_name().unwrap().to_str().unwrap()] = inspection.clone();
+        }
+        if let Some(dir) = extra {
+            fs::write(
+                dir.join("desktop.json"),
+                serde_json::to_vec_pretty(&reports).unwrap(),
+            )
+            .unwrap();
+        }
+    }
 
     fn copy_buck_dir(dir: &Path, mode: &str) -> PathBuf {
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/platform/fixtures");

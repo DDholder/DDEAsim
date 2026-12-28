@@ -13,6 +13,7 @@ use std::sync::{
 use std::time::Duration;
 
 enum Job {
+    Study(Value),
     Project {
         path: PathBuf,
         root: PathBuf,
@@ -36,17 +37,22 @@ fn freeze(case: &Value, base: &Path) -> Result<Job> {
                 | "memoryMiB"
                 | "dependsOn"
                 | "project"
+                | "study"
                 | "device"
                 | "window"
                 | "fromCase"
         )),
         "Unknown case option"
     );
-    let source = match (fields.get("project"), fields.get("device")) {
-        (Some(path), None) | (None, Some(path)) => {
-            Path::new(path.as_str().context("Expected input path")?)
+    let source = match (
+        fields.get("project"),
+        fields.get("device"),
+        fields.get("study"),
+    ) {
+        (Some(path), None, None) | (None, Some(path), None) | (None, None, Some(path)) => {
+            Path::new(path.as_str().context("工况文件路径无效。")?)
         }
-        _ => anyhow::bail!("Specify one project or device"),
+        _ => anyhow::bail!("请为工况指定唯一的工程、器件或专项输入。"),
     };
     ensure!(
         !source.as_os_str().is_empty()
@@ -61,6 +67,18 @@ fn freeze(case: &Value, base: &Path) -> Result<Job> {
         path.canonicalize()?.starts_with(base.canonicalize()?),
         "Input escapes batch directory"
     );
+    if fields.contains_key("study") {
+        ensure!(
+            !fields.contains_key("window") && !fields.contains_key("fromCase"),
+            "专项工况不可引用外部窗口。"
+        );
+        let snapshot = ddea_record::study::input(&path)?;
+        ensure!(
+            snapshot["seed"] == case["seed"] && snapshot["caseId"] == case["caseId"],
+            "专项快照的工况标识或种子与批次不符。"
+        );
+        return Ok(Job::Study(snapshot));
+    }
     if fields.contains_key("project") {
         ensure!(
             !fields.contains_key("window") && !fields.contains_key("fromCase"),
@@ -129,6 +147,9 @@ pub(super) fn run(spec: &Value, base: &Path, out: &Path, solver: Option<&Solver>
             save(dir, "case.json", case)?;
             let job = inputs[id].as_ref().map_err(|err| anyhow!("{err:#}"))?;
             match job {
+                Job::Study(snapshot) => {
+                    super::super::study::run(snapshot, &dir.join("record"), None, &cancelled)
+                }
                 Job::Project {
                     path,
                     root,

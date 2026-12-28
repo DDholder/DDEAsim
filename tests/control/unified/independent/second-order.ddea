@@ -1,0 +1,132 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "kind": "control",
+  "projectId": "second-order-feedback",
+  "ports": [],
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "components": [
+    {
+      "id": "ref",
+      "type": "Step",
+      "stepTime": 0.001,
+      "initialValue": 1,
+      "finalValue": 0.3,
+      "clockId": "sample"
+    },
+    {
+      "id": "error",
+      "type": "Sum",
+      "weights": {
+        "in1": 1,
+        "in2": -1
+      },
+      "clockId": "sample"
+    },
+    {
+      "id": "controller",
+      "type": "PID",
+      "realization": "c3",
+      "kp": 0.2,
+      "ki": 180,
+      "kd": 0.000015,
+      "filterRadS": 4000,
+      "bias": 0.5,
+      "min": 0.05,
+      "max": 0.95,
+      "method": {
+        "kind": "zoh"
+      },
+      "clockId": "sample"
+    },
+    {
+      "id": "plant",
+      "type": "TransferFn",
+      "numerator": [
+        1
+      ],
+      "denominator": [
+        0.000001,
+        0.002,
+        1
+      ],
+      "initialState": [
+        0,
+        0
+      ],
+      "method": {
+        "kind": "zoh"
+      },
+      "clockId": "sample"
+    },
+    {
+      "id": "scope",
+      "type": "Scope",
+      "clockId": "sample"
+    }
+  ],
+  "controlLinks": [
+    {
+      "from": {
+        "componentId": "ref",
+        "portId": "out"
+      },
+      "to": {
+        "componentId": "error",
+        "portId": "in1"
+      }
+    },
+    {
+      "from": {
+        "componentId": "plant",
+        "portId": "out"
+      },
+      "to": {
+        "componentId": "error",
+        "portId": "in2"
+      }
+    },
+    {
+      "from": {
+        "componentId": "error",
+        "portId": "out"
+      },
+      "to": {
+        "componentId": "controller",
+        "portId": "in"
+      }
+    },
+    {
+      "from": {
+        "componentId": "controller",
+        "portId": "out"
+      },
+      "to": {
+        "componentId": "plant",
+        "portId": "in"
+      }
+    },
+    {
+      "from": {
+        "componentId": "plant",
+        "portId": "out"
+      },
+      "to": {
+        "componentId": "scope",
+        "portId": "in1"
+      }
+    }
+  ],
+  "experiment": {
+    "workload": {
+      "kind": "control-unified"
+    },
+    "endTime": 0.002,
+    "samplePeriod": 0.00001
+  }
+}

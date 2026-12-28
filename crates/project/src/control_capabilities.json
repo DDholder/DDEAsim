@@ -1,0 +1,33 @@
+{
+  "version": "ddea.control-capabilities/1",
+  "blocks": {
+    "Constant": {"inputs":[],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "Step": {"inputs":[],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "Ramp": {"inputs":[],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "SineWave": {"inputs":[],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "PulseGenerator": {"inputs":[],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "TriangleWave": {"inputs":[],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "Sawtooth": {"inputs":[],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "Clock": {"inputs":[],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "Gain": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "Sum": {"inputs":["in1","in2"],"optionalInputs":["in3","in4"],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "Limit": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "Saturation": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "UnitDelay": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "ZOH": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "Hold": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "PI": {"inputs":["in"],"optionalInputs":["reset","enable"],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":true,"l0":true,"l1":false,"tune":true,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "PID": {"inputs":["in"],"optionalInputs":["reset","enable"],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":true,"l0":true,"l1":false,"tune":true,"observe":true,"requiresTrust":false,"stage":"U2"},
+    "Scope": {"inputs":[],"optionalInputs":["in1","in2","in3","in4"],"outputs":[],"place":true,"wire":true,"preview":true,"standalone":true,"l0":false,"l1":false,"tune":false,"observe":false,"requiresTrust":false,"stage":"U2"},
+    "TransferFn": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":true,"l0":true,"l1":false,"tune":true,"observe":true,"requiresTrust":false,"stage":"U3"},
+    "TransferFunction": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":true,"l0":true,"l1":false,"tune":true,"observe":true,"requiresTrust":false,"stage":"U3"},
+    "StateSpace": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":true,"l0":true,"l1":false,"tune":true,"observe":true,"requiresTrust":false,"stage":"U3"},
+    "BuckAveragePlant": {"inputs":["duty"],"optionalInputs":[],"outputs":["vout"],"place":true,"wire":true,"preview":false,"standalone":true,"l0":true,"l1":false,"tune":true,"observe":true,"requiresTrust":false,"stage":"U3"},
+    "PWM": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":true,"standalone":false,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U4"},
+    "Comparator": {"inputs":["in1","in2"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":false,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U5"},
+    "ADC": {"inputs":["in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":false,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U5"},
+    "ClockSource": {"inputs":[],"optionalInputs":[],"outputs":["trig"],"place":true,"wire":true,"preview":false,"standalone":false,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U5"},
+    "ISR": {"inputs":["trig","in"],"optionalInputs":[],"outputs":["out"],"place":true,"wire":true,"preview":false,"standalone":false,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":false,"stage":"U5"},
+    "CBlock": {"inputs":[],"optionalInputs":[],"outputs":[],"place":true,"wire":true,"preview":false,"standalone":false,"l0":false,"l1":false,"tune":false,"observe":true,"requiresTrust":true,"stage":"U6"}
+  }
+}

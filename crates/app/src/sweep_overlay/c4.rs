@@ -174,13 +174,13 @@ fn reference(v: &Value) -> Result<Vec<SweepCurveInput>> {
     Ok(vec![analytic, measured])
 }
 
-enum Origin {
+pub(super) enum Origin {
     External,
     Analytic,
     Injection(f64),
 }
 
-fn convert(
+pub(super) fn convert(
     curve: Curve,
     origin: Origin,
     hardware_status: HardwareStatus,
@@ -264,13 +264,15 @@ impl C4Sweep {
         &self,
         input: &SweepCurveInput,
     ) -> Result<(AnalyzedSweepCurve, Vec<Diagnostic>)> {
-        if !matches!(
-            (self.original.source, input.source_kind),
-            (
-                Source::Software,
-                SourceKind::L0Analytical | SourceKind::Software
-            ) | (Source::Hardware, SourceKind::PrototypeMeasured)
-        ) || (self.original.quantity == Quantity::NegatedLoopGain) != (input.loop_sign == -1)
+        if input.operating_condition.evidence.is_none()
+            && !matches!(
+                (self.original.source, input.source_kind),
+                (
+                    Source::Software,
+                    SourceKind::L0Analytical | SourceKind::Software
+                ) | (Source::Hardware, SourceKind::PrototypeMeasured)
+            )
+            || (self.original.quantity == Quantity::NegatedLoopGain) != (input.loop_sign == -1)
             || !matches!(input.loop_sign, -1 | 1)
         {
             return Err(invalid());

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "1.0", "interfaceVersion": "1.0",
+  "projectId": "uc05-native", "kind": "control", "ports": [],
+  "clocks": [{"clockId": "sample", "period": 0.00001}],
+  "components": [
+    {"id": "source", "type": "Constant", "clockId": "sample", "value": 1},
+    {"id": "firmware", "type": "CBlock", "clockId": "sample",
+      "cblock": {
+        "inputs": [{"id": "u", "dtype": "double", "width": 1}],
+        "outputs": [{"id": "y", "dtype": "double", "width": 1}],
+        "source": "static-inspection-only.c"
+      }
+    }
+  ],
+  "controlLinks": [
+    {"from": {"componentId": "source", "portId": "out"}, "to": {"componentId": "firmware", "portId": "u"}}
+  ],
+  "experiment": {"workload": {"kind": "control-unified"}}
+}

@@ -115,6 +115,16 @@ https://github.com/Blaze-Pascal/EKA-PiF-MCU_PSU 提交 ab8d1e7。
 · 带 quick 后缀的工况使用已冻结的寄生提取参考，完整提取和热循环耗时较长。请勿将示例结果用于安规或认证。
 · 同板测量按 fixtures\pcb\measurements\README.md 填写空白方案并冻结误差预算。缺少同板数据时保持待验证。
 
+控制与联合仿真开发候选
+· 旧工程仍沿用原执行版本。请先将 fixtures\unified 复制到可写位置，保留同目录依赖。
+· 独立控制可打开 independent\second-order.ddea。联合电路可从 joint\m2.ddec 或 joint\m2-control.ddea 进入。joint\m3.ddec 使用硬件时序。原生模块需单独检查并授权。
+· 以下命令从解压目录运行，输出使用尚不存在的目录。批次完成后可在工作台载入 summary.json，按工况打开波形。扫频导入其 manifest.json。
+  runtime\ddea.exe batch fixtures\unified\study\pfc-batch.json --out pfc-grid
+  runtime\ddea.exe study fixtures\unified\study\llc-feedback.json --out llc-case
+  runtime\ddea.exe replay llc-case --out llc-replay
+  runtime\ddea.exe sweep fixtures\unified\joint\injection.json --out buck-sweep
+· sweep 目录中的两份文件为合成对照数据。缺口不参与裕度计算。各项验证范围以同一候选的验收记录为准。
+
 runtime 目录中的程序是命令行和内部工作进程，不是独立桌面应用。
 C-Block 编译和调试需可用的本机或随附工具链。
 示例仅供软件联调，不代表实物校准或工程验收放行。

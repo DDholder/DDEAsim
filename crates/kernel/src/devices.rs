@@ -236,8 +236,23 @@ pub fn resolve(
     storage: &Storage,
     time: f64,
     gates: &Gates,
+    seed: Modes,
+    options: ModeOptions,
+) -> Result<Resolved> {
+    resolve_with(net, storage, time, gates, seed, options, |modes| {
+        assemble(net, modes)
+    })
+}
+
+/// 装配可复用，储能约束、当前时刻的独立源和模式一致性必须逐次重新求解。
+pub(crate) fn resolve_with(
+    net: &Network,
+    storage: &Storage,
+    time: f64,
+    gates: &Gates,
     mut seed: Modes,
     options: ModeOptions,
+    mut plan_for: impl FnMut(&[Mode]) -> Result<CircuitPlan>,
 ) -> Result<Resolved> {
     ensure!(
         options.max_iterations > 0
@@ -290,7 +305,7 @@ pub fn resolve(
             break;
         };
         trace.push(modes.clone());
-        let plan = assemble(net, &modes)?;
+        let plan = plan_for(&modes)?;
         let state = match from_storage(&plan, storage, time) {
             Ok(s) => s,
             Err(e) => {

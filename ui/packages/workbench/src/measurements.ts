@@ -10,6 +10,8 @@ import { bindTerminals, projectTerminals } from './terminalLinks.js';
 import { circuitTarget, isCircuitL1, isLegacyCircuit, syncObservations, voltageId } from './circuitExperiment.js';
 import { circuitPwmIssue, compileCircuitPwm, projectCircuitPwm } from './circuitPwm.js';
 import { referenceIssue } from './circuitReferences.js';
+import { controlCommand, controlDiagram } from './controlInspection.js';
+import { coupledChannel, isCoupled } from './coupling.js';
 import { needsObservation, probeSeries, splitProbeWires, voltagePair, type VoltagePair } from './voltageProbe.js';
 
 export { isLocalSignalDiagram } from './signals.js';
@@ -53,6 +55,7 @@ function readInstruments(doc: SchematicDocument) {
 
 /** 仪器只在编辑图中展开一次；保存、校验与原生求解仍使用未经展开的文档。 */
 export function instrumentDiagram(doc: SchematicDocument): SchematicDocument {
+  if (doc.kind === 'control') return controlDiagram(doc);
   doc = importController(doc);
   if (nativeBuck(doc) || isCircuitL1(doc)) doc = projectTerminals(projectLoads(doc));
   const instruments = readInstruments(doc);
@@ -77,6 +80,11 @@ function scopePlan(doc: SchematicDocument, scopeId?: string) {
   const signals = measuredOutputs(diagram, scopeId, endpoint => {
     const id = endpointId(endpoint), pin = endpoint.portId;
     const part = diagram.components?.find(c => c.id === id);
+    if (isCoupled(doc)) {
+      const channel = coupledChannel(doc, endpoint);
+      if (channel) return channel;
+    }
+    if (doc.kind === 'control' && part?.type === 'BuckAveragePlant' && pin === 'vout') return `${id}.vout`;
     const gate = part?.type === 'PWM' && pin === 'out' && diagram.connections?.find(w =>
       endpointId(w.from) === id && w.from.portId === 'out' && w.to.portId === 'drive');
     const binding = gate && diagram.components?.find(c => c.id === endpointId(gate.to))?.drive;
@@ -181,6 +189,9 @@ function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): Sc
   }
   const controller = legacyControllerInterface(doc);
   // 数值输入只允许一个驱动。新连线在同一历史命令中替换旧连线。
+  if (isCoupled(doc) && candidate.components?.some(c => c.type === 'PWM')) {
+    throw new Error('联合实验的 PWM 与控制端口须在仿真设置的联合绑定中配置。');
+  }
   const inputs = new Map<string, ConnectionDecl>();
   for (const wire of candidate.connections ?? []) {
     const id = endpointId(wire.to);
@@ -246,6 +257,7 @@ function applyInstrumentEdit(doc: SchematicDocument, command: CanvasCommand): Sc
 
 /** 先校验再提交历史。同一帧的独立命令仍须基于前一条命令的结果。 */
 export function instrumentCommand(doc: SchematicDocument, command: CanvasCommand): CanvasCommand {
+  if (doc.kind === 'control') return controlCommand(doc, command);
   if (!nativeBuck(doc) && !isCircuitL1(doc)) return command;
   if (command.category === 'view') return command.withDiagram?.(instrumentDiagram(doc)) ?? command;
   const next = applyInstrumentEdit(doc, command);

@@ -1,0 +1,243 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "joint-m2",
+  "kind": "circuit",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [
+    {
+      "portId": "reference",
+      "name": "参考电压",
+      "kind": "signal",
+      "direction": "output",
+      "dtype": "double",
+      "width": 1,
+      "unit": "V",
+      "clockId": "sample",
+      "directInputs": []
+    },
+    {
+      "portId": "measurement",
+      "name": "反馈电压",
+      "kind": "signal",
+      "direction": "output",
+      "dtype": "double",
+      "width": 1,
+      "unit": "V",
+      "clockId": "sample",
+      "directInputs": []
+    },
+    {
+      "portId": "duty",
+      "name": "占空比",
+      "kind": "signal",
+      "direction": "input",
+      "dtype": "double",
+      "width": 1,
+      "unit": "1",
+      "clockId": "sample"
+    },
+    {
+      "portId": "enable",
+      "name": "使能",
+      "kind": "signal",
+      "direction": "input",
+      "dtype": "double",
+      "width": 1,
+      "unit": "1",
+      "clockId": "sample"
+    }
+  ],
+  "instances": [
+    {
+      "instanceId": "ctrl_pi",
+      "targetProjectId": "unified-buck-controller",
+      "relativePath": "controller.ddea",
+      "interfaceVersion": "1.0",
+      "fidelity": "L1",
+      "overrides": {
+        "kp": 0.01,
+        "ki": 10,
+        "bias": 0.5,
+        "initialIntegral": 0
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "instanceId": "self",
+        "portId": "reference"
+      },
+      "to": {
+        "instanceId": "ctrl_pi",
+        "portId": "reference"
+      }
+    },
+    {
+      "from": {
+        "instanceId": "self",
+        "portId": "measurement"
+      },
+      "to": {
+        "instanceId": "ctrl_pi",
+        "portId": "measurement"
+      }
+    },
+    {
+      "from": {
+        "instanceId": "ctrl_pi",
+        "portId": "duty"
+      },
+      "to": {
+        "instanceId": "self",
+        "portId": "duty"
+      }
+    },
+    {
+      "from": {
+        "instanceId": "ctrl_pi",
+        "portId": "enable"
+      },
+      "to": {
+        "instanceId": "self",
+        "portId": "enable"
+      }
+    }
+  ],
+  "components": [
+    {
+      "id": "Vin",
+      "type": "Voltage",
+      "p": "in",
+      "n": "0",
+      "value": 24
+    },
+    {
+      "id": "Q1",
+      "type": "Switch",
+      "p": "in",
+      "n": "sw",
+      "model": "buck-model.json",
+      "drive": "duty"
+    },
+    {
+      "id": "D1",
+      "type": "Diode",
+      "p": "0",
+      "n": "sw",
+      "model": "buck-model.json"
+    },
+    {
+      "id": "L1",
+      "type": "L",
+      "p": "sw",
+      "n": "out",
+      "value": 0.0001,
+      "initialCurrent": 1
+    },
+    {
+      "id": "C1",
+      "type": "C",
+      "p": "out",
+      "n": "0",
+      "value": 0.00022,
+      "initialVoltage": 12
+    },
+    {
+      "id": "load",
+      "type": "R",
+      "p": "out",
+      "n": "0",
+      "value": 12
+    }
+  ],
+  "resources": [
+    {
+      "relativePath": "buck-model.json"
+    }
+  ],
+  "probes": [
+    {
+      "probeId": "p_vout",
+      "name": "输出电压",
+      "unit": "V",
+      "dtype": "double",
+      "policy": "commit",
+      "side": "left"
+    }
+  ],
+  "experiment": {
+    "seed": 1,
+    "toolchain": "a3-test",
+    "endTime": 0.02,
+    "switchFrequency": 100000,
+    "workload": {
+      "kind": "circuit-l1",
+      "mode": "unified"
+    },
+    "step": {
+      "time": 0.005,
+      "component": "load",
+      "value": 6
+    },
+    "samplePeriod": 0.00001,
+    "maxStep": 0.00001,
+    "coupling": {
+      "version": 1,
+      "measurements": [
+        {
+          "portId": "reference",
+          "kind": "stimulus",
+          "initial": 12
+        },
+        {
+          "portId": "measurement",
+          "kind": "voltage",
+          "p": "out",
+          "n": "0"
+        }
+      ],
+      "drivers": [
+        {
+          "id": "duty",
+          "dutyPort": "duty",
+          "enablePort": "enable",
+          "frequency": 100000,
+          "mode": "hardware",
+          "initialDuty": 0.5,
+          "tickSeconds": 1e-7,
+          "deadTicks": 0,
+          "alignment": "edge",
+          "loadPoint": "zero",
+          "adc": {
+            "portId": "measurement",
+            "windowTicks": 1,
+            "conversionTicks": 2,
+            "bits": 12,
+            "lower": 0,
+            "upper": 24,
+            "side": "left",
+            "rounding": "nearest"
+          },
+          "isr": {
+            "writeDelayTicks": 8,
+            "busy": "drop"
+          }
+        }
+      ]
+    }
+  },
+  "view": {
+    "pan": [
+      12,
+      24
+    ],
+    "zoom": 1
+  }
+}

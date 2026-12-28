@@ -1,5 +1,4 @@
-//! Descriptor-checked native C blocks. All scalar transfers use byte copies;
-//! neither the C nor the Rust side may assume alignment of callback buffers.
+//! 原生 C 模块描述符和实例缓冲。按标量类型拷贝，所有回调地址至少按 8 字节对齐。
 use crate::Result;
 use std::{
     alloc::Layout,
@@ -96,6 +95,14 @@ pub struct CBlockDescriptor {
 
 pub type PortValues = BTreeMap<String, Vec<f64>>;
 impl StructLayout {
+    pub fn from_ports(ports: &[PortSpec]) -> Result<Self> {
+        Self::calculate(ports, &mut BTreeSet::new())
+    }
+
+    /// 使用同一布局和类型检查编码参数或静态校验向量。
+    pub fn pack(ports: &[PortSpec], values: &PortValues) -> Result<Vec<u8>> {
+        Self::from_ports(ports)?.encode(values)
+    }
     fn calculate<'a>(ports: &'a [PortSpec], ids: &mut BTreeSet<&'a str>) -> Result<Self> {
         let mut record = Layout::new::<()>();
         let mut fields = Vec::with_capacity(ports.len());
@@ -175,6 +182,48 @@ fn buffer(size: usize) -> Result<Vec<u8>> {
     Ok(b)
 }
 
+#[derive(Clone)]
+struct Aligned {
+    words: Vec<u64>,
+    size: usize,
+}
+
+impl Aligned {
+    fn new(size: usize) -> Result<Self> {
+        let n = size.div_ceil(8).max(1);
+        let mut words = Vec::new();
+        words
+            .try_reserve_exact(n)
+            .map_err(|_| "C 模块缓冲区过大。")?;
+        words.resize(n, 0);
+        Ok(Self { words, size })
+    }
+
+    fn copy(bytes: &[u8]) -> Result<Self> {
+        let mut out = Self::new(bytes.len())?;
+        // SAFETY: 已按整字向上分配，目标与输入无重叠。
+        unsafe {
+            std::ptr::copy_nonoverlapping(
+                bytes.as_ptr(),
+                out.words.as_mut_ptr().cast(),
+                bytes.len(),
+            )
+        };
+        Ok(out)
+    }
+
+    fn bytes(&self) -> &[u8] {
+        // SAFETY: 内存已初始化，只借用原始描述符的有效长度。
+        unsafe { std::slice::from_raw_parts(self.words.as_ptr().cast(), self.size) }
+    }
+    fn as_ptr(&self) -> *const c_void {
+        self.words.as_ptr().cast()
+    }
+    fn as_mut_ptr(&mut self) -> *mut c_void {
+        self.words.as_mut_ptr().cast()
+    }
+}
+
 pub fn describe(ports: &CBlockPorts) -> Result<CBlockDescriptor> {
     let os = match std::env::consts::OS {
         "macos" => "darwin",
@@ -242,16 +291,16 @@ impl Drop for Registration {
 pub struct CBlock {
     descriptor: CBlockDescriptor,
     cb: CCallbacks,
-    parameters: Vec<u8>,
-    state: Vec<u8>,
-    output: Vec<u8>,
+    parameters: Aligned,
+    state: Aligned,
+    output: Aligned,
     _registration: Registration,
 }
 impl CBlock {
     /// # Safety
     /// Callbacks must remain loaded for the block lifetime, be callable from
     /// any thread, and use only the described byte lengths for each borrowed
-    /// buffer. They must not retain pointers, unwind, or rely on alignment.
+    /// buffer. They must not retain pointers, unwind, or require alignment above 8 bytes.
     /// Set `reentrant` only for independently runnable instances.
     pub unsafe fn new(
         ports: &CBlockPorts,
@@ -267,6 +316,7 @@ impl CBlock {
             return Err("wrong C parameter size".into());
         }
         let registration = Registration::acquire(cb.step.ok_or("missing C step")?, cb.reentrant)?;
+        let parameters = Aligned::copy(&parameters)?;
         let (state, output) = Self::initialize(cb, &parameters, &descriptor.outputs)?;
         Ok(Self {
             descriptor,
@@ -279,11 +329,11 @@ impl CBlock {
     }
     fn initialize(
         cb: CCallbacks,
-        parameters: &[u8],
+        parameters: &Aligned,
         layout: &StructLayout,
-    ) -> Result<(Vec<u8>, Vec<u8>)> {
-        let mut state = buffer(cb.state_size)?;
-        let mut output = buffer(layout.size)?;
+    ) -> Result<(Aligned, Aligned)> {
+        let mut state = Aligned::new(cb.state_size)?;
+        let mut output = Aligned::new(layout.size)?;
         if let Some(init) = cb.init {
             // SAFETY: construction verifies descriptor and parameter size; buffers live through the call.
             unsafe {
@@ -294,7 +344,7 @@ impl CBlock {
                 )
             };
         }
-        layout.decode(&output)?;
+        layout.decode(output.bytes())?;
         Ok((state, output))
     }
     pub fn reset(&mut self) -> Result<()> {
@@ -306,7 +356,7 @@ impl CBlock {
         if !t.is_finite() || !dt.is_finite() || dt < 0. {
             return Err("invalid C step time".into());
         }
-        let input = self.descriptor.inputs.encode(inputs)?;
+        let input = Aligned::copy(&self.descriptor.inputs.encode(inputs)?)?;
         let mut state = self.state.clone();
         let mut output = self.output.clone();
         // SAFETY: distinct input, output, state and parameter buffers match the verified ABI.
@@ -320,13 +370,13 @@ impl CBlock {
                 self.parameters.as_ptr().cast(),
             )
         };
-        let values = self.descriptor.outputs.decode(&output)?;
+        let values = self.descriptor.outputs.decode(output.bytes())?;
         self.state = state;
         self.output = output;
         Ok(values)
     }
     pub fn outputs(&self) -> Result<PortValues> {
-        self.descriptor.outputs.decode(&self.output)
+        self.descriptor.outputs.decode(self.output.bytes())
     }
 }
 impl Drop for CBlock {

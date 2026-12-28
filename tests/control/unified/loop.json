@@ -1,0 +1,117 @@
+{
+  "format": "ddea.control-loop/1",
+  "clockId": "sample",
+  "ts": 0.00001,
+  "phaseS": 0,
+  "method": {
+    "kind": "zoh"
+  },
+  "requestId": "graph-1",
+  "omegaRadS": [
+    1,
+    100,
+    1000,
+    10000,
+    100000,
+    1000000
+  ],
+  "loopSelection": {
+    "plantId": "plant",
+    "controllerId": "controller",
+    "injectionId": "error",
+    "returnId": "plant"
+  },
+  "blocks": [
+    {
+      "id": "ref",
+      "kind": "Step",
+      "params": {
+        "stepTime": 0.001,
+        "initialValue": 1,
+        "finalValue": 0.3,
+        "clockId": "sample"
+      }
+    },
+    {
+      "id": "error",
+      "kind": "Sum",
+      "params": {
+        "weights": {
+          "in1": 1,
+          "in2": -1
+        },
+        "clockId": "sample"
+      }
+    },
+    {
+      "id": "controller",
+      "kind": "PID",
+      "params": {
+        "realization": "c3",
+        "kp": 0.2,
+        "ki": 180,
+        "kd": 0.000015,
+        "filterRadS": 4000,
+        "bias": 0.5,
+        "min": 0.05,
+        "max": 0.95,
+        "method": {
+          "kind": "zoh"
+        },
+        "clockId": "sample"
+      }
+    },
+    {
+      "id": "plant",
+      "kind": "TransferFn",
+      "params": {
+        "numerator": [
+          1
+        ],
+        "denominator": [
+          0.000001,
+          0.002,
+          1
+        ],
+        "initialState": [
+          0,
+          0
+        ],
+        "method": {
+          "kind": "zoh"
+        },
+        "clockId": "sample"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "ref",
+      "fromPort": "out",
+      "to": "error",
+      "toPort": "in1",
+      "gain": 1
+    },
+    {
+      "from": "plant",
+      "fromPort": "out",
+      "to": "error",
+      "toPort": "in2",
+      "gain": -1
+    },
+    {
+      "from": "error",
+      "fromPort": "out",
+      "to": "controller",
+      "toPort": "in",
+      "gain": 1
+    },
+    {
+      "from": "controller",
+      "fromPort": "out",
+      "to": "plant",
+      "toPort": "in",
+      "gain": 1
+    }
+  ]
+}

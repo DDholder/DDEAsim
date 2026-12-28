@@ -1,0 +1,79 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "joint-native",
+  "kind": "control",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [],
+  "components": [
+    {
+      "id": "CB1",
+      "type": "CBlock",
+      "clockId": "sample",
+      "gain": 0.05,
+      "cblock": {
+        "blockName": "joint_control",
+        "sources": [
+          "native.c"
+        ],
+        "generatedInterface": "native.h",
+        "toolchain": "auto",
+        "profile": "debug",
+        "reentrant": true,
+        "params": [
+          {
+            "id": "gain",
+            "dtype": "double",
+            "width": 1
+          }
+        ],
+        "inputs": [
+          {
+            "id": "reference",
+            "dtype": "double",
+            "width": 1
+          },
+          {
+            "id": "feedback",
+            "dtype": "double",
+            "width": 2
+          },
+          {
+            "id": "fault",
+            "dtype": "bool",
+            "width": 1
+          }
+        ],
+        "outputs": [
+          {
+            "id": "duty",
+            "dtype": "double",
+            "width": 1
+          },
+          {
+            "id": "enable",
+            "dtype": "bool",
+            "width": 1
+          },
+          {
+            "id": "calls",
+            "dtype": "int32_t",
+            "width": 1
+          }
+        ],
+        "state": [
+          {
+            "id": "count",
+            "dtype": "int32_t",
+            "width": 1
+          }
+        ]
+      }
+    }
+  ]
+}

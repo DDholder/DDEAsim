@@ -37,7 +37,7 @@ pub struct CycleResult {
     pub zero_crossings: u64,
     /// 实际推进的子区间数，包括零电流时的 RC 放电。
     pub accepted: u64,
-    /// 定步长上限的显式 RK4 无误差控制拒步，也不调用 LU。
+    /// 两种有步长上限的四阶法均无误差控制拒步，也不调用 LU。
     pub rejected: u64,
     /// 定位的自然事件总数：电流过零和从截止恢复导通。
     pub roots: u64,
@@ -91,11 +91,37 @@ impl DrivenPlant {
     }
 
     fn advance(&mut self, gates: &[GateSegment], cap_ns: u64) -> Result<CycleResult> {
+        self.advance_with::<false>(gates, cap_ns, None)
+            .map(|(result, _)| result)
+    }
+
+    /// 联合执行的两级四阶 Gauss–Legendre 法。可选采样点按相对周期起点的
+    /// 整数 ns 切分实际门极区间；本拍结束才发布该点的电流供下一拍使用。
+    pub fn step_gauss(
+        &mut self,
+        gates: &[GateSegment],
+        sample_at_ns: Option<u64>,
+    ) -> Result<(CycleResult, Option<f64>)> {
+        ensure!(
+            sample_at_ns.is_none_or(|ns| (1..PERIOD_NS).contains(&ns)),
+            "PFC：采样点必须在一个载波周期内部"
+        );
+        self.advance_with::<true>(gates, MAX_STEP_NS, sample_at_ns)
+    }
+
+    fn advance_with<const GAUSS: bool>(
+        &mut self,
+        gates: &[GateSegment],
+        cap_ns: u64,
+        sample_at_ns: Option<u64>,
+    ) -> Result<(CycleResult, Option<f64>)> {
         let mut cursor = self
             .cycle
             .checked_mul(PERIOD_NS)
             .context("PFC：载波时钟溢出")?;
         let stop = cursor.checked_add(PERIOD_NS).context("PFC：载波时钟溢出")?;
+        let sample_at = sample_at_ns.map(|ns| cursor + ns);
+        let mut sampled = None;
         let origin = cursor - cursor % LINE_NS;
         let mut levels = self.last_levels;
         let mut result = CycleResult {
@@ -119,9 +145,16 @@ impl DrivenPlant {
             }
             // 仅在拍内相对于本工频周期计算浮点时间；整数边界不累积舍入误差。
             while cursor < gate.end_ns {
-                let end = cursor + cap_ns.min(gate.end_ns - cursor);
+                let mut end = cursor + cap_ns.min(gate.end_ns - cursor);
+                if let Some(ns) = sample_at.filter(|&ns| cursor < ns && ns < end) {
+                    end = ns;
+                }
                 let t = |ns| (ns - origin) as f64 / 1e9;
-                self.plant.integrate(gate, t(cursor), t(end), &mut result)?;
+                self.plant
+                    .integrate::<GAUSS>(gate, t(cursor), t(end), &mut result)?;
+                if sample_at == Some(end) {
+                    sampled = Some(result.end.current_a);
+                }
                 cursor = end;
             }
         }
@@ -143,7 +176,7 @@ impl DrivenPlant {
         self.cycle += 1;
         self.state = result.end;
         self.last_levels = levels;
-        Ok(result)
+        Ok((result, sampled))
     }
 }
 
@@ -235,7 +268,57 @@ impl Plant {
         )
     }
 
-    fn integrate(
+    // 固定拓扑满足 x' = A x + b(t)。令 B = h A，消去两级隐式方程的
+    // 交叉项，两组斜率共用 D = I - B/2 + B²/12，直接解二阶矩阵。
+    // 电流与功率取同一对 Gauss 节点做求积，保留二次储能平衡。
+    fn gauss4(&self, x: State, t: f64, end: f64, q: f64) -> (Step, f64) {
+        let h = end - t;
+        let r = 3_f64.sqrt() / 6.;
+        let (a, b, c, d) = (-h * R / L, -h * q / L, h * q / C, -h / (C * self.load_ohm));
+        let s = (a + d) / 12. - 0.5;
+        let (m, n, p, w) = (
+            1. - a / 2. + (a * a + b * c) / 12.,
+            b * s,
+            c * s,
+            1. - d / 2. + (d * d + b * c) / 12.,
+        );
+        let det = m * w - n * p;
+        let u1 = self.source(t + h * (0.5 - r));
+        let u2 = self.source(t + h * (0.5 + r));
+        let (i, v) = (x.current_a, x.bus_v);
+        let f = |u| (u - R * i - q * v) / L;
+        let g = (q * i - v / self.load_ohm) / C;
+        let slope = |f: f64, other: f64, offset: f64| {
+            let j = (0.25 + offset) * other - 0.25 * f;
+            let z = offset * g;
+            let x = f + a * j + b * z;
+            let y = g + c * j + d * z;
+            ((w * x - n * y) / det, (m * y - p * x) / det)
+        };
+        let (di1, dv1) = slope(f(u1), f(u2), -r);
+        let (di2, dv2) = slope(f(u2), f(u1), r);
+        let state = |init: f64, k1: f64, k2: f64| {
+            let mid = init + 0.25 * h * (k1 + k2);
+            (
+                mid - h * r * k2,
+                mid + h * r * k1,
+                init + 0.5 * h * (k1 + k2),
+            )
+        };
+        let (i1, i2, current_a) = state(i, di1, di2);
+        let (v1, v2, bus_v) = state(v, dv1, dv2);
+        (
+            Step {
+                end: State { current_a, bus_v },
+                input_j: h * (u1 * i1 + u2 * i2) / 2.,
+                output_j: h * (v1 * v1 + v2 * v2) / (2. * self.load_ohm),
+                loss_j: h * R * (i1 * i1 + i2 * i2) / 2.,
+            },
+            h * (i1 + i2) / 2.,
+        )
+    }
+
+    fn integrate<const GAUSS: bool>(
         &self,
         gate: GateSegment,
         mut t: f64,
@@ -248,7 +331,13 @@ impl Plant {
             let x = result.end;
             let mut stop = end;
             if let Some(q) = gate.coupling(x, self.source(t)) {
-                let trial = |s| self.rk4(x, t, s, q);
+                let trial = |s| {
+                    if GAUSS {
+                        self.gauss4(x, t, s, q)
+                    } else {
+                        self.rk4(x, t, s, q)
+                    }
+                };
                 let (mut step, mut charge) = trial(stop);
                 let drive = |s, y: State| self.source(s) - q * y.bus_v - R * y.current_a;
                 let initial = drive(t, x);

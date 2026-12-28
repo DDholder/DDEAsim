@@ -43,7 +43,40 @@ fn constrained(
         }
     }
     let lu = Lu::full(a.clone());
-    let y = lu.solve(&b);
+    let mut y = lu.solve(&b);
+    // 换流时很小的储能电流可能与安培级负载一起消元。绝对残差即使很小，
+    // 经 nS 级关断电导折算也可能反转二极管电压判据。对唯一解的方阵，
+    // 若按本行量级计算的相对残差失准，复用同一分解解一次修正方程。
+    // 冗余约束及不定系统仍走原来的秩与一致性判断。
+    if a.nr == a.nc && lu.rank == a.nc {
+        let relative = |x: &[f64]| {
+            b.iter()
+                .enumerate()
+                .map(|(i, rhs)| {
+                    let row = a.row(i);
+                    let scale =
+                        rhs.abs() + row.iter().zip(x).map(|(u, v)| (u * v).abs()).sum::<f64>();
+                    (dot(row, x) - rhs).abs() / scale.max(f64::MIN_POSITIVE)
+                })
+                .fold(0., f64::max)
+        };
+        let before = relative(&y);
+        if before > 1e-11 {
+            let residual: Vec<_> = b
+                .iter()
+                .zip(a.mv(&y))
+                .map(|(rhs, value)| rhs - value)
+                .collect();
+            let candidate: Vec<_> = y
+                .iter()
+                .zip(lu.solve(&residual))
+                .map(|(v, delta)| v + delta)
+                .collect();
+            if finite(&candidate) && relative(&candidate) < before {
+                y = candidate;
+            }
+        }
+    }
     for (i, rhs) in b.iter().enumerate() {
         let mag = rhs.abs()
             + a.row(i)

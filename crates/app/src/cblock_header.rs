@@ -3,7 +3,7 @@ use crate::{Diagnostic, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
-pub const SUPPORTED_CBLOCK_DTYPES: &[&str] = &["double", "float", "int32_t", "uint8_t"];
+pub const SUPPORTED_CBLOCK_DTYPES: &[&str] = &["double", "float", "int32_t", "uint8_t", "bool"];
 
 fn default_width() -> usize {
     1
@@ -168,10 +168,15 @@ fn emit_struct(out: &mut String, struct_name: &str, fields: &[CBlockField]) {
         out.push_str("    uint8_t _reserved;\n");
     } else {
         for f in fields {
-            if f.width == 1 {
-                out.push_str(&format!("    {} {};\n", f.dtype, f.id));
+            let dtype = if f.dtype == "bool" {
+                "DDEA_BOOL"
             } else {
-                out.push_str(&format!("    {} {}[{}];\n", f.dtype, f.id, f.width));
+                &f.dtype
+            };
+            if f.width == 1 {
+                out.push_str(&format!("    {} {};\n", dtype, f.id));
+            } else {
+                out.push_str(&format!("    {} {}[{}];\n", dtype, f.id, f.width));
             }
         }
     }
@@ -196,6 +201,13 @@ pub fn generate_cblock_header(spec: &CBlockSpec) -> Result<String> {
     let mut out = String::new();
     out.push_str(&format!("#ifndef {guard}\n#define {guard}\n\n"));
     out.push_str("#include <stdint.h>\n\n");
+    if [&spec.params, &spec.inputs, &spec.outputs, &spec.state]
+        .into_iter()
+        .flatten()
+        .any(|f| f.dtype == "bool")
+    {
+        out.push_str("#define DDEA_BOOL uint8_t\n");
+    }
     emit_struct(&mut out, "BlockParams", &spec.params);
     emit_struct(&mut out, "BlockInputs", &spec.inputs);
     emit_struct(&mut out, "BlockOutputs", &spec.outputs);
@@ -354,6 +366,7 @@ fn parse_struct_fields(
 
         let mut parts = stmt.splitn(2, char::is_whitespace);
         let dtype = parts.next().unwrap_or_default().trim();
+        let dtype = if dtype == "DDEA_BOOL" { "bool" } else { dtype };
         let declarators = parts.next().unwrap_or_default().trim();
 
         if !SUPPORTED_CBLOCK_DTYPES.contains(&dtype) {

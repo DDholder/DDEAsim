@@ -291,6 +291,27 @@ class VerifyBundle(unittest.TestCase):
         self.assertIs(result['ok'], expected == 0)
         return result
 
+    def test_unified(self):
+        """在临时解压目录核对控制与电路两入口、独立运行和专项重放。"""
+        base = self.bundle / 'fixtures/unified'
+        original = {p: p.read_bytes() for p in base.rglob('*') if p.is_file()}
+        a = self.cli('compile', base / 'joint/m2.ddec', '--target', 'control', '--explain')
+        b = self.cli('compile', base / 'joint/m2-control.ddea', '--target', 'control', '--explain')
+        self.assertEqual(a['plan']['digest'], b['plan']['digest'])
+        for project in ('independent/second-order.ddea', 'joint/m2-control.ddea', 'joint/m3.ddec'):
+            out = self.work / Path(project).stem
+            self.cli('run', base / project, '--out', out)
+            self.cli('replay', out, '--out', out.with_name(out.name + '-重放'))
+        for name in ('llc-feedback', 'pfc-warm-160'):
+            out = self.work / name
+            case = self.cli('study', base / f'study/{name}.json', '--out', out)
+            again = self.cli('replay', out, '--out', self.work / (name + '-重放'))
+            self.assertTrue(again['replay']['identical'])
+            self.assertEqual(case['framesSha256'], again['framesSha256'])
+        sweep = self.cli('sweep', base / 'joint/injection.json', '--out', self.work / '扫频')
+        self.assertEqual([p['gap'] is None for p in sweep['points']], [True, True, False])
+        self.assertEqual(original, {p: p.read_bytes() for p in base.rglob('*') if p.is_file()})
+
     def test_pwm_example(self):
         """从解压目录运行占空比阶跃，原闭环示例不应被改写。"""
         project = self.bundle / BUCK / 'buck_pwm_step.ddec'

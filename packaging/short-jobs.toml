@@ -1,0 +1,25 @@
+# 仅用于单独构建短作业的命令行程序和同版工作进程。
+# 在仓库根使用 cargo build --config packaging/short-jobs.toml --release，
+# 另指定 --target-dir、-p ddea-cli --bin ddea --bin ddea_worker。
+# 数值求解及控制库保留 release 的优化级别。不要用本配置覆盖已冻结的发布目录。
+[profile.release]
+lto = "fat"
+codegen-units = 1
+
+[profile.release.package.ddea-cli]
+opt-level = "z"
+
+[profile.release.package.ddea-project]
+opt-level = "z"
+
+[profile.release.package.ddea-pcb]
+opt-level = "z"
+
+[profile.release.package.ddea-runtime]
+opt-level = "z"
+
+[profile.release.package.ddea-record]
+opt-level = "z"
+
+[profile.release.package.ddea-g1]
+opt-level = "z"

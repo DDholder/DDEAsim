@@ -36,6 +36,11 @@ struct Attempt {
 #[serde(rename_all = "camelCase")]
 struct Execution {
     format: Option<String>,
+    kind: Option<String>,
+    case_id: Option<String>,
+    summary: Option<Value>,
+    frames_sha256: Option<String>,
+    snapshot_sha256: Option<String>,
     ok: Option<bool>,
     status: Option<String>,
     simulated: Option<bool>,
@@ -166,6 +171,33 @@ fn convert(row: Attempt, base: &Path, cli: bool) -> Result<BatchCaseResult> {
             format!("工况 {id} 的平台记录：{message}"),
         ));
     }
+    let study = if status == "completed"
+        && result.format.as_deref() == Some(ddea_record::study::FORMAT)
+    {
+        if !matches!(result.kind.as_deref(), Some("pfc" | "llc"))
+            || result.simulated != Some(true)
+            || result.status.as_deref() != Some("completed")
+            || result
+                .case_id
+                .as_deref()
+                .is_none_or(|s| s.trim().is_empty())
+            || result
+                .output
+                .as_ref()
+                .is_none_or(|p| p.as_os_str().is_empty())
+            || !result.summary.as_ref().is_some_and(Value::is_object)
+        {
+            return Err(invalid(format!(
+                "工况 {id} 缺少专项类别、指标或可打开的完成记录。"
+            )));
+        }
+        Some(
+            serde_json::json!({"kind":result.kind,"caseId":result.case_id,"summary":result.summary,
+            "framesSha256":result.frames_sha256,"snapshotSha256":result.snapshot_sha256}),
+        )
+    } else {
+        None
+    };
     let run_dir = if status == "completed" && !l2 {
         result.output.map(|path| base.join(path))
     } else {
@@ -186,6 +218,7 @@ fn convert(row: Attempt, base: &Path, cli: bool) -> Result<BatchCaseResult> {
         attempt_dir: row.run_dir.map(|path| base.join(path)),
         result_run_id: result.run_id,
         result_format: result.format,
+        study,
         open_loop: result.open_loop,
         simulated: result.simulated,
         run_dir,

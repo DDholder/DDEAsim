@@ -1,0 +1,32 @@
+{
+  "schemaVersion":"1.0",
+  "interfaceVersion":"1.0",
+  "projectId":"continuous-rc",
+  "kind":"circuit",
+  "ports":[
+    {"portId":"error","name":"误差电压","direction":"output","kind":"signal","dtype":"double","width":1,"unit":"V","clockId":"continuous","directInputs":["drive"]},
+    {"portId":"drive","name":"控制电压","direction":"input","kind":"signal","dtype":"double","width":1,"unit":"V","clockId":"continuous"}
+  ],
+  "instances":[
+    {"instanceId":"ctrl","targetProjectId":"continuous-pi","relativePath":"pi.ddea","interfaceVersion":"1.0","fidelity":"L1","overrides":{"kp":0.2}}
+  ],
+  "connections":[
+    {"from":{"instanceId":"self","portId":"error"},"to":{"instanceId":"ctrl","portId":"e"}},
+    {"from":{"instanceId":"ctrl","portId":"u"},"to":{"instanceId":"self","portId":"drive"}}
+  ],
+  "components":[
+    {"id":"reference","type":"Voltage","p":"r","n":"0","value":1},
+    {"id":"R","type":"R","p":"u","n":"v","value":1000},
+    {"id":"C","type":"C","p":"v","n":"0","value":0.000001,"initialVoltage":0},
+    {"id":"sensor","type":"VCVS","p":"y","n":"v","controlP":"u","controlN":"0","value":0.5}
+  ],
+  "experiment":{
+    "workload":{"kind":"circuit-l1","mode":"unified"},
+    "coupling":{
+      "version":1,"measurements":[],"drivers":[],
+      "continuous":[{"id":"pi","sensePort":"error","commandPort":"drive","controlP":"r","controlN":"y","p":"u","n":"0"}]
+    },
+    "seed":1,"toolchain":"DDEAsim","endTime":0.001,"samplePeriod":0.00001,
+    "maxStep":0.00001,"cacheCapacity":16,"powerAnalysis":true
+  }
+}

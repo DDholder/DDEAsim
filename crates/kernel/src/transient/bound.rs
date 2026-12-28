@@ -157,6 +157,7 @@ impl ExcursionBound {
         start: &State,
         h: f64,
         indicators: &[Indicator<'_>],
+        watch: Option<&super::monitor::Watch>,
     ) -> bool {
         // 对整个区间的增量 y = x(t) - x0，有
         // y = P ∫(b - Gx) dt + U(d - Cx0) + (I - LA)y。
@@ -173,6 +174,10 @@ impl ExcursionBound {
             * (residual(&self.constraints, &self.targets, x) + scale * self.constraint_error)
             + 1e-10 * scale;
         let excursion = (h * self.gain * r + drift) / (1. - rho);
+        // 复用同一段的 MNA 全局增量界。所有比较器都能独立排除穿越，才可继续走快速路径。
+        if watch.is_some_and(|w| !w.excludes(start, excursion)) {
+            return false;
+        }
         let integrated = h * (r + self.g_norm * excursion);
         let slack = drift + self.defect * excursion;
         if !integrated.is_finite() || !slack.is_finite() {

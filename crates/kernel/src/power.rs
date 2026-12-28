@@ -86,7 +86,11 @@ fn visit(
     let v = |node: &str| -> Result<f64> { Ok(plan.node(node)?.map_or(0., |j| state.x[j])) };
     for (i, e) in net.linear.iter().enumerate() {
         // 连续控制块的状态方程只用于建模，输出端两段受控电压源才参与供能。
-        if e.kind == Kind::Mutual || e.id.starts_with("/a/") || e.id.starts_with("/b/") {
+        if e.kind == Kind::Mutual
+            || e.id.starts_with("/a/")
+            || e.id.starts_with("/b/")
+            || (e.kind == Kind::C && e.id.starts_with("/state/"))
+        {
             continue;
         }
         let volts = v(&e.p)? - v(&e.n)?;

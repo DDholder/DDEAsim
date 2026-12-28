@@ -3,6 +3,7 @@ import type {
   DiagnosticItem,
   MissingBand,
   SweepCurveInput,
+  SweepComparison,
   SweepCurveResult,
   SweepNormalizedPoint,
   SweepOperatingCondition,
@@ -36,12 +37,16 @@ export interface SweepOverlayPanelProps {
 
 const CURVE_COLORS = ['#38bdf8', '#4ade80', '#f97316', '#f472b6', '#a78bfa', '#facc15'];
 
-function sourceKindLabel(kind: SweepSourceKind): string {
+function sourceKindLabel(kind: SweepSourceKind, op?: SweepOperatingCondition): string {
+  const evidence = op?.evidence;
+  if (evidence?.format === 'ddea.external-sweep/1') {
+    return evidence.synthetic ? '合成外部夹具' : '外部样机记录（来源待核）';
+  }
   switch (kind) {
     case 'L0_analytical':
       return 'L0 解析';
     case 'L1_injection':
-      return 'L1 注入';
+      return evidence?.format === 'ddea.l1-sweep/1' ? 'L1 电路注入' : 'L1 注入（外部声明，未核对清单）';
     case 'software':
       return '软件频响';
     case 'prototype_measured':
@@ -175,6 +180,34 @@ export function buildBandAwareSvgPath(
   }
 
   return commands.join(' ');
+}
+
+function SweepComparisonTable({ pair, unit }: { pair: SweepComparison; unit: 'Hz' | 'rad/s' }) {
+  const [offset, setOffset] = useState(0);
+  const size = 32;
+  const start = offset < pair.differences.length ? offset : 0;
+  const formatValue = (n: number | null) => typeof n === 'number' && Number.isFinite(n) ? n.toPrecision(6) : '—';
+  return <section className="a3-card" data-testid="sweep-comparison" data-status={pair.status}>
+    <div className="panel-title">L1 运行 {pair.runId} · 外部 {pair.externalId ?? '未导入'}</div>
+    <p>{pair.message}</p>
+    {pair.differences.length > 0 && <details>
+      <summary>可比 {pair.compared} / {pair.differences.length} 点 · 外部 − L1</summary>
+      <div className="empty-hint">仅在同一有效频段内按对数频率插值。相位采用最短带符号差，缺测或带外频点显示为 —。</div>
+      <table className="data-table" data-testid="sweep-differences">
+        <thead><tr><th>频率 ({unit})</th><th>幅值差 (dB)</th><th>相位差 (°)</th></tr></thead>
+        <tbody>{pair.differences.slice(start, start + size).map(row => <tr key={row.omegaRadS}>
+          <td>{formatValue(unit === 'Hz' ? row.omegaRadS / (2 * Math.PI) : row.omegaRadS)}</td>
+          <td>{formatValue(row.gainDb)}</td><td>{formatValue(row.phaseDeg)}</td>
+        </tr>)}</tbody>
+      </table>
+      {pair.differences.length > size && <div className="toolbar-group">
+        <button type="button" className="btn" disabled={!start} onClick={() => setOffset(start - size)}>上一页</button>
+        <span>{start + 1} 至 {Math.min(start + size, pair.differences.length)}</span>
+        <button type="button" className="btn" disabled={start + size >= pair.differences.length}
+          onClick={() => setOffset(start + size)}>下一页</button>
+      </div>}
+    </details>}
+  </section>;
 }
 
 export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
@@ -454,7 +487,9 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
         </summary>
         <p data-testid="sweep-c4-help">
           桌面端支持直接导入 ddea sweep 输出、ddea.response/1 或单条 C4 频响 JSON。
-          C4 文件自带来源、工况、单位和方向，不使用以下覆盖值。固定对象软件注入不是 L1 电路结果。
+          L1 请导入运行目录内的 manifest.json，外部仪器记录支持 ddea.external-sweep/1。
+          这些文件和 C4 记录使用自带的来源、工况、单位和方向。固定对象软件注入单独标为软件频响。
+          只有环路返回比参与裕度计算。样机记录的来源、校准和不确定度仍需核实。
         </p>
         <div className="a4-form-grid">
           <label className="tuning-ctl">
@@ -467,6 +502,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
             >
               <option value="L0_analytical">L0_analytical（解析计算）</option>
               <option value="L1_injection">L1_injection（开关注入扫频）</option>
+              <option value="software">software（外部软件频响）</option>
               <option value="prototype_measured">prototype_measured（样机实测）</option>
             </select>
           </label>
@@ -543,6 +579,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
         <div className="inline-add-row">
           <select
             className="a3-input a3-input-xs"
+            data-testid="sweep-paste-format"
             value={format}
             onChange={(e) => setFormat(e.target.value as 'json' | 'csv')}
           >
@@ -635,7 +672,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
                   </td>
                   <td>
                     <span className={`badge ${sourceKindBadgeClass(c.sourceKind)}`}>
-                      {sourceKindLabel(c.sourceKind)}
+                      {sourceKindLabel(c.sourceKind, c.operatingCondition)}
                     </span>
                   </td>
                   <td>{c.points.length}</td>
@@ -659,6 +696,8 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
         )}
       </div>
 
+      {overlayResult?.comparisons?.map(pair => <SweepComparisonTable
+        key={JSON.stringify([pair.runId, pair.externalId])} pair={pair} unit={displayFreqUnit} />)}
       {/* Dual-Band Gap-Aware Bode Charts */}
       {overlayResult && (
         <div className="tuning-grid">
@@ -670,7 +709,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
                     className="legend-line"
                     style={{ borderColor: rc.color, borderTopStyle: 'solid' }}
                   />
-                  {rc.curve.label} [{sourceKindLabel(rc.curve.sourceKind)}]
+                  {rc.curve.label} [{sourceKindLabel(rc.curve.sourceKind, rc.curve.operatingCondition)}]
                 </span>
               ))}
               {chart.allMissingBands.length > 0 && (

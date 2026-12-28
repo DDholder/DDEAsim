@@ -3,6 +3,7 @@
 //! algebraic loop solver (A3f, V07).
 use crate::Diagnostic;
 pub use ddea_control::continuous::StateSpace;
+pub use ddea_control::loop_analysis::analyze as analyze_control_loop;
 use ddea_control::{
     bode, buck_tuning,
     continuous::{BuckCcm, BuckPoint},

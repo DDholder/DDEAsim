@@ -167,12 +167,14 @@ fn experiment(exp: &Value) -> Result<()> {
             "signals",
             "dutySource",
             "controls",
+            "coupling",
         ],
     )?;
     let work = &exp["workload"];
     fields(work, "/experiment/workload", &["kind", "mode"], &[])?;
     if let Some(mode) = work.get("mode")
         && mode != "pi"
+        && mode != "unified"
     {
         return Err(deny(
             "/experiment/workload/mode",
@@ -285,9 +287,19 @@ pub(super) fn authorize(snapshot: &Value) -> Result<()> {
     let model = &snapshot["model"];
     document(model, true)?;
     experiment(&model["experiment"])?;
+    let joint = model["experiment"]["workload"]["mode"] == "unified";
+    if joint || model["experiment"].get("coupling").is_some() {
+        // 联合绑定与有效参数须在冻结工程内重新核验，不能信任客户端给出的通道或计划。
+        ddea_project::circuit_plan(snapshot)?;
+    }
     if let Some(templates) = model["templates"].as_object() {
         for (source, child) in templates {
-            document(child, false).map_err(|e| profile::in_template(e, source))?;
+            if joint && child["kind"] == "control" {
+                super::control::document(child, true)
+            } else {
+                document(child, false)
+            }
+            .map_err(|e| profile::in_template(e, source))?;
         }
     }
     let parts = array(model, "components", "")?;

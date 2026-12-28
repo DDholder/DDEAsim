@@ -70,6 +70,11 @@
     const {width, height} = canvas.getBoundingClientRect();
     const info = { ...canvas.dataset, width, height, project: test('active-project').textContent,
       diagnostics: test('dock-tab-diagnostics').textContent, viewport: [innerWidth, innerHeight] };
+    if (['circuit', 'control'].includes(name) && info.diagnostics !== '诊断 (0)') {
+      await click('dock-tab-diagnostics');
+      const panel = await until(() => find('.diagnostics-dock-panel'), '显示诊断详情');
+      throw Error(name + ' 画布存在意外诊断。' + panel.innerText.slice(0, 1600));
+    }
     await send('/diagram', { name, info, png: canvas.toDataURL('image/png').split(',')[1] });
     return info;
   }

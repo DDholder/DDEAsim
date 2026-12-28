@@ -2,10 +2,10 @@
 //! point, injection port and probe polarity fixed throughout one sweep.
 
 use crate::Result;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::f64::consts::{PI, TAU};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Quantity {
     Plant,
     ClosedLoop,
@@ -78,7 +78,8 @@ pub struct Sample {
     pub mode_changed: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Phasor {
     pub re: f64,
     pub im: f64,
@@ -114,7 +115,7 @@ impl Phasor {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum InvalidReason {
     InvalidSamples,
     Unsettled,
@@ -127,7 +128,8 @@ pub enum InvalidReason {
     Nonlinear,
 }
 
-#[derive(Clone, Copy, Debug, Serialize)]
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Window {
     pub start_cycle: usize,
     pub cycles: usize,
@@ -137,7 +139,8 @@ pub struct Window {
     pub response: Option<Phasor>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Trial {
     pub amplitude: f64,
     pub cycles: usize,
@@ -145,7 +148,8 @@ pub struct Trial {
     pub reasons: Vec<InvalidReason>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SweepPoint {
     pub omega_rad_s: f64,
     pub quantity: Quantity,
@@ -198,37 +202,47 @@ pub fn sweep(
     for &omega_rad_s in grid {
         let full = measure(omega_rad_s, config.amplitude, config, &mut run_cycle)?;
         let half = measure(omega_rad_s, config.amplitude * 0.5, config, &mut run_cycle)?;
-        let mut reasons = full.reasons.clone();
-        for &reason in &half.reasons {
-            record(&mut reasons, reason);
-        }
-        let mismatch = |a: Phasor, b: Phasor| {
-            a.distance(b) > config.linearity_rtol * a.magnitude().max(b.magnitude())
-        };
-        if let (Some(a), Some(b)) = (full.window, half.window)
-            && let (Some(ha), Some(hb)) = (a.response, b.response)
-        {
-            if mismatch(a.input.scaled(0.5), b.input) {
-                reasons.push(InvalidReason::AmplitudeMismatch);
-            }
-            if mismatch(ha, hb) {
-                reasons.push(InvalidReason::Nonlinear);
-            }
-        }
-        let response = full
-            .window
-            .and_then(|w| w.response)
-            .filter(|_| reasons.is_empty());
-        points.push(SweepPoint {
-            omega_rad_s,
-            quantity: config.quantity,
-            full,
-            half,
-            response,
-            reasons,
-        });
+        points.push(combine(omega_rad_s, config, full, half));
     }
     Ok(points)
+}
+
+/// 现场测量和离线窗口校验共用相同的双幅一致性与无效点处理。
+pub(crate) fn combine(
+    omega_rad_s: f64,
+    config: SweepConfig,
+    full: Trial,
+    half: Trial,
+) -> SweepPoint {
+    let mut reasons = full.reasons.clone();
+    for &reason in &half.reasons {
+        record(&mut reasons, reason);
+    }
+    let mismatch = |a: Phasor, b: Phasor| {
+        a.distance(b) > config.linearity_rtol * a.magnitude().max(b.magnitude())
+    };
+    if let (Some(a), Some(b)) = (full.window, half.window)
+        && let (Some(ha), Some(hb)) = (a.response, b.response)
+    {
+        if mismatch(a.input.scaled(0.5), b.input) {
+            reasons.push(InvalidReason::AmplitudeMismatch);
+        }
+        if mismatch(ha, hb) {
+            reasons.push(InvalidReason::Nonlinear);
+        }
+    }
+    let response = full
+        .window
+        .and_then(|w| w.response)
+        .filter(|_| reasons.is_empty());
+    SweepPoint {
+        omega_rad_s,
+        quantity: config.quantity,
+        full,
+        half,
+        response,
+        reasons,
+    }
 }
 
 fn record(reasons: &mut Vec<InvalidReason>, reason: InvalidReason) {
@@ -361,7 +375,11 @@ fn measure(
     Ok(trial)
 }
 
-fn ratio(x: Phasor, y: Phasor, config: SweepConfig) -> std::result::Result<Phasor, InvalidReason> {
+pub(crate) fn ratio(
+    x: Phasor,
+    y: Phasor,
+    config: SweepConfig,
+) -> std::result::Result<Phasor, InvalidReason> {
     let magnitude = x.magnitude();
     if magnitude < config.min_input {
         return Err(InvalidReason::InsufficientInput);

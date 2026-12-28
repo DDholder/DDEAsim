@@ -1,0 +1,797 @@
+{
+  "本机候选": "D",
+  "本机范围通过": true,
+  "外部验收": "按要求搁置",
+  "批准默认切换": false,
+  "已切换默认入口": false,
+  "工作区基线": "fa0e809e83a4b806a439aa1c551758507d1f1790",
+  "候选压缩包": "target/acceptance/control-U9-candidate-D-sb82jihp/packages/DDEAsim-win-x64.zip",
+  "候选包SHA256": "98b55fa098cdc26f5a5dd123c7bffef585f7779c73cf1e962e6bb0e2b6d8f290",
+  "冻结C包SHA256": "02a20aca3012c15e6d04dea4f6ecdc49a5659d9601eb1c327f0e4bf122a41cf3",
+  "冻结C清单核对文件数": 227,
+  "C历史证据核对文件数": 65,
+  "本机程序级复验": {
+    "普通工作区": "target/acceptance/g2-_8xqbeed",
+    "冻结复验": "target/acceptance/control-U9-candidate-D-sb82jihp/artifacts",
+    "U9": "target/acceptance/control-U9-qw_9kdj4",
+    "短作业": "target/acceptance/short-jobs-y0cfq3jt",
+    "交错复测": "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair"
+  },
+  "机器": {
+    "os": "Windows-11-10.0.26300-SP0",
+    "cpu": "AMD Ryzen 9 7940HS w/ Radeon 780M Graphics",
+    "physicalMemoryBytes": 31957245952,
+    "logicalCpus": 16,
+    "threadsPerRun": 1,
+    "seed": 0,
+    "hz": 50000,
+    "periods": 10000,
+    "channels": 17,
+    "build": "release",
+    "memoryDefinition": "峰值工作集，命令行与桌面宿主分列，未合计浏览器子进程"
+  },
+  "工具版本": {
+    "rustc": "1.96.0",
+    "node": "24.15.0",
+    "pnpm": "12.26.0",
+    "python": "3.12.14"
+  },
+  "前端": {
+    "类型检查": "通过",
+    "构建": "通过",
+    "测试": 557,
+    "文件": 64
+  },
+  "Rust": {
+    "passed": 816,
+    "ignored": 16,
+    "ignoredTests": [
+      "cpp_round_trip",
+      "official_win46_rejects_startup_files_and_modified_dependencies",
+      "pcb::experiment::window::tests::v37_real_run",
+      "real_bad_circuits_do_not_publish_partial_results",
+      "real_callback_waveforms_have_expected_values_and_signs",
+      "real_solver_can_be_killed_and_reaped",
+      "rebuild_eka_examples",
+      "t04_eka",
+      "t15_eka",
+      "t15_eka_moved",
+      "t23_eka_output",
+      "v15_large_strip",
+      "v15_running_cancel",
+      "v36_p4_export",
+      "v37_p4_export",
+      "window::tests::verified_pi_record_and_inconsistent_sides"
+    ]
+  },
+  "G2": {
+    "工作区": true,
+    "冻结副本": true,
+    "替换": [
+      "ddea.exe",
+      "ddea_worker.exe"
+    ],
+    "基础": 4,
+    "A3": 6,
+    "G2": 13,
+    "A4": 4
+  },
+  "本机专项": {
+    "UC23": "通过",
+    "UC24": "本机符号记录通过，干净机搁置",
+    "UC29": "本机缓存和六档性能对照通过，非指定参考机",
+    "UC30": "通过已列明的旧项目与同目录单 PI 副本范围",
+    "UC31": "外部搁置",
+    "UC32": "外部搁置",
+    "完整G3": "未执行",
+    "设备与固件": "未执行"
+  },
+  "短作业实测程序": {
+    "U0": "旧版",
+    "C0": "冻结 C",
+    "C1": "D 交付包"
+  },
+  "短作业命令行峰值MiB": {
+    "V06": {
+      "U0": {
+        "median": 8.435546875,
+        "p95": 8.51953125
+      },
+      "C0": {
+        "median": 8.724609375,
+        "p95": 8.78125
+      },
+      "C1": {
+        "median": 8.0703125,
+        "p95": 8.125
+      }
+    },
+    "C": {
+      "U0": {
+        "median": 7.541015625,
+        "p95": 7.62890625
+      },
+      "C0": {
+        "median": 7.84765625,
+        "p95": 7.9453125
+      },
+      "C1": {
+        "median": 7.298828125,
+        "p95": 7.359375
+      }
+    }
+  },
+  "跨包一致性": {
+    "记录数": 16,
+    "帧数": 19472,
+    "事件数": 148686,
+    "首差": null,
+    "U7": {
+      "cases": 31,
+      "frames": 121235,
+      "reference": "7378e569f7c37e36b3f2adcc584e5c2d7c18fe0db6fd2c625af12729b8570fdd"
+    },
+    "U8": {
+      "cases": 6,
+      "frames": 95716,
+      "reference": "3afa44b624dfc210f0f172018fe0d617298aa35723203406a2ad4235dcdb2fa8"
+    }
+  },
+  "局限": [
+    "记录写入中位耗时上升",
+    "两项短作业内核含初始化的首帧略慢",
+    "1000 级仅通过预算拒绝检查",
+    "非指定性能参考机"
+  ],
+  "PFC六档": {
+    "record-cold": {
+      "samples": 20,
+      "measurements": {
+        "peakWorkingSetBytes": {
+          "median": 6221824.0,
+          "p95": 6303744
+        },
+        "outputBytes": {
+          "median": 17206710.0,
+          "p95": 17206710
+        },
+        "cliMs": {
+          "median": 213.64440000070317,
+          "p95": 287.6140000007581
+        },
+        "warmupNs": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "meanBusV": {
+          "median": 368.3315457595084,
+          "p95": 368.3315457595084
+        },
+        "controlMs": {
+          "median": 2.3128,
+          "p95": 2.7483
+        },
+        "firstStepMs": {
+          "median": 0.01705,
+          "p95": 0.0213
+        },
+        "integrationAndRootsMs": {
+          "median": 21.47605,
+          "p95": 22.6208
+        },
+        "metricsMs": {
+          "median": 0.035250000000000004,
+          "p95": 0.044199999999999996
+        },
+        "preparationMs": {
+          "median": 0.036000000000000004,
+          "p95": 0.0513
+        },
+        "publishMs": {
+          "median": 1.9943,
+          "p95": 72.4201
+        },
+        "recordMs": {
+          "median": 91.47120000000001,
+          "p95": 95.91159999999999
+        },
+        "rowExportMs": {
+          "median": 35.937799999999996,
+          "p95": 42.4167
+        },
+        "windowMs": {
+          "median": 168.55630000000002,
+          "p95": 187.1463
+        }
+      },
+      "solver": {
+        "accepted": 413518,
+        "commutations": 24420,
+        "factorizations": 0,
+        "max_step_ns": 500,
+        "method": "segmented_gauss_legendre4",
+        "rejected": 0,
+        "requests": 0,
+        "roots": 140,
+        "zero_crossings": 133
+      }
+    },
+    "record-warm": {
+      "samples": 20,
+      "measurements": {
+        "peakWorkingSetBytes": {
+          "median": 6250496.0,
+          "p95": 6283264
+        },
+        "outputBytes": {
+          "median": 19445955.0,
+          "p95": 19445955
+        },
+        "cliMs": {
+          "median": 286.2576000006811,
+          "p95": 356.2657999991643
+        },
+        "warmupNs": {
+          "median": 480000000.0,
+          "p95": 480000000
+        },
+        "meanBusV": {
+          "median": 399.99912640422235,
+          "p95": 399.99912640422235
+        },
+        "thdPercent": {
+          "median": 6.8046527141020166,
+          "p95": 6.8046527141020166
+        },
+        "controlMs": {
+          "median": 2.26135,
+          "p95": 2.4407
+        },
+        "firstStepMs": {
+          "median": 0.011300000000000001,
+          "p95": 0.0149
+        },
+        "integrationAndRootsMs": {
+          "median": 23.4448,
+          "p95": 24.7849
+        },
+        "metricsMs": {
+          "median": 3.1744499999999998,
+          "p95": 3.5013
+        },
+        "preparationMs": {
+          "median": 57.7287,
+          "p95": 62.8059
+        },
+        "publishMs": {
+          "median": 1.7623,
+          "p95": 2.0305
+        },
+        "recordMs": {
+          "median": 98.66575,
+          "p95": 106.39179999999999
+        },
+        "rowExportMs": {
+          "median": 38.51535,
+          "p95": 40.4624
+        },
+        "windowMs": {
+          "median": 180.559,
+          "p95": 193.1261
+        }
+      },
+      "solver": {
+        "accepted": 422080,
+        "commutations": 40000,
+        "factorizations": 0,
+        "max_step_ns": 500,
+        "method": "segmented_gauss_legendre4",
+        "rejected": 0,
+        "requests": 0,
+        "roots": 240,
+        "zero_crossings": 240
+      }
+    },
+    "solve-cold": {
+      "samples": 20,
+      "measurements": {
+        "peakWorkingSetBytes": {
+          "median": 5951488.0,
+          "p95": 5955584
+        },
+        "outputBytes": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "cliMs": {
+          "median": 59.05524999980116,
+          "p95": 65.32479999987117
+        },
+        "warmupNs": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "meanBusV": {
+          "median": 368.3315457595084,
+          "p95": 368.3315457595084
+        },
+        "controlMs": {
+          "median": 1.80755,
+          "p95": 2.0325
+        },
+        "firstStepMs": {
+          "median": 0.0158,
+          "p95": 0.0207
+        },
+        "integrationAndRootsMs": {
+          "median": 19.861,
+          "p95": 22.917
+        },
+        "metricsMs": {
+          "median": 0.041499999999999995,
+          "p95": 0.052899999999999996
+        },
+        "preparationMs": {
+          "median": 0.014950000000000001,
+          "p95": 0.0188
+        },
+        "recordMs": {
+          "median": 0.0,
+          "p95": 0.0
+        },
+        "rowExportMs": {
+          "median": 0.0,
+          "p95": 0.0
+        },
+        "windowMs": {
+          "median": 22.54555,
+          "p95": 26.0032
+        }
+      },
+      "solver": {
+        "accepted": 413518,
+        "commutations": 24420,
+        "factorizations": 0,
+        "max_step_ns": 500,
+        "method": "segmented_gauss_legendre4",
+        "rejected": 0,
+        "requests": 0,
+        "roots": 140,
+        "zero_crossings": 133
+      }
+    },
+    "solve-warm": {
+      "samples": 20,
+      "measurements": {
+        "peakWorkingSetBytes": {
+          "median": 5988352.0,
+          "p95": 5996544
+        },
+        "outputBytes": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "cliMs": {
+          "median": 123.17245000031107,
+          "p95": 130.08799999988696
+        },
+        "warmupNs": {
+          "median": 480000000.0,
+          "p95": 480000000
+        },
+        "meanBusV": {
+          "median": 399.99912640422235,
+          "p95": 399.99912640422235
+        },
+        "thdPercent": {
+          "median": 6.8046527141020166,
+          "p95": 6.8046527141020166
+        },
+        "controlMs": {
+          "median": 1.82925,
+          "p95": 2.1132999999999997
+        },
+        "firstStepMs": {
+          "median": 0.01085,
+          "p95": 0.012700000000000001
+        },
+        "integrationAndRootsMs": {
+          "median": 22.11695,
+          "p95": 24.8905
+        },
+        "metricsMs": {
+          "median": 3.0936500000000002,
+          "p95": 3.599
+        },
+        "preparationMs": {
+          "median": 57.730850000000004,
+          "p95": 61.8129
+        },
+        "recordMs": {
+          "median": 0.0,
+          "p95": 0.0
+        },
+        "rowExportMs": {
+          "median": 0.0,
+          "p95": 0.0
+        },
+        "windowMs": {
+          "median": 24.8874,
+          "p95": 28.0657
+        }
+      },
+      "solver": {
+        "accepted": 422080,
+        "commutations": 40000,
+        "factorizations": 0,
+        "max_step_ns": 500,
+        "method": "segmented_gauss_legendre4",
+        "rejected": 0,
+        "requests": 0,
+        "roots": 240,
+        "zero_crossings": 240
+      }
+    },
+    "ui-cold": {
+      "samples": 20,
+      "measurements": {
+        "peakWorkingSetBytes": {
+          "median": 6223872.0,
+          "p95": 6275072
+        },
+        "outputBytes": {
+          "median": 17206710.0,
+          "p95": 17206710
+        },
+        "cliMs": {
+          "median": 217.50949999932345,
+          "p95": 463.9601999988372
+        },
+        "warmupNs": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "meanBusV": {
+          "median": 368.3315457595084,
+          "p95": 368.3315457595084
+        },
+        "controlMs": {
+          "median": 2.25325,
+          "p95": 2.5484
+        },
+        "firstStepMs": {
+          "median": 0.016800000000000002,
+          "p95": 0.019899999999999998
+        },
+        "integrationAndRootsMs": {
+          "median": 21.35275,
+          "p95": 22.2675
+        },
+        "metricsMs": {
+          "median": 0.03615,
+          "p95": 0.0435
+        },
+        "preparationMs": {
+          "median": 0.03475,
+          "p95": 0.0491
+        },
+        "publishMs": {
+          "median": 1.8937,
+          "p95": 18.172
+        },
+        "recordMs": {
+          "median": 91.39255,
+          "p95": 285.20669999999996
+        },
+        "rowExportMs": {
+          "median": 35.947500000000005,
+          "p95": 38.8409
+        },
+        "windowMs": {
+          "median": 169.31475,
+          "p95": 366.5519
+        },
+        "displayedFrames": {
+          "median": 10000.0,
+          "p95": 10000
+        },
+        "drawnTracks": {
+          "median": 17.0,
+          "p95": 17
+        },
+        "displayMs": {
+          "median": 179.90000000037253,
+          "p95": 233.40000000037253
+        },
+        "totalMs": {
+          "median": 406.70000000018626,
+          "p95": 657
+        },
+        "hostPeakWorkingSetBytes": {
+          "median": 35069952.0,
+          "p95": 35315712
+        }
+      },
+      "solver": {
+        "accepted": 413518,
+        "commutations": 24420,
+        "factorizations": 0,
+        "max_step_ns": 500,
+        "method": "segmented_gauss_legendre4",
+        "rejected": 0,
+        "requests": 0,
+        "roots": 140,
+        "zero_crossings": 133
+      }
+    },
+    "ui-warm": {
+      "samples": 20,
+      "measurements": {
+        "peakWorkingSetBytes": {
+          "median": 6283264.0,
+          "p95": 6299648
+        },
+        "outputBytes": {
+          "median": 19445955.0,
+          "p95": 19445955
+        },
+        "cliMs": {
+          "median": 308.24385000050825,
+          "p95": 364.20970000108355
+        },
+        "warmupNs": {
+          "median": 480000000.0,
+          "p95": 480000000
+        },
+        "meanBusV": {
+          "median": 399.99912640422235,
+          "p95": 399.99912640422235
+        },
+        "thdPercent": {
+          "median": 6.8046527141020166,
+          "p95": 6.8046527141020166
+        },
+        "controlMs": {
+          "median": 2.43905,
+          "p95": 3.3173999999999997
+        },
+        "firstStepMs": {
+          "median": 0.0121,
+          "p95": 0.0143
+        },
+        "integrationAndRootsMs": {
+          "median": 23.69675,
+          "p95": 27.018
+        },
+        "metricsMs": {
+          "median": 3.2969500000000003,
+          "p95": 3.8127999999999997
+        },
+        "preparationMs": {
+          "median": 61.971000000000004,
+          "p95": 70.9614
+        },
+        "publishMs": {
+          "median": 1.94665,
+          "p95": 15.6159
+        },
+        "recordMs": {
+          "median": 101.87065,
+          "p95": 114.5249
+        },
+        "rowExportMs": {
+          "median": 39.726,
+          "p95": 48.044999999999995
+        },
+        "windowMs": {
+          "median": 187.324,
+          "p95": 219.6583
+        },
+        "displayedFrames": {
+          "median": 10000.0,
+          "p95": 10000
+        },
+        "drawnTracks": {
+          "median": 17.0,
+          "p95": 17
+        },
+        "displayMs": {
+          "median": 195.34999999962747,
+          "p95": 252.30000000074506
+        },
+        "totalMs": {
+          "median": 529.25,
+          "p95": 639.8999999985099
+        },
+        "hostPeakWorkingSetBytes": {
+          "median": 39229440.0,
+          "p95": 39362560
+        }
+      },
+      "solver": {
+        "accepted": 422080,
+        "commutations": 40000,
+        "factorizations": 0,
+        "max_step_ns": 500,
+        "method": "segmented_gauss_legendre4",
+        "rejected": 0,
+        "requests": 0,
+        "roots": 240,
+        "zero_crossings": 240
+      }
+    }
+  },
+  "取消": {
+    "D": 0,
+    "S": 0,
+    "status": "cancelled",
+    "recordComplete": false
+  },
+  "证据文件SHA256": {
+    "target/acceptance/compare-C-lyt34n_0/report.json": "ad799cc9d0e4d1e5a6bf340e7317d2c416a879c85864b4e062b3757063caefd5",
+    "target/acceptance/control-standalone/uc09-hslv6qy8/experiment/报告.json": "7bc49530b06e142f4cb9deefc465e402bc788b58a4b52e6de8d7e74f29395db9",
+    "target/acceptance/control-standalone/uc13-heda56cg/experiment/报告.json": "90504efab498b3efcc18ae193e7e96f7ffc848e5bb1957f5153ef0c3168ec0f4",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/a4-D.log": "867a152e5e648676944ef5c402154e2623a0946982f50d9bc7f4ed6513e93423",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/artifacts/report.json": "4021f039f7fd60628cddaea5e9a44509728d6f1beffbe451e618459f2b17f33d",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/build.json": "bcc31bce64aab7945b3d06f06d79d2e9be481653dd2656eed929ac3dec57acc4",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/bundle.command.json": "7a22ae7074e56bf64f208e251c09ad330a473565e6fc37f4d098b47d8f996a75",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/bundle.out": "6a5f1404a4d5382b69dc7a782dfc8e7848ee9f687dbc0f70466fb95927bc0d46",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/candidate-D.log": "e13ddcad2832e9bbef814a86d4f60481e9582d7846da16f2c2ee0bca551291c2",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/capture/capture.json": "9ea830a42153989535d71a67fe1fb5b600d700b6a978ba73c33ecadfc0427013",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/capture-D.log": "d915afaa2a38ac162c548d8d0642029d496c03dbade7c37f1972d90b28590f65",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/cases/report.json": "f728f937e294a8f3b9332df81e703fee1a3c56f85efed792a7c325c6053cc784",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/cases-D.log": "0914e8b99c239c4d58e5a72aa1088ef8a473af1692be1821f9eaf089755cc43b",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/clippy.log": "e3fcc80a2216f4e81514c6043875b14794336077c37592e97cd0d35ca5bc93da",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/compare-D.log": "ac1121618d836f0ddbcc47c91b37ffe428ae4f888284fa20d01d7d383ee39d1b",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair/1-C/ui-samples/performance.json": "88390a737784427c71c3da11a2159d6cc81a154bc55fe7512afbd0940ab4b916",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair/1-D/ui-samples/performance.json": "43cda0eb5fd232ac00c17b2e5af3f7e62cd7cd4144b03c7d7d84d608cf350c38",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair/2-C/ui-samples/performance.json": "087cf55a761e2992b00887610e5dfd9d586669b89f3ad3081ff5dc6f54bf3f34",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair/2-D/ui-samples/performance.json": "a7b3321580511f041f72d23ec469a0d4d589d080b3336ca6f045ea43b6f0ab2f",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair/3-C/ui-samples/performance.json": "74a733e92279efe7c1c1abf851a5e911244eb2ac425d7842ab7065fd0378f8fa",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair/3-D/ui-samples/performance.json": "508cd777fb839ff462e423521680e43c6f331abac12f3fd8fb55f3f17b2b7329",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair/4-C/ui-samples/performance.json": "ccd1a96984bd3d10a567ba29a882b818179e5af03c0104b4dd0d6d181e007e07",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair/4-D/ui-samples/performance.json": "3fed8aade6bc9714abbc12b56922fd347009344eb27bf3f18a0e9f2378600b1a",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair/report.json": "2ba9a0419408d99b8fc24e0ddcd079179055b2c7dfd8656f0dc123074aec45dd",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/display-pair.log": "e55ff63ab2f8407061357dfb18707d97e60a275c153f779373b1ebcb2503695f",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/dual/report.json": "d9da4cf7fa1c8d12a7aa5baa607cb75e318558d0785a5d28f3e97008ebdfc549",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/event-jump.json": "fa028183bab8e78b8b51698ae66d61c46b8645121bef247f81eed02ca8d97427",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/g2-D.log": "468f365756c12638f00367f0f6e99f17680acb70a04833b741542c22ab8bea72",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/jump-D.log": "67389b41ba52c21a652db534b890f707d2f2831f276d6fdfad8b1008512ec5a2",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/native/native-uc23.json": "70104640b91d02b7de1fd5e8d904ac1d13552ce864e4e936ac49f64c95cd1c0b",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/native-D.log": "2947f571d5d3fd0227dfd1c1cb895b7b4133ff553ccf4994949258c3e8e73a25",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/negative-D.log": "9cd679382055ac76e4acaeb699cfb1ca85e9b73d50b5498514461ae78e7cc996",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/optimized-build.log": "4e9334a5f25327d04726f37cc311338d184aeaae9d768321a463621bd8c9d594",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/optimized.command.json": "14c41e5766202a73bd3a9bfca2d0347df0ddc8f45b7701abb321cd56d3b824c7",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/optimized.err": "74448ef7c8f780c0e4a92dde1504d5656d2c863639e8e925e9556a655e6a6da6",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/overwrite-check.json": "fd0f82cec5679ba232387b5346b6a2b2bea8f55f29e901baefe68c937b42b83b",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/package-D.log": "56640dbfe914a25fe5d5b30c53afabf1dd804e43133d2f745f8e032dfae2cf9d",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/packages/DDEAsim-win-x64.zip": "98b55fa098cdc26f5a5dd123c7bffef585f7779c73cf1e962e6bb0e2b6d8f290",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/packages/freeze.json": "02c018b2ac9fb7c0a249773573150b9de8fabab1b943c53df8bc908663d43fc6",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/pfc-D.log": "b18410482404fc3d6a7a9991c99cb383f92fbe394a751c798e403223b3c98d0f",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/portable/report.json": "773b3a4233d19ef66f8a418efe807de517d3ba2d14e752eb44e19c70988aa7f8",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/portable-D.log": "8283c24c10e91ed8ac4d7e8d7fa589e792347d4e9040996fbca2318d040db668",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/portable-units.log": "b070d1649ed56050ec3fe92b957d8b73bb2e4c573d83252f8d07ff17f2fa0a5b",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/recheck.command.json": "7197551fca6018f68ce2858107f3432b64e67ee569d0c749c9dc4ce1d6ef375f",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/recheck.out": "e8ec4d1876e96e9a92cd73a5ceb9ec90fd098db3b443469f6fdca2149ddc31f1",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/replay-D.log": "7919796bd6ec6d2e1a4fd2483e2157d05352713ae017667114b3455efdf3fe0f",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/scale/scale-10.json": "e4857f1fe97ba84e20bac1e1abb05384960fc65bdb58ce5012128d4580065356",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/scale/scale-100.json": "5b9a48eb10cfb4dc20aee4c93b740c3703574d4e6de52d3c352afeb00fb663d7",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/scale/scale-1000.json": "f0201fe1fb43057d6d6fc63a6ef3bd46ddee5494379b803672af58f301806e90",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/scale/scale-pwm.json": "53a0140037124c4a7ca0a736cdc8ee153c248a1e8c794b429f2560a09ea6d635",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/scale/scale.json": "2d3de5da285407ac56f802500dfca3f248ba529201e67bd1c77f225e373971d3",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/scale-D.log": "67125c5048fca5916737bd642e3f501328712cc1fb885e0d893103b3f5d82056",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/short-D.log": "60e7b1638cc69b9742202c39944866364f83b262dee7f507937fb6aa92ec078e",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/symbols/native-qwa0uc/debugger.log": "6c92372c783d3c80f8a497e26ec4b0cc632a71436cca9c3e94a0850df8ee0565",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/symbols/report.json": "cefcb7089b9745a95d78c4744d8c1e8179762201b89e5b408b5cc318ca6c2177",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/symbols/tests.log": "949a76e301734f560fb7b154dacedfe5b2a5e207fd2e1979ac42a33cb5865bd9",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/symbols-D.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/blank-buck_coupled.json": "77351913aa1be0b7cf7740e309f03d492ca6387d1c07bef753d80611cad897fd",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/branch-buck_coupled.json": "c9224441aea4ad712859ef0242de27c17dd714e23ab1e140101dc0de8b204b52",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/edit-rc.json": "72217798a46c67e2dde757ca320cc87c60579b3864f604551a98fe68826e15b9",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/feedback-buck_coupled.json": "2d937b5857479488a79c47a80ae327e0d853b6008e46d5ad55bf85cc4d3c8eeb",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/feedback-reopen-buck_coupled.circuit-l1.json": "3ecf2ad4942fa6b77d2929371c5fa69dd1922eede93e44cf329e61ec3f03b41b",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/freeze-freeze.json": "adcd8c57c30ca7dd262d78c1d3d1e5fb267bccca4e73f816f1f8673cf5f32c30",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/migrate-buck_circuit_entry.json": "1bb5d5859759c26d69c4b3cb343de7c2570b3bb693bfcec7a66315b5707d01c0",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/migrate-buck_control_entry.json": "ccd2282e7d776ac3f61e47601abf9c853efc6eddc04224cd2a663146e2f77563",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/open-loop-buck_l2_valid.json": "11b32de95be362bfda71879791007fa83445e4bbd9f4820f5f1ef0ce273bfb14",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/rc-edit.json": "2a26f7fe7db328e8a8bdf93ec31694f8133e3ca99a6472fa2532dcf93f1174ae",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/rc-reopen.json": "12052912da43c5a10c8e10246e120c39c8c4edb5b6a7af2276d78ac9b1614e37",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/record-07bd38e45900408cb864e99dcec7d5bb.json": "49fd5f863d3828dfc18049d2ef2b944a182860d01253c46f997a3fb7c320cc6a",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/record-133e92ee8cd5473eae10693143bf336b.json": "0cd64454532eaf0123ac8a7a09a0606698d3a62a3c39d2e09eb7206393e0e976",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/record-5183c05da5a14364b6a672fe86299db4.json": "ea0a721f79877edc9889e0ec727065e011d35adf0f3166ce1ab20a8278740e4a",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/record-713b41221fdf489b9ce46ef3d8e50e5d.json": "e5e40e6660d37e1015919b43c589abcd0288919d26a2e7b3a63235f81f1e8891",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/record-9c9f68efd7ef4ac5bde921580e871a0f.json": "74f0e58f94fded8a6afe442b201c4eb0f3df2d56797349a5847b1ee59b457fa1",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/record-a10eae63f03d4fa39b2186a806db935c.json": "0cb7de9d18e7177efa7e63a6d6225f052b59309c65032385f48769013dc6857d",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/record-f8a317c74665442084fd2ac8c2d08eda.json": "1d528c3fadb2ab836dd30d324c498988663d1ec07dadb428d29276e7788a3acb",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology/reopen-rc.json": "2c040ad12558fb9ce273f24a1eb2cc6a420cd287567b0fa687a77e4961929551",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/topology-D.log": "99e6d16ec65407512cdf4db8d4319bc797861e1b8b580956622afebf20e57575",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/uc09-D.log": "37265effa864af310a5a38f3cef31610321e9f72c73b2433a2363025469a6ba0",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/uc13-D.log": "6056b636dff4ce6c0e32ae775ed4a0639a20f75c9e648196f3fb47282aa6cfd8",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/uc18-D.log": "71bb92e30c66e6fa6eac0e9b6a18bf3ea42ddaf1603d356d57b680a7d582668d",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/ui-build.log": "f08c04bfdd13d297c8dfd058649b5a5c7124e3736e4e8ea1462d9dee11d206af",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/ui-test.log": "f1ccaf3a6227e801c91f548ed144aa8689d294f39cde25cd7589c389362c3254",
+    "target/acceptance/control-U9-candidate-D-sb82jihp/ui-typecheck.log": "c3646fbfcaabe39d447ba9d450b82efd492ac3c57dff7c7dd3ac972dbb4b5648",
+    "target/acceptance/control-U9-qw_9kdj4/circuit.json": "d8f0c36e3d783b508a5a02358fee7f9f595dc52e3ca43c61055c6551d8d4c29e",
+    "target/acceptance/control-U9-qw_9kdj4/control.json": "d443b0bf0c27d39a8f61f3144c686627d7ac2313ee52122bf53c69bc008784e4",
+    "target/acceptance/control-U9-qw_9kdj4/legacy/legacy.json": "df2f9e6d2d67ef465bf0da66b11f10646c246550f64fea3f9360b81c072acc40",
+    "target/acceptance/control-U9-qw_9kdj4/package.json": "55746550fe4cc7db165bcaf520c9ffea34afd6c954a6d21df360d222c9accb4a",
+    "target/acceptance/control-U9-qw_9kdj4/performance.csv": "9a82f41b1e887185ac3d49653be388d7a6261f07f01ac795c3829199aaf3da34",
+    "target/acceptance/control-U9-qw_9kdj4/report.json": "62a39b278b72dc3f16a224d6344ac24a7149220a0fd6d69dbd58fbe1f4ea35d4",
+    "target/acceptance/control-U9-qw_9kdj4/samples/performance.json": "33e439fdee681ca43268dd310e3593b3dd3641970bd90eb5e0ceb3befa4b251d",
+    "target/acceptance/control-U9-qw_9kdj4/sources.json": "aefecd17c96677482d51c529322619b50dedca20fe62e0f821b823b596149066",
+    "target/acceptance/control-U9-qw_9kdj4/ui-samples/performance.json": "88dd666efdea3466c46ec8beba21e1e5f2caf97d64078ac31934c9632efbdcad",
+    "target/acceptance/control-U9-qw_9kdj4/upgrade/joint-create-build.json": "d4463251f205a5650f6139c911bffd59d65750930a9301a1eae544fdd81b6f11",
+    "target/acceptance/control-U9-qw_9kdj4/upgrade/joint-create-reopen.json": "a5db532e574d4f48d26523d96c8cac0ac90566c51de8909baa209e3338ec2eb7",
+    "target/acceptance/control-U9-qw_9kdj4/upgrade/joint-create-replay.json": "23d80728292b9c0c7aab77f12fa8256e241ad6329b7b9b25862c9d306c60655c",
+    "target/acceptance/control-U9-qw_9kdj4/upgrade/upgrade-uc30-buck_circuit_entry.json": "66b732a614c87422fce4a9722309709a20c7c118f9665044ccc3c68829c86910",
+    "target/acceptance/control-U9-qw_9kdj4/upgrade/upgrade-uc30-buck_control_entry.json": "afe2da83b83e55f039e000bc18934f6b59e4812c818ca993011506841c6be20d",
+    "target/acceptance/g2-_8xqbeed/02.err": "fbc187d169d4d13937e0d4312bceedc762b7fd2fcc37fb8ebebaeee0fa4cdc8f",
+    "target/acceptance/g2-_8xqbeed/02.out": "74679fe6ba11520cbae331c7cedf85e99d0740daa872f38c7986771c0ab5f466",
+    "target/acceptance/g2-_8xqbeed/report.json": "a375c46c8f069b46324dde2d13294afae39d286e3efe2889002dff2d169dbe5b",
+    "target/acceptance/g3-isyri_gc/cold.json": "f79cd1d40cdfc1b0f1d288012cf9e1c0c4d2d8cc60cbc7538d419d46f53d272a",
+    "target/acceptance/g3-isyri_gc/fault.json": "db056863b6724af56e8b8f9c4fc01892cec1fc75e6fa6ee9a2c57306468c4aea",
+    "target/acceptance/g3-isyri_gc/report.json": "c3852c84958e9764ef5b21818f10277d7c968851a53679623bd973f692dd6767",
+    "target/acceptance/g3-isyri_gc/warm.json": "f5f25b3dcc10c8f1ceda600accaf0fa8afbd8bbebd05988c2269fb37d35ab439",
+    "target/acceptance/rust-3k5mlkan/g1-alqiqqok/report.json": "f228cd793fd86cb35adac6593959e4c2f9ab4cbd19e64550c1851f61784d22da",
+    "target/acceptance/rust-siiq54uv/g1-rlvvg9v0/report.json": "cef8a926d2dd9794ee56578a7d12cc6b995e780f881f076207ccf52022778649",
+    "target/acceptance/short-jobs-y0cfq3jt/core.json": "5fe8f2e0433b720872726fd81a721d982381f0dd650b3f7e3862acac2ae76903",
+    "target/acceptance/short-jobs-y0cfq3jt/report.json": "c71baef8c795a728eeac6e6ddf33f89c19cd2c96ca7a7acada00f5c682f94c64",
+    "target/acceptance/short-jobs-y0cfq3jt/samples.json": "17e5dd46274264716af7f8f465ef1346b067614384c604f7680ab36b18944f8b",
+    "target/acceptance/uc18-continuity-ngyz39je/report.json": "68de7b2ce88c5ede6a715920ec75797b95b91ba3dc7d9f28467e3e98d891f924"
+  },
+  "复跑脚本SHA256": {
+    "crates/desktop/tests/webview2_performance.js": "ba77700ec459959fe3f9e720bdb89b4ad56011f690ce987ac3420921e2427dc7",
+    "crates/desktop/tests/webview2_performance.py": "127589b620f7b4decf9b6d1b57a793de79afd605063695892116612286f8a41b",
+    "packaging/build_bundles.ps1": "f41efb3733ac53b6a3e5652c33500177e0f1b17ccaff2ba4530bfc46361de784",
+    "packaging/build_control_candidate.py": "bd7fe7e17a765d4fc3ffc455483f0321b2e9395345401aaf92f24b994b6c7d64",
+    "packaging/short-jobs.toml": "faabebfdbc95890674538c431c7fa15ee4d6f0929d5d6d3fd94bceea28744d0d",
+    "tests/control/continuity/event_jump.py": "e0d4e0a8e7d2630e673ce32ac9a2e2edaa93f8e65cd3ef1d4c4c067ed47f8215",
+    "tests/control/continuity/verify.py": "96da238c2aec3266e32b6c1b59ac6897567e2445fba83e2a8cedd73896458d59",
+    "tests/control/portable/workbench.py": "f186136100c85fb61aab2d3c8ab72cf8eb7eb0129de5a410487de15eef5d9b4a",
+    "tests/control/short_jobs/benchmark.py": "93f3a9042d9912775773aa3732a0fd80568af5e0d8373b8d7b26401bbb3e41f8",
+    "tests/control/short_jobs/compare_packages.py": "f0a35f86047d18c07b4ca605ed7f1c1b76f9dd7df3db4b5bc7d53f1da47b392e",
+    "tests/control/short_jobs/display.py": "fb7c17e8bf8ed691f82eab3efbbb26525bfabd266601cb61ffe70f3b4a846f3f",
+    "tests/control/short_jobs/equivalence.py": "a8d790260959e2d16e601e02de07d40890e9e40b6fdedb33993df17ad654c493",
+    "tests/control/short_jobs/package_cases.py": "a51a178a73e9f24a8076c0a7a3b4edb32a532e93b2ff856dfcfcbb47fa8f90d8",
+    "tests/control/short_jobs/test_equivalence.py": "230ccd64f0897383a2abd1543df749375d21818c00f25b83705a3ad915685465",
+    "tests/control/standalone/bench.py": "0386d83ef6b22e43572f5fd2de77fd7026a16a8eac6f35c60894f6e9741227ff",
+    "tools/control_evidence.py": "82a994e326f9d17d373120b97e8af6fda372944a42d0d97f3189a02b988f343e",
+    "tools/control_hardware_acceptance.py": "c93277b41dd94cefca50a533c70506000b8e5343da3ab9ec35c288abb446cad2",
+    "tools/control_injection_acceptance.py": "db5d86d3345a22da21afa61ccdb0d751da89f86b634c04b18e1538ba4646fc00",
+    "tools/control_joint_acceptance.py": "5e9f1d697d66eacb0ddbece4f337b2216caf2d8ab51c37f079edc87aec4c46aa",
+    "tools/control_native_acceptance.py": "3451df5a4865121d58f3584045c60554ec2caf94e1868407e10717ea5dc2c554",
+    "tools/control_performance.py": "dc89b713109dde91e950a67c11abd741ee8f944669591ba035257c40a2037941",
+    "tools/control_portable_check.py": "ae38219981da0cd0ff864a2e829eb47e1780b600d1131fe29f882242c1134af7",
+    "tools/control_portable_compare.py": "a5e2121327e1fc3dd68ef51af0f773d17fc4c16f858685b63ff7ac6748d4725c",
+    "tools/control_study_acceptance.py": "4d860626ae5dd12884e1085ac84f5f9136a0de6dce46e7a13a8903d71f0ed877",
+    "tools/topology_scale.py": "61a61ca6d8630b39ecdaa55ff50845a90e1b8d3377dc0d1a339f15a9b02fa035",
+    "tools/verify_control_artifacts.py": "9379293c43b18eb1c6fcbfe2d9233b20f835890742107ff890a5f6f6d839faa8",
+    "tools/verify_control_candidate.py": "aaf2bb3279a33a7d794d3ed39919a5d646d6dd6953efc83a38531a06efd88996",
+    "tools/verify_g2.py": "d2afa9612190b35d1067623b30140d95c5c820e1c1d1006d32e60141e4da78ff",
+    "tools/verify_g3.py": "45fd0fcc60969a2a4bf7b913682e26f8c32cf8f52c5ef43c3db3282eacd8ba9e",
+    "tools/verify_rust.py": "6032d21b777ab78f36409a0fc379a1493b64d3bea3e2ade170838711880a587e"
+  },
+  "归档资料SHA256": {
+    "docs/控制联合仿真候选D验收数据/PFC六档.csv": "9a82f41b1e887185ac3d49653be388d7a6261f07f01ac795c3829199aaf3da34",
+    "docs/控制联合仿真候选D验收数据/事件时序.json": "fa028183bab8e78b8b51698ae66d61c46b8645121bef247f81eed02ca8d97427",
+    "docs/控制联合仿真候选D验收数据/交付清单.json": "02c018b2ac9fb7c0a249773573150b9de8fabab1b943c53df8bc908663d43fc6",
+    "docs/控制联合仿真候选D验收数据/原生符号.json": "cefcb7089b9745a95d78c4744d8c1e8179762201b89e5b408b5cc318ca6c2177",
+    "docs/控制联合仿真候选D验收数据/双入口.json": "d9da4cf7fa1c8d12a7aa5baa607cb75e318558d0785a5d28f3e97008ebdfc549",
+    "docs/控制联合仿真候选D验收数据/工作台交错复测.json": "2ba9a0419408d99b8fc24e0ddcd079179055b2c7dfd8656f0dc123074aec45dd",
+    "docs/控制联合仿真候选D验收数据/工作台分段计时.json": "27e8a5dba0c5bf7cd352e810d9bfb094a36b278601b5886d67da2d7ebc7b91e2",
+    "docs/控制联合仿真候选D验收数据/控制缓存.json": "d443b0bf0c27d39a8f61f3144c686627d7ac2313ee52122bf53c69bc008784e4",
+    "docs/控制联合仿真候选D验收数据/构建回执.json": "bcc31bce64aab7945b3d06f06d79d2e9be481653dd2656eed929ac3dec57acc4",
+    "docs/控制联合仿真候选D验收数据/电路缓存.json": "d8f0c36e3d783b508a5a02358fee7f9f595dc52e3ca43c61055c6551d8d4c29e",
+    "docs/控制联合仿真候选D验收数据/短作业全程.json": "17e5dd46274264716af7f8f465ef1346b067614384c604f7680ab36b18944f8b",
+    "docs/控制联合仿真候选D验收数据/短作业内核.json": "5fe8f2e0433b720872726fd81a721d982381f0dd650b3f7e3862acac2ae76903",
+    "docs/控制联合仿真候选D验收数据/短作业汇总.json": "c71baef8c795a728eeac6e6ddf33f89c19cd2c96ca7a7acada00f5c682f94c64",
+    "docs/控制联合仿真候选D验收数据/联合与专项.json": "f728f937e294a8f3b9332df81e703fee1a3c56f85efed792a7c325c6053cc784",
+    "docs/控制联合仿真候选D验收数据/规模样本10.json": "e4857f1fe97ba84e20bac1e1abb05384960fc65bdb58ce5012128d4580065356",
+    "docs/控制联合仿真候选D验收数据/规模样本100.json": "5b9a48eb10cfb4dc20aee4c93b740c3703574d4e6de52d3c352afeb00fb663d7",
+    "docs/控制联合仿真候选D验收数据/规模样本1000.json": "f0201fe1fb43057d6d6fc63a6ef3bd46ddee5494379b803672af58f301806e90",
+    "docs/控制联合仿真候选D验收数据/规模样本pwm.json": "53a0140037124c4a7ca0a736cdc8ee153c248a1e8c794b429f2560a09ea6d635",
+    "docs/控制联合仿真候选D验收数据/规模汇总.json": "2d3de5da285407ac56f802500dfca3f248ba529201e67bd1c77f225e373971d3",
+    "docs/控制联合仿真候选D验收数据/跨包重放.json": "ad799cc9d0e4d1e5a6bf340e7317d2c416a879c85864b4e062b3757063caefd5"
+  }
+}

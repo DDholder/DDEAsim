@@ -142,12 +142,14 @@ enum Gate {
     High,
     Low,
 }
+#[derive(Clone)]
 struct TurnOn {
     gate: Gate,
     start: Tick,
     version: Tick,
 }
 
+#[derive(Clone)]
 pub struct Pwm {
     config: PwmConfig,
     active: Registers,
@@ -177,10 +179,21 @@ impl Pwm {
             pending: None,
         })
     }
+    /// 异步保护可发生在两个硬件 tick 之间。解除后需在下次判定重新走死区。
+    pub fn inhibit(&mut self) {
+        self.gate = Gate::Off;
+        self.pending = None;
+    }
+
+    /// 同刻 ADC 读取电气右极限后才允许写影子。已生效的装载不再改变。
+    pub fn write_shadow(&mut self, period: Tick, compare: Tick) -> Result<()> {
+        self.shadow = Registers::new(period, compare, self.config.alignment)?;
+        Ok(())
+    }
+
     fn drive(&mut self, tick: Tick, target: Gate) {
         if self.blocked {
-            self.gate = Gate::Off;
-            self.pending = None;
+            self.inhibit();
         } else if self.gate != target {
             self.gate = Gate::Off;
             if self

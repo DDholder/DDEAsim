@@ -33,7 +33,7 @@ export function Tool({ icon, children, title, ...props }: ButtonHTMLAttributes<H
   </button>;
 }
 
-export type PanelId = 'project' | 'probes' | 'diagnostics' | 'inspector' | 'simulation' | 'new' | 'data';
+export type PanelId = 'project' | 'probes' | 'diagnostics' | 'inspector' | 'simulation' | 'control' | 'template' | 'new' | 'data';
 
 export function StudioDialog({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);

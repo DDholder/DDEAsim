@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "kind": "control",
+  "projectId": "uc03-controller",
+  "clocks": [
+    {"clockId": "sample", "period": 0.00001}
+  ],
+  "ports": [
+    {"portId": "sense", "name": "反馈", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample"},
+    {"portId": "command", "name": "指令", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample", "directInputs": [ "sense" ]}
+  ],
+  "parameters": [
+    {"parameterId": "gain", "default": 1, "min": 0, "max": 5, "unit": "1", "visible": true, "structural": false}
+  ],
+  "components": [
+    {"id": "reg", "type": "Gain", "clockId": "sample", "gain": 1}
+  ],
+  "controlLinks": [
+    {
+      "from": {"portId": "sense"},
+      "to": {"componentId": "reg", "portId": "in"}
+    },
+    {
+      "from": {"componentId": "reg", "portId": "out"},
+      "to": {"portId": "command"}
+    }
+  ]
+}

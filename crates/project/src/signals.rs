@@ -59,6 +59,21 @@ pub(super) enum Signal {
 #[derive(Debug)]
 pub struct DutySource(Signal, String);
 
+/// 离散控制任务在自己的触发时刻采样原始信号，不施加占空比或电阻约束。
+#[derive(Debug)]
+pub struct ControlSource(Signal, String);
+
+impl ControlSource {
+    pub fn parse(raw: &Value, path: &str) -> Result<Self> {
+        let DutySource(signal, path) = DutySource::parse(raw, path)?;
+        Ok(Self(signal, path))
+    }
+
+    pub fn sample(&self, time: f64) -> Result<f64> {
+        self.0.sample(time, &self.1)
+    }
+}
+
 /// 电阻取值与拓扑无关，阶跃按秒精确排入事件队列，其余波形由求值器采样。
 #[derive(Clone)]
 pub struct ResistanceInput(Signal, String);

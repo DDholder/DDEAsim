@@ -4,6 +4,11 @@ mod canonical;
 mod circuit;
 pub use circuit::circuit_plan;
 mod composition;
+pub mod control_inspection;
+mod control_plan;
+pub use control_plan::{control_capabilities, control_plan};
+mod control_time;
+pub use control_time::control_ticks;
 mod coupled_buck;
 mod input;
 mod instances;
@@ -34,7 +39,7 @@ pub use coupled_buck::{
 pub use input::{parse_json, read_json};
 pub use instances::*;
 pub use sampled_pi::{SampledPi, sampled_pi};
-pub use signals::{DutySource, ResistanceInput, circuit_loads};
+pub use signals::{ControlSource, DutySource, ResistanceInput, circuit_loads};
 pub use snapshot::{
     instance_plan, lock_project, read_verified_models, sha256, validate_snapshot, verify_snapshot,
 };
@@ -89,6 +94,9 @@ pub struct Diagnostic {
     pub code: String,
     pub pointer: String,
     pub message: String,
+    // 仅用于本地反查，不增加旧版诊断的序列化字段。
+    #[serde(skip)]
+    pub origin: Option<Box<control_inspection::Origin>>,
 }
 
 /// Downcast an `anyhow::Error` to this type to report all failures in source order.
@@ -113,6 +121,7 @@ impl Diagnostics {
         message: impl Into<String>,
     ) {
         self.0.push(Diagnostic {
+            origin: None,
             code: code.into(),
             pointer: pointer.into(),
             message: message.into(),

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "1.0", "interfaceVersion": "1.0",
+  "projectId": "uc04-port", "kind": "control",
+  "ports": [],
+  "clocks": [{"clockId": "sample", "period": 0.00001}],
+  "components": [
+    {"id": "source", "type": "Constant", "clockId": "sample", "value": 1},
+    {"id": "gain", "type": "Gain", "clockId": "sample", "gain": 2}
+  ],
+  "controlLinks": [
+    {"from": {"componentId": "source", "portId": "out"}, "to": {"componentId": "gain", "portId": "removed"}}
+  ],
+  "experiment": {"workload": {"kind": "control-unified"}}
+}

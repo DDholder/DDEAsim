@@ -107,6 +107,7 @@ pub struct CBlockCompileResult {
     pub ok: bool,
     pub profile: CBlockBuildProfile,
     pub toolchain: String,
+    pub compiler_digest: String,
     pub cache_key: String,
     pub closure_digest: String,
     pub dll_path: Option<PathBuf>,
@@ -638,6 +639,29 @@ fn detect_clang_is_msvc_target(clang_path: &Path) -> bool {
     true
 }
 
+/// 查验实际编译器二进制和目标架构。读取授权信息时不启动候选编译器。
+pub fn cblock_compiler_digest(pref: CBlockToolchain) -> Result<String> {
+    let path = match pref {
+        CBlockToolchain::Auto => detect_clang_path().or_else(|| find_in_path("cl.exe")),
+        CBlockToolchain::Clang => detect_clang_path(),
+        CBlockToolchain::Msvc => find_in_path("cl.exe"),
+    }
+    .ok_or_else(|| Diagnostic::new("cblock.toolchain_missing", "未找到选定的本机 C 编译器。"))?;
+    compiler_digest(&path)
+}
+
+fn compiler_digest(path: &Path) -> Result<String> {
+    let path = fs::canonicalize(path)
+        .map_err(|e| Diagnostic::new("cblock.toolchain_missing", format!("无法定位编译器。{e}")))?;
+    let bytes = fs::read(&path)
+        .map_err(|e| Diagnostic::new("cblock.toolchain_missing", format!("无法读取编译器。{e}")))?;
+    let fingerprint = serde_json::json!({"path":path,"sha256":sha256(&bytes),"os":env::consts::OS,
+        "arch":env::consts::ARCH,"abi":1,"pointerBits":usize::BITS});
+    Ok(sha256(
+        ddea_project::canonical_json(&fingerprint).as_bytes(),
+    ))
+}
+
 fn strip_verbatim_prefix(path: &Path) -> PathBuf {
     #[cfg(windows)]
     {
@@ -827,12 +851,13 @@ pub fn compile_cblock_dll(
     artifact_stem: &str,
 ) -> Result<CBlockCompileResult> {
     let detected = detect_cblock_toolchain(config.toolchain)?;
+    let compiler_digest = compiler_digest(&detected.compiler_path)?;
     let arch = std::env::consts::ARCH;
     let plan = build_cblock_cache_key(
         root,
         config,
         generated_interface,
-        &detected.id,
+        &format!("{}@{compiler_digest}", detected.id),
         detected.is_msvc_target,
         arch,
     )?;
@@ -953,6 +978,7 @@ pub fn compile_cblock_dll(
     if !output.status.success() || !dll_path.is_file() {
         return Ok(CBlockCompileResult {
             ok: false,
+            compiler_digest,
             profile: config.profile,
             toolchain: detected.id,
             cache_key: plan.cache_key,
@@ -992,6 +1018,7 @@ pub fn compile_cblock_dll(
 
     Ok(CBlockCompileResult {
         ok: true,
+        compiler_digest,
         profile: config.profile,
         toolchain: detected.id,
         cache_key: plan.cache_key,

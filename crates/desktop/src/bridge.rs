@@ -2,6 +2,8 @@
 pub mod a4_ops;
 #[path = "circuit.rs"]
 mod circuit;
+#[path = "control.rs"]
+mod control;
 #[path = "editor_draft.rs"]
 mod editor_draft;
 #[path = "job_runner.rs"]
@@ -10,6 +12,10 @@ pub mod job_runner;
 mod pcb;
 #[path = "project_ops.rs"]
 pub mod project_ops;
+#[path = "study.rs"]
+mod study;
+#[path = "upgrade.rs"]
+mod upgrade;
 
 use crate::{
     config::{Launch, Report},
@@ -248,6 +254,7 @@ impl Bridge {
                 }
                 JobEvent::Terminal {
                     circuit,
+                    control,
                     run_id,
                     out_dir,
                     prepared,
@@ -269,16 +276,25 @@ impl Bridge {
                             is_complete && status == "completed" && result.ok && result.is_complete;
                         if verified {
                             self.devices.completed(&run_id, &result);
+                            if circuit || control {
+                                self.job_runner.retain_verified_record(&run_id);
+                            }
                             if circuit {
-                                self.job_runner.retain_verified_circuit(&run_id);
                                 self.verified_circuit = Some(out_dir.clone());
                             } else {
                                 self.verified_circuit = None;
                             }
                         }
-                        if result.ok && (!circuit || verified) {
+                        if result.ok
+                            && (verified || (!circuit && (!control || status != "completed")))
+                        {
                             self.apply_run_result(host, report, &out_dir, result)?;
                         }
+                    }
+                    if control && !verified && status == "completed" {
+                        status = "failed".into();
+                        is_complete = false;
+                        error = "控制运行记录未通过完整性检查，无法发布为成功结果。".into();
                     }
                     if circuit && !verified {
                         if status == "completed" {
@@ -512,6 +528,7 @@ impl Bridge {
         let mut data = json!({
             "runId": run_id,
             "format": "ddea.cblock-debug/1",
+            "engine": "cblock-runner/1",
             "sourcePath": out_dir,
             "status": status,
             "isComplete": is_complete,
@@ -777,6 +794,61 @@ impl Bridge {
                 }
                 return Ok(false);
             }
+            "control.step.v1" => {
+                if let Some(id) = field(p, "runId") {
+                    self.job_runner.step_control(id);
+                }
+                return Ok(false);
+            }
+            "project.upgrade.v1" => {
+                let busy = self.job_runner.is_active()
+                    || self.devices.is_active()
+                    || self.a4_state.batch_coordinator.is_active();
+                let mut reply = upgrade::request(&self.project_ops, p, busy)
+                    .unwrap_or_else(|error| json!({"error":format!("{error:#}")}));
+                reply["requestId"] = p["requestId"].clone();
+                if let Some(path) = reply["path"].as_str() {
+                    self.open_project_path(host, config, report, Path::new(path))?;
+                }
+                host.send("project.upgraded.v1", reply)?;
+                return Ok(false);
+            }
+            "control.saveAs.v1" | "control.exportTemplate.v1" => {
+                let template = kind == "control.exportTemplate.v1";
+                let busy = self.job_runner.is_active()
+                    || self.devices.is_active()
+                    || self.a4_state.batch_coordinator.is_active();
+                let mut reply = json!({"requestId":p["requestId"]});
+                match control::save_as(p, busy, template, || {
+                    if config.smoke {
+                        circuit::smoke_file(
+                            config.project.as_deref(),
+                            std::env::var("DDEA_SMOKE_SAVE_CONTROL").ok().as_deref(),
+                            ".ddea",
+                        )
+                    } else {
+                        host.pick_new_control(template)
+                    }
+                }) {
+                    Ok(Some(path)) => {
+                        reply["path"] = json!(path);
+                        if !template {
+                            self.open_project_path(host, config, report, &path)?;
+                        }
+                    }
+                    Ok(None) => reply["cancelled"] = json!(true),
+                    Err(error) => reply["error"] = json!(error.to_string()),
+                }
+                host.send(
+                    if template {
+                        "control.templateExported.v1"
+                    } else {
+                        "control.saved.v1"
+                    },
+                    reply,
+                )?;
+                return Ok(false);
+            }
             "circuit.saveAs.v1" | "circuit.exportTemplate.v1" => {
                 let busy = self.job_runner.is_active()
                     || self.devices.is_active()
@@ -886,7 +958,14 @@ impl Bridge {
                     return LoadError::new(false, kind, "field.required", "缺少 document 字段")
                         .send(host, config, report);
                 };
-                let (validated, trust_upd) = self.project_ops.validate_tree(path, doc);
+                let (mut validated, trust_upd) = if p["controlPreview"] == true {
+                    (self.project_ops.control_preview(path, doc), None)
+                } else {
+                    self.project_ops.validate_tree(path, doc)
+                };
+                if let Some(id) = p["requestId"].as_str() {
+                    validated["requestId"] = id.into();
+                }
                 host.send("project.treeValidated", validated)?;
                 if let Some(t) = trust_upd {
                     self.devices.revoke();
@@ -1311,6 +1390,7 @@ impl Bridge {
                         component_id,
                         config: cfg,
                         samples,
+                        vectors: p.get("vectors").cloned(),
                         breakpoints,
                         pause_for_debugger,
                         frozen_revision,
@@ -1426,7 +1506,7 @@ impl Bridge {
             }
             _ => return Ok(false),
         };
-        self.open(host, config, report, input)
+        self.open(host, config, report, input, p.get("study"))
     }
 
     fn open(
@@ -1435,6 +1515,7 @@ impl Bridge {
         config: &Launch,
         report: &mut Report,
         input: Input,
+        expected_study: Option<&Value>,
     ) -> Result<bool> {
         self.detach(host)?;
         self.last_view = None;
@@ -1461,6 +1542,54 @@ impl Bridge {
             }
             Input::Run(path) | Input::Fixture(path) => {
                 report.stage = "loading_run_dir";
+                match study::open(&path, expected_study) {
+                    Ok(Some((data, dataset))) => {
+                        self.cache.ingest_dataset(&dataset);
+                        self.dataset = Some(dataset);
+                        self.run_id = data["runId"].as_str().map(str::to_owned);
+                        self.set_status(&data);
+                        self.send_run(host, data)?;
+                        report.stage = "waiting_scope_rendered";
+                        return Ok(false);
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        return LoadError::new(
+                            true,
+                            &path.to_string_lossy(),
+                            "study.record_invalid",
+                            &format!("无法验证专项运行记录，拒绝加载。{error:#}"),
+                        )
+                        .send(host, config, report);
+                    }
+                }
+                match job_runner::open_native(&path) {
+                    Ok(Some((manifest, ds))) => {
+                        self.apply_cblock_dataset(
+                            host,
+                            report,
+                            &path,
+                            manifest["runId"].as_str().context("缺少原生运行标识")?,
+                            manifest["status"].as_str().context("缺少原生运行状态")?,
+                            manifest["S"].as_u64().context("缺少原生提交位置")?,
+                            manifest["D"].as_u64().context("缺少原生记录位置")?,
+                            manifest["recordComplete"] == true,
+                            ds,
+                        )?;
+                        report.stage = "waiting_scope_rendered";
+                        return Ok(false);
+                    }
+                    Ok(None) => {}
+                    Err(error) => {
+                        return LoadError::new(
+                            true,
+                            &path.to_string_lossy(),
+                            "cblock.record_invalid",
+                            &format!("无法验证运行记录，拒绝加载。{error:#}"),
+                        )
+                        .send(host, config, report);
+                    }
+                }
                 let result = load_run_directory(&path);
                 if !result.ok {
                     return LoadError {

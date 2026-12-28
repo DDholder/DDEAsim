@@ -1,0 +1,27 @@
+{
+  "format": "ddea.l1-injection/1",
+  "project": "light.ddec",
+  "instance": [
+    "ctrl_pi"
+  ],
+  "command": "duty",
+  "feedback": "measurement",
+  "enable": "enable",
+  "inductor": "L1",
+  "operatingPoint": "24 V / 12 V / 30 Ω",
+  "unit": "1",
+  "direction": "add",
+  "quantity": "loop_gain",
+  "frequenciesHz": [
+    1000
+  ],
+  "amplitude": 0.005,
+  "periodPs": 10000000,
+  "warmupTicks": 5000,
+  "stableCycles": 2,
+  "maxSettleCycles": 12,
+  "measureCycles": 3,
+  "settleRtol": 0.003,
+  "linearityRtol": 0.02,
+  "minInput": 1e-9
+}

@@ -176,7 +176,7 @@ fn sweep(
 
 /// D + C (pI - A)^-1 B. Solve once for real and imaginary state components
 /// together, with p = s or z. No explicit matrix inverse is needed.
-fn response(model: &StateSpace, re: f64, im: f64) -> Result<(f64, f64)> {
+pub(crate) fn response(model: &StateSpace, re: f64, im: f64) -> Result<(f64, f64)> {
     let n = model.b.len();
     if n == 0 {
         return Ok((model.d, 0.0));

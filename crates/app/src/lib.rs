@@ -18,6 +18,8 @@ pub use regression::*;
 mod shm;
 pub use shm::*;
 pub mod cblock_header;
+pub mod cblock_vectors;
+pub mod native_circuit;
 pub use cblock_header::*;
 pub mod pcb;
 pub mod project_tree;

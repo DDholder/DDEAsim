@@ -30,11 +30,12 @@ fn decode_circuit(
     let mut trace = ddea_record::CircuitTrace::new(snapshot, &worker).map_err(project_error)?;
     let plan = ddea_project::circuit_plan(snapshot).map_err(project_error)?;
     let gates = crate::short_window::circuit_gates(&plan);
+    let joint = plan.get("coupling").is_some();
     let period = number(&worker["samplePeriod"])?;
     let mut ds = WaveformDataset {
         fixture_id: info.run_id.clone(),
         timescale: Timescale {
-            tick_seconds: period,
+            tick_seconds: if joint { 1e-12 } else { period },
             ..Default::default()
         },
         ..Default::default()
@@ -88,32 +89,156 @@ fn decode_circuit(
             // 记录层已校验区间和顺序，只消除整周期边界上的浮点舍入误差。
             let time_s = number(&event["eventTime"])?.clamp(last_time, time);
             last_time = time_s;
+            let event_tick = if joint {
+                event["tick"]
+                    .as_u64()
+                    .unwrap_or_else(|| (time_s * 1e12).round() as u64)
+            } else {
+                tick as u64
+            };
+            let microstep = event["microstep"].as_u64().unwrap_or(0) as u32;
             let priority = ds
                 .events
                 .last()
-                .filter(|e| e.key.time_s == time_s)
+                .filter(|e| {
+                    if !joint {
+                        return e.key.time_s == time_s;
+                    }
+                    // 控制拍从整数皮秒换算，门极可能取记录网格的浮点秒。
+                    // 仅同一微步内延续顺序。保留物理时间，不能将邻近自然根并入控制拍。
+                    e.key.tick == event_tick
+                        && e.key.microstep == microstep
+                        && (e.key.time_s == time_s
+                            || (!matches!(event["kind"].as_str(), Some("root" | "protection"))
+                                && !matches!(
+                                    e.state_changes.get("kind").and_then(Value::as_str),
+                                    Some("root" | "protection")
+                                )
+                                && (e.key.time_s - time_s).abs() <= 32. * f64::EPSILON * time_s))
+                })
                 .map_or(0, |e| e.key.priority + 1);
             ds.events.push(DiscreteEventRecord {
                 circuit_gate: gates.get(source).cloned(),
                 key: EventKey {
                     time_s,
-                    tick: tick as u64,
-                    microstep: 0,
+                    tick: event_tick,
+                    microstep,
                     priority,
                     stable_id: source.into(),
                     sequence: ds.events.len() as u64,
                 },
                 source: source.into(),
-                state_changes: BTreeMap::from([
-                    ("left".into(), event["left"].clone()),
-                    ("right".into(), event["right"].clone()),
-                ]),
+                state_changes: if joint {
+                    event
+                        .as_object()
+                        .unwrap()
+                        .iter()
+                        .filter(|(key, _)| !matches!(key.as_str(), "source" | "eventTime"))
+                        .map(|(key, value)| (key.clone(), value.clone()))
+                        .collect()
+                } else {
+                    BTreeMap::from([
+                        ("left".into(), event["left"].clone()),
+                        ("right".into(), event["right"].clone()),
+                    ])
+                },
                 ..Default::default()
             });
         }
         last_time = time;
     }
     Ok(ds)
+}
+
+/// 输出样点和控制事件分别解码，记录间隔大于任务周期时保留全部内部触发。
+fn decode_control(
+    frames: impl Iterator<Item = Value>,
+    info: &RunManifestInfo,
+    snapshot: &Value,
+) -> Result<WaveformDataset> {
+    let worker = ddea_record::control::worker(snapshot).map_err(project_error)?;
+    let mut trace = ddea_record::control::Trace::new(snapshot, &worker).map_err(project_error)?;
+    let mut dataset = WaveformDataset {
+        fixture_id: info.run_id.clone(),
+        timescale: Timescale {
+            tick_seconds: 1e-12,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    for channel in worker["channels"]
+        .as_array()
+        .ok_or_else(|| bad("独立控制缺少通道目录。"))?
+    {
+        let id = text(&channel["id"])?;
+        let unit = text(&channel["unit"])?;
+        let quantity = match unit {
+            "V" => SignalQuantity::Voltage,
+            "A" => SignalQuantity::Current,
+            "s" => SignalQuantity::Time,
+            "Hz" => SignalQuantity::Frequency,
+            "1" => SignalQuantity::Dimensionless,
+            _ => SignalQuantity::Other,
+        };
+        dataset.signals.push(SignalSeries {
+            descriptor: SignalDescriptor {
+                id: id.into(),
+                name: channel["name"].as_str().unwrap_or(id).into(),
+                quantity,
+                kind: "discrete".into(),
+                unit: unit.into(),
+            },
+            samples: Vec::new(),
+        });
+    }
+    for frame in frames {
+        trace.observe(&frame).map_err(project_error)?;
+        let time = number(&frame["time"])?;
+        for signal in &mut dataset.signals {
+            signal.samples.push(WaveformSample {
+                time,
+                side: SampleSide::Right,
+                value: number(&frame["values"][&signal.descriptor.id])?,
+            });
+        }
+        for event in frame["events"].as_array().into_iter().flatten() {
+            let source = text(&event["source"])?;
+            let tick = seq(&event["tick"])?;
+            let microstep =
+                u32::try_from(seq(&event["microstep"])?).map_err(|_| bad("微步序号越界。"))?;
+            let priority = dataset
+                .events
+                .last()
+                .filter(|e| e.key.tick == tick && e.key.microstep == microstep)
+                .map_or(0, |e| e.key.priority + 1);
+            dataset.events.push(DiscreteEventRecord {
+                key: EventKey {
+                    time_s: number(&event["eventTime"])?,
+                    tick,
+                    microstep,
+                    priority,
+                    stable_id: source.into(),
+                    sequence: dataset.events.len() as u64,
+                },
+                source: source.into(),
+                state_changes: [
+                    "left",
+                    "right",
+                    "clockId",
+                    "sequence",
+                    "tick",
+                    "microstep",
+                    "inputs",
+                    "state",
+                ]
+                .into_iter()
+                .map(|k| (k.into(), event[k].clone()))
+                .collect(),
+                ..Default::default()
+            });
+        }
+    }
+    Ok(dataset)
 }
 
 /// 初始帧只有一个采样，随后每帧一个开关周期，末帧允许截断。按帧记录的信号不插值。
@@ -124,6 +249,9 @@ pub(crate) fn decode(
 ) -> Result<WaveformDataset> {
     if info.workload == "circuit-l1" {
         return decode_circuit(frames, info, snapshot);
+    }
+    if info.workload == "control-unified" {
+        return decode_control(frames, info, snapshot);
     }
     let buck = info.workload == "buck-g1";
     let pi = info.workload == "pi-samples";
@@ -506,6 +634,7 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
     let kind = text(&work["kind"])?;
     let buck = kind == "buck-g1";
     let circuit = kind == "circuit-l1";
+    let control = kind == "control-unified";
     out.manifest.workload = kind.into();
     out.manifest.engine_version = text(&m["engine"])?.into();
     let published = seq(&m["D"])?;
@@ -551,15 +680,25 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
             if circuit && (seen != 0 || !m["worker"].is_null()) {
                 ddea_record::CircuitTrace::new(snapshot, &m["worker"]).map_err(project_error)?;
             }
+            if control && (seen != 0 || !m["worker"].is_null()) {
+                ddea_record::control::Trace::new(snapshot, &m["worker"]).map_err(project_error)?;
+            }
             require(
                 !out.simulated
                     && matches!(
                         kind,
-                        "buck-g1" | "stimulus" | "pi-samples" | "instance-samples" | "circuit-l1"
+                        "buck-g1"
+                            | "stimulus"
+                            | "pi-samples"
+                            | "instance-samples"
+                            | "circuit-l1"
+                            | "control-unified"
                     )
                     && out.manifest.engine_version
                         == if circuit {
                             "circuit-l1/1"
+                        } else if control {
+                            "control-unified/1"
                         } else if buck {
                             "buck-g1/1"
                         } else {
@@ -629,7 +768,7 @@ pub(super) fn load(out: &mut RunDirectoryResult, m: &Value, snapshot: &Value) ->
             ..Default::default()
         });
     }
-    if !buck && !circuit {
+    if !buck && !circuit && !control {
         out.push(
             "info",
             "run.not_simulated",

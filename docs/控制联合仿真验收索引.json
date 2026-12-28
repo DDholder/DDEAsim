@@ -1,0 +1,214 @@
+{
+  "baseCommit": "fa0e809e83a4b806a439aa1c551758507d1f1790",
+  "note": "按实施批次记录。相对路径从仓库根解析。生成目录随本机保留。外部验收结果须另行签认。",
+  "batches": {
+    "control-U0-00kpeia5": {
+      "stage": "U0",
+      "run": "阶段验收",
+      "checks": {
+        "UC01": "通过",
+        "UC02": "通过"
+      },
+      "report": "target/acceptance/control-U0-00kpeia5/report.json",
+      "reportSha256": "6bff017621563b2508e9cb436090fbec459dc9e98480156eb97740417818da2e",
+      "sourcesSha256": "be28255743e5dcd3a148c0d2eb1d46f5a877adba42e1977eaafc90a57b6eceb0"
+    },
+    "control-U1-2hw1h9y1": {
+      "stage": "U1",
+      "run": "阶段验收",
+      "checks": {
+        "UC03": "通过",
+        "UC04": "通过",
+        "UC05": "通过"
+      },
+      "report": "target/acceptance/control-U1-2hw1h9y1/report.json",
+      "reportSha256": "fc671f12294cd28de33cc6ae2151c4ffd14a93998841323aecc7abe403f2c4b4",
+      "sourcesSha256": "c8d9acd896ec4d865b3d63ad2de6389d5eb099ab9f704e4037a012c19c3d6ced"
+    },
+    "control-U2-m3ayte9a": {
+      "stage": "U2",
+      "run": "阶段验收",
+      "checks": {
+        "UC06": "通过",
+        "UC07": "通过",
+        "UC08": "通过",
+        "UC09": "通过",
+        "UC10": "通过"
+      },
+      "report": "target/acceptance/control-U2-m3ayte9a/report.json",
+      "reportSha256": "a2c718e7cc909a123f1c56e7bff02be8a782e175c4cb57349f46d3161234ebdc",
+      "sourcesSha256": "7b08d9bf4a18d3801b6f474865051df477157ad879b305277530430a00a51bd0"
+    },
+    "control-U3-c30jxmvo": {
+      "stage": "U3",
+      "run": "阶段验收",
+      "checks": {
+        "UC11": "通过",
+        "UC12": "通过",
+        "UC13": "通过",
+        "UC14": "通过"
+      },
+      "report": "target/acceptance/control-U3-c30jxmvo/report.json",
+      "reportSha256": "72249fc0d67e8f15a1e79da51ef38be6b5def61a46808fc2fc0bc5abbbdc8c94",
+      "sourcesSha256": "c4c6d95fc86dfb2a5680ca06f3793031e6e65300d2432e131af4fc85039e220b"
+    },
+    "control-U4-s0ycpqyl": {
+      "stage": "U4",
+      "run": "阶段验收",
+      "checks": {
+        "UC15": "通过",
+        "UC16": "通过",
+        "UC17": "通过",
+        "UC18": "通过",
+        "UC19": "通过"
+      },
+      "report": "target/acceptance/control-U4-s0ycpqyl/report.json",
+      "reportSha256": "1524c6ab269f999e9557e024e5244ac6327bd25d748ad547b35908bd43e3a910",
+      "sourcesSha256": "6a1ed08363233459362e38304b7d17ef258c533914f82b0290720d6e15fbab47"
+    },
+    "control-U5-7iasloq4": {
+      "stage": "U5",
+      "run": "阶段验收",
+      "checks": {
+        "UC20": "通过",
+        "UC21": "通过",
+        "UC22": "通过"
+      },
+      "report": "target/acceptance/control-U5-7iasloq4/report.json",
+      "reportSha256": "e158397f5772ce67a48e1013ae21dc0d441f524bed61ec08fb5cc32e9c5de63d",
+      "sourcesSha256": "cf316348ae76cfc8fd2226d4a2ee5402aa486e1afffb77c2b264afb0d34c629c"
+    },
+    "control-U6-jlja87ve": {
+      "stage": "U6",
+      "run": "阶段验收",
+      "checks": {
+        "UC23": "通过",
+        "UC24": "本机开发候选通过，干净机便携包另验"
+      },
+      "report": "target/acceptance/control-U6-jlja87ve/report.json",
+      "reportSha256": "9403741b37c8570f90819c17cd70e5e8aa050d439b97e3d83d0a68ac0296f780",
+      "sourcesSha256": "14969e0a131fc25f994f8fbae7c49c0349879fa6910ecec0e0e3a7b4de98686a"
+    },
+    "control-U7-ffvxacaq": {
+      "stage": "U7",
+      "run": "阶段验收",
+      "checks": {
+        "UC25": "通过",
+        "UC26": "通过"
+      },
+      "report": "target/acceptance/control-U7-ffvxacaq/report.json",
+      "reportSha256": "7378e569f7c37e36b3f2adcc584e5c2d7c18fe0db6fd2c625af12729b8570fdd",
+      "sourcesSha256": "ce92e38084e837ab4f2ff71ff672fa25cdd0e86e1da6576286b210d2befbcd80"
+    },
+    "control-U8-fxh_v4bi": {
+      "stage": "U8",
+      "run": "阶段验收",
+      "checks": {
+        "UC27": "通过",
+        "UC28": "软件验证通过，样机待验"
+      },
+      "report": "target/acceptance/control-U8-fxh_v4bi/report.json",
+      "reportSha256": "3afa44b624dfc210f0f172018fe0d617298aa35723203406a2ad4235dcdb2fa8",
+      "sourcesSha256": "cdb323be718675290139c793a59697e1b088824040eafd23358dcfb5eeed772b"
+    },
+    "control-U2-fs4b_eb3": {
+      "stage": "U2",
+      "run": "专项复验",
+      "checks": {
+        "UC06": "通过",
+        "UC07": "通过",
+        "UC08": "通过",
+        "UC09": "通过",
+        "UC10": "通过"
+      },
+      "report": "target/acceptance/control-U2-fs4b_eb3/report.json",
+      "reportSha256": "1d69e9a2106665149b9e6dcde2de393949179f80ce417101d3c93df336e9d6c6",
+      "sourcesSha256": "4b426e31c42f3986baf10e9dd806c1b6eb77f82d54305dc6df54792435da24dd"
+    },
+    "control-U4-5k34yycf": {
+      "stage": "U4",
+      "run": "专项复验",
+      "checks": {
+        "UC15": "通过",
+        "UC16": "通过",
+        "UC17": "通过",
+        "UC18": "通过",
+        "UC19": "通过"
+      },
+      "report": "target/acceptance/control-U4-5k34yycf/report.json",
+      "reportSha256": "9ab2a2efff3b586e83c2aaf5ccc5d86c36f71243558ee727c1b090b6673108b6",
+      "sourcesSha256": "3554ae4bf0dfe8061c5a556824da88e7e85bdb34b1babe6f737b112e8b0c88d0"
+    },
+    "control-U8-27ifqt60": {
+      "stage": "U8",
+      "run": "专项复验",
+      "checks": {
+        "UC27": "通过",
+        "UC28": "软件验证通过，样机待验"
+      },
+      "report": "target/acceptance/control-U8-27ifqt60/report.json",
+      "reportSha256": "61f3f0a9407d03a6bb4e2045c12fea7c987469461d9684653bce664ebe970885",
+      "sourcesSha256": "2d88ca97e3e5823d5f7d853482bbc602ecb8636bf73fb1f6f7f138e29843e146"
+    },
+    "control-U0-kulvm9b8": {
+      "stage": "U0",
+      "run": "干净源码副本",
+      "checks": {
+        "UC01": "通过",
+        "UC02": "通过"
+      },
+      "report": "target/u0-clean-f4a9/src/target/acceptance/control-U0-kulvm9b8/report.json",
+      "reportSha256": "497b2626a2c7a524d6ecb1e1342b6065af67e7ba5c6e93763f1ea20569871ca3",
+      "sourcesSha256": "be28255743e5dcd3a148c0d2eb1d46f5a877adba42e1977eaafc90a57b6eceb0"
+    },
+    "control-U9-dsx7ts0y": {
+      "stage": "U9",
+      "checks": {
+        "UC31": "待独立人员盲测",
+        "UC32": "待干净 Windows x64 验收",
+        "UC30": "通过已列明的旧项目与同目录单 PI 副本范围",
+        "UC29": "本机缓存和六档性能对照通过，非指定参考机"
+      },
+      "localPassed": true,
+      "releaseApproved": false,
+      "defaultChanged": false,
+      "zipSha256": "84f2a06f6deb2f53463fce0d123bc7e4dbbb44f62c0b75a5c530ea53a4e0eb1b",
+      "sourcesSha256": "39d78c63fc938864bd96544be0149b1044cd74622a025ef21604a9a8816f316d",
+      "g2RustPassed": 811,
+      "g2RustIgnored": 16,
+      "g3Accepted": false,
+      "auxiliary": {
+        "target/acceptance/control-U9-dsx7ts0y/report.json": "92922c5dd81728c0f4c53aaa98d6e6a04a7457331986d6fc87e893fe9e0bc6a3",
+        "target/acceptance/control-U9-dsx7ts0y/control.json": "b5a51627f1d2c20282abf1390b7104a9dda78d50ad2219ea455cf2b4495b0111",
+        "target/acceptance/control-U9-dsx7ts0y/circuit.json": "99b3a7c055d61d5b3300ccad238b9f88cf47ede726d3468bd89849cc7b2567fb",
+        "target/acceptance/control-U9-dsx7ts0y/legacy/legacy.json": "068850cd907713d62fe7aa6d149373d8976b5761a7a8a26dc746301712b5e496",
+        "target/acceptance/control-U9-dsx7ts0y/paired/summary.json": "fac82f0a60dc92bc32cabad51a5cc10c62f0beb03e503bb3fb5dfdac20ec9fce",
+        "target/acceptance/control-U9-dsx7ts0y/upgrade/joint-create-replay.json": "23d80728292b9c0c7aab77f12fa8256e241ad6329b7b9b25862c9d306c60655c",
+        "target/acceptance/control-U9-dsx7ts0y/upgrade/upgrade-uc30-buck_circuit_entry.json": "a33d6accf8c7f09cb32fca77e50a87026d50f6c623026035f2f64d35333d48dd",
+        "target/acceptance/control-U9-dsx7ts0y/upgrade/upgrade-uc30-buck_control_entry.json": "388b1f7e65e982315027a0c28bca42e6730197a4ba589316395385982ffc4731",
+        "target/acceptance/g2-bzt63rnv/report.json": "904c30ebe82e6f1f11e3634af60606ffe974b485c8c66b1613684ed2ebe13ba8",
+        "target/acceptance/rust-7tgionr8/g1-8_f2ofda/report.json": "1a0e4a2417b7a915740574c04150ef5a85a4f7ba35670b56ab6205ef7c675c6d",
+        "target/acceptance/control-U9-candidate-267031631/artifacts-B/report.json": "85583c992c41d21279c365f4e1ca521f98ebc8c48d6bfa604459e1ad4a6ac6a4",
+        "target/acceptance/rust-frty2nuk/g1-cn97r6t9/report.json": "52ce7891bd3d3a04c0e76b33f0811f960e28f5e6d16a620da66c43ed0a1f6d47",
+        "target/acceptance/g3-90_iyyfj/report.json": "b4ba42a35e8db8000096ddc74bdea649460891ca87790026b3ad66b4bf334661",
+        "target/acceptance/control-U9-candidate-267031631/portable-B/report.json": "8f69d81509ddfb972f59fa34a38ee8f767a9b14d9998bc43496fb0b3411a23f3",
+        "target/acceptance/control-U9-candidate-267031631/packages/freeze.json": "ef2e6a3e659d0a6669c53cd6e3de08d3d90006c1243e997f7d447a4d1f8ca645",
+        "target/acceptance/control-U9-candidate-267031631/DDEAsim-UC31-UC32.zip": "44a071f00ec0e8f641142a178893003b1e34f2ab8a47f52414f51f6ee5d62d24",
+        "tests/control/blind/B包回归证据.json": "b56e8bcd4b7ec1d96359738b06a79cd92300da03ab0211258b48e914342c45d7",
+        "tests/control/blind_b/实测摘要.json": "7280d2efb6e0be887aa26078f58a551aaa83db523934d2dc1bf2b0128dd51488",
+        "target/acceptance/control-U9-candidate-267031631/new-build.log": "3d7f3caf19c9d33042eb975acfefd11b929fa5982fd6e96d9d402e0a54cd258a",
+        "target/acceptance/control-U9-candidate-267031631/new-test.log": "76a651dbe6394cf90f5f218ed058899a2ebecb0e1408e7cec5d89d02a074d73e",
+        "target/acceptance/control-U9-candidate-267031631/new-typecheck.log": "868af7a121e9748af8b633b8d46c314753a189e5222aec8f0939332b35227668",
+        "target/acceptance/control-U9-candidate-267031631/clippy-B.log": "51ca9acb1bf752a944f8604132b573e7b7b94da5a95de31fc87ef0d44846df75",
+        "target/acceptance/control-U9-candidate-267031631/fmt-B.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "target/acceptance/control-U9-candidate-267031631/webview2-topology-B2.log": "2df3acec9915b744f06d0e78fad5de5b03a3f9c14b8250061ea839823dab0b46",
+        "target/acceptance/control-U9-candidate-267031631/webview2-a4-B.log": "6c1292827796660b60d52df774ab76fcbaf0ae969c432a1e2c6a1e001837645a",
+        "docs/控制联合仿真原始样本/控制图缓存.json": "b5a51627f1d2c20282abf1390b7104a9dda78d50ad2219ea455cf2b4495b0111",
+        "docs/控制联合仿真原始样本/旧版C对照.json": "09bc1fd407c957a2082edd46332fcc3c70682842c9fda75a1352293e8f5cd134",
+        "docs/控制联合仿真原始样本/旧版V06对照.json": "8b0d4e88ad00bda9cfa214916ee1ff72e7f8f6efa3f1f96a88460bf24af3c79b",
+        "docs/控制联合仿真原始样本/电路缓存.json": "99b3a7c055d61d5b3300ccad238b9f88cf47ede726d3468bd89849cc7b2567fb",
+        "docs/控制联合仿真性能样本.csv": "c6fbaf3b221d9153a4dd717d5492b3692ea407b5c3b5fe858a2000562d894486"
+      }
+    }
+  }
+}

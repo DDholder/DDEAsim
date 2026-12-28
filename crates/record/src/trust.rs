@@ -2,6 +2,7 @@
 //! same built-in inputs. Snapshot schema, resources and digest are checked by
 //! ddea_project before this narrower execution allowlist is applied.
 mod circuit;
+pub(crate) mod control;
 pub(crate) mod profile;
 use anyhow::Result;
 use ddea_project::Diagnostics;
@@ -166,6 +167,9 @@ fn experiment(model: &Value) -> Result<()> {
 /// execution only. Native modes identify bundled firmware, never a file path.
 pub fn authorize_builtin(snapshot: &Value) -> Result<()> {
     let model = &snapshot["model"];
+    if ddea_project::control_inspection::is_unified(model) {
+        return crate::control::worker(snapshot).map(|_| ());
+    }
     if crate::is_circuit_l1(snapshot) {
         return circuit::authorize(snapshot);
     }

@@ -1,4 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CBlockInputs, legacyInput, prepareDebugInput, type DebugInput, type InputDraft } from './CBlockInputs.js';
+import { CBlockComparison, type CBlockResult } from './CBlockComparison.js';
+import type { ControlRecord } from '../cblockVectors.js';
 import type { CBlockSpec, ComponentDecl, PortDtype } from '@ddea/canvas';
 import {
   toCBlockHeaderSpec,
@@ -20,12 +23,16 @@ export interface CBlockWizardModalProps {
   buildResult?: CBlockBuildResult | null;
   activeJobRunId?: string | null;
   activeJobStatus?: string;
+  activeDiagnostics?: DiagnosticItem[];
+  controlRecord?: ControlRecord;
+  result?: CBlockResult;
   onGenerateHeader: (spec: CBlockHeaderSpec) => void;
+  onGenerateStrictHeader?: (spec: CBlockHeaderSpec & { reentrant: boolean }) => void;
   onImportHeader: (portTable: CBlockHeaderSpec, headerText?: string) => void;
   onConfirmApply: (spec: CBlockSpec) => void;
   onGrantTrust?: () => void;
   onCompileCBlock?: (config: CBlockBuildConfig) => void;
-  onDebugRunCBlock?: (params: {
+  onDebugRunCBlock?: (params: DebugInput & {
     config: CBlockBuildConfig;
     breakpoints?: number[];
     pauseForDebugger?: boolean;
@@ -43,7 +50,7 @@ const SECTION_LABELS: Record<SectionKey, string> = {
   state: '状态 (state)',
 };
 
-const DTYPES: PortDtype[] = ['double', 'float', 'int32_t', 'uint8_t'];
+const DTYPES: PortDtype[] = ['double', 'float', 'int32_t', 'uint8_t', 'bool'];
 
 function initialSpecFromComponent(comp: ComponentDecl | null): CBlockHeaderSpec {
   if (!comp) {
@@ -103,7 +110,11 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
   buildResult = null,
   activeJobRunId = null,
   activeJobStatus = 'idle',
+  activeDiagnostics,
+  controlRecord,
+  result,
   onGenerateHeader,
+  onGenerateStrictHeader,
   onImportHeader,
   onConfirmApply,
   onGrantTrust,
@@ -122,10 +133,16 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
   const [toolchain, setToolchain] = useState<'auto' | 'clang' | 'msvc'>('auto');
   const [breakpointsText, setBreakpointsText] = useState<string>('');
   const [pauseForDebugger, setPauseForDebugger] = useState<boolean>(false);
+  const [input, setInput] = useState<InputDraft>(legacyInput);
+  const [reentrant, setReentrant] = useState(component?.cblock?.reentrant === true);
+  const prepared = useMemo(() => prepareDebugInput(input, component?.cblock, controlRecord), [input, component, controlRecord]);
+  const running = ['accepted', 'running', 'paused'].includes(activeJobStatus);
 
   useEffect(() => {
     if (open) {
       setSpec(initialSpecFromComponent(component));
+      setReentrant(component?.cblock?.reentrant === true);
+      setInput(legacyInput);
       const cfg = initialBuildConfig(component);
       setSourcesText(cfg.sources.join(', '));
       setIncludeDirsText(cfg.includeDirs.join(', '));
@@ -192,6 +209,8 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
   const handleConfirm = () => {
     const sourceSpec = pendingDiff ? pendingDiff.parsedSpec : spec;
     const mergedSpec: CBlockSpec = {
+      ...component.cblock,
+      ...((reentrant || component.cblock?.reentrant !== undefined) && { reentrant }),
       blockName: sourceSpec.blockName,
       params: sourceSpec.params,
       inputs: sourceSpec.inputs,
@@ -207,6 +226,9 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
       pendingDiff.removed.length > 0 ||
       pendingDiff.typeChanged.length > 0 ||
       pendingDiff.widthChanged.length > 0);
+  const changed = reentrant !== (component.cblock?.reentrant === true) ||
+    JSON.stringify(spec) !== JSON.stringify(initialSpecFromComponent(component)) || diffHasChanges;
+  const canDebug = !running && !!prepared.value && (input.mode === 'samples' || (trustGranted && !changed));
 
   return (
     <div className="a3-modal-backdrop" role="dialog" aria-modal="true" data-testid="cblock-wizard-modal">
@@ -233,6 +255,8 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
               />
             </label>
 
+            <label><input type="checkbox" data-testid="cblock-reentrant" checked={reentrant}
+              onChange={e => setReentrant(e.target.checked)} /> 组件可重入，允许独立多实例</label>
             {(['params', 'inputs', 'outputs', 'state'] as SectionKey[]).map((sec) => (
               <div key={sec} className="cblock-section-box">
                 <div className="panel-title-row">
@@ -300,6 +324,8 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                 >
                   生成 C99 头文件
                 </button>
+                {onGenerateStrictHeader && <button type="button" className="btn btn-xs" data-testid="cblock-vector-header"
+                  onClick={() => onGenerateStrictHeader({ ...spec, reentrant })}>生成多端口 ABI 头文件</button>}
                 <button
                   type="button"
                   className="btn btn-xs btn-primary"
@@ -313,6 +339,7 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
 
             <textarea
               className="cblock-header-textarea"
+              data-testid="cblock-header-text"
               value={headerInput}
               onChange={(e) => setHeaderInput(e.target.value)}
               placeholder="点击“生成 C99 头文件”或在此粘贴外部 .h 声明…"
@@ -532,11 +559,15 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                 </label>
               </div>
 
+              {onDebugRunCBlock && <CBlockInputs draft={input} update={setInput} component={component}
+                record={controlRecord} locked={!trustGranted || running} prepared={prepared} />}
+              {changed && input.mode !== 'samples' && <p className="sev-error">声明已变化。请确认并保存端口，重新授权后调试。</p>}
               <div className="toolbar-group">
                 {onCompileCBlock && (
                   <button
                     type="button"
                     className="btn btn-secondary"
+                    disabled={running}
                     onClick={() => onCompileCBlock(buildConfig)}
                     data-testid="cblock-compile-btn"
                   >
@@ -547,8 +578,10 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                   <button
                     type="button"
                     className="btn btn-primary"
-                    onClick={() =>
+                    disabled={!canDebug}
+                    onClick={() => canDebug && prepared.value &&
                       onDebugRunCBlock({
+                        ...prepared.value,
                         config: buildConfig,
                         breakpoints: parseBreakpoints(),
                         pauseForDebugger,
@@ -575,6 +608,10 @@ export const CBlockWizardModal: React.FC<CBlockWizardModalProps> = ({
                   )}
               </div>
 
+              {activeDiagnostics?.map((d, i) => <div key={i} role="alert" className="sev-error" data-testid="cblock-run-error">
+                {d.code} · {d.message} {d.suggestion ?? ''}
+              </div>)}
+              {result && <CBlockComparison result={result} key={result.meta.runId} />}
               {buildResult && (
                 <div className="a3-card" data-testid="cblock-build-result">
                   <div className="inspector-kv">

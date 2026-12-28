@@ -13,6 +13,49 @@ enum Workload {
     Instances(InstanceRun),
     Buck(Box<BuckRun>),
     Circuit(Box<CircuitWorker>),
+    Control(Box<IndependentWorker>),
+}
+
+struct IndependentWorker {
+    run: ddea_compiler::independent::Independent,
+    trace: ddea_record::control::Trace,
+    steps: u64,
+    committed: u64,
+}
+
+impl IndependentWorker {
+    fn start(payload: &Value) -> Result<(Self, Value)> {
+        ddea_record::control::verify_start(payload)?;
+        let snapshot = &payload["snapshot"];
+        // 在离散化和直通环矩阵分配之前拦截超预算记录。
+        let (info, run) = ddea_record::control::prepare_worker(snapshot, |plan| {
+            ddea_compiler::independent::Independent::compile(snapshot, plan)
+        })?;
+        let trace = ddea_record::control::Trace::new(snapshot, &info)?;
+        let steps = info["steps"].as_u64().context("独立控制缺少提交帧数。")?;
+        Ok((
+            Self {
+                run,
+                trace,
+                steps,
+                committed: 0,
+            },
+            info,
+        ))
+    }
+    fn dispatch(&mut self, cmd: &str) -> Result<Value> {
+        if cmd != "step" {
+            ensure!(
+                cmd != "finish" || self.steps == self.committed,
+                "独立控制尚未完成全部提交。"
+            );
+            return Ok(json!({"s":self.committed}));
+        }
+        let frame = self.run.step()?;
+        self.trace.observe(&frame)?;
+        self.committed += 1;
+        Ok(frame)
+    }
 }
 
 struct CircuitWorker {
@@ -35,21 +78,10 @@ impl CircuitWorker {
             ddea_record::is_circuit_l1(&snapshot),
             "通用电路启动包的实验类型不匹配。"
         );
-        let info = ddea_record::circuit_worker(&snapshot)?;
-        ensure!(
-            info["planDigest"].is_string() && payload["planDigest"] == info["planDigest"],
-            "冻结电路和启动计划不一致。"
-        );
-        let trace = ddea_record::CircuitTrace::new(&snapshot, &info)?;
+        let (trace, info) =
+            ddea_record::CircuitTrace::for_worker(&snapshot, &payload["planDigest"])?;
         let steps = info["steps"].as_u64().context("缺少电路提交帧数。")?;
-        // 运行时对象只在隔离工作进程内构建。启动包不能携带已编译对象或授权结论。
-        let (run, report) = CircuitRun::start(&snapshot, root)?;
-        for key in ["planDigest", "samples", "channels", "endTime"] {
-            ensure!(
-                report[key] == info[key],
-                "求解器与冻结电路计划不一致，字段 {key}。"
-            );
-        }
+        let (run, _) = CircuitRun::initialize_checked(&snapshot, root, &info)?.accept_initial()?;
         Ok((
             Self {
                 run,
@@ -78,6 +110,20 @@ impl CircuitWorker {
 
 impl Workload {
     fn start(payload: &Value) -> Result<(Self, Value)> {
+        if payload["format"] == ddea_cli::CONTROL_START {
+            let snapshot = &payload["snapshot"];
+            let error = match IndependentWorker::start(payload) {
+                Err(e) => e,
+                Ok((run, info)) => return Ok((Self::Control(Box::new(run)), info)),
+            };
+            let failure = ddea_project::control_inspection::failure(
+                &error,
+                snapshot["model"]["projectId"].as_str().unwrap_or("工程"),
+                &snapshot["model"],
+                "history",
+            );
+            anyhow::bail!("{}", failure["diagnostics"]);
+        }
         if payload["format"] == CIRCUIT_START {
             let (run, info) = CircuitWorker::start(payload)?;
             Ok((Self::Circuit(Box::new(run)), info))
@@ -121,6 +167,7 @@ impl Workload {
 
     fn dispatch(&mut self, cmd: &str) -> Result<Value> {
         match (self, cmd) {
+            (Self::Control(run), _) => run.dispatch(cmd),
             (Self::Circuit(run), _) => run.dispatch(cmd),
             (Self::Instances(run), "step") => run.step(),
             (Self::Instances(run), _) => run.boundary(cmd),

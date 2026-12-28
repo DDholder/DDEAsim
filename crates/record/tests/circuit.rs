@@ -29,6 +29,21 @@ fn frame(s: u64, time: f64) -> Value {
 }
 
 #[test]
+fn worker_builds_local_trace_without_trusting_external_metadata() -> Result<()> {
+    let snapshot = lock_project(&fixture())?;
+    let mut info = circuit_worker(&snapshot)?;
+    assert!(CircuitTrace::for_worker(&snapshot, &json!("wrong")).is_err());
+    let (mut trace, local) = CircuitTrace::for_worker(&snapshot, &info["planDigest"])?;
+    assert_eq!(local, info);
+    let mut first = frame(1, 0.);
+    first["planDigest"] = info["planDigest"].clone();
+    trace.observe(&first)?;
+    info["channels"][0]["unit"] = json!("A");
+    assert!(CircuitTrace::new(&snapshot, &info).is_err());
+    Ok(())
+}
+
+#[test]
 fn circuit_verified_prefix_and_full_record_share_the_frozen_clock() -> Result<()> {
     let snapshot = lock_project(&fixture())?;
     let info = circuit_worker(&snapshot)?;

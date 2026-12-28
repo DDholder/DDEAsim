@@ -1,0 +1,58 @@
+{
+  "format": "ddea.cblock-input/1",
+  "instances": [
+    {
+      "path": [
+        "ctrlA"
+      ],
+      "trigger": "periodic",
+      "periodTicks": 10000000,
+      "params": {
+        "gain": 0.05
+      },
+      "side": "left",
+      "bindings": {
+        "inputs": {
+          "reference": "reference",
+          "feedback": [
+            "measurement",
+            "current"
+          ],
+          "fault": "reset"
+        },
+        "outputs": {
+          "duty": "duty",
+          "enable": "enable"
+        }
+      }
+    },
+    {
+      "path": [
+        "ctrlB"
+      ],
+      "trigger": "periodic",
+      "periodTicks": 10000000,
+      "params": {
+        "gain": 0.08
+      },
+      "side": "left",
+      "bindings": {
+        "inputs": {
+          "reference": "reference",
+          "feedback": [
+            "measurement",
+            "current"
+          ],
+          "fault": "reset"
+        },
+        "outputs": {
+          "duty": "duty",
+          "enable": "enable"
+        }
+      }
+    }
+  ],
+  "circuit": {
+    "relativePath": "dual.ddec"
+  }
+}

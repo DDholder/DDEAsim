@@ -1,24 +1,38 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { SchematicDocument } from '@ddea/canvas';
+import { canonicalJson, type SchematicDocument } from '@ddea/canvas';
 import type {
   BodePoint,
   HostTuningAnalyzeRequest,
-  L1PiParameters,
   TuningAnalyzeResult,
 } from '../bridge.js';
-import { buckDesign, matchingL1Pi, toHostTuningRequest } from '../tuningAdapter.js';
+import { buckDesign } from '../tuningAdapter.js';
+import { tuningPreview, type TuningEdit } from '../controlTuning.js';
+import { useControlLoop } from './ControlLoopForm.js';
+import { jointDesign, type JointAnalysis, type JointTarget } from '../jointTuning.js';
 
 export interface TuningBodePanelProps {
   document: SchematicDocument;
   selectedIds: readonly string[];
   result: TuningAnalyzeResult | null;
   circuitRequest?: HostTuningAnalyzeRequest;
-  onAnalyze: (request: HostTuningAnalyzeRequest) => void;
-  onApplyL1?: (pi: L1PiParameters) => void;
+  onAnalyze: (request: HostTuningAnalyzeRequest, target?: JointTarget) => void;
+  joint?: JointAnalysis;
+  analyzedJoint?: JointTarget;
+  request?: HostTuningAnalyzeRequest;
+  digest?: string;
+  stale?: boolean;
+  onApply?: (edit: TuningEdit) => void;
+  onUndo?: () => void;
   onHighlightLoopNodes?: (nodeIds: string[]) => void;
 }
 
-type PresetSource = 'circuit' | 'subgraph' | 'v07_first_order' | 'buck_l0' | 'buck_c3';
+type PresetSource = 'joint' | 'circuit' | 'subgraph' | 'v07_first_order' | 'buck_l0' | 'buck_c3';
+
+function requestSource(request?: HostTuningAnalyzeRequest): PresetSource {
+  if (request?.buckDesign) return request.buckDesign.derivative ? 'buck_c3' : 'buck_l0';
+  if (request?.plant?.kind === 'buckAverage') return 'circuit';
+  return request?.plant?.kind === 'firstOrder' ? 'v07_first_order' : 'subgraph';
+}
 
 function formatNum(v: number | null | undefined, digits = 3): string {
   if (v === null || v === undefined || !Number.isFinite(v)) return '—';
@@ -53,20 +67,42 @@ function buildSvgPolyline(
 export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
   document,
   selectedIds,
-  result,
+  result: reply,
+  request,
+  digest,
+  joint,
+  analyzedJoint,
+  stale,
   circuitRequest,
   onAnalyze,
-  onApplyL1,
+  onApply,
+  onUndo,
   onHighlightLoopNodes,
 }) => {
   const circuitPlant = circuitRequest?.plant?.kind === 'buckAverage' ? circuitRequest.plant : undefined;
-  const [preset, setPreset] = useState<PresetSource>(circuitPlant ? 'circuit' : 'subgraph');
-  const [method, setMethod] = useState<'zoh' | 'tustin'>('zoh');
-  const [tsText, setTsText] = useState<string>('0.0001');
-  const [prewarpText, setPrewarpText] = useState<string>('');
-  const [windowText, setWindowText] = useState<string>('0.001');
-  const [kpText, setKpText] = useState('0.02');
-  const [kiText, setKiText] = useState('10');
+  const [preset, setPreset] = useState<PresetSource>(joint && (!request || analyzedJoint) ? 'joint' : circuitPlant ? 'circuit' : requestSource(request));
+  const [draft, setDraft] = useState<Record<string, string>>(() => {
+    const design = analyzedJoint && request?.buckDesign;
+    if (!design) return {};
+    const derivative = design.derivative as { kd: number; filter_rad_s: number } | undefined;
+    return { kp: String(design.kp), ki: String(design.ki), ...(derivative && {
+      kd: String(derivative.kd), filterRadS: String(derivative.filter_rad_s),
+    }) };
+  });
+  const target = joint?.target;
+  const jointValues = Object.fromEntries(Object.entries(target?.values ?? {}).map(([key, initial]) =>
+    [key, key in draft ? draft[key].trim() ? Number(draft[key]) : NaN : initial]));
+  const design = target && jointDesign(target, jointValues, analyzedJoint && request?.buckDesign?.omega_rad_s as number[] | undefined);
+  const loop = useControlLoop(document, selectedIds, request);
+  const [response, setResponse] = useState<'returnRatio' | 'plant' | 'closedLoop'>('returnRatio');
+  const previousDesign = request?.buckDesign?.derivative ? undefined : request?.buckDesign;
+  const [method, setMethod] = useState<'zoh' | 'tustin'>(previousDesign?.method === 'tustin' || request?.method?.kind === 'tustin' ? 'tustin' : 'zoh');
+  const [tsText, setTsText] = useState(String(request?.ts ?? 0.0001));
+  const [prewarpText, setPrewarpText] = useState(String(previousDesign?.prewarp_rad_s ??
+    (request?.method?.kind === 'tustin' ? request.method.prewarpRadS : null) ?? ''));
+  const [windowText, setWindowText] = useState(String((previousDesign?.multirate as { window_s?: number })?.window_s ?? request?.multirate?.windowS ?? 0.001));
+  const [kpText, setKpText] = useState(String(previousDesign?.kp ?? 0.02));
+  const [kiText, setKiText] = useState(String(previousDesign?.ki ?? 10));
   const [compileErrors, setCompileErrors] = useState<string[]>([]);
   useEffect(() => {
     if (circuitRequest?.plant?.kind === 'buckAverage') {
@@ -83,9 +119,37 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
     ki: kiText.trim() ? Number(kiText) : NaN,
     method, prewarpRadS: prewarp, windowS: Number(windowText),
   });
-  const l1Pi = preset === 'buck_l0' ? matchingL1Pi(piDesign, result) : null;
+  const changed = !!request && (preset !== (analyzedJoint ? 'joint' : requestSource(request)) ||
+    (preset === 'joint' && (target?.planDigest !== analyzedJoint?.planDigest || canonicalJson(design) !== canonicalJson(request.buckDesign))) ||
+    (preset === 'subgraph' && canonicalJson(loop.compiled.request) !== canonicalJson(request)) ||
+    (preset === 'buck_l0' && canonicalJson(piDesign) !== canonicalJson(request.buckDesign)) ||
+    (preset === 'v07_first_order' && (Number(tsText) !== request.ts || method !== request.method?.kind ||
+      Number(windowText) !== request.multirate?.windowS ||
+      (method === 'tustin' && request.method?.kind === 'tustin' && prewarp !== request.method.prewarpRadS))));
+  const current = !changed && !stale && !compileErrors.length && reply?.requestId === request?.requestId ? reply : null;
+  const result = current?.ok === false ? null : current;
+  const preview = useMemo(() => result && request && (request.buckDesign || request.loopSelection)
+    ? tuningPreview(document, request, result, digest ?? '', analyzedJoint) : null, [document, request, result, digest, analyzedJoint]);
+  const edit = preview?.edit;
+  const curves = result?.responses?.[response] ?? result;
+  const margins = result?.responses ? { continuous: curves?.continuous?.margins, discrete: curves?.discrete?.margins } : result?.margins;
 
   const handleRunAnalyze = () => {
+    if (preset === 'joint') {
+      if (!target || !design) return setCompileErrors([joint?.error ?? '请重新预检。']);
+      if (!Object.values(jointValues).every(Number.isFinite) || (target.kind === 'PID' && jointValues.filterRadS <= 0)) {
+        return setCompileErrors(['请填写有限的增益和正的微分滤波角频率。']);
+      }
+      setCompileErrors([]);
+      onAnalyze({ requestId: crypto.randomUUID(), buckDesign: design }, target);
+      return;
+    }
+    if (preset === 'subgraph') {
+      if (!loop.compiled.request) return setCompileErrors([loop.compiled.error]);
+      setCompileErrors([]);
+      onAnalyze({ ...loop.compiled.request, requestId: crypto.randomUUID() });
+      return;
+    }
     if (preset === 'circuit') {
       if (circuitRequest) onAnalyze(circuitRequest);
       return;
@@ -94,7 +158,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
     const windowS = Number(windowText);
     if (preset === 'buck_c3') {
       setCompileErrors([]);
-      onAnalyze({ buckDesign: buckDesign() });
+      onAnalyze({ requestId: crypto.randomUUID(), buckDesign: buckDesign() });
       return;
     }
     if (!(windowS > 0 && Number.isFinite(windowS)) || (!isBuck && !(ts > 0 && Number.isFinite(ts))) ||
@@ -105,6 +169,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
 
     if (preset === 'v07_first_order') {
       const req: HostTuningAnalyzeRequest = {
+        requestId: crypto.randomUUID(),
         plant: { kind: 'firstOrder', gain: 1.0, tau: 0.001 },
         ts,
         method:
@@ -128,27 +193,14 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
         return;
       }
       setCompileErrors([]);
-      onAnalyze({ buckDesign: piDesign });
+      onAnalyze({ requestId: crypto.randomUUID(), buckDesign: piDesign });
       return;
     }
-
-    const compiled = toHostTuningRequest(document, selectedIds, {
-      method,
-      sampleTimeS: Number.isFinite(ts) ? ts : undefined,
-      prewarpRadS: prewarp,
-      windowS: Number.isFinite(windowS) && windowS > 0 ? windowS : 0.001,
-    });
-    if (!compiled.request) {
-      setCompileErrors(compiled.diagnostics.map((d) => `[${d.code}] ${d.message}`));
-      return;
-    }
-    setCompileErrors([]);
-    onAnalyze(compiled.request);
   };
 
   const chart = useMemo(() => {
-    const contPts = result?.continuous?.points ?? [];
-    const discPts = result?.discrete?.points ?? [];
+    const contPts = curves?.continuous?.points ?? [];
+    const discPts = curves?.discrete?.points ?? [];
     const allValid = [...contPts, ...discPts].filter((p) => p.valid && p.omegaRadS > 0);
     const allOmega = [...contPts, ...discPts].filter((p) => p.omegaRadS > 0).map((p) => p.omegaRadS);
 
@@ -184,7 +236,7 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
     const yPhase = (deg: number) =>
       14 + ((maxPhase - deg) / Math.max(1, maxPhase - minPhase)) * (phaseH - 28);
 
-    const nyquistRadS = result?.discrete?.nyquistRadS ?? null;
+    const nyquistRadS = curves?.discrete?.nyquistRadS ?? null;
     const nyquistX =
       nyquistRadS && nyquistRadS > 0 && Math.log10(nyquistRadS) >= minLogW && Math.log10(nyquistRadS) <= maxLogW
         ? xOf(nyquistRadS)
@@ -212,9 +264,9 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
       yPhase180: yPhase(-180),
       xOf,
     };
-  }, [result]);
+  }, [curves]);
 
-  const allDiags = [...compileErrors, ...(result?.diagnostics.map((d) => `[${d.code ?? 'diag'}] ${d.message}`) ?? [])];
+  const diagnostics = current?.diagnostics ?? [];
 
   return (
     <div className="tuning-panel" data-testid="tuning-bode-panel">
@@ -228,12 +280,11 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
             onChange={(e) => { setPreset(e.target.value as PresetSource); setCompileErrors([]); }}
           >
             {circuitPlant && <option value="circuit">电路快照 · Buck L0 功率级</option>}
-            <option value="subgraph">
-              当前选中控制子图（{selectedIds.length > 0 ? selectedIds.join(', ') : '全部'}）
-            </option>
-            <option value="v07_first_order">V07 一阶惯性（K=1，τ=1ms）</option>
-            <option value="buck_l0">Buck L0 平均模型 + PI</option>
-            <option value="buck_c3">C3 Buck PID · CLI 参考</option>
+            {joint && <option value="joint">联合实验 · 当前控制实例与 Buck L0</option>}
+            <option value="subgraph">控制画布 · 实际有向环路</option>
+            <option value="v07_first_order">示例 · V07 一阶惯性（K=1，τ=1ms）</option>
+            <option value="buck_l0">示例 · Buck L0 平均模型 + PI</option>
+            <option value="buck_c3">示例 · C3 Buck PID · CLI 参考</option>
           </select>
         </label>
 
@@ -247,7 +298,20 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
             <input className="a3-input a3-input-sm" data-testid="tuning-ki" value={kiText} onChange={(e) => setKiText(e.target.value)} />
           </label>
         </>}
-        {preset === 'circuit' && circuitPlant ? (
+        {preset === 'joint' ? target ? <>
+          <div className="tuning-ctl" data-testid="joint-tuning-target" data-instance={target.instanceId} data-plan-digest={target.planDigest}>
+            <span>{target.instanceId} / {target.controller} · {target.kind} · {target.c3 ? 'C3' : '逐拍先积分'}</span>
+            <span>参考 {target.reference} V · 反馈 {target.feedback} · {target.driver} · {String(target.design.switching_hz)} Hz</span>
+            <span>控制计划 {target.controlDigest.slice(0, 16)} · 阶跃前工作点 · 未饱和等效</span>
+          </div>
+          {Object.entries(target.values).map(([key, initial]) => <label key={key} className="tuning-ctl">
+            <span>{key === 'filterRadS' ? '微分滤波（rad/s）' : 'C3 · ' + key}</span>
+            <input className="a3-input a3-input-sm" data-testid={`tuning-${key}`} value={draft[key] ?? String(initial)}
+              onChange={e => setDraft({ ...draft, [key]: e.target.value })} />
+          </label>)}
+          <button type="button" className="btn" onClick={() => setDraft({})}>还原为实例参数</button>
+        </> : <span className="empty-hint" data-testid="joint-tuning-issue">{joint?.error}</span>
+        : preset === 'subgraph' ? loop.fields : preset === 'circuit' && circuitPlant ? (
           <div className="tuning-ctl" data-testid="tuning-circuit-summary">
             <span>理想 Buck · 占空比 → 输出电压（不含 PI） · 阶跃前负载</span>
             <span>输入 {circuitPlant.vin} V · 电感 {circuitPlant.l} H · 电容 {circuitPlant.c} F · 负载 {circuitPlant.rLoad} Ω</span>
@@ -305,30 +369,57 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
           type="button"
           className="btn btn-primary"
           onClick={handleRunAnalyze}
+          disabled={preset === 'joint' && !target}
           data-testid="tuning-analyze-btn"
         >
           {preset === 'circuit' ? '重新分析该快照' : '分析波特图与环路'}
         </button>
-        {preset === 'buck_l0' && (
-          <button type="button" className="btn" data-testid="tuning-apply-l1"
-            disabled={!l1Pi || !onApplyL1} onClick={() => l1Pi && onApplyL1?.(l1Pi)}>
-            应用 PI 到 L1
-          </button>
-        )}
+        {onUndo && <button type="button" className="btn" data-testid="tuning-undo" onClick={onUndo}>撤销整定</button>}
       </div>
 
-      {preset === 'buck_l0' && <div className="empty-hint" data-testid="tuning-l1-summary">
-        {l1Pi
-          ? `L1 · Kp ${l1Pi.kp}, Ki ${l1Pi.ki}, bias ${l1Pi.bias}。饱和前等效。控制器先执行积分。`
-          : '请先分析兼容的未饱和 PI 参数以推导 L1 增益。'}
-        {!onApplyL1 && ' 请打开含兼容 PI 控制器的可编辑电路工程以应用参数。'}
+      {(stale || (changed && reply)) && <div className="badge badge-incomplete" data-testid="tuning-stale">
+        工程、选定环路或参数已变化，原结果已过期。请重新分析。
+      </div>}
+      {preset === 'buck_l0' && <div data-testid="tuning-l1-summary" className="empty-hint">
+        {edit ? 'L1 先执行积分，映射只在未饱和时等效。' : '请先分析兼容的未饱和 PI 参数以推导 L1 增益。'}
+        {!onApply && ' 请打开含兼容 PI 控制器的可编辑电路工程以应用参数。'}
+      </div>}
+      {result?.parameterVersion && <div className="tuning-toolbar" data-testid="tuning-version">
+        {result.responses && <>
+          <label className="tuning-ctl">响应类型
+            <select className="a3-input" data-testid="tuning-response" value={response} onChange={e => setResponse(e.target.value as typeof response)}>
+              <option value="returnRatio">返回比</option><option value="plant">对象频响</option><option value="closedLoop">闭环响应</option>
+            </select>
+          </label>
+          {!!result.pathIds?.length && <button type="button" className="btn" data-testid="tuning-highlight"
+            onClick={() => onHighlightLoopNodes?.(result.pathIds!)}>定位环路 · {result.pathIds.join('、')}</button>}
+        </>}
+        <span className="empty-hint" title={result.parameterVersion}>参数版本 {result.parameterVersion.slice(0, 16)}</span>
+        {preview?.error && <span className="empty-hint" data-testid="tuning-apply-reason">{preview.error}</span>}
+        {edit && <div data-testid="tuning-diff" className="tuning-draft">
+          <strong>{edit.kind === 'component' ? '控制器' : '实例覆盖'} {edit.target}</strong>
+          {Object.entries(edit.patch).map(([key, value]) => <span key={key} data-parameter={key}>
+            {key} {edit.before[key] ?? '未覆盖'} → {value}
+          </span>)}
+        </div>}
+        {(preset === 'buck_l0' || preset === 'subgraph' || preset === 'joint') && <button type="button" className="btn"
+          data-testid={preset === 'subgraph' ? 'tuning-apply-controller' : 'tuning-apply-l1'}
+          disabled={!edit || !onApply} onClick={() => edit && onApply?.(edit)}>
+          {preset === 'joint' ? '应用到当前 L1 实例' : preset === 'buck_l0' ? '应用 PI 到 L1' : '应用到所选控制器'}
+        </button>}
       </div>}
 
-      {allDiags.length > 0 && (
+      {(compileErrors.length > 0 || diagnostics.length > 0) && (
         <div className="error-banner" data-testid="tuning-diagnostics">
-          {allDiags.map((msg, i) => (
-            <div key={i}>{msg}</div>
-          ))}
+          {compileErrors.map((msg, i) => <div key={i}>{msg}</div>)}
+          {diagnostics.map((item, i) => {
+            const id = item.componentId ?? item.signalId;
+            return <div key={i}>
+              [{item.code}] {item.message} {item.suggestion}
+              {id && document.components?.some(part => part.id === id) && <button type="button" className="btn" data-testid="tuning-focus-diagnostic"
+                onClick={() => onHighlightLoopNodes?.([id])}>定位 {id}</button>}
+            </div>;
+          })}
         </div>
       )}
 
@@ -343,10 +434,10 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
           <div className="bode-charts-col">
             <div className="bode-legend">
               <span className="legend-item">
-                <span className="legend-line solid-sky" /> 连续域
+                <span className="legend-line solid-sky" /> {curves?.continuous ? '连续域' : '无连续域模型'}
               </span>
               <span className="legend-item">
-                <span className="legend-line dashed-emerald" /> 离散域（{result.discrete?.method?.kind.toUpperCase() ?? '—'}）
+                <span className="legend-line dashed-emerald" /> 离散域（{curves?.discrete?.method?.kind.toUpperCase() ?? '—'}）
               </span>
               {chart.nyquistRadS && (
                 <span className="legend-item">
@@ -527,15 +618,15 @@ export const TuningBodePanel: React.FC<TuningBodePanelProps> = ({
                 <tbody>
                   <tr>
                     <td>连续域</td>
-                    <td>{formatNum(result.margins.continuous?.gainMarginDb)}</td>
-                    <td>{formatNum(result.margins.continuous?.phaseMarginDeg)}</td>
-                    <td>{formatNum(result.margins.continuous?.gainCrossoverRadS)}</td>
+                    <td>{formatNum(margins?.continuous?.gainMarginDb)}</td>
+                    <td>{formatNum(margins?.continuous?.phaseMarginDeg)}</td>
+                    <td>{formatNum(margins?.continuous?.gainCrossoverRadS)}</td>
                   </tr>
                   <tr>
                     <td>离散域</td>
-                    <td>{formatNum(result.margins.discrete?.gainMarginDb)}</td>
-                    <td>{formatNum(result.margins.discrete?.phaseMarginDeg)}</td>
-                    <td>{formatNum(result.margins.discrete?.gainCrossoverRadS)}</td>
+                    <td>{formatNum(margins?.discrete?.gainMarginDb)}</td>
+                    <td>{formatNum(margins?.discrete?.phaseMarginDeg)}</td>
+                    <td>{formatNum(margins?.discrete?.gainCrossoverRadS)}</td>
                   </tr>
                 </tbody>
               </table>

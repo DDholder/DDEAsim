@@ -1,0 +1,2273 @@
+{
+  "before": {
+    "zip": "7907fb92c1d529691fcecff2ba708a247cc2fe64f0262557e0d8683b1fd24956",
+    "count": 227,
+    "differences": [],
+    "manifest": "4e02cbdc273b734adb853fbfe2ce849a91e8c020a951c7f4d38a6166379bcca0",
+    "spec": "c69ddb39e91a58fdff9bf6d5d264193a71d815a3a798de694452de4eb3b226fe",
+    "ts": 1798268729.9030523
+  },
+  "after": {
+    "zip": "7907fb92c1d529691fcecff2ba708a247cc2fe64f0262557e0d8683b1fd24956",
+    "count": 227,
+    "differences": [],
+    "manifest": "4e02cbdc273b734adb853fbfe2ce849a91e8c020a951c7f4d38a6166379bcca0",
+    "spec": "c69ddb39e91a58fdff9bf6d5d264193a71d815a3a798de694452de4eb3b226fe",
+    "ts": 1798268799.7518055
+  },
+  "cases": {
+    "turquoise": {
+      "audit": {
+        "pass": true,
+        "firstDifference": null,
+        "maxError": {
+          "空白控制图起步": 0,
+          "空白电路图起步": 0,
+          "界面模板导出": 0,
+          "界面保存": 0,
+          "界面运行": 0,
+          "已重开电路": 0,
+          "桌面帧数": 0,
+          "重放帧数": 0,
+          "桌面记录完整": 0,
+          "桌面状态": 0,
+          "重放记录完整": 0,
+          "重放状态": 0,
+          "CLI 校验退出码": 0,
+          "CLI 重放退出码": 0,
+          "采样时刻": 0,
+          "重放时刻": 0,
+          "重放事件": 0,
+          "重放信号及单位": 0,
+          "重放信号集合": 0,
+          "重放逐点值": 0,
+          "储能电压": 1.4064306186334363e-07,
+          "驱动电压": 9.845014314890932e-08,
+          "瞬时比例关系": 8.881784197001252e-16
+        },
+        "checks": {
+          "空白控制图起步": 1,
+          "空白电路图起步": 1,
+          "界面模板导出": 1,
+          "界面保存": 1,
+          "界面运行": 1,
+          "已重开电路": 1,
+          "桌面帧数": 1,
+          "重放帧数": 1,
+          "桌面记录完整": 1,
+          "桌面状态": 1,
+          "重放记录完整": 1,
+          "重放状态": 1,
+          "CLI 校验退出码": 1,
+          "CLI 重放退出码": 1,
+          "采样时刻": 625,
+          "重放时刻": 625,
+          "重放事件": 625,
+          "重放信号及单位": 625,
+          "重放信号集合": 625,
+          "重放逐点值": 5000,
+          "储能电压": 625,
+          "驱动电压": 625,
+          "瞬时比例关系": 625
+        },
+        "runId": "d3032c25507c40c8ba7c8c8e844188a4"
+      },
+      "actions": {
+        "template.json": [
+          [
+            "点击",
+            "new-model-btn"
+          ],
+          [
+            "点击",
+            "new-control"
+          ],
+          [
+            "放置",
+            "PI",
+            180,
+            160
+          ],
+          [
+            "生成标识",
+            "PI_1"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "kp",
+            0.7
+          ],
+          [
+            "输入",
+            "ki",
+            0
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "control-template-open"
+          ],
+          [
+            "输入",
+            "control-template-project",
+            "unit"
+          ],
+          [
+            "输入",
+            "control-template-mode",
+            "continuous"
+          ],
+          [
+            "点击",
+            "control-template-input-add"
+          ],
+          [
+            "点击",
+            "control-template-output-add"
+          ],
+          [
+            "输入",
+            "control-template-port-id",
+            "sense"
+          ],
+          [
+            "输入",
+            "control-template-port-id",
+            "drive"
+          ],
+          [
+            "输入",
+            "control-template-port-unit",
+            "V"
+          ],
+          [
+            "输入",
+            "control-template-port-unit",
+            "V"
+          ],
+          [
+            "输入",
+            "control-template-source",
+            "[\"self\",\"sense\"]"
+          ],
+          [
+            "输入",
+            "control-template-source",
+            "[\"PI_1\",\"out\"]"
+          ],
+          [
+            "点击",
+            "control-template-apply"
+          ]
+        ],
+        "circuit.json": [
+          [
+            "点击",
+            "new-model-btn"
+          ],
+          [
+            "点击",
+            "new-circuit"
+          ],
+          [
+            "放置",
+            "Voltage",
+            100,
+            170
+          ],
+          [
+            "生成标识",
+            "Voltage_1"
+          ],
+          [
+            "放置",
+            "R",
+            320,
+            100
+          ],
+          [
+            "生成标识",
+            "R_2"
+          ],
+          [
+            "放置",
+            "C",
+            510,
+            170
+          ],
+          [
+            "生成标识",
+            "C_3"
+          ],
+          [
+            "放置",
+            "Ground",
+            280,
+            345
+          ],
+          [
+            "生成标识",
+            "Ground_4"
+          ],
+          [
+            "放置",
+            "R",
+            110,
+            275
+          ],
+          [
+            "生成标识",
+            "R_5"
+          ],
+          [
+            "连线",
+            "Voltage_1",
+            "p",
+            "R_2",
+            "p"
+          ],
+          [
+            "连线",
+            "R_2",
+            "n",
+            "C_3",
+            "p"
+          ],
+          [
+            "连线",
+            "Voltage_1",
+            "n",
+            "R_5",
+            "p"
+          ],
+          [
+            "连线",
+            "R_5",
+            "n",
+            "Ground_4",
+            "gnd"
+          ],
+          [
+            "连线",
+            "C_3",
+            "n",
+            "Ground_4",
+            "gnd"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            3.4
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            17
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            2.3e-05
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "simulation-settings-btn"
+          ],
+          [
+            "输入",
+            "circuit-endTime",
+            0.000624
+          ],
+          [
+            "输入",
+            "circuit-samplePeriod",
+            1e-06
+          ],
+          [
+            "输入",
+            "simulation-display",
+            "drawer"
+          ],
+          [
+            "点击",
+            "joint-create"
+          ],
+          [
+            "预读模板",
+            "unit.ddea"
+          ],
+          [
+            "输入",
+            "joint-instance-id",
+            "pilot"
+          ],
+          [
+            "点击",
+            "joint-instance-add"
+          ],
+          [
+            "点击",
+            "joint-add-continuous"
+          ],
+          [
+            "输入",
+            "joint-sensePort-0",
+            "sense"
+          ],
+          [
+            "输入",
+            "joint-commandPort-0",
+            "drive"
+          ],
+          [
+            "输入",
+            "joint-controlP-0",
+            "node_2"
+          ],
+          [
+            "输入",
+            "joint-p-0",
+            "0"
+          ],
+          [
+            "输入",
+            "joint-n-0",
+            "node_3"
+          ],
+          [
+            "点击",
+            "simulation-apply"
+          ],
+          [
+            "点击",
+            "save-project-btn"
+          ]
+        ],
+        "reopen.json": [
+          [
+            "点击",
+            "job-run-btn"
+          ]
+        ]
+      },
+      "sha256": {
+        "template.json": "cb335478288a43f392775c855c10deffa4f711bc2274056f761dfc28f35045ab",
+        "circuit.json": "0c466ca4fc87ab538ece9d5670ba31e68235b89c1eb2427e4fbb62d80205c075",
+        "reopen.json": "1e6bbd616c08b7d1c8b1c6b657f5d6f2962cad4d0986fb0bafc0838fb2b409f9",
+        "unit.ddea": "64b3be9c99110e4fec1e7e7ea5cda52a728075e4922a632efe4afdb92c2f6e97",
+        "plant.ddec": "b7d4ab740ad44d97ca0e9dd4140f3d581d1c197fceeb94a978ecfb0bd3d5cd8a",
+        "cli/manifest.json": "c8b1e1b122b45dcf95ed40b831bbdf06e090ef528c786bbe4de753ed618597ec"
+      }
+    },
+    "maple": {
+      "audit": {
+        "pass": true,
+        "firstDifference": null,
+        "maxError": {
+          "空白控制图起步": 0,
+          "空白电路图起步": 0,
+          "界面模板导出": 0,
+          "界面保存": 0,
+          "界面运行": 0,
+          "已重开电路": 0,
+          "桌面帧数": 0,
+          "重放帧数": 0,
+          "桌面记录完整": 0,
+          "桌面状态": 0,
+          "重放记录完整": 0,
+          "重放状态": 0,
+          "CLI 校验退出码": 0,
+          "CLI 重放退出码": 0,
+          "Gain_1.out 次数": 0,
+          "Gain_1.out 时刻": 1.0842021724855044e-19,
+          "Sum_2.out 次数": 0,
+          "Sum_2.out 时刻": 0,
+          "pwm.load 次数": 0,
+          "pwm.load 时刻": 0,
+          "门极边沿数": 0,
+          "门极边沿时刻": 5.733740305463586e-13,
+          "门极边沿方向": 0,
+          "采样时刻": 0,
+          "重放时刻": 0,
+          "重放事件": 0,
+          "重放信号及单位": 0,
+          "重放信号集合": 0,
+          "重放逐点值": 0,
+          "储能电压": 9.457633098897134e-08,
+          "门极状态": 0,
+          "等效驱动电压": 2.9403794066240607e-08,
+          "离散比例及保持": 0
+        },
+        "checks": {
+          "空白控制图起步": 1,
+          "空白电路图起步": 1,
+          "界面模板导出": 1,
+          "界面保存": 1,
+          "界面运行": 1,
+          "已重开电路": 1,
+          "桌面帧数": 1,
+          "重放帧数": 1,
+          "桌面记录完整": 1,
+          "桌面状态": 1,
+          "重放记录完整": 1,
+          "重放状态": 1,
+          "CLI 校验退出码": 1,
+          "CLI 重放退出码": 1,
+          "Gain_1.out 次数": 1,
+          "Gain_1.out 时刻": 24,
+          "Sum_2.out 次数": 1,
+          "Sum_2.out 时刻": 8,
+          "pwm.load 次数": 1,
+          "pwm.load 时刻": 8,
+          "门极边沿数": 1,
+          "门极边沿时刻": 16,
+          "门极边沿方向": 16,
+          "采样时刻": 625,
+          "重放时刻": 625,
+          "重放事件": 625,
+          "重放信号及单位": 625,
+          "重放信号集合": 625,
+          "重放逐点值": 6875,
+          "储能电压": 625,
+          "门极状态": 625,
+          "等效驱动电压": 625,
+          "离散比例及保持": 625
+        },
+        "runId": "f4a5921f342341f79084b2221d27dbdd"
+      },
+      "actions": {
+        "template.json": [
+          [
+            "点击",
+            "new-model-btn"
+          ],
+          [
+            "点击",
+            "new-control"
+          ],
+          [
+            "放置",
+            "Gain",
+            180,
+            160
+          ],
+          [
+            "生成标识",
+            "Gain_1"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "gain",
+            -0.0875
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "放置",
+            "Sum",
+            420,
+            160
+          ],
+          [
+            "生成标识",
+            "Sum_2"
+          ],
+          [
+            "放置",
+            "Constant",
+            180,
+            300
+          ],
+          [
+            "生成标识",
+            "Constant_3"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            0.675
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "连线",
+            "Gain_1",
+            "out",
+            "Sum_2",
+            "in1"
+          ],
+          [
+            "连线",
+            "Constant_3",
+            "out",
+            "Sum_2",
+            "in2"
+          ],
+          [
+            "点击",
+            "control-template-open"
+          ],
+          [
+            "输入",
+            "control-template-project",
+            "unit"
+          ],
+          [
+            "输入",
+            "control-template-clock-period",
+            2.6e-05
+          ],
+          [
+            "点击",
+            "control-template-clock-add"
+          ],
+          [
+            "输入",
+            "control-template-clock-id",
+            "slow"
+          ],
+          [
+            "输入",
+            "control-template-clock-period",
+            7.8e-05
+          ],
+          [
+            "输入",
+            "control-template-clock-microstep",
+            1
+          ],
+          [
+            "输入",
+            "control-template-block-clock",
+            "slow"
+          ],
+          [
+            "输入",
+            "control-template-block-clock",
+            "slow"
+          ],
+          [
+            "点击",
+            "control-template-input-add"
+          ],
+          [
+            "点击",
+            "control-template-output-add"
+          ],
+          [
+            "输入",
+            "control-template-port-id",
+            "sense"
+          ],
+          [
+            "输入",
+            "control-template-port-id",
+            "drive"
+          ],
+          [
+            "输入",
+            "control-template-port-unit",
+            "V"
+          ],
+          [
+            "输入",
+            "control-template-port-unit",
+            "1"
+          ],
+          [
+            "输入",
+            "control-template-source",
+            "[\"self\",\"sense\"]"
+          ],
+          [
+            "输入",
+            "control-template-source",
+            "[\"Sum_2\",\"out\"]"
+          ],
+          [
+            "点击",
+            "control-template-apply"
+          ]
+        ],
+        "circuit.json": [
+          [
+            "点击",
+            "new-model-btn"
+          ],
+          [
+            "点击",
+            "new-circuit"
+          ],
+          [
+            "放置",
+            "Voltage",
+            100,
+            170
+          ],
+          [
+            "生成标识",
+            "Voltage_1"
+          ],
+          [
+            "放置",
+            "R",
+            320,
+            100
+          ],
+          [
+            "生成标识",
+            "R_2"
+          ],
+          [
+            "放置",
+            "C",
+            510,
+            170
+          ],
+          [
+            "生成标识",
+            "C_3"
+          ],
+          [
+            "放置",
+            "Ground",
+            280,
+            345
+          ],
+          [
+            "生成标识",
+            "Ground_4"
+          ],
+          [
+            "放置",
+            "Switch",
+            195,
+            100
+          ],
+          [
+            "生成标识",
+            "Switch_5"
+          ],
+          [
+            "连线",
+            "Voltage_1",
+            "p",
+            "Switch_5",
+            "p"
+          ],
+          [
+            "连线",
+            "Switch_5",
+            "n",
+            "R_2",
+            "p"
+          ],
+          [
+            "连线",
+            "R_2",
+            "n",
+            "C_3",
+            "p"
+          ],
+          [
+            "连线",
+            "Voltage_1",
+            "n",
+            "Ground_4",
+            "gnd"
+          ],
+          [
+            "连线",
+            "C_3",
+            "n",
+            "Ground_4",
+            "gnd"
+          ],
+          [
+            "放置",
+            "R",
+            650,
+            210
+          ],
+          [
+            "生成标识",
+            "R_6"
+          ],
+          [
+            "连线",
+            "C_3",
+            "p",
+            "R_6",
+            "p"
+          ],
+          [
+            "连线",
+            "R_6",
+            "n",
+            "Ground_4",
+            "gnd"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            13
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            4
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            13
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            4e-05
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "simulation-settings-btn"
+          ],
+          [
+            "输入",
+            "circuit-endTime",
+            0.000624
+          ],
+          [
+            "输入",
+            "circuit-samplePeriod",
+            1e-06
+          ],
+          [
+            "输入",
+            "simulation-display",
+            "drawer"
+          ],
+          [
+            "点击",
+            "joint-create"
+          ],
+          [
+            "预读模板",
+            "unit.ddea"
+          ],
+          [
+            "输入",
+            "joint-instance-id",
+            "pilot"
+          ],
+          [
+            "点击",
+            "joint-instance-add"
+          ],
+          [
+            "点击",
+            "joint-add-measurement"
+          ],
+          [
+            "输入",
+            "joint-measurement-0",
+            "sense"
+          ],
+          [
+            "输入",
+            "joint-kind-0",
+            "voltage"
+          ],
+          [
+            "输入",
+            "joint-positive-0",
+            "node_3"
+          ],
+          [
+            "点击",
+            "joint-add-driver"
+          ],
+          [
+            "输入",
+            "joint-duty-0",
+            "drive"
+          ],
+          [
+            "输入",
+            "joint-gate-Switch_5",
+            "gate1"
+          ],
+          [
+            "输入",
+            "joint-initial-duty-0",
+            0.675
+          ],
+          [
+            "输入",
+            "joint-frequency-0",
+            12820.51282051282
+          ],
+          [
+            "点击",
+            "simulation-apply"
+          ],
+          [
+            "点击",
+            "save-project-btn"
+          ]
+        ],
+        "reopen.json": [
+          [
+            "点击",
+            "job-run-btn"
+          ]
+        ]
+      },
+      "sha256": {
+        "template.json": "55303eb557d536cef7660d7be5ecf8d3edb39ec7d3e00ebec3ee050e2c7d8650",
+        "circuit.json": "f66de9b228174983b2848eaae63f057192ab4c9b9f6b1783f05e5ed3388040f2",
+        "reopen.json": "8971f9a5cad62582ae486bb61cfc6443230ae36833f43a5643548790cb7c09d0",
+        "unit.ddea": "71d3f6d4c3c58ad06c55aed65daef278264943d25315c3892dfd2847e77b388b",
+        "plant.ddec": "3a863109353ae21570ffe8f1fdfe26eec09c9db6ccac7aa0d8d7201429c6c60d",
+        "cli/manifest.json": "6b6a4399996a1df04e787cb26f5dcf88df6af94fe6960e7d9af072d1bb7745f7"
+      }
+    },
+    "mountain": {
+      "audit": {
+        "pass": true,
+        "firstDifference": null,
+        "maxError": {
+          "空白控制图起步": 0,
+          "空白电路图起步": 0,
+          "界面模板导出": 0,
+          "界面保存": 0,
+          "界面运行": 0,
+          "已重开电路": 0,
+          "桌面帧数": 0,
+          "重放帧数": 0,
+          "桌面记录完整": 0,
+          "桌面状态": 0,
+          "重放记录完整": 0,
+          "重放状态": 0,
+          "CLI 校验退出码": 0,
+          "CLI 重放退出码": 0,
+          "锁存保护": 0,
+          "保护触发次数": 0,
+          "门极依次开启和关断": 0,
+          "保护时刻": 1.295755766139023e-13,
+          "门极切断时刻": 1.295755766139023e-13,
+          "保护和关断同刻": 0,
+          "采样时刻": 1.0842021724855044e-19,
+          "重放时刻": 0,
+          "重放事件": 0,
+          "重放信号及单位": 0,
+          "重放信号集合": 0,
+          "重放逐点值": 0,
+          "储能电压": 1.5325363200702213e-09,
+          "门极状态": 0,
+          "负载电压": 8.881784197001252e-16,
+          "支路电流": 1.1102230246251565e-16
+        },
+        "checks": {
+          "空白控制图起步": 1,
+          "空白电路图起步": 1,
+          "界面模板导出": 1,
+          "界面保存": 1,
+          "界面运行": 1,
+          "已重开电路": 1,
+          "桌面帧数": 1,
+          "重放帧数": 1,
+          "桌面记录完整": 1,
+          "桌面状态": 1,
+          "重放记录完整": 1,
+          "重放状态": 1,
+          "CLI 校验退出码": 1,
+          "CLI 重放退出码": 1,
+          "锁存保护": 1,
+          "保护触发次数": 1,
+          "门极依次开启和关断": 1,
+          "保护时刻": 1,
+          "门极切断时刻": 1,
+          "保护和关断同刻": 1,
+          "采样时刻": 625,
+          "重放时刻": 625,
+          "重放事件": 625,
+          "重放信号及单位": 625,
+          "重放信号集合": 625,
+          "重放逐点值": 6875,
+          "储能电压": 625,
+          "门极状态": 625,
+          "负载电压": 625,
+          "支路电流": 625
+        },
+        "runId": "62b5b61987534ff19fc45297d6a2155d",
+        "latched": true,
+        "trip": {
+          "actual": 0.00014908990786058037,
+          "expected": 0.00014908990799015594
+        }
+      },
+      "actions": {
+        "template.json": [
+          [
+            "点击",
+            "new-model-btn"
+          ],
+          [
+            "点击",
+            "new-control"
+          ],
+          [
+            "放置",
+            "Gain",
+            180,
+            160
+          ],
+          [
+            "生成标识",
+            "Gain_1"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "gain",
+            0
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "放置",
+            "Sum",
+            420,
+            160
+          ],
+          [
+            "生成标识",
+            "Sum_2"
+          ],
+          [
+            "放置",
+            "Constant",
+            180,
+            300
+          ],
+          [
+            "生成标识",
+            "Constant_3"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            0.8
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "连线",
+            "Gain_1",
+            "out",
+            "Sum_2",
+            "in1"
+          ],
+          [
+            "连线",
+            "Constant_3",
+            "out",
+            "Sum_2",
+            "in2"
+          ],
+          [
+            "点击",
+            "control-template-open"
+          ],
+          [
+            "输入",
+            "control-template-project",
+            "unit"
+          ],
+          [
+            "输入",
+            "control-template-clock-period",
+            0.0005
+          ],
+          [
+            "点击",
+            "control-template-input-add"
+          ],
+          [
+            "点击",
+            "control-template-output-add"
+          ],
+          [
+            "输入",
+            "control-template-port-id",
+            "sense"
+          ],
+          [
+            "输入",
+            "control-template-port-id",
+            "drive"
+          ],
+          [
+            "输入",
+            "control-template-port-unit",
+            "V"
+          ],
+          [
+            "输入",
+            "control-template-port-unit",
+            "1"
+          ],
+          [
+            "输入",
+            "control-template-source",
+            "[\"self\",\"sense\"]"
+          ],
+          [
+            "输入",
+            "control-template-source",
+            "[\"Sum_2\",\"out\"]"
+          ],
+          [
+            "点击",
+            "control-template-apply"
+          ]
+        ],
+        "circuit.json": [
+          [
+            "点击",
+            "new-model-btn"
+          ],
+          [
+            "点击",
+            "new-circuit"
+          ],
+          [
+            "放置",
+            "Voltage",
+            100,
+            170
+          ],
+          [
+            "生成标识",
+            "Voltage_1"
+          ],
+          [
+            "放置",
+            "R",
+            320,
+            100
+          ],
+          [
+            "生成标识",
+            "R_2"
+          ],
+          [
+            "放置",
+            "C",
+            510,
+            170
+          ],
+          [
+            "生成标识",
+            "C_3"
+          ],
+          [
+            "放置",
+            "Ground",
+            280,
+            345
+          ],
+          [
+            "生成标识",
+            "Ground_4"
+          ],
+          [
+            "放置",
+            "Switch",
+            305,
+            265
+          ],
+          [
+            "生成标识",
+            "Switch_5"
+          ],
+          [
+            "连线",
+            "Voltage_1",
+            "p",
+            "R_2",
+            "p"
+          ],
+          [
+            "连线",
+            "R_2",
+            "n",
+            "C_3",
+            "p"
+          ],
+          [
+            "连线",
+            "Voltage_1",
+            "n",
+            "Ground_4",
+            "gnd"
+          ],
+          [
+            "连线",
+            "C_3",
+            "n",
+            "Ground_4",
+            "gnd"
+          ],
+          [
+            "放置",
+            "R",
+            650,
+            210
+          ],
+          [
+            "生成标识",
+            "R_6"
+          ],
+          [
+            "连线",
+            "Voltage_1",
+            "p",
+            "Switch_5",
+            "p"
+          ],
+          [
+            "连线",
+            "Switch_5",
+            "n",
+            "R_6",
+            "p"
+          ],
+          [
+            "连线",
+            "R_6",
+            "n",
+            "Ground_4",
+            "gnd"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            4.8
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            31
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            1.1e-05
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "simulation-settings-btn"
+          ],
+          [
+            "输入",
+            "circuit-endTime",
+            0.000624
+          ],
+          [
+            "输入",
+            "circuit-samplePeriod",
+            1e-06
+          ],
+          [
+            "输入",
+            "simulation-display",
+            "drawer"
+          ],
+          [
+            "点击",
+            "joint-create"
+          ],
+          [
+            "预读模板",
+            "unit.ddea"
+          ],
+          [
+            "输入",
+            "joint-instance-id",
+            "pilot"
+          ],
+          [
+            "点击",
+            "joint-instance-add"
+          ],
+          [
+            "点击",
+            "joint-add-measurement"
+          ],
+          [
+            "输入",
+            "joint-measurement-0",
+            "sense"
+          ],
+          [
+            "输入",
+            "joint-kind-0",
+            "voltage"
+          ],
+          [
+            "输入",
+            "joint-positive-0",
+            "node_2"
+          ],
+          [
+            "点击",
+            "joint-add-driver"
+          ],
+          [
+            "输入",
+            "joint-duty-0",
+            "drive"
+          ],
+          [
+            "输入",
+            "joint-gate-Switch_5",
+            "gate1"
+          ],
+          [
+            "输入",
+            "joint-initial-duty-0",
+            0.8
+          ],
+          [
+            "输入",
+            "joint-frequency-0",
+            2000
+          ],
+          [
+            "输入",
+            "joint-mode-0",
+            "hardware"
+          ],
+          [
+            "输入",
+            "hardware-adc-port-0",
+            "sense"
+          ],
+          [
+            "输入",
+            "hardware-protection-kind-0",
+            "voltage"
+          ],
+          [
+            "输入",
+            "hardware-protection-positive-0",
+            "node_2"
+          ],
+          [
+            "输入",
+            "hardware-protection-negative-0",
+            "0"
+          ],
+          [
+            "输入",
+            "hardware-protection-threshold-0",
+            1.7
+          ],
+          [
+            "点击",
+            "hardware-protection-latched-0"
+          ],
+          [
+            "点击",
+            "simulation-apply"
+          ],
+          [
+            "点击",
+            "save-project-btn"
+          ]
+        ],
+        "reopen.json": [
+          [
+            "点击",
+            "job-run-btn"
+          ]
+        ]
+      },
+      "sha256": {
+        "template.json": "c403466dd7971154b08bb88309eff39f6c11eccb68682ce02cfe514db1bdbef3",
+        "circuit.json": "9d83bf91950d40741c42f38b7670f64c1bfea72e5e161888e3406c65a00632d0",
+        "reopen.json": "f9989f52b0e1e5d808d04703204bd4f86cb4e0501d9d938cee93e4f06cbed174",
+        "unit.ddea": "4cf719f079fa15485c8262a5da18bc4b265c9359c7bcb4022c6b1390cac9723a",
+        "plant.ddec": "c8ea9b334f350fbf22ed033354d6ba06914912e4c3e8e411c72a1fd9f940497f",
+        "cli/manifest.json": "890c8d8403970cffae1ceae5da270dd672b518b37be38a9f6db04abac6a48c57"
+      }
+    },
+    "cedar": {
+      "audit": {
+        "pass": true,
+        "firstDifference": null,
+        "maxError": {
+          "空白控制图起步": 0,
+          "空白电路图起步": 0,
+          "界面模板导出": 0,
+          "界面保存": 0,
+          "界面运行": 0,
+          "已重开电路": 0,
+          "桌面帧数": 0,
+          "重放帧数": 0,
+          "桌面记录完整": 0,
+          "桌面状态": 0,
+          "重放记录完整": 0,
+          "重放状态": 0,
+          "CLI 校验退出码": 0,
+          "CLI 重放退出码": 0,
+          "实例及模板": 0,
+          "输入接线": 0,
+          "输出接线": 0,
+          "采样时刻": 0,
+          "重放时刻": 0,
+          "重放事件": 0,
+          "重放信号及单位": 0,
+          "重放信号集合": 0,
+          "重放逐点值": 0,
+          "第1路电压": 8.881784197001252e-16,
+          "第2路电压": 8.881784197001252e-16
+        },
+        "checks": {
+          "空白控制图起步": 1,
+          "空白电路图起步": 1,
+          "界面模板导出": 1,
+          "界面保存": 1,
+          "界面运行": 1,
+          "已重开电路": 1,
+          "桌面帧数": 1,
+          "重放帧数": 1,
+          "桌面记录完整": 1,
+          "桌面状态": 1,
+          "重放记录完整": 1,
+          "重放状态": 1,
+          "CLI 校验退出码": 1,
+          "CLI 重放退出码": 1,
+          "实例及模板": 1,
+          "输入接线": 2,
+          "输出接线": 2,
+          "采样时刻": 625,
+          "重放时刻": 625,
+          "重放事件": 625,
+          "重放信号及单位": 625,
+          "重放信号集合": 625,
+          "重放逐点值": 7500,
+          "第1路电压": 625,
+          "第2路电压": 625
+        },
+        "runId": "50eefbeb840947309aa3052c5f5cb3f0"
+      },
+      "actions": {
+        "template.json": [
+          [
+            "点击",
+            "new-model-btn"
+          ],
+          [
+            "点击",
+            "new-control"
+          ],
+          [
+            "放置",
+            "PI",
+            180,
+            160
+          ],
+          [
+            "生成标识",
+            "PI_1"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "kp",
+            1.6
+          ],
+          [
+            "输入",
+            "ki",
+            0
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "control-template-open"
+          ],
+          [
+            "输入",
+            "control-template-project",
+            "unit"
+          ],
+          [
+            "输入",
+            "control-template-mode",
+            "continuous"
+          ],
+          [
+            "点击",
+            "control-template-input-add"
+          ],
+          [
+            "点击",
+            "control-template-output-add"
+          ],
+          [
+            "输入",
+            "control-template-port-id",
+            "sense"
+          ],
+          [
+            "输入",
+            "control-template-port-id",
+            "drive"
+          ],
+          [
+            "输入",
+            "control-template-port-unit",
+            "V"
+          ],
+          [
+            "输入",
+            "control-template-port-unit",
+            "V"
+          ],
+          [
+            "输入",
+            "control-template-source",
+            "[\"self\",\"sense\"]"
+          ],
+          [
+            "输入",
+            "control-template-source",
+            "[\"PI_1\",\"out\"]"
+          ],
+          [
+            "点击",
+            "control-template-apply"
+          ]
+        ],
+        "circuit.json": [
+          [
+            "点击",
+            "new-model-btn"
+          ],
+          [
+            "点击",
+            "new-circuit"
+          ],
+          [
+            "放置",
+            "Ground",
+            340,
+            360
+          ],
+          [
+            "生成标识",
+            "Ground_1"
+          ],
+          [
+            "放置",
+            "Voltage",
+            90,
+            185
+          ],
+          [
+            "生成标识",
+            "Voltage_2"
+          ],
+          [
+            "放置",
+            "R",
+            190,
+            100
+          ],
+          [
+            "生成标识",
+            "R_3"
+          ],
+          [
+            "放置",
+            "R",
+            280,
+            205
+          ],
+          [
+            "生成标识",
+            "R_4"
+          ],
+          [
+            "连线",
+            "Voltage_2",
+            "p",
+            "R_3",
+            "p"
+          ],
+          [
+            "连线",
+            "R_3",
+            "n",
+            "R_4",
+            "p"
+          ],
+          [
+            "连线",
+            "R_4",
+            "n",
+            "Ground_1",
+            "gnd"
+          ],
+          [
+            "连线",
+            "Voltage_2",
+            "n",
+            "Ground_1",
+            "gnd"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            1.25
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "放置",
+            "Voltage",
+            430,
+            185
+          ],
+          [
+            "生成标识",
+            "Voltage_5"
+          ],
+          [
+            "放置",
+            "R",
+            530,
+            100
+          ],
+          [
+            "生成标识",
+            "R_6"
+          ],
+          [
+            "放置",
+            "R",
+            620,
+            205
+          ],
+          [
+            "生成标识",
+            "R_7"
+          ],
+          [
+            "连线",
+            "Voltage_5",
+            "p",
+            "R_6",
+            "p"
+          ],
+          [
+            "连线",
+            "R_6",
+            "n",
+            "R_7",
+            "p"
+          ],
+          [
+            "连线",
+            "R_7",
+            "n",
+            "Ground_1",
+            "gnd"
+          ],
+          [
+            "连线",
+            "Voltage_5",
+            "n",
+            "Ground_1",
+            "gnd"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            3.75
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "simulation-settings-btn"
+          ],
+          [
+            "输入",
+            "circuit-endTime",
+            0.000624
+          ],
+          [
+            "输入",
+            "circuit-samplePeriod",
+            1e-06
+          ],
+          [
+            "输入",
+            "simulation-display",
+            "drawer"
+          ],
+          [
+            "点击",
+            "joint-create"
+          ],
+          [
+            "预读模板",
+            "unit.ddea"
+          ],
+          [
+            "输入",
+            "joint-instance-id",
+            "pilot"
+          ],
+          [
+            "输入",
+            "joint-root-prefix",
+            "first"
+          ],
+          [
+            "点击",
+            "joint-instance-add"
+          ],
+          [
+            "预读模板",
+            "unit.ddea"
+          ],
+          [
+            "输入",
+            "joint-instance-id",
+            "partner"
+          ],
+          [
+            "输入",
+            "joint-root-prefix",
+            "second"
+          ],
+          [
+            "点击",
+            "joint-instance-add"
+          ],
+          [
+            "点击",
+            "joint-add-continuous"
+          ],
+          [
+            "输入",
+            "joint-sensePort-0",
+            "firstsense"
+          ],
+          [
+            "输入",
+            "joint-commandPort-0",
+            "firstdrive"
+          ],
+          [
+            "输入",
+            "joint-controlP-0",
+            "node_1"
+          ],
+          [
+            "输入",
+            "joint-p-0",
+            "node_2"
+          ],
+          [
+            "输入",
+            "joint-n-0",
+            "0"
+          ],
+          [
+            "点击",
+            "joint-add-continuous"
+          ],
+          [
+            "输入",
+            "joint-sensePort-1",
+            "secondsense"
+          ],
+          [
+            "输入",
+            "joint-commandPort-1",
+            "seconddrive"
+          ],
+          [
+            "输入",
+            "joint-controlP-1",
+            "node_3"
+          ],
+          [
+            "输入",
+            "joint-p-1",
+            "node_4"
+          ],
+          [
+            "输入",
+            "joint-n-1",
+            "0"
+          ],
+          [
+            "点击",
+            "simulation-apply"
+          ],
+          [
+            "点击",
+            "save-project-btn"
+          ]
+        ],
+        "reopen.json": [
+          [
+            "点击",
+            "job-run-btn"
+          ]
+        ]
+      },
+      "sha256": {
+        "template.json": "2e6c56ef9089e1ab0d893601c3cc9027fdf71398e0af18050225f5494f95bcd9",
+        "circuit.json": "f7650788722962f69a2b060e9c73908a1d75ed0d9249540308fbdf485022c814",
+        "reopen.json": "0bf170815a01fc6566eedeeda94c75a64697ec7c66c52a5a674996a35a87498b",
+        "unit.ddea": "ebe50a6f0c22bfb4f5425d0166e86d6eb521fa7bab2d223b5d949965558e92b5",
+        "plant.ddec": "03bf53d8c2b02b2a6c238161661c1debac292f1477dda8ca341e261da4326edf",
+        "cli/manifest.json": "7d26f7ce6a8dd4e33055aedf9a61a10462042b31495e52954324c3a03c1d373d"
+      }
+    },
+    "copper": {
+      "audit": {
+        "pass": true,
+        "firstDifference": null,
+        "maxError": {
+          "空白控制图起步": 0,
+          "空白电路图起步": 0,
+          "界面模板导出": 0,
+          "界面保存": 0,
+          "诊断包含control.input": 0,
+          "诊断包含/ports/0/portId": 0,
+          "诊断包含pilot": 0,
+          "诊断包含sense": 0,
+          "未产生仿真": 0
+        },
+        "checks": {
+          "空白控制图起步": 1,
+          "空白电路图起步": 1,
+          "界面模板导出": 1,
+          "界面保存": 1,
+          "诊断包含control.input": 1,
+          "诊断包含/ports/0/portId": 1,
+          "诊断包含pilot": 1,
+          "诊断包含sense": 1,
+          "未产生仿真": 1
+        },
+        "diagnostic": "联合工程核验失败（control.input /ports/0/portId）。工程 unit，实例 pilot，工程端口 sense 缺少驱动，请连接信号或声明根输入的初值。"
+      },
+      "actions": {
+        "template.json": [
+          [
+            "点击",
+            "new-model-btn"
+          ],
+          [
+            "点击",
+            "new-control"
+          ],
+          [
+            "放置",
+            "Gain",
+            180,
+            160
+          ],
+          [
+            "生成标识",
+            "Gain_1"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "gain",
+            1.6
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "control-template-open"
+          ],
+          [
+            "输入",
+            "control-template-project",
+            "unit"
+          ],
+          [
+            "输入",
+            "control-template-clock-period",
+            1e-05
+          ],
+          [
+            "点击",
+            "control-template-input-add"
+          ],
+          [
+            "点击",
+            "control-template-output-add"
+          ],
+          [
+            "输入",
+            "control-template-port-id",
+            "sense"
+          ],
+          [
+            "输入",
+            "control-template-port-id",
+            "drive"
+          ],
+          [
+            "输入",
+            "control-template-port-unit",
+            "V"
+          ],
+          [
+            "输入",
+            "control-template-port-unit",
+            "V"
+          ],
+          [
+            "输入",
+            "control-template-block-unit",
+            "V"
+          ],
+          [
+            "输入",
+            "control-template-source",
+            "[\"self\",\"sense\"]"
+          ],
+          [
+            "输入",
+            "control-template-source",
+            "[\"Gain_1\",\"out\"]"
+          ],
+          [
+            "点击",
+            "control-template-apply"
+          ]
+        ],
+        "circuit.json": [
+          [
+            "点击",
+            "new-model-btn"
+          ],
+          [
+            "点击",
+            "new-circuit"
+          ],
+          [
+            "放置",
+            "Voltage",
+            100,
+            170
+          ],
+          [
+            "生成标识",
+            "Voltage_1"
+          ],
+          [
+            "放置",
+            "R",
+            320,
+            100
+          ],
+          [
+            "生成标识",
+            "R_2"
+          ],
+          [
+            "放置",
+            "C",
+            510,
+            170
+          ],
+          [
+            "生成标识",
+            "C_3"
+          ],
+          [
+            "放置",
+            "Ground",
+            280,
+            345
+          ],
+          [
+            "生成标识",
+            "Ground_4"
+          ],
+          [
+            "连线",
+            "Voltage_1",
+            "p",
+            "R_2",
+            "p"
+          ],
+          [
+            "连线",
+            "R_2",
+            "n",
+            "C_3",
+            "p"
+          ],
+          [
+            "连线",
+            "Voltage_1",
+            "n",
+            "Ground_4",
+            "gnd"
+          ],
+          [
+            "连线",
+            "C_3",
+            "n",
+            "Ground_4",
+            "gnd"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            3.4
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            17
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "dock-tab-project"
+          ],
+          [
+            "输入",
+            "value",
+            2.3e-05
+          ],
+          [
+            "点击",
+            "parameters-apply"
+          ],
+          [
+            "点击",
+            "dialog-close"
+          ],
+          [
+            "点击",
+            "simulation-settings-btn"
+          ],
+          [
+            "输入",
+            "circuit-endTime",
+            0.000624
+          ],
+          [
+            "输入",
+            "circuit-samplePeriod",
+            1e-06
+          ],
+          [
+            "输入",
+            "simulation-display",
+            "drawer"
+          ],
+          [
+            "点击",
+            "joint-create"
+          ],
+          [
+            "预读模板",
+            "unit.ddea"
+          ],
+          [
+            "输入",
+            "joint-instance-id",
+            "pilot"
+          ],
+          [
+            "点击",
+            "joint-instance-add"
+          ],
+          [
+            "点击",
+            "joint-add-measurement"
+          ],
+          [
+            "输入",
+            "joint-measurement-0",
+            "sense"
+          ],
+          [
+            "输入",
+            "joint-initial-0",
+            1.25
+          ],
+          [
+            "输入",
+            "joint-port-pilot-sense",
+            ""
+          ],
+          [
+            "点击",
+            "simulation-apply"
+          ],
+          [
+            "点击",
+            "save-project-btn"
+          ]
+        ]
+      },
+      "sha256": {
+        "template.json": "bfa8b2e43b1e937a5038ad0dd4fd163ec4e8cd22734188c08c8d12cef8602a0b",
+        "circuit.json": "0111c2bbce1d390d3ea73767ef4438d364e6c1869894f1597cb82e18ef8cfad7",
+        "unit.ddea": "408ebe42004f41c688cabb47d76225dba7619a8c20bdc33da4e227610953b924"
+      }
+    }
+  }
+}

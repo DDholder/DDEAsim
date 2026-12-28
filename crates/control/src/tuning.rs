@@ -22,6 +22,32 @@ pub struct DutyPlan {
 }
 
 impl DutyDesign {
+    /// 两个执行入口共用 C3 的冻结判据。Tustin 的直通项含半步积分，
+    /// 冻结时同时撤回这部分输出，滤波状态仍由离散模型推进。
+    pub(crate) fn anti_windup(
+        self,
+        model: &DiscreteModel,
+        error: f64,
+        raw: f64,
+    ) -> Result<(f64, bool)> {
+        if !raw.is_finite() {
+            return Err("控制器的占空比候选值溢出。".into());
+        }
+        let increasing = self.ki.is_sign_positive() == error.is_sign_positive();
+        let frozen = self.ki != 0.
+            && error != 0.
+            && ((raw > self.upper && increasing) || (raw < self.lower && !increasing));
+        let command = if frozen && matches!(model.method, Method::Tustin { .. }) {
+            raw - 0.5 * model.system.b[0] * error
+        } else {
+            raw
+        };
+        if !command.is_finite() {
+            return Err("控制器的抗积分饱和输出溢出。".into());
+        }
+        Ok((command, frozen))
+    }
+
     pub fn compile(self, ts: f64, method: Method) -> Result<DutyPlan> {
         if !(0. <= self.lower
             && self.lower < self.upper
@@ -111,25 +137,8 @@ impl DutyRun {
         let c = self.design;
         let error = reference_v - measurement_v;
         let raw = c.bias + self.block.output(error)?;
-        if !raw.is_finite() {
-            return Err("non-finite duty command".into());
-        }
+        let (command, frozen) = c.anti_windup(self.block.model(), error, raw)?;
         let previous = self.block.state()[0];
-        let increasing = c.ki.is_sign_positive() == error.is_sign_positive();
-        let frozen = c.ki != 0.
-            && error != 0.
-            && ((raw > c.upper && increasing) || (raw < c.lower && !increasing));
-        // Tustin's direct term contains half the current integral increment.
-        // A frozen integrator must not contribute that half-step either.
-        let model = self.block.model();
-        let command = if frozen && matches!(model.method, Method::Tustin { .. }) {
-            raw - 0.5 * model.system.b[0] * error
-        } else {
-            raw
-        };
-        if !command.is_finite() {
-            return Err("non-finite anti-windup command".into());
-        }
         self.block.step(error)?;
         if frozen {
             self.block.state_mut()[0] = previous;

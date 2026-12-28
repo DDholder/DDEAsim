@@ -404,7 +404,11 @@ fn lower_run(project: &Project, report: &mut Value) -> Result<LoweredRunPayload>
         )
         .map_err(project_error)?;
     }
+    let unified = ddea_project::control_inspection::is_unified(&resolved.templates[""]);
     let any_l2 = !circuit && resolved.templates.values().any(doc_has_l2_annotations);
+    if unified && any_l2 {
+        return Err(unsupported_topology("独立控制执行不接受器件级配置。"));
+    }
     let child_has_l2 = resolved
         .templates
         .iter()
@@ -422,7 +426,7 @@ fn lower_run(project: &Project, report: &mut Value) -> Result<LoweredRunPayload>
         .ok_or_else(|| unsupported_topology("Missing experiment.workload.kind"))?;
 
     match workload_kind {
-        "buck-g1" | "instance-samples" | "circuit-l1" => {
+        "buck-g1" | "instance-samples" | "circuit-l1" | "control-unified" => {
             // The editor plan is for inspection only. Freeze and authorize the complete
             // executable graph exactly as the CLI does, never just its power stage.
             let workload_kind = workload_kind.to_owned();
@@ -493,9 +497,28 @@ fn lower_run(project: &Project, report: &mut Value) -> Result<LoweredRunPayload>
             if base != expected_base || inspected != snapshot["model"] {
                 return Err(unsupported_topology("Project changed during preparation"));
             }
+            if unified {
+                let (info, worker_payload) =
+                    ddea_record::control::prepare_worker(&snapshot, |plan| {
+                        ddea_compiler::independent::Independent::compile(&snapshot, plan)?;
+                        Ok(ddea_record::control::start_request(
+                            &snapshot, &root_dir, plan,
+                        ))
+                    })
+                    .map_err(project_error)?;
+                *report = info;
+                return Ok(LoweredRunPayload {
+                    format: ddea_record::control::START.into(),
+                    workload_kind,
+                    project_root: root_dir,
+                    snapshot,
+                    worker_payload,
+                    plan: resolved.plan,
+                });
+            }
             authorize_builtin(&snapshot).map_err(project_error)?;
             let format = if circuit {
-                *report = ddea_compiler::compile(&snapshot, &root_dir).map_err(project_error)?;
+                *report = ddea_compiler::preflight(&snapshot, &root_dir).map_err(project_error)?;
                 "ddea.circuit-start/1"
             } else if buck {
                 "ddea.buck-start/1"
@@ -626,6 +649,8 @@ pub fn load_live_run_prefix(
             workload: workload.to_owned(),
             engine_version: if workload == "circuit-l1" {
                 "circuit-l1/1".into()
+            } else if workload == "control-unified" {
+                "control-unified/1".into()
             } else if buck {
                 "buck-g1/1".into()
             } else {

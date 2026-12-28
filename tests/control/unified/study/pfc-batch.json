@@ -1,0 +1,60 @@
+{
+  "maxParallel": 3,
+  "memoryMiB": 192,
+  "cases": [
+    {
+      "caseId": "pfc-warm-144",
+      "seed": 0,
+      "study": "pfc-warm-144.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "pfc-cold-144",
+      "seed": 0,
+      "study": "pfc-cold-144.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "pfc-fault-144",
+      "seed": 0,
+      "study": "pfc-fault-144.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "pfc-warm-160",
+      "seed": 0,
+      "study": "pfc-warm-160.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "pfc-cold-160",
+      "seed": 0,
+      "study": "pfc-cold-160.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "pfc-fault-160",
+      "seed": 0,
+      "study": "pfc-fault-160.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "pfc-warm-176",
+      "seed": 0,
+      "study": "pfc-warm-176.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "pfc-cold-176",
+      "seed": 0,
+      "study": "pfc-cold-176.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "pfc-fault-176",
+      "seed": 0,
+      "study": "pfc-fault-176.json",
+      "memoryMiB": 64
+    }
+  ]
+}

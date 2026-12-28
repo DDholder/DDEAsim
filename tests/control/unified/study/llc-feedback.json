@@ -1,0 +1,12 @@
+{
+  "format": "ddea.study/1",
+  "caseId": "llc-feedback",
+  "kind": "llc",
+  "seed": 0,
+  "config": {
+    "requested_hz": 120000,
+    "load_ohm": 10,
+    "dead_ticks": 2000,
+    "feedback": true
+  }
+}

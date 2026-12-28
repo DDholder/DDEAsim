@@ -1310,6 +1310,7 @@ fn validate_netlist(doc: &Value, generic: bool) -> Vec<Diagnostic> {
                 {
                     if p == n {
                         diagnostics.push(Diagnostic {
+                            origin: None,
                             code: "circuit.voltage_loop".into(),
                             pointer: format!("/components/{i}"),
                             message: if typ == "Ammeter" {
@@ -1327,6 +1328,7 @@ fn validate_netlist(doc: &Value, generic: bool) -> Vec<Diagnostic> {
                 for pin in ["p", "n"] {
                     if nonblank(&comp[pin]).is_none() {
                         diagnostics.push(Diagnostic {
+                            origin: None,
                             code: "circuit.open_terminal".into(),
                             pointer: format!("/components/{i}/{pin}"),
                             message: format!("请补全元件 {id} 的端子 {pin}。"),
@@ -1336,6 +1338,7 @@ fn validate_netlist(doc: &Value, generic: bool) -> Vec<Diagnostic> {
             }
             _ => {
                 diagnostics.push(Diagnostic {
+                    origin: None,
                     code: "circuit.floating_terminal".into(),
                     pointer: format!("/components/{i}"),
                     message: format!("元件 {id} 存在尚未连接的电气端子。"),
@@ -1376,6 +1379,7 @@ fn validate_netlist(doc: &Value, generic: bool) -> Vec<Diagnostic> {
     }
     if !anchors.iter().any(|node| node_degree.contains_key(node)) {
         diagnostics.push(Diagnostic {
+            origin: None,
             code: "circuit.missing_ground".into(),
             pointer: "/components".into(),
             message: "电路缺少参考节点 0，请检查接地或物理端口绑定。".into(),
@@ -1405,6 +1409,7 @@ fn validate_netlist(doc: &Value, generic: bool) -> Vec<Diagnostic> {
         floating.sort();
         for node in floating {
             diagnostics.push(Diagnostic {
+                origin: None,
                 code: "circuit.floating_terminal".into(),
                 pointer: "/components".into(),
                 message: format!("请检查悬空节点「{node}」的连接和参考端。"),
@@ -1430,6 +1435,7 @@ fn validate_netlist(doc: &Value, generic: bool) -> Vec<Diagnostic> {
             let rv = find(&mut parent, &v);
             if ru == rv {
                 diagnostics.push(Diagnostic {
+                    origin: None,
                     code: "circuit.voltage_loop".into(),
                     pointer: "/components".into(),
                     message: format!(

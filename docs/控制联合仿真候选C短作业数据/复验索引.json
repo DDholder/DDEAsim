@@ -1,0 +1,129 @@
+{
+  "选用汇总": "体积优化汇总.json",
+  "选用程序目录": "target/acceptance/short-jobs-mgxq2kcf/C1",
+  "构建配置": "packaging/short-jobs.toml",
+  "分批结论": {
+    "体积优化汇总.json": {
+      "本机记录": "target/acceptance/short-jobs-mgxq2kcf",
+      "结果与时序一致": true,
+      "两项性能均通过": true
+    },
+    "复验汇总.json": {
+      "本机记录": "target/acceptance/short-jobs-rb3203ji",
+      "结果与时序一致": true,
+      "两项性能均通过": true
+    },
+    "普通构建汇总.json": {
+      "本机记录": "target/acceptance/short-jobs-xnxvgsx7",
+      "结果与时序一致": true,
+      "两项性能均通过": false
+    }
+  },
+  "复验目录": "target/acceptance/short-jobs-rb3203ji",
+  "试验目录": "target/acceptance/short-C-14aedc99",
+  "基准版": "02a20aca3012c15e6d04dea4f6ecdc49a5659d9601eb1c327f0e4bf122a41cf3",
+  "定向测试": {
+    "Rust": 137,
+    "记录核对器": 14,
+    "Clippy": "通过",
+    "格式": "通过"
+  },
+  "资料SHA256": {
+    "crates/kernel/src/solver.rs": "9bc30836b98ba723bdfa6134437980a0c2a8576d1a73408658e75f925a629d06",
+    "crates/kernel/src/lib.rs": "052ab24cbc59236bfcb7643e88ab9e0ac3b92765703a31a57f13206cf4d8ef9a",
+    "crates/kernel/src/replay.rs": "528dfe46c8f8404c97ef47f5be01a144e3e24d5a778436ce97d47800bfac9fed",
+    "crates/kernel/tests/n1.rs": "45c403a44c60d888130844dc81a01bdbb18f1464d3afd61daa83a8bb0ac561ec",
+    "crates/compiler/src/lib.rs": "d20ba5612ad0ee35812b4a44f37a52b152a52ee908f261e1617cdafabbe9fec2",
+    "crates/compiler/tests/dynamics.rs": "46c90256982b321abf8fc875068fa2e5c1fb04f3e658fa9cead0226cb46d06a1",
+    "crates/record/src/circuit.rs": "665848106f9e9cb6e29059c10d0ad1399946ac5049706ebdb59c0bae11104289",
+    "crates/record/tests/circuit.rs": "2cc40548aea5a5c9c890b78309c8ba654f4e36fd2dd97c8c7d5e6eef1b92205a",
+    "crates/cli/src/bin/ddea_worker.rs": "a6baf8fcc9a304a378e9a881f2f3fc13bb849bb59bda874a8173601c8da00f10",
+    "packaging/short-jobs.toml": "faabebfdbc95890674538c431c7fa15ee4d6f0929d5d6d3fd94bceea28744d0d",
+    "tools/control_baseline_perf.py": "a2309dc244b240b593120bd0c7f5b2ff56c4bd7a40cc5d91e247effa88b67550",
+    "crates/compiler/examples/control_baseline.rs": "dc519a749b202ba653076dfda0594c58db4d4b4da1f4ba509ad9a21c067f4c3d",
+    "tests/control/short_jobs/benchmark.py": "93f3a9042d9912775773aa3732a0fd80568af5e0d8373b8d7b26401bbb3e41f8",
+    "tests/control/short_jobs/equivalence.py": "a8d790260959e2d16e601e02de07d40890e9e40b6fdedb33993df17ad654c493",
+    "tests/control/short_jobs/test_equivalence.py": "230ccd64f0897383a2abd1543df749375d21818c00f25b83705a3ad915685465",
+    "target/acceptance/short-C-14aedc99/regression.log": "0470dfbd6c4a528363c61c7bee84a11136e5a0f3dc0ab8cc13e7c4e47886812b",
+    "target/acceptance/short-C-14aedc99/negative.log": "f5052ae80d0825244b5bd49b32c6c7444f1c79b19ff190e6fa88ce3fae23bda2",
+    "target/acceptance/short-C-14aedc99/fmt.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "target/acceptance/short-C-14aedc99/clippy.log": "7261a3e9d7864fe15fe3a30530a4d0529c5ccdaa4bcd9710a377ec62b42d13e4",
+    "target/acceptance/short-C-14aedc99/formal.log": "9ffd64ef96ae214089db51936a7135dbe30187f6873d4415c1d7c051443b00a9",
+    "target/acceptance/short-C-14aedc99/lto/build.log": "ef9bacaa081ab16c5c0468e9d98a9c788328b927c7266c9c49ebb765a47cc8cd",
+    "target/acceptance/short-C-14aedc99/probe/profile.json": "5500bc7aeee38fbecda8fdfee620de04988593e8a0f6b2b532f810875ad24af0",
+    "target/acceptance/short-C-14aedc99/sizeProbe/profile.json": "7500bca3d5e433ad198ef5b66ba0a9088b061effe277562b8021249f2736216c",
+    "target/acceptance/short-C-14aedc99/balancedProbe/profile.json": "d0a55e2a431ccf09f70062fb6623169dc58b9319d49ee02abba8df69bc81d5f7",
+    "target/acceptance/short-C-14aedc99/leanProbe/profile.json": "d567ee33d1b9885d778d5574204d69d8e107df120186fb3d682c7fa7c42cfb74",
+    "docs/控制联合仿真候选C短作业数据/全程样本.json": "55e3ef7ca653695cfc753355cd7d7c6a836a272799ad6112d323d4749c2f5a33",
+    "docs/控制联合仿真候选C短作业数据/内核样本.json": "473da2c972276db9a89fef3e771f94f92f2a22e5a35f0c731dc6db908c81bef9",
+    "docs/控制联合仿真候选C短作业数据/复验汇总.json": "f55d34c86d56e89074fed1e583713a1fd16296ec0ca8eff6d3a83454006f1924",
+    "docs/控制联合仿真候选C短作业数据/定位样本.json": "2a0b49469242d684c67043b0b01a61ebe4acc34cb5eedbf4a7fa91a542423894",
+    "target/acceptance/short-C-14aedc99/ordinary.log": "8ce77cc4fc49f450209c93f1f938f5107df0e4af9fd46784385073313d19bd93",
+    "target/acceptance/short-C-14aedc99/smallTrial.log": "d24b7837129afdb89e0a0f9b097e8620726e2fdd1ea642c846623df98e7cf4d2",
+    "target/acceptance/short-C-14aedc99/small/build.log": "a569a10a1752aea212a0833ba81c6abfee9cb51abad02af6638ac42268e84c46",
+    "target/acceptance/short-C-14aedc99/small/config.toml": "ae9b613f1e0e3499c550ed6b316f79ca7cab892a522cabc8c03303eb6505c1c9",
+    "target/acceptance/short-C-14aedc99/lto.toml": "34f846c00b29036cde7a6342678e552f6c22bb6ed70341f0480891bf29f03032",
+    "target/acceptance/short-C-14aedc99/compact.toml": "75989683b0c70e2e90b4e0bddfd71de29239fcae10573c784b39d1669984fa9d",
+    "target/acceptance/short-C-14aedc99/sizes.toml": "013c6327e0575cd8582bab018cad15a04249362dc05594bef908f675c4699a1a",
+    "target/acceptance/short-C-14aedc99/balanced.toml": "7236d3351dd7526cf6f5136fe6c615884f2368e41bde7df3b315980f028156fd",
+    "target/acceptance/short-C-14aedc99/lean.toml": "f05ad52c36561fd7564c91f043afbb138b0a372d69e07c244707659617b665b5",
+    "docs/控制联合仿真候选C短作业数据/体积优化内核样本.json": "9359e1db6bd66b171793e7fb9c7d891445f55bbbe1c98141ae58c59f8624a889",
+    "docs/控制联合仿真候选C短作业数据/体积优化样本.json": "45773ae42ee5c0cfd7fa08a9512bbb55f1050b92baa293ecb151a891c2e41533",
+    "docs/控制联合仿真候选C短作业数据/体积优化汇总.json": "4715da7b5a5966883b1dc97af1db1c1d0501b2ce48a34ff0e85de0003b55f2f5",
+    "docs/控制联合仿真候选C短作业数据/普通构建样本.json": "e4b2dc8d795f7d6f42da87a8720735084b9e7692fcf8560d271a4965470f030d",
+    "docs/控制联合仿真候选C短作业数据/普通构建汇总.json": "aa2d73dcf49bec41c21e0136ecceddb454525364fc885f4ad2dfeb951f976fe2"
+  },
+  "首轮专用配置": {
+    "profile": {
+      "release": {
+        "lto": "fat",
+        "codegen-units": 1,
+        "package": {
+          "ddea-cli": {
+            "opt-level": "s"
+          },
+          "ddea-project": {
+            "opt-level": "s"
+          },
+          "ddea-pcb": {
+            "opt-level": "s"
+          },
+          "ddea-runtime": {
+            "opt-level": "s"
+          }
+        }
+      }
+    }
+  },
+  "普通构建目录": "target/acceptance/short-jobs-xnxvgsx7",
+  "体积优化目录": "target/acceptance/short-jobs-mgxq2kcf",
+  "体积优化参数": {
+    "profile": {
+      "release": {
+        "lto": "fat",
+        "codegen-units": 1,
+        "package": {
+          "ddea-cli": {
+            "opt-level": "z"
+          },
+          "ddea-project": {
+            "opt-level": "z"
+          },
+          "ddea-pcb": {
+            "opt-level": "z"
+          },
+          "ddea-runtime": {
+            "opt-level": "z"
+          },
+          "ddea-record": {
+            "opt-level": "z"
+          },
+          "ddea-g1": {
+            "opt-level": "z"
+          }
+        }
+      }
+    }
+  },
+  "选用配置": "体积优化参数"
+}

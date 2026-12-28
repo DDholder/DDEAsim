@@ -69,7 +69,7 @@ pub trait StageSolver {
 
 impl StageSolver for LinearSolver {
     fn solve_stage(&mut self, a: &Matrix, b: &[f64], key: FactorKey) -> anyhow::Result<Vec<f64>> {
-        Ok(self.solve(a, b, key)?.x)
+        self.stage::<false>(a, b, key, &mut solver::DenseMetrics::default())
     }
 }
 

@@ -12,6 +12,14 @@ from unittest.mock import patch
 from webview2_g2 import CASE, HOST, UI, cli, exercise, read, recorded_frames
 
 
+def copy_v06(folder):
+    # 用户可能已经在样例旁保存过副本，只复制本例声明的原始依赖。
+    folder.mkdir()
+    for name in ('buck_circuit_entry.ddec', 'buck_control_entry.ddea', 'buck_coupled.ddec',
+                 'buck_pi.ddea', 'buck-model.json'):
+        shutil.copyfile(CASE / name, folder / name)
+
+
 def evidence(name, data):
     if folder := os.getenv('DDEA_TOPOLOGY_EVIDENCE'):
         target = Path(folder)
@@ -60,7 +68,7 @@ class WebView2Topology(unittest.TestCase):
     def test_blank_rc_reopen_edit_and_replay(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)
-            shutil.copytree(CASE, root / 'old', ignore=shutil.ignore_patterns('.ddea_runs'))
+            copy_v06(root / 'old')
             original = root / 'old' / 'buck_coupled.ddec'
             before = original.read_bytes()
             with patch.dict(os.environ, {'DDEA_SMOKE_SAVE_CIRCUIT': 'rc.ddec'}):
@@ -114,7 +122,7 @@ class WebView2Topology(unittest.TestCase):
     def test_feedback_meter_rewire_reopen_and_replay(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work) / 'feedback'
-            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            copy_v06(folder)
             entry = folder / 'buck_coupled.ddec'
             before = entry.read_bytes()
             edited = drive(entry, 'feedback')
@@ -135,7 +143,10 @@ class WebView2Topology(unittest.TestCase):
             digest = None
             for alias in ('buck_circuit_entry.ddec', 'buck_control_entry.ddea'):
                 folder = Path(work) / alias
-                shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+                copy_v06(folder)
+                occupied = folder / 'buck_coupled.circuit-l1.ddec'
+                if alias.endswith('.ddea'):
+                    occupied.write_bytes(b'{"previous":true}')
                 root = folder / 'buck_coupled.ddec'
                 entry = folder / alias
                 before = entry.read_bytes()
@@ -146,7 +157,11 @@ class WebView2Topology(unittest.TestCase):
                 self.assertEqual(before, entry.read_bytes())
                 self.assertEqual(root.read_bytes(), (CASE / root.name).read_bytes())
                 root = Path(result['saved']['path'])
-                self.assertEqual(root, folder / 'buck_coupled.circuit-l1.ddec')
+                if alias.endswith('.ddea'):
+                    self.assertEqual(root, folder / 'buck_coupled.circuit-l1-2.ddec')
+                    self.assertEqual(occupied.read_bytes(), b'{"previous":true}')
+                else:
+                    self.assertEqual(root, occupied)
                 self.assertEqual(read(root)['experiment']['workload'], {'kind': 'circuit-l1', 'mode': 'pi'})
                 self.assertEqual(read(root)['experiment']['step']['time'], .005)
                 run = self.check_run(root, result)
@@ -157,7 +172,7 @@ class WebView2Topology(unittest.TestCase):
     def test_v06_existing_branch_automatic_plan_and_replay(self):
         with tempfile.TemporaryDirectory() as work:
             folder = Path(work) / 'branch'
-            shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+            copy_v06(folder)
             root = folder / 'buck_coupled.ddec'
             doc = read(root)
             doc['components'].extend([

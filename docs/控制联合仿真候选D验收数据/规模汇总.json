@@ -1,0 +1,386 @@
+{
+  "system": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 25 Model 116 Stepping 1, AuthenticAMD",
+  "threads": 1,
+  "iterations": 20,
+  "warmup": 1,
+  "maxStep": 1e-07,
+  "endTime": 1e-06,
+  "samplePeriod": 5e-07,
+  "seed": 1,
+  "profile": "release",
+  "physicalMemoryBytes": 31957245952,
+  "10": {
+    "status": "executed",
+    "peakWorkingSetBytes": 6959104,
+    "metrics": {
+      "cold": {
+        "median": 0.00056105,
+        "p95": 0.0006869
+      },
+      "parameter": {
+        "median": 0.00047545,
+        "p95": 0.0007525
+      },
+      "rewire": {
+        "median": 0.00047670000000000004,
+        "p95": 0.0007034
+      },
+      "run": {
+        "bytes": {
+          "median": 2659.0,
+          "p95": 2659
+        },
+        "channels": {
+          "median": 52.0,
+          "p95": 52
+        },
+        "edges": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "first": {
+          "median": 0.00123285,
+          "p95": 0.0018648
+        },
+        "frames": {
+          "median": 11.0,
+          "p95": 11
+        },
+        "hits": {
+          "median": 58.0,
+          "p95": 58
+        },
+        "init": {
+          "median": 0.0012192499999999998,
+          "p95": 0.0018391
+        },
+        "lu": {
+          "median": 2.0,
+          "p95": 2
+        },
+        "retries": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "roots": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "total": {
+          "median": 0.0016297999999999998,
+          "p95": 0.0024579
+        },
+        "bytesPerSecond": {
+          "median": 1632777.9314992852,
+          "p95": 2028068.0344748686
+        }
+      },
+      "uncached": {
+        "bytes": {
+          "median": 2659.0,
+          "p95": 2659
+        },
+        "channels": {
+          "median": 52.0,
+          "p95": 52
+        },
+        "edges": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "first": {
+          "median": 0.0014136,
+          "p95": 0.0018055
+        },
+        "frames": {
+          "median": 11.0,
+          "p95": 11
+        },
+        "hits": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "init": {
+          "median": 0.001365,
+          "p95": 0.0017538
+        },
+        "lu": {
+          "median": 60.0,
+          "p95": 60
+        },
+        "retries": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "roots": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "total": {
+          "median": 0.0041198499999999996,
+          "p95": 0.0051124
+        },
+        "bytesPerSecond": {
+          "median": 645413.9017540098,
+          "p95": 882479.8380405563
+        }
+      }
+    }
+  },
+  "100": {
+    "status": "executed",
+    "peakWorkingSetBytes": 17203200,
+    "metrics": {
+      "cold": {
+        "median": 0.0034153,
+        "p95": 0.0038356
+      },
+      "parameter": {
+        "median": 0.0033285,
+        "p95": 0.0037433
+      },
+      "rewire": {
+        "median": 0.00329315,
+        "p95": 0.0037668
+      },
+      "run": {
+        "bytes": {
+          "median": 18214.0,
+          "p95": 18214
+        },
+        "channels": {
+          "median": 502.0,
+          "p95": 502
+        },
+        "edges": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "first": {
+          "median": 0.051841899999999996,
+          "p95": 0.0541494
+        },
+        "frames": {
+          "median": 11.0,
+          "p95": 11
+        },
+        "hits": {
+          "median": 58.0,
+          "p95": 58
+        },
+        "init": {
+          "median": 0.0516036,
+          "p95": 0.0538755
+        },
+        "lu": {
+          "median": 2.0,
+          "p95": 2
+        },
+        "retries": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "roots": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "total": {
+          "median": 0.1138669,
+          "p95": 0.1214295
+        },
+        "bytesPerSecond": {
+          "median": 159962.7648274695,
+          "p95": 168893.98272300052
+        }
+      },
+      "uncached": {
+        "bytes": {
+          "median": 18214.0,
+          "p95": 18214
+        },
+        "channels": {
+          "median": 502.0,
+          "p95": 502
+        },
+        "edges": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "first": {
+          "median": 0.0624878,
+          "p95": 0.0680052
+        },
+        "frames": {
+          "median": 11.0,
+          "p95": 11
+        },
+        "hits": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "init": {
+          "median": 0.0510534,
+          "p95": 0.0563581
+        },
+        "lu": {
+          "median": 60.0,
+          "p95": 60
+        },
+        "retries": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "roots": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "total": {
+          "median": 1.2388838,
+          "p95": 1.3116854
+        },
+        "bytesPerSecond": {
+          "median": 14702.808449855927,
+          "p95": 15440.898084816597
+        }
+      }
+    }
+  },
+  "1000": {
+    "status": "resource_limit",
+    "peakWorkingSetBytes": 24391680,
+    "metrics": {
+      "cold": {
+        "median": 0.0267155,
+        "p95": 0.0314943
+      },
+      "parameter": {
+        "median": 0.02615565,
+        "p95": 0.0308118
+      },
+      "reason": "电路超过稠密求解或记录预算，预计 4003 行，工作区约 3076609728 B，5002 通道，3 帧。",
+      "rewire": {
+        "median": 0.026031600000000002,
+        "p95": 0.0345293
+      }
+    }
+  },
+  "pwm": {
+    "status": "executed",
+    "peakWorkingSetBytes": 6389760,
+    "metrics": {
+      "cold": {
+        "median": 0.00022600000000000002,
+        "p95": 0.0002451
+      },
+      "parameter": {
+        "median": 0.00019925,
+        "p95": 0.0002106
+      },
+      "rewire": {
+        "median": 0.00019525,
+        "p95": 0.0002044
+      },
+      "run": {
+        "bytes": {
+          "median": 1842.0,
+          "p95": 1842
+        },
+        "channels": {
+          "median": 34.0,
+          "p95": 34
+        },
+        "edges": {
+          "median": 15.0,
+          "p95": 15
+        },
+        "first": {
+          "median": 0.00044965,
+          "p95": 0.0005082
+        },
+        "frames": {
+          "median": 17.0,
+          "p95": 17
+        },
+        "hits": {
+          "median": 64.0,
+          "p95": 64
+        },
+        "init": {
+          "median": 0.0004445,
+          "p95": 0.0005028
+        },
+        "lu": {
+          "median": 32.0,
+          "p95": 32
+        },
+        "retries": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "roots": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "total": {
+          "median": 0.0009695,
+          "p95": 0.0010586
+        },
+        "bytesPerSecond": {
+          "median": 1899952.388921074,
+          "p95": 1996531.5412963366
+        }
+      },
+      "uncached": {
+        "bytes": {
+          "median": 1842.0,
+          "p95": 1842
+        },
+        "channels": {
+          "median": 34.0,
+          "p95": 34
+        },
+        "edges": {
+          "median": 15.0,
+          "p95": 15
+        },
+        "first": {
+          "median": 0.0004872,
+          "p95": 0.0005422
+        },
+        "frames": {
+          "median": 17.0,
+          "p95": 17
+        },
+        "hits": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "init": {
+          "median": 0.00048154999999999997,
+          "p95": 0.0005262
+        },
+        "lu": {
+          "median": 96.0,
+          "p95": 96
+        },
+        "retries": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "roots": {
+          "median": 0.0,
+          "p95": 0
+        },
+        "total": {
+          "median": 0.0012092000000000001,
+          "p95": 0.0012846
+        },
+        "bytesPerSecond": {
+          "median": 1523378.256632805,
+          "p95": 1633557.9992905285
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "kind": "circuit",
+  "projectId": "uc03-object",
+  "clocks": [
+    {"clockId": "sample", "period": 0.00001}
+  ],
+  "ports": [
+    {"portId": "sense", "name": "反馈", "direction": "output", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample", "directInputs": []},
+    {"portId": "command", "name": "指令", "direction": "input", "kind": "signal", "dtype": "double", "width": 1, "unit": "1", "clockId": "sample"}
+  ],
+  "components": [
+    {"id": "V", "type": "Voltage", "p": "x", "n": "0", "value": 1},
+    {"id": "R", "type": "R", "p": "x", "n": "0", "value": 1000}
+  ]
+}

@@ -56,7 +56,9 @@ import {
 } from './bridge.js';
 import type { BuiltinFixtureId } from './fixtures.js';
 import {
-  applyPiTuning,
+  applyTuningEdit,
+  beginTuning,
+  receiveTuning,
   applyCanvasCommand,
   applyDraftRestore,
   openDraftCopy,
@@ -69,6 +71,7 @@ import {
   type Navigation,
   applyProjectSaved,
   applyProjectTreeValidated,
+  clearControlInspection,
   applyTrustStatus,
   canApplyPiTuning,
   convertTuningResultToSweepCurve,
@@ -94,24 +97,36 @@ import { DockLayout } from './components/DockLayout.js';
 import { ProbeTreePanel } from './components/ProbeTreePanel.js';
 import { InspectorPanel } from './components/InspectorPanel.js';
 import { CBlockWizardModal } from './components/CBlockWizardModal.js';
+import { CBlockComparison } from './components/CBlockComparison.js';
+import { StudyDetails, StudyPath, studyIdentity } from './components/StudyDetails.js';
+import { captureControlRecord, type ControlRecord, type DebugOrigin } from './cblockVectors.js';
 import { ExternalDiffModal } from './components/ExternalDiffModal.js';
 import { TuningBodePanel } from './components/TuningBodePanel.js';
 import { DeviceResult, ModelL2Panel } from './components/ModelL2Panel.js';
 import { ComponentLibrary, componentLabel } from './components/ComponentLibrary.js';
 import { Icon, StudioDialog, Tool, type PanelId } from './components/StudioTools.js';
+import { UpgradeCopy } from './components/UpgradeCopy.js';
 import { defaultRun, frequencyGrid, SimulationSettings } from './components/SimulationSettings.js';
 import { defaultGateVoltage, defaultThresholdVoltage, isSignalSource, signalDefaults, simulateSignals } from './signals.js';
 import { incompleteWiring, instrumentDiagram, instrumentCommand, isLocalSignalDiagram, scopeSignalIds, localInstrumentSignals, voltageProbeEnvelope, voltageObservations } from './measurements.js';
 import { canPlaceComponent, createCatalogComponent } from './componentCatalog.js';
 import { runPreflight } from './runPreflight.js';
 import { circuitTarget, isCircuitL1 } from './circuitExperiment.js';
+import { isCoupled, jointDiagram } from './coupling.js';
+import { jointAnalysis, jointDesign, type JointTarget } from './jointTuning.js';
 import { CircuitHierarchy } from './components/CircuitHierarchy.js';
 import { circuitDiagnostics, CircuitReview, diagnosticTargets, useCircuitReview } from './circuitReview.js';
+import { canCreateControlExperiment, checkControlWiring, controlDraft, createControlExperiment, isUnifiedControl } from './controlInspection.js';
+import { ControlInspectionPanel } from './components/ControlInspectionPanel.js';
+import { ControlTemplate } from './components/ControlTemplate.js';
+import { ControlEventDetails, JointEventSearch, eventValue, instancePath } from './components/ControlEventDetails.js';
+import { HardwareTimingButton } from './components/HardwareTimeline.js';
+import { hasHardwareSamples } from './hardwareTrace.js';
 import { PowerReport } from './components/PowerReport.js';
 import { powerChannel } from './powerAnalysis.js';
 import { editorDraftMaxBytes, inspectEditorDraft, serializeEditorDraft } from './editorDraft.js';
 import { localEnvelope, useScopeWindow } from './scopeWindow.js';
-import { controllerId, driveError } from './controllerWiring.js';
+import { driveError } from './controllerWiring.js';
 import { changeResistance, loadError } from './resistance.js';
 import { circuitAnalysis } from './circuitAnalysis.js';
 import { defaultDevice, deviceRequest, verifiedDeviceResult } from './simulation.js';
@@ -238,7 +253,7 @@ function generateLocalCBlockHeader(spec: CBlockHeaderSpec): string {
       fields.length === 0
         ? '    uint8_t _reserved;'
         : fields
-            .map((f) => (f.width > 1 ? `    ${f.dtype} ${f.id}[${f.width}];` : `    ${f.dtype} ${f.id};`))
+            .map((f) => `    ${f.dtype === 'bool' ? 'uint8_t' : f.dtype} ${f.id}${f.width > 1 ? `[${f.width}]` : ''};`)
             .join('\n');
     return `typedef struct {\n${body}\n} ${name};\n`;
   };
@@ -268,6 +283,9 @@ export const App: React.FC = () => {
   // Scope / Run / SHM state (A1 & A2 preserved 1:1)
   const [dataset, setDataset] = useState<WaveformDataset | null>(null);
   const [runMeta, setRunMeta] = useState<RunLoadedMetadata | null>(null);
+  const [controlRecord, setControlRecord] = useState<ControlRecord>();
+  const debugSource = useRef<{ componentId: string; origin: DebugOrigin; runId?: string } | undefined>(undefined);
+  const [compareCBlock, setCompareCBlock] = useState(false);
   const [baseline, setBaseline] = useState<{
     runId: string; metrics: Map<string, WindowMetrics>; units: Map<string, string>;
   } | null>(null);
@@ -351,9 +369,36 @@ export const App: React.FC = () => {
   }, [wb.editConflict]);
   const local = isLocalSignalDiagram(doc);
   const generic = isCircuitL1(doc);
+  const coupled = isCoupled(doc);
+  const [upgrade, setUpgrade] = useState<{ copy: string; original: string }>();
+  const canUpgrade = wb.requiresSaveAs && (doc.experiment?.workload as { mode?: string })?.mode === 'pi';
+  const unified = isUnifiedControl(doc) && doc.kind === 'control';
+  const controlResult = runMeta?.engine === 'control-unified/1';
+  const nativeResult = runMeta?.engine === 'cblock-runner/1' && dataset ? {
+    meta: runMeta, events: dataset.events, origin: debugSource.current?.runId === runMeta.runId ? debugSource.current.origin : undefined,
+  } : undefined;
+  const hardwareResult = useMemo(() => runMeta?.engine === 'circuit-l1/1' &&
+    !!dataset && hasHardwareSamples(dataset.events), [dataset, runMeta?.engine]);
+  const jointResult = useMemo(() => runMeta?.engine === 'circuit-l1/1' &&
+    (hardwareResult || !!dataset?.events.some(e => instancePath(e) !== undefined)), [dataset, runMeta?.engine, hardwareResult]);
+  const controlEvents = controlResult || jointResult || !!nativeResult;
+  const sourcePath = unified && wb.requiresSaveAs ? null : wb.sourcePath;
   const level = local || doc.kind === 'control' ? 'L1' : settings.level;
   const showingLocal = localDataset.current;
   const diagram = useMemo(() => instrumentDiagram(doc), [doc]);
+  const inspectable = doc.kind === 'control' || isUnifiedControl(doc) || !!doc.experiment?.controls ||
+    !!doc.instances?.length || !!wb.controlInspection;
+  const canExportControl = doc.kind === 'control' && !doc.experimentRoot && !wb.draftOrigin &&
+    !doc.instances?.length && !doc.resources?.length && !doc.module &&
+    !doc.components?.some(c => c.type === 'CBlock');
+  const inspectionDocument = useMemo(() => controlDraft(doc, settings), [doc, settings]);
+  useEffect(() => {
+    const requestId = wb.controlRequestId;
+    if (!requestId) return;
+    const timeout = window.setTimeout(() => setWb(prev => prev.controlRequestId !== requestId ? prev :
+      { ...prev, ...clearControlInspection, controlInspectionError: '控制静态预检超时，请检查桌面宿主后重试。' }), 30000);
+    return () => window.clearTimeout(timeout);
+  }, [wb.controlRequestId]);
   const driveProblem = useMemo(() => driveError(doc), [doc]);
   const loadProblem = useMemo(() => loadError(doc), [doc]);
   const pwmDevices = useMemo(() => diagram.components?.filter(c => c.type === 'PWM') ?? [], [diagram]);
@@ -370,21 +415,21 @@ export const App: React.FC = () => {
     });
   }, [diagram]);
   const dockLayout = useMemo(() => resolveDockLayout(doc), [doc]);
-  const schematicValidation = useMemo(() => validateSchematic(diagram), [diagram]);
   const showScopeControls = !!popup.target || wb.surfaceMode === 'scope' || dockLayout.centerTab === 'scope';
   const dirty = isWorkbenchDirty(wb);
   const jobActive = isJobActive(wb.job.status);
   const deviceBusy = devicePhase !== 'idle';
   const busy = jobActive || deviceBusy || !!wb.batchSummary?.running;
-  const saveAsCopy = hostAvailable && generic && (!wb.sourcePath || wb.requiresSaveAs);
+  const saveAsCopy = hostAvailable && (generic || unified) && (!wb.sourcePath || wb.requiresSaveAs);
   const saveBlocked = deviceBusy || (saveAsCopy && (busy || navigating || !!wb.draftOrigin));
-  const modelLocked = navigating || deviceBusy || !!wb.batchSummary?.running ||
-    (jobActive && !(generic && wb.job.frozenDocument && isCircuitL1(wb.job.frozenDocument)));
+  const editableDuringRun = wb.job.frozenDocument && ((generic && isCircuitL1(wb.job.frozenDocument))
+    || (unified && isUnifiedControl(wb.job.frozenDocument)));
+  const modelLocked = navigating || deviceBusy || !!wb.batchSummary?.running || (jobActive && !editableDuringRun);
   const draftState = { doc, busy, navigating, digest: wb.savedDigest, isolated: !!wb.draftOrigin };
   const draftContext = useRef(draftState);
   draftContext.current = draftState;
   const runReadiness = useMemo(() => getJobRunReadiness(wb), [wb]);
-  const analysis = useMemo(() => level === 'L0' ? circuitAnalysis(doc) : undefined, [level, doc]);
+  const analysis = useMemo(() => level === 'L0' && !coupled ? circuitAnalysis(doc) : undefined, [level, doc, coupled]);
   const deviceSpec = deviceRequest(device, 'preview', doc);
   const replayOrigin = (deviceResult?.evidence?.replay as { source?: { runId?: string } } | undefined)?.source?.runId;
   const circuit = generic && level === 'L1';
@@ -398,9 +443,13 @@ export const App: React.FC = () => {
     try { return { ids: scopeSignalIds(doc) }; }
     catch (e) { return { ids: [], error: e instanceof Error ? e.message : '请检查示波器接线。' }; }
   }, [doc, circuit, preflight]);
-  const review = useCircuitReview(bridgeRef, circuit && !preflight && !requested.error && !busy && !navigating,
+  const review = useCircuitReview(bridgeRef, (circuit || (coupled && level === 'L0')) && !preflight && !requested.error && !busy && !navigating,
     doc, wb.history.modelRevision, wb.sourcePath, requested.ids);
-  const runReason = preflight || requested.error || review.reason;
+  const jointPorts = review.report?.controlPlan?.ports ?? wb.controlInspection?.plan?.ports ?? wb.jointPorts;
+  const displayDiagram = useMemo(() => jointDiagram(diagram, jointPorts), [diagram, jointPorts]);
+  const schematicValidation = useMemo(() => validateSchematic(displayDiagram), [displayDiagram]);
+  const joint = useMemo(() => coupled ? jointAnalysis(doc, review.report) : undefined, [coupled, doc, review.report]);
+  const runReason = preflight || requested.error || review.reason || (level === 'L0' ? joint?.error : undefined);
   const blocked = navigating ? '正在切换工程' : busy ? (jobActive
     ? `正在运行第 ${wb.job.frozenRevision} 版，当前编辑第 ${wb.history.modelRevision} 版` : '正在执行其它作业') : runReason;
 
@@ -409,6 +458,12 @@ export const App: React.FC = () => {
     setDeviceError('');
     setCircuitRequest(undefined);
   }, [wb.history.modelRevision]);
+
+  useEffect(() => {
+    const result = wb.tuningResult;
+    if (result?.diagnostics.length) setStatusMessage(`整定分析 · ${result.diagnostics[0].message}`);
+    else if (hostAvailable && result?.ok) setStatusMessage('波特图整定分析已更新');
+  }, [hostAvailable, wb.tuningResult]);
 
   useEffect(() => {
     if (!wb.activePlacementType || panel) return;
@@ -458,6 +513,8 @@ export const App: React.FC = () => {
   };
 
   const resetProjectScope = () => {
+    debugSource.current = undefined;
+    setCompareCBlock(false);
     setBaseline(null);
     clearMeasurement();
     popup.dismiss();
@@ -484,13 +541,21 @@ export const App: React.FC = () => {
       },
       onRunLoaded: (loaded, meta) => {
         const source = measurement.current;
-        if (source && isCircuitL1(source.model) && source.runId !== meta.runId) return;
+        if (source && (isCircuitL1(source.model) || isUnifiedControl(source.model)) && source.runId !== meta.runId) return;
+        const capture = captureControlRecord(loaded.events, meta);
+        if (capture) setControlRecord(capture);
         localDataset.current = false;
         if (source && source.runId === meta.runId && !pendingDevice.current) {
           try {
-            const extra = localInstrumentSignals(source.model, meta.timeBounds?.maxTime ?? 0, loaded.signals,
-              { runId: meta.runId, expectedRunId: source.runId });
-            if (extra.length) loaded = { ...loaded, signals: [...loaded.signals, ...extra] };
+            if (isUnifiedControl(source.model)) {
+              if (meta.engine !== 'control-unified/1') throw new Error('独立控制作业返回了不匹配的运行记录。');
+              setDisplayedRevision(source.revision);
+              setScopeIds(source.ids);
+            } else {
+              const extra = localInstrumentSignals(source.model, meta.timeBounds?.maxTime ?? 0, loaded.signals,
+                { runId: meta.runId, expectedRunId: source.runId });
+              if (extra.length) loaded = { ...loaded, signals: [...loaded.signals, ...extra] };
+            }
             if (isCircuitL1(source.model)) {
               if (meta.isComplete) lastComplete.current = { source, dataset: loaded, meta };
               setDisplayedRevision(source.revision);
@@ -514,8 +579,18 @@ export const App: React.FC = () => {
         const span = b.maxTime - b.minTime;
         setCursor1(b.minTime + span * 0.25);
         setCursor2(b.minTime + span * 0.75);
-        setSelectedEvent(loaded.events[0] ?? null);
-        setEventPage(0);
+        let selected = 0;
+        const paused = meta.status === 'paused';
+        if (meta.engine === 'control-unified/1' && paused) selected = Math.max(0, loaded.events.length - 1);
+        const joint = meta.engine === 'circuit-l1/1' && loaded.events.some(e => instancePath(e) !== undefined);
+        if (joint && paused) {
+          for (let i = loaded.events.length - 1; i >= 0; --i) {
+            if (instancePath(loaded.events[i]) !== undefined) { selected = i; break; }
+          }
+        }
+        setSelectedEvent(loaded.events[selected] ?? null);
+        setEventPage(Math.floor(selected / eventsPerPage));
+        if ((meta.engine === 'control-unified/1' || joint) && paused) setScopeDetails(true);
         setErrorBanner(null);
         setStatusMessage(
           `已加载运行 ${meta.runId} [${formatJobStatus(meta.status)}] · D=${meta.verifiedPrefixD} · S=${meta.lastCommitS ?? '未知'}`,
@@ -638,6 +713,7 @@ export const App: React.FC = () => {
       },
       onProjectTreeValidated: (payload) => {
         setWb((prev) => applyProjectTreeValidated(prev, payload));
+        if (payload.requestId !== undefined) return;
         setStatusMessage(
           payload.valid
             ? `工程树校验通过（${payload.tree?.instances.length ?? 0} 个实例）`
@@ -672,12 +748,7 @@ export const App: React.FC = () => {
         }));
       },
       onTuningResult: (payload) => {
-        setWb((prev) => ({ ...prev, tuningResult: payload }));
-        setStatusMessage(
-          payload.diagnostics.length > 0
-            ? `整定分析：${payload.diagnostics[0].message}`
-            : '波特图整定分析已更新',
-        );
+        setWb(prev => receiveTuning(prev, payload));
       },
       onTrustStatus: (payload) => {
         if (draftContext.current.isolated) return;
@@ -690,10 +761,14 @@ export const App: React.FC = () => {
       },
       onJobStatus: (payload) => {
         if (draftContext.current.isolated) return;
+        if (debugSource.current && !debugSource.current.runId) {
+          if (payload.status === 'accepted' || payload.status === 'running') debugSource.current.runId = payload.runId;
+          else if (payload.status === 'failed') debugSource.current = undefined;
+        }
         const active = measurement.current;
-        if (active && isCircuitL1(active.model)) {
+        if (active && (isCircuitL1(active.model) || isUnifiedControl(active.model))) {
           if ((active.runId && active.runId !== payload.runId) || payload.frozenRevision !== active.revision) return;
-          const saved = lastComplete.current;
+          const saved = isCircuitL1(active.model) ? lastComplete.current : null;
           if (saved && (payload.status === 'failed' || payload.status === 'cancelled')) {
             measurement.current = saved.source;
             setDisplayedRevision(saved.source.revision);
@@ -1174,8 +1249,9 @@ export const App: React.FC = () => {
     if (saveBlocked) return;
     if (saveAsCopy) {
       setNavigating(true);
-      bridgeRef.current!.saveCircuitAs(doc, wb.sourcePath).catch(e => {
-        setErrorBanner({ source: '另存电路', message: e instanceof Error ? e.message : String(e), diagnostics: [] });
+      const saving = unified ? bridgeRef.current!.saveControlAs(doc) : bridgeRef.current!.saveCircuitAs(doc, wb.sourcePath);
+      saving.catch(e => {
+        setErrorBanner({ source: unified ? '另存控制实验' : '另存电路', message: e instanceof Error ? e.message : String(e), diagnostics: [] });
       }).finally(() => setNavigating(false));
     } else if (hostAvailable && wb.sourcePath) {
       bridgeRef.current?.saveProject({
@@ -1204,6 +1280,37 @@ export const App: React.FC = () => {
     }
   };
 
+  const exportControlTemplate = async (template: SchematicDocument) => {
+    if (busy || navigating || !canExportControl) return;
+    if (!hostAvailable) {
+      triggerBrowserDownload(template.projectId + '.ddea', JSON.stringify(template, null, 2), 'application/json');
+      setStatusMessage('已请求下载模板，请将文件保存在联合电路所在目录。');
+      closePanel();
+      return;
+    }
+    setNavigating(true);
+    try {
+      const path = await bridgeRef.current!.exportControlTemplate(template);
+      if (path) {
+        setStatusMessage(`已导出控制模板 ${path}。请在同目录的电路仿真设置中建立联合绑定。`);
+        setErrorBanner(null);
+        closePanel();
+      }
+    } catch (e) {
+      setErrorBanner({ source: '导出控制模板', message: e instanceof Error ? e.message : String(e), diagnostics: [] });
+    } finally {
+      setNavigating(false);
+    }
+  };
+
+  const handleControlInspection = () => {
+    if (!hostAvailable || !bridgeRef.current || navigating || wb.controlRequestId) return;
+    const requestId = crypto.randomUUID();
+    setPanel('diagnostics');
+    setWb(prev => ({ ...prev, ...clearControlInspection, controlRequestId: requestId }));
+    bridgeRef.current.validateProjectTree({ path: sourcePath, document: inspectionDocument, requestId });
+  };
+
   const handleRunJob = (): void => {
     const bridge = bridgeRef.current;
     if (blocked || !bridge || pendingDevice.current || (circuit && !review.report?.planDigest)) return;
@@ -1222,19 +1329,27 @@ export const App: React.FC = () => {
         setScopeName('');
         setScopeIds(ids);
         applyLoadedDataset(result);
-        setStatusMessage(`本地仿真 · ${result.signals.length} 路信号 · 步长 ${settings.step} s`);
+        setStatusMessage(`本地信号预览 · ${result.signals.length} 路信号 · 步长 ${settings.step} s`);
         revealScope(settings.expand);
       } catch (error) {
         const message = error instanceof Error ? error.message : '请检查信号源参数及接线。';
-        setErrorBanner({ source: '本地仿真', message, diagnostics: [] });
+        setErrorBanner({ source: '本地信号预览', message, diagnostics: [] });
         setStatusMessage(message);
       }
       return;
     }
+    if (level === 'L0' && joint?.target) {
+      const target = joint.target;
+      const request = { requestId: crypto.randomUUID(), buckDesign: jointDesign(target, target.values, frequencyGrid(settings)) };
+      setCircuitRequest(undefined);
+      setWb(prev => beginTuning(applyDockLayoutChange(prev, { centerTab: 'tuning', bottomOpen: false }), request, target));
+      bridge.analyzeTuning(request);
+      return;
+    }
     if (level === 'L0' && analysis?.request) {
-      const request = { ...analysis.request, method: { kind: settings.method }, omegaRadS: frequencyGrid(settings) };
+      const request = { ...analysis.request, requestId: crypto.randomUUID(), method: { kind: settings.method }, omegaRadS: frequencyGrid(settings) };
       setCircuitRequest(request);
-      setWb(prev => ({ ...applyDockLayoutChange(prev, { centerTab: 'tuning', bottomOpen: false }), tuningResult: null }));
+      setWb(prev => beginTuning(applyDockLayoutChange(prev, { centerTab: 'tuning', bottomOpen: false }), request));
       bridge.analyzeTuning(request);
       return;
     }
@@ -1276,7 +1391,7 @@ export const App: React.FC = () => {
     if (level === 'L1') revealScope(settings.expand);
     const bp = level === 'L1' && breakpointInput.trim() ? Number(breakpointInput) : NaN;
     const breakpoints = Number.isFinite(bp) && bp > 0 ? [Math.floor(bp)] : undefined;
-    bridge.runJob({ frozenDocument, frozenRevision, sourcePath: wb.sourcePath, breakpoints,
+    bridge.runJob({ frozenDocument, frozenRevision, sourcePath, breakpoints,
       ...(circuit && { circuitPlanDigest: review.report?.planDigest }),
       voltageObservations: level === 'L1' ? voltageObservations(frozenDocument) : undefined });
   };
@@ -1387,6 +1502,9 @@ export const App: React.FC = () => {
       // 命令有可能因断口失效而拒绝，先在当前版本试算，避免在 React 更新队列中抛错。
       const candidate = applyCanvasCommand(wb, command);
       if (candidate === wb) return false;
+      if (doc.kind === 'control' && command.category !== 'view') {
+        checkControlWiring(diagram, instrumentDiagram(candidate.history.present));
+      }
       setWb(prev => {
         if (prev.history !== wb.history) return { ...prev, editConflict: true };
         return prev === wb ? candidate : applyCanvasCommand(prev, command);
@@ -1429,7 +1547,7 @@ export const App: React.FC = () => {
       setDeviceResult(undefined);
       setCircuitRequest(undefined);
       setStatusMessage(kind === 'circuit' ? '拖入电源、元件和接地，点击端子接线。可在仿真设置中指定阶跃、驱动与反馈。'
-        : example ? '示波器已接入阶跃和增益输出。点击「本地运行」比较两路波形。' : '拖入信号源和示波器，依次点击输出端和示波器输入端接线。');
+        : example ? '示波器已接入阶跃和增益输出。点击「本地预览」比较两路波形。' : '拖入信号源和示波器，依次点击输出端和示波器输入端接线。');
     }, otherTab ? workspaceTabs.current[kind] ?? null : wb);
   };
 
@@ -1506,14 +1624,18 @@ export const App: React.FC = () => {
     }
   };
 
-  const handleAnalyzeTuning = (request: HostTuningAnalyzeRequest) => {
-    if (request !== circuitRequest) setCircuitRequest(undefined);
+  const handleAnalyzeTuning = (request: HostTuningAnalyzeRequest, target?: JointTarget) => {
+    if (request === circuitRequest) {
+      request = { ...request, requestId: crypto.randomUUID() };
+      setCircuitRequest(request);
+    } else setCircuitRequest(undefined);
     if (hostAvailable) {
+      setWb(prev => beginTuning(prev, request, target));
       bridgeRef.current?.analyzeTuning(request);
     } else {
       const localRes = computeLocalTuningFallback(request);
-      setWb((prev) => ({ ...prev, tuningResult: localRes }));
-      setStatusMessage('已计算本地波特图与离散化预览（浏览器回退模式）');
+      setWb(prev => receiveTuning(beginTuning(prev, request), localRes));
+      setStatusMessage(localRes.ok === false ? localRes.diagnostics[0].message : '已计算本地波特图与离散化预览（浏览器回退模式）');
     }
   };
 
@@ -1639,7 +1761,7 @@ export const App: React.FC = () => {
     }
     if (caseResult.runDir) {
       if (hostAvailable) {
-        bridgeRef.current?.loadRunPath(caseResult.runDir);
+        bridgeRef.current?.loadRunPath(caseResult.runDir, studyIdentity(caseResult));
       }
       clearMeasurement();
       revealScope();
@@ -1683,9 +1805,12 @@ export const App: React.FC = () => {
     [doc.components, wb.cblockWizardComponentId],
   );
   const templateNotice = !doc.experiment && !local && !doc.view?.openNets?.length;
+  const inspection = wb.controlInspection ?? review.report?.controlInspection;
   const combinedDiagnostics = circuitDiagnostics(doc, schematicValidation, wb.projectDiagnostics,
     wb.job.frozenRevision === null || wb.job.frozenRevision === wb.history.modelRevision ? wb.job.diagnostics : [],
-    busy || navigating || review.pending || review.cancelled || templateNotice ? undefined : runReason, review.report);
+    busy || navigating || review.pending || review.cancelled || templateNotice || isUnifiedControl(doc) ? undefined : runReason, review.report)
+    .filter(row => !inspection?.diagnostics.some(item => item.code === row.code && item.pointer === row.pointer && item.message === row.message));
+  const diagnosticCount = combinedDiagnostics.length + (inspection?.diagnostics.length ?? 0) + Number(!!wb.controlInspectionError);
   const focusDiagnostic = (ids: string[], net?: string) => {
     setWb(prev => ({ ...applyDockLayoutChange(prev, { centerTab: 'schematic' }),
       selectedIds: [...new Set(ids)], highlightedNetId: net ?? null, activePlacementType: null }));
@@ -1698,8 +1823,29 @@ export const App: React.FC = () => {
       <aside className="sidebar">
         <div className="scope-tools">
           <span className="panel-title">信号列表</span>
+          {runMeta?.study && <StudyDetails key={runMeta.runId} meta={runMeta} study={runMeta.study} />}
+          {showingLocal && dataset && <span data-testid="local-preview-origin">本地信号预览（未调用工作进程）</span>}
           {runMeta && displayedRevision !== undefined &&
-            <span data-testid="circuit-result-revision">L1 · 修订 {displayedRevision} · {runMeta.engine}</span>}
+            <span data-testid={controlResult ? 'control-result-revision' : 'circuit-result-revision'}>
+              {controlResult ? '独立控制 · 工作进程' : jointResult ? 'L1 联合仿真' : 'L1'} · 修订 {displayedRevision} · {runMeta.engine}</span>}
+          {jointResult && displayedRevision === undefined && <span>L1 联合仿真 · 历史记录</span>}
+          {nativeResult && <button type="button" className="btn" data-testid="cblock-comparison-open"
+            onClick={() => setCompareCBlock(true)}>C-Block · 逐拍对照</button>}
+          {nativeResult && compareCBlock && <StudioDialog title="C-Block 调用与同拍输出" onClose={() => setCompareCBlock(false)}>
+            <CBlockComparison key={nativeResult.meta.runId} result={nativeResult} onLocate={index => {
+              setCompareCBlock(false);
+              setScopeDetails(true);
+              setEventPage(Math.floor(index / eventsPerPage));
+              handleSelectEventRow(nativeResult.events[index]);
+            }} />
+          </StudioDialog>}
+          {hardwareResult && dataset && <HardwareTimingButton key={runMeta?.runId} events={dataset.events}
+            selected={selectedEvent} onLocate={index => {
+              setScopeDetails(true);
+              setEventPage(Math.floor(index / eventsPerPage));
+              handleSelectEventRow(dataset.events[index]);
+            }} />}
+          {controlResult && displayedRevision === undefined && <span>独立控制 · 历史记录</span>}
           {dataset && <button type="button" className="btn" data-testid="scope-show-all"
             onClick={() => showSignals()}>全部显示</button>}
           {embedded && <button type="button" className="btn btn-secondary" data-testid="scope-expand"
@@ -1832,14 +1978,14 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {showScopeControls && dataset && <button type="button" className="scope-details-toggle"
+        {(showScopeControls || controlEvents) && dataset && <button type="button" className="scope-details-toggle"
           data-testid="scope-details" aria-expanded={scopeDetails} onClick={() => setScopeDetails(!scopeDetails)}>
           <span>{scopeDetails ? '▾ 收起读数' : '▸ 游标读数与离散事件'} · {dataset.events.length} 个事件</span>
           <span className="c1-text">C1：{cursor1 !== null ? formatSIValue(cursor1, 's') : '—'}</span>
           <span className="c2-text">C2：{cursor2 !== null ? formatSIValue(cursor2, 's') : '—'}</span>
           <span>Δt：{deltaT !== null ? formatSIValue(deltaT, 's') : '—'}</span>
         </button>}
-        {showScopeControls && dataset && scopeDetails && <div className="bottom-panels">
+        {(showScopeControls || controlEvents) && dataset && scopeDetails && <div className="bottom-panels">
           <div className="cursor-panel">
             <div className="panel-title-row">
               <span className="panel-title">双游标与窗口读数</span>
@@ -1951,16 +2097,21 @@ export const App: React.FC = () => {
                 </span>
               )}
             </div>
+            {jointResult && <JointEventSearch events={dataset.events} onLocate={index => {
+              setEventPage(Math.floor(index / eventsPerPage));
+              handleSelectEventRow(dataset.events[index]);
+            }} />}
+            {controlEvents && selectedEvent && <ControlEventDetails event={selectedEvent} />}
             <div className="events-scroll">
               <table className="data-table">
                 <thead>
                   <tr>
                     <th>序号</th>
-                    <th>拍数</th>
+                    <th>{controlEvents ? '时间（s）' : '拍数'}</th>
                     <th>微步</th>
                     <th>优先级</th>
                     <th>稳定标识</th>
-                    <th>寄存器</th>
+                    <th>{controlEvents ? '发布值' : '寄存器'}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1969,16 +2120,19 @@ export const App: React.FC = () => {
                     return (
                       <tr
                         key={`${ev.key.sequence}-${ev.key.tick}-${ev.key.stableId}`}
+                        data-testid={controlEvents ? 'control-event-row' : undefined}
+                        data-instance-path={instancePath(ev)}
+                        data-sequence={ev.key.sequence}
                         className={isSel ? 'selected-row' : ''}
                         onClick={() => handleSelectEventRow(ev)}
                       >
                         <td>{ev.key.sequence}</td>
-                        <td>{ev.key.tick}</td>
+                        <td>{controlEvents ? ev.key.time : ev.key.tick}</td>
                         <td>{ev.key.microstep}</td>
                         <td>{ev.key.priority}</td>
-                        <td>{ev.key.stableId}</td>
+                        <td>{jointResult && instancePath(ev) && `${instancePath(ev)} · `}{ev.key.stableId}</td>
                         <td className="reg-cell">
-                          {ev.registers ? JSON.stringify(ev.registers) : '—'}
+                          {controlEvents ? eventValue(ev.stateChanges?.right ?? ev.stateChanges?.outputs) : ev.registers ? JSON.stringify(ev.registers) : '—'}
                         </td>
                       </tr>
                     );
@@ -2124,8 +2278,19 @@ export const App: React.FC = () => {
             <Tool icon="new" data-testid="new-model-btn" disabled={busy || navigating} onClick={() => setPanel('new')}>新建</Tool>
             <Tool icon="open" data-testid="open-project-btn" disabled={busy || navigating} onClick={handleOpenProjectClick}>打开</Tool>
             <Tool icon="save" data-testid="save-project-btn" disabled={saveBlocked} onClick={() => handleSaveProject(false)}
-              title={generic && wb.requiresSaveAs ? '另存电路副本，保留原工程' : hostAvailable && wb.sourcePath ? '保存当前工程' : hostAvailable && generic ? '另存电路工程' : '下载工程副本'}>
-              {generic && wb.requiresSaveAs ? '另存副本' : '保存'}</Tool>
+              title={unified && saveAsCopy ? '另存独立控制实验，保留原工程' : generic && wb.requiresSaveAs ? '另存电路副本，保留原工程' : hostAvailable && wb.sourcePath ? '保存当前工程' : hostAvailable && generic ? '另存电路工程' : '下载工程副本'}>
+              {(generic || unified) && wb.requiresSaveAs ? '另存副本' : '保存'}</Tool>
+            {hostAvailable && generic && wb.sourcePath && !wb.draftOrigin && !wb.parentProject &&
+              (canUpgrade || coupled) && doc.instances?.length === 1 && doc.resources?.length === 1 &&
+              <UpgradeCopy legacy={!!canUpgrade} sourcePath={wb.sourcePath} document={doc} dirty={dirty}
+                busy={busy || navigating}
+                request={(path, revision, token) => bridgeRef.current!.upgradeProject(path, revision, token)}
+                original={upgrade?.copy === wb.treeSummary?.entryPath ? upgrade?.original : undefined}
+                opened={(copy, original) => setUpgrade({ copy, original })}
+                revert={path => guardNavigation(() => {
+                  setNavigating(true);
+                  bridgeRef.current?.openProjectPath(path);
+                })} />}
             <Tool icon="undo" data-testid="canvas-undo" disabled={deviceBusy || !wb.history.undoStack.length} onClick={() => setWb(undoWorkbench)}>撤销</Tool>
             <Tool icon="redo" data-testid="canvas-redo" disabled={deviceBusy || !wb.history.redoStack.length} onClick={() => setWb(redoWorkbench)}>重做</Tool>
           </div>
@@ -2135,10 +2300,10 @@ export const App: React.FC = () => {
             <Tool icon="project" data-testid="dock-tab-project" onClick={() => setPanel('project')}>工程</Tool>
             <Tool icon="probe" data-testid="dock-tab-probes" onClick={() => setPanel('probes')} title={`示波器与工程探针（${allProbeItems.length}）`}>测量</Tool>
             <Tool icon="edit" data-testid="dock-tab-inspector" onClick={() => setPanel('inspector')}>属性</Tool>
-            <Tool icon="check" data-testid="dock-tab-diagnostics" onClick={() => setPanel('diagnostics')}>诊断 ({combinedDiagnostics.length})</Tool>
+            <Tool icon="check" data-testid="dock-tab-diagnostics" onClick={() => setPanel('diagnostics')}>诊断 ({diagnosticCount})</Tool>
           </div>
           <div className="toolbar-group" data-testid="run-trust-bar">
-            {hostAvailable && wb.projectLoaded && !(generic && wb.requiresSaveAs) && <div className="toolbar-group" data-testid="trust-gate-banner" title={wb.trust.readOnlyReason ?? undefined}>
+            {hostAvailable && wb.projectLoaded && !unified && !(generic && wb.requiresSaveAs) && <div className="toolbar-group" data-testid="trust-gate-banner" title={wb.trust.readOnlyReason ?? undefined}>
             <span
               className={`badge ${wb.trust.trustGranted ? 'badge-complete' : 'badge-incomplete'}`}
               data-testid="trust-badge"
@@ -2169,9 +2334,19 @@ export const App: React.FC = () => {
 
             <Tool icon="settings" data-testid="simulation-settings-btn" disabled={busy || navigating}
               onClick={() => setPanel('simulation')}>仿真设置</Tool>
+            {canCreateControlExperiment(doc) && !wb.draftOrigin && <Tool icon="model" data-testid="control-create-experiment"
+              disabled={busy || navigating} title="查看差异，创建独立控制实验副本" onClick={() => setPanel('control')}>创建独立实验</Tool>}
+            {canExportControl && <Tool icon="model" data-testid="control-template-open"
+              disabled={busy || navigating || !doc.components?.length}
+              title="使用画布上的控制块配置时钟与外部端口，导出供电路引用的模板"
+              onClick={() => setPanel('template')}>导出控制模板</Tool>}
+            {inspectable && <Tool icon="check" data-testid="control-inspect-btn"
+              disabled={!hostAvailable || navigating || !!wb.controlRequestId}
+              title={hostAvailable ? '只读检查控制结构和迁移差异，不执行用户模块' : '控制静态预检需要桌面工作台'}
+              onClick={handleControlInspection}>控制预检</Tool>}
             <Tool icon="run" disabled={!!blocked} data-testid="job-run-btn"
               title={blocked || (local ? '在本地逐拍采样并查看波形' : '运行当前仿真')} onClick={handleRunJob}>
-              {local ? '本地运行' : level === 'L1' ? '运行' : `运行 ${level}`}
+              {local ? '本地预览' : unified ? '运行独立实验' : level === 'L1' ? '运行' : `运行 ${level}`}
             </Tool>
             {(blocked || circuit) && <div className="drive-status" data-testid={driveProblem ? 'drive-status' : undefined}>
               <span role="status" data-testid={circuit ? 'circuit-compile-status' : 'run-block-reason'}
@@ -2217,6 +2392,9 @@ export const App: React.FC = () => {
             {wb.job.status === 'paused' && wb.job.frozenDocument && isCircuitL1(wb.job.frozenDocument) &&
               <button type="button" className="btn" disabled={!wb.job.runId} data-testid="circuit-step-btn"
                 onClick={() => wb.job.runId && bridgeRef.current?.stepCircuit(wb.job.runId)}>单步</button>}
+            {wb.job.status === 'paused' && wb.job.frozenDocument && isUnifiedControl(wb.job.frozenDocument) &&
+              <button type="button" className="btn" disabled={!wb.job.runId} data-testid="control-step-btn"
+                title="按冻结版本推进一条记录" onClick={() => wb.job.runId && bridgeRef.current?.stepControl(wb.job.runId)}>单步</button>}
             {wb.job.status === 'paused' && (
               <button
                 type="button"
@@ -2292,6 +2470,13 @@ export const App: React.FC = () => {
           )}
         </div>
 
+        {hostAvailable && (
+          <StudyPath onOpen={path => {
+            clearMeasurement();
+            bridgeRef.current?.loadRunPath(path);
+            closePanel();
+          }} />
+        )}
         {hostAvailable && (
           <div className="toolbar-group">
             <input
@@ -2385,13 +2570,44 @@ export const App: React.FC = () => {
           <button type="button" data-testid="new-circuit" onClick={() => newModel('circuit')}><Icon name="chip" /><strong>空白电路图</strong>自由搭建电路并运行仿真</button>
         </div>
       </StudioDialog>}
+      {panel === 'template' && canExportControl &&
+        <ControlTemplate document={doc} onClose={closePanel} onApply={exportControlTemplate} />}
+      {panel === 'control' && canCreateControlExperiment(doc) && <StudioDialog title="创建独立控制实验" onClose={closePanel}>
+        <div className="simulation-form" data-testid="control-conversion-preview">
+          <strong>迁移差异预览</strong>
+          <p>控制块和接线将转为工作进程可执行的实验副本。保存时选择新的 .ddea 文件，原文件保持不变。</p>
+          <p>停止时间 {settings.stop} s，记录间隔 {settings.step} s。
+            {(doc.clocks?.length ?? 0) > 1 ? '保留各任务周期。' : `按本地预览步长设置任务周期 ${settings.step} s。`}
+            创建后可在仿真设置中分别调整任务周期、记录间隔与断点。</p>
+          <p>本地信号预览会计算终点。独立实验在终点只记录状态，任务在此之前触发。暂停后修改画布只影响下一次运行。</p>
+          <footer className="settings-actions">
+            <button type="button" className="btn" onClick={closePanel}>取消</button>
+            <button type="button" className="btn btn-primary" data-testid="control-confirm-experiment" onClick={() => {
+              const next = createControlExperiment(doc, settings);
+              setWb(prev => prev.history.present !== doc ? { ...prev, editConflict: true } :
+                applyCanvasCommand(prev, { category: 'model', label: '创建独立控制实验', apply: () => next, revert: () => doc }));
+              if (wb.trust.trustGranted) bridgeRef.current?.revokeTrust();
+              resetProjectScope();
+              closePanel();
+              setStatusMessage('已创建独立控制实验，可进行控制预检或运行实验。');
+            }}>创建实验副本</button>
+          </footer>
+        </div>
+      </StudioDialog>}
       {panel === 'simulation' && <SimulationSettings document={doc} local={local} settings={{ ...settings, level }}
+        jointPorts={jointPorts}
         reason={runReason} selection={wb.shortWindowSelection} onClose={closePanel} onApply={(updated, next) => {
           setSettings(updated);
+          if (inspectionDocument !== doc && (updated.step !== settings.step || updated.stop !== settings.stop)) {
+            setWb(prev => ({ ...prev, ...clearControlInspection }));
+          }
           if (next !== doc) setWb(prev => prev.history.present !== doc ? { ...prev, editConflict: true } :
             applyCanvasCommand(prev, {
-              category: 'model', label: '配置电路仿真',
-              apply: model => ({ ...model, components: next.components, experiment: next.experiment }),
+              category: 'model', label: unified ? '配置独立控制实验' : '配置电路仿真',
+              apply: model => unified ? { ...model, clocks: next.clocks, experiment: next.experiment }
+                : { ...model, components: next.components, experiment: next.experiment,
+                    ...(isCoupled(next) && { clocks: next.clocks, ports: next.ports,
+                      instances: next.instances, connections: next.connections }) },
               revert: () => doc,
             }));
           if (device !== updated.device) {
@@ -2399,7 +2615,8 @@ export const App: React.FC = () => {
             setDeviceError('');
           }
           closePanel();
-          setStatusMessage(local ? `本地仿真 · 停止时间 ${updated.stop} s · 步长 ${updated.step} s` : `已应用 ${updated.level} 仿真设置`);
+          setStatusMessage(local ? `本地信号预览 · 停止时间 ${updated.stop} s · 步长 ${updated.step} s`
+            : unified ? '已应用独立控制实验设置。' : `已应用 ${updated.level} 仿真设置`);
         }} />}
 
       {choices.length > 0 && <div className="trust-banner">
@@ -2535,7 +2752,7 @@ export const App: React.FC = () => {
               type="button"
               className="btn"
               onClick={() => handleSaveProject(true)}
-              disabled={!hostAvailable || !wb.sourcePath}
+              disabled={!hostAvailable || !sourcePath}
               title="仅保存视图与停靠区布局元数据，不改变模型摘要"
             >
               保存视图
@@ -2543,9 +2760,9 @@ export const App: React.FC = () => {
             <button
               type="button"
               className="btn"
-              disabled={!hostAvailable || !wb.sourcePath}
+              disabled={!hostAvailable || !sourcePath}
               onClick={() =>
-                bridgeRef.current?.validateProjectTree({ path: wb.sourcePath, document: doc })
+                bridgeRef.current?.validateProjectTree({ path: sourcePath, document: doc })
               }
             >
               校验工程
@@ -2553,9 +2770,9 @@ export const App: React.FC = () => {
             <button
               type="button"
               className="btn"
-              disabled={!hostAvailable || !wb.sourcePath}
+              disabled={!hostAvailable || !sourcePath}
               onClick={() =>
-                bridgeRef.current?.checkExternalDiff({ path: wb.sourcePath, document: doc })
+                bridgeRef.current?.checkExternalDiff({ path: sourcePath, document: doc })
               }
             >
               检查外部差异
@@ -2654,7 +2871,7 @@ export const App: React.FC = () => {
           }
           centerSchematicContent={
             <SchematicCanvas
-              document={diagram}
+              document={displayDiagram}
               validation={schematicValidation}
               selectedIds={wb.selectedIds}
               readOnly={modelLocked}
@@ -2670,16 +2887,49 @@ export const App: React.FC = () => {
           centerScopeContent={renderScopeExperience(true)}
           centerTuningContent={
             <TuningBodePanel
+              key={`${doc.projectId}:${wb.history.modelRevision}`}
               circuitRequest={circuitRequest}
               document={doc}
               selectedIds={wb.selectedIds}
+              request={wb.tuningSession?.request}
+              digest={wb.tuningSession?.digest}
+              joint={joint}
+              analyzedJoint={wb.tuningSession?.joint}
+              stale={wb.tuningStale}
               result={wb.tuningResult}
               onAnalyze={handleAnalyzeTuning}
-              onApplyL1={hostAvailable && !busy && canApplyPiTuning(wb) ? (pi) => {
-                const next = applyPiTuning(wb, pi);
-                setWb(next);
-                bridgeRef.current?.validateProjectTree({ path: next.sourcePath, document: next.history.present });
-                setStatusMessage(`已将 L1 PI 应用至 ${controllerId(doc)} · kp=${pi.kp}, ki=${pi.ki}, bias=${pi.bias}`);
+              onApply={hostAvailable && !busy && !modelLocked && (unified || canApplyPiTuning(wb) || joint?.target) ? async edit => {
+                if (edit.kind === 'joint') {
+                  try {
+                    const receipt = await bridgeRef.current?.compileCircuit({
+                      frozenDocument: structuredClone(doc), frozenRevision: wb.history.modelRevision, sourcePath,
+                    });
+                    const verified = jointAnalysis(doc, receipt).target;
+                    if (!verified || applyTuningEdit(wb, edit, verified) === wb) {
+                      review.retry();
+                      setStatusMessage('联合工程、模板或工作点已变化，请重新分析。');
+                      return;
+                    }
+                    setWb(prev => {
+                      const applied = applyTuningEdit(prev, edit, verified);
+                      return applied === prev ? { ...prev, editConflict: true } : applied;
+                    });
+                    setStatusMessage(`已复核并提交 ${edit.target} 的实例覆盖，可撤销。`);
+                  } catch {
+                    review.retry();
+                    setStatusMessage('无法复核联合执行计划，已阻止本次整定。');
+                  }
+                  return;
+                }
+                const next = applyTuningEdit(wb, edit);
+                if (next === wb) return setStatusMessage('整定目标或版本已变化，请重新分析。');
+                setWb(prev => prev === wb ? next : applyTuningEdit(prev, edit));
+                if (edit.kind === 'instance') bridgeRef.current?.validateProjectTree({ path: next.sourcePath, document: next.history.present });
+                setStatusMessage(`已将整定参数应用至 ${edit.target}，可撤销。`);
+              } : undefined}
+              onUndo={!busy && !modelLocked && wb.history.undoStack.at(-1)?.command.id === 'tuning.apply' ? () => {
+                setWb(prev => prev.history === wb.history ? undoWorkbench(prev) : prev);
+                setStatusMessage('已撤销整定，请重新分析。');
               } : undefined}
               onHighlightLoopNodes={(nodeIds) =>
                 setWb((prev) => ({
@@ -2767,8 +3017,9 @@ export const App: React.FC = () => {
                 } else if (params.contentText) {
                   try {
                     const parsed = JSON.parse(params.contentText) as SweepCurveInput;
-                    if (!Array.isArray(parsed?.points) || !parsed.curveId) {
-                      throw new Error('C4 扫频与实测文件请在桌面宿主中导入。');
+                    if (!Array.isArray(parsed?.points) || !parsed.curveId || parsed.operatingCondition?.evidence ||
+                        parsed.operatingCondition?.c4) {
+                      throw new Error('请在桌面宿主中导入 C4、L1 清单及外部扫频记录，以核对来源和测量定义。');
                     }
                     const nextCurves = upsertSweepCurve(wb.sweepCurves, parsed);
                     setWb((prev) => ({
@@ -2833,7 +3084,7 @@ export const App: React.FC = () => {
           }
           rightInspectorContent={
             <InspectorPanel
-              document={diagram}
+              document={displayDiagram}
               selectedIds={wb.selectedIds}
               readOnly={modelLocked}
               onExecuteCommand={executeDiagram}
@@ -2856,11 +3107,15 @@ export const App: React.FC = () => {
           rightDiagnosticsContent={
             <div className="diagnostics-dock-panel">
               <div className="panel-title">
-                校验与作业诊断 ({combinedDiagnostics.length})
+                校验与作业诊断 ({diagnosticCount})
               </div>
+              <ControlInspectionPanel inspection={inspection} document={inspectionDocument} onFocus={focusDiagnostic}
+                pending={!!wb.controlRequestId} error={wb.controlInspectionError}
+                projection={inspection?.mode === 'draft' && inspectionDocument !== doc} />
               <CircuitReview doc={doc} validation={schematicValidation} report={review.report} onFocus={focusDiagnostic} />
               {combinedDiagnostics.length === 0 ? (
-                <div className="empty-hint">暂无诊断问题，原理图与工程树校验通过。</div>
+                !inspection && !wb.controlRequestId && !wb.controlInspectionError &&
+                <div className="empty-hint">{inspectable ? '暂无画布诊断，可点击「控制预检」检查当前结构。' : '暂无诊断问题，原理图与工程树校验通过。'}</div>
               ) : (
                 <div className="diag-cards">
                   {combinedDiagnostics.map((d, i) => (
@@ -2900,6 +3155,11 @@ export const App: React.FC = () => {
         buildResult={wb.cblockBuildResult}
         activeJobRunId={wb.job.runId}
         activeJobStatus={wb.job.status}
+        controlRecord={controlRecord}
+        activeDiagnostics={wb.job.diagnostics}
+        result={nativeResult && nativeResult.meta.runId === wb.job.runId &&
+          debugSource.current?.componentId === cblockWizardComponent?.id ? nativeResult : undefined}
+        onGenerateStrictHeader={hostAvailable ? spec => bridgeRef.current?.generateCBlockHeader(spec, true) : undefined}
         onGenerateHeader={(spec) => {
           if (hostAvailable) {
             bridgeRef.current?.generateCBlockHeader(spec);
@@ -2960,9 +3220,12 @@ export const App: React.FC = () => {
             config,
           });
         }}
-        onDebugRunCBlock={({ config, breakpoints, pauseForDebugger }) => {
+        onDebugRunCBlock={({ config, breakpoints, pauseForDebugger, samples, vectors, origin }) => {
           if (wb.draftOrigin) return setStatusMessage('草稿副本不能调试原生代码。');
           if (!cblockWizardComponent) return;
+          if (vectors && !wb.trust.trustGranted) return setStatusMessage('请先授权当前工程，再调试多端口输入。');
+          clearMeasurement();
+          debugSource.current = { componentId: cblockWizardComponent.id, origin };
           bridgeRef.current?.debugRunCBlock({
             sourcePath: wb.sourcePath,
             document: doc,
@@ -2970,6 +3233,8 @@ export const App: React.FC = () => {
             config,
             breakpoints,
             pauseForDebugger,
+            frozenRevision: wb.history.modelRevision,
+            vectors, samples,
           });
         }}
         onForceStop={() => {

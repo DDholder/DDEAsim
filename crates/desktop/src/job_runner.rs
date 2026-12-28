@@ -1,4 +1,4 @@
-use crate::bridge::{circuit, project_ops::ProjectOps};
+use crate::bridge::{circuit, control, project_ops::ProjectOps};
 use crate::payload;
 use anyhow::{Context, Result, bail};
 use ddea_app::cblock_build::{
@@ -29,6 +29,9 @@ use std::{
 };
 use tempfile::TempDir;
 use uuid::Uuid;
+#[path = "job_runner/native.rs"]
+mod native;
+pub(crate) use native::open_native;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, WPARAM},
     UI::WindowsAndMessaging::{PostMessageW, WM_APP},
@@ -99,6 +102,7 @@ pub enum JobCommand {
     Pause,
     Resume,
     StepCircuit,
+    StepControl,
     Cancel,
     Shutdown,
 }
@@ -142,6 +146,7 @@ pub enum JobEvent {
     },
     Terminal {
         circuit: bool,
+        control: bool,
         run_id: String,
         out_dir: PathBuf,
         prepared: Option<Box<ddea_app::RunDirectoryResult>>,
@@ -243,8 +248,8 @@ pub struct ActiveJob {
 
 pub struct JobRunner {
     active: Option<ActiveJob>,
-    // 保留最近一次内存电路的记录供示波器重读，窗口关闭时统一清理。
-    memory_circuit: Option<TempDir>,
+    // 保留最近一次内存电路或控制实验的完整记录供示波器重读。
+    memory_record: Option<TempDir>,
     event_tx: Sender<JobEvent>,
     event_rx: Receiver<JobEvent>,
     shutting_down: Arc<AtomicBool>,
@@ -255,7 +260,7 @@ impl Default for JobRunner {
         let (event_tx, event_rx) = mpsc::channel();
         Self {
             active: None,
-            memory_circuit: None,
+            memory_record: None,
             event_tx,
             event_rx,
             shutting_down: Arc::new(AtomicBool::new(false)),
@@ -381,11 +386,11 @@ impl JobRunner {
         }
     }
 
-    pub(super) fn retain_verified_circuit(&mut self, run_id: &str) {
+    pub(super) fn retain_verified_record(&mut self, run_id: &str) {
         if let Some(job) = &mut self.active
             && job.run_id == run_id
         {
-            self.memory_circuit = job.unsaved_temp.take();
+            self.memory_record = job.unsaved_temp.take();
         }
     }
 
@@ -469,7 +474,13 @@ impl JobRunner {
             .map(PathBuf::from);
         let circuit = frozen_doc["experiment"]["workload"]["kind"] == "circuit-l1"
             || payload_val.get("circuitPlanDigest").is_some();
-        let candidate_source = if circuit {
+        let control = ddea_project::control_inspection::is_unified(&frozen_doc);
+        let candidate_source = if control {
+            match control::source(project_ops, payload_val) {
+                Ok(path) => path,
+                Err(diag) => return fail(&temp_run_id, vec![diag], None, None),
+            }
+        } else if circuit {
             match circuit::source(project_ops, payload_val) {
                 Ok(path) => path,
                 Err(diag) => {
@@ -521,7 +532,7 @@ impl JobRunner {
                     vec![payload::diag_item(
                         "error",
                         "io.error",
-                        "无法为未保存电路创建临时目录",
+                        "无法为未保存工程创建临时目录",
                         "",
                     )],
                     None,
@@ -597,6 +608,19 @@ impl JobRunner {
                 return fail(&temp_run_id, errors, None, diff_payload_opt);
             }
         };
+        if !control && lowered.workload_kind == "control-unified" {
+            return fail(
+                &temp_run_id,
+                vec![payload::diag_item(
+                    "error",
+                    "control.source",
+                    "请打开独立控制实验根工程，再从当前修订运行。",
+                    "/experimentRoot",
+                )],
+                None,
+                diff_payload_opt,
+            );
+        }
         if (circuit || lowered.workload_kind == "circuit-l1")
             && let Err(diag) = circuit::check_receipt(
                 project_ops,
@@ -756,6 +780,12 @@ impl JobRunner {
         })
     }
 
+    pub fn step_control(&self, run_id: &str) -> bool {
+        self.active.as_ref().is_some_and(|job| {
+            job.run_id == run_id && job.cmd_tx.send(JobCommand::StepControl).is_ok()
+        })
+    }
+
     pub fn cancel(&self, run_id: &str, force: bool) -> bool {
         let Some(job) = &self.active else {
             return false;
@@ -826,6 +856,7 @@ pub struct CBlockJobRequest {
     pub component_id: String,
     pub config: CBlockBuildConfig,
     pub samples: Vec<f64>,
+    pub vectors: Option<Value>,
     pub breakpoints: Vec<Breakpoint>,
     pub pause_for_debugger: bool,
     pub frozen_revision: Value,
@@ -859,6 +890,10 @@ impl JobRunner {
         req: CBlockJobRequest,
         step_timeout: Duration,
     ) -> CBlockStartOutcome {
+        #[cfg(test)]
+        {
+            project_ops.native_requests[1] += 1;
+        }
         let run_id = Uuid::new_v4().simple().to_string();
         let profile_str = req.config.profile.as_str().to_owned();
         let toolchain_str = req.config.toolchain.as_str().to_owned();
@@ -923,6 +958,21 @@ impl JobRunner {
             Err((trust_upd, diag)) => return fail(vec![diag], trust_upd, None),
         };
 
+        let native_input = match native::freeze(&project_root, &req) {
+            Ok(input) => input,
+            Err(e) => {
+                return fail(
+                    vec![payload::diag_item(
+                        "error",
+                        "cblock.invalid_input",
+                        &format!("C-Block 输入校验失败。{e:#}"),
+                        "/vectors",
+                    )],
+                    None,
+                    None,
+                );
+            }
+        };
         // 2. Compile DLL (debug -O0 -g with symbols or release -O2).
         let build_out = project_root.join(".ddea_build").join(&req.component_id);
         let compile_res: CBlockCompileResult = match compile_cblock_dll(
@@ -979,19 +1029,40 @@ impl JobRunner {
             return fail(vec![diag], trust_upd, None);
         }
 
+        if let Err(e) = native::check_build(project_ops, &compile_res) {
+            return fail(
+                vec![payload::diag_item(
+                    "error",
+                    "trust.denied",
+                    &e.to_string(),
+                    "/config",
+                )],
+                Some(project_ops.revoke_trust()),
+                None,
+            );
+        }
         let runs_base = project_root.join(".ddea_runs");
         let out_dir = runs_base.join(&run_id);
-        let frozen_snapshot = json!({
+        let mut frozen_snapshot = json!({
             "format": "ddea.cblock-snapshot/1",
             "componentId": req.component_id,
             "model": req.document,
             "cblockConfig": req.config,
             "cacheKey": compile_res.cache_key,
+            "compilerDigest":compile_res.compiler_digest,
+            "closureDigest":compile_res.closure_digest,
             "dllPath": compile_res.dll_path,
             "dllSha256": compile_res.dll_sha256,
             "symbolPath": compile_res.symbol_path,
             "digest": sha256(canonical_json(&req.document).as_bytes()),
         });
+        if let Some(input) = &native_input {
+            frozen_snapshot["nativeInput"] = input.payload.clone();
+            frozen_snapshot["inputDigest"] =
+                json!(sha256(canonical_json(&input.payload).as_bytes()));
+        } else {
+            frozen_snapshot["samples"] = json!(req.samples);
+        }
 
         let setup_res = (|| -> Result<()> {
             fs::create_dir_all(&runs_base)?;
@@ -1033,6 +1104,7 @@ impl JobRunner {
                 &project_root_str,
                 &req,
                 &compile_res,
+                native_input.as_ref(),
                 step_timeout,
                 cmd_rx,
                 cblock_worker_thread,
@@ -1095,7 +1167,10 @@ fn drive_session(
         .then(|| ddea_project::BuckTiming::from_model(&snapshot["model"]).ok())
         .flatten();
     let circuit = ddea_record::is_circuit_l1(snapshot);
-    let defer_preview = long_buck(timing)
+    let control = ddea_project::control_inspection::is_unified(&snapshot["model"]);
+    // 控制事件带逐拍状态，暂停和终态由作业线程解码，避免窗口线程重复处理长事件表。
+    let defer_preview = control
+        || long_buck(timing)
         || (circuit
             && ddea_project::circuit_plan(snapshot).is_ok_and(|report| {
                 report["samples"].as_u64().unwrap_or(0)
@@ -1107,40 +1182,51 @@ fn drive_session(
         .filter(|&p| p > 0.0)
         .unwrap_or(1e-5);
 
-    let mut session =
-        match RunSession::new(worker_exe, run_id, out_dir, Duration::from_secs(10), 64) {
-            Ok(s) => s,
-            Err(e) => {
-                let terminal = RunResult {
-                    status: "failed".into(),
-                    error: format!("{e:#}"),
-                    ..Default::default()
-                };
-                let _ = publish_record(
-                    out_dir,
-                    run_id,
-                    project_root_str,
-                    snapshot,
-                    &terminal,
-                    &Value::Null,
-                    &["failed".into()],
-                );
-                notify.push(JobEvent::Terminal {
-                    circuit,
-                    run_id: run_id.into(),
-                    out_dir: out_dir.to_path_buf(),
-                    prepared: None,
-                    status: "failed".into(),
-                    s: 0,
-                    d: 0,
-                    time_s: 0.0,
-                    frozen_revision: frozen_revision.clone(),
-                    is_complete: false,
-                    error: terminal.error,
-                });
-                return;
-            }
-        };
+    let block_size = if control {
+        ddea_record::control::block_size(snapshot)
+    } else {
+        64
+    };
+    let mut session = match RunSession::new(
+        worker_exe,
+        run_id,
+        out_dir,
+        Duration::from_secs(10),
+        block_size,
+    ) {
+        Ok(s) => s,
+        Err(e) => {
+            let terminal = RunResult {
+                status: "failed".into(),
+                error: format!("{e:#}"),
+                ..Default::default()
+            };
+            let _ = publish_record(
+                out_dir,
+                run_id,
+                project_root_str,
+                snapshot,
+                &terminal,
+                &Value::Null,
+                &["failed".into()],
+            );
+            notify.push(JobEvent::Terminal {
+                circuit,
+                control,
+                run_id: run_id.into(),
+                out_dir: out_dir.to_path_buf(),
+                prepared: None,
+                status: "failed".into(),
+                s: 0,
+                d: 0,
+                time_s: 0.0,
+                frozen_revision: frozen_revision.clone(),
+                is_complete: false,
+                error: terminal.error,
+            });
+            return;
+        }
+    };
 
     *interrupt_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(session.interrupt_handle());
 
@@ -1176,7 +1262,7 @@ fn drive_session(
         run_error = Some(format!("{e:#}"));
     }
 
-    let end = if circuit {
+    let end = if circuit || control {
         period_s = session.started()["samplePeriod"]
             .as_f64()
             .unwrap_or(period_s);
@@ -1227,7 +1313,8 @@ fn drive_session(
                         }
                     }
                     JobCommand::StepCircuit if !circuit => {}
-                    JobCommand::Resume | JobCommand::StepCircuit => {
+                    JobCommand::StepControl if !control => {}
+                    JobCommand::Resume | JobCommand::StepCircuit | JobCommand::StepControl => {
                         if paused {
                             if let Err(e) = session.resume() {
                                 run_error = Some(format!("{e:#}"));
@@ -1237,7 +1324,7 @@ fn drive_session(
                                 break 'driver;
                             }
                             paused = false;
-                            if matches!(cmd, JobCommand::StepCircuit) {
+                            if matches!(cmd, JobCommand::StepCircuit | JobCommand::StepControl) {
                                 single_step = true;
                                 break;
                             }
@@ -1285,7 +1372,7 @@ fn drive_session(
             let s = session.result().last_seen;
             let (tick, time_s) = position(s);
 
-            if (!circuit || s < total_steps)
+            if (!(circuit || control) || s < total_steps)
                 && (hit_breakpoint(breakpoints, &mut fired_breakpoints, s, tick, time_s)
                     || single_step)
             {
@@ -1364,6 +1451,7 @@ fn drive_session(
     .then(|| Box::new(ddea_app::load_run_directory(out_dir)));
     notify.push(JobEvent::Terminal {
         circuit,
+        control,
         run_id: run_id.into(),
         out_dir: out_dir.to_path_buf(),
         prepared,
@@ -1380,52 +1468,77 @@ fn drive_session(
     let _ = read_json(out_dir.join("snapshot/input.json"));
 }
 
-fn build_cblock_dataset(run_id: &str, period_s: f64, frames: &[Value]) -> WaveformDataset {
+fn build_cblock_dataset(
+    run_id: &str,
+    period_s: f64,
+    frames: &[Value],
+    input: Option<&native::Input>,
+) -> WaveformDataset {
+    let events = native::events(frames);
     let mut ds = WaveformDataset {
         schema_version: "1.0".into(),
         fixture_id: run_id.to_owned(),
         timescale: Timescale {
             time_unit: "s".into(),
-            tick_seconds: period_s,
+            tick_seconds: if events.is_empty() { period_s } else { 1e-12 },
             epoch_seconds: 0.0,
         },
         signals: Vec::new(),
-        events: Vec::new(),
+        events,
         analytical_reference: None,
     };
-    let Some(first) = frames.first() else {
-        return ds;
-    };
-    let Some(vals) = first["values"].as_object() else {
-        return ds;
-    };
-    let mut ids: Vec<String> = vals.keys().cloned().collect();
-    ids.sort();
-    for id in ids {
-        let mut samples = Vec::with_capacity(frames.len());
-        for f in frames {
-            if let (Some(t), Some(v)) = (f["time"].as_f64(), f["values"][&id].as_f64())
-                && t.is_finite()
-                && v.is_finite()
-            {
-                samples.push(WaveformSample {
-                    time: t,
-                    side: SampleSide::Continuous,
-                    value: v,
-                });
-            }
+    let mut series = std::collections::BTreeMap::new();
+    let independent = input.is_some_and(native::Input::is_independent);
+    for f in frames {
+        // 独立向量每帧只有一次已核对的调用。采样侧仅属于该调用的输入，
+        // 不影响写回输出，也不影响联合电路提交的整帧通道。
+        let step = independent.then(|| &f["events"][0]);
+        let prefix = step.map_or_else(String::new, |e| canonical_json(&e["path"]) + ".");
+        let left_inputs = step.filter(|e| e["side"] == "left").map(|e| &e["inputs"]);
+        for (name, v) in f["values"].as_object().into_iter().flatten() {
+            let id = format!("{prefix}{name}");
+            let unit = f["units"][name].as_str().unwrap_or("1");
+            let quantity = match unit {
+                "V" => SignalQuantity::Voltage,
+                "A" => SignalQuantity::Current,
+                "W" => SignalQuantity::Power,
+                "J" => SignalQuantity::Energy,
+                _ if name.starts_with("G[") => SignalQuantity::Logic,
+                _ => SignalQuantity::Dimensionless,
+            };
+            let signal = series.entry(id.clone()).or_insert_with(|| SignalSeries {
+                descriptor: SignalDescriptor {
+                    id: id.clone(),
+                    name: id,
+                    quantity,
+                    unit: unit.into(),
+                    kind: if name.starts_with("G[") {
+                        "discrete"
+                    } else {
+                        "analog"
+                    }
+                    .into(),
+                },
+                samples: Vec::new(),
+            });
+            signal.samples.push(WaveformSample {
+                time: f["time"].as_f64().unwrap(),
+                value: v.as_f64().unwrap(),
+                side: if ds.events.is_empty() {
+                    SampleSide::Continuous
+                } else if left_inputs.is_some_and(|inputs| {
+                    // 运行器将数组端口展开为 feedback[0]、feedback[1] 等通道。
+                    let port = name.split_once('[').map_or(name.as_str(), |(id, _)| id);
+                    inputs.get(port).is_some()
+                }) {
+                    SampleSide::Left
+                } else {
+                    SampleSide::Right
+                },
+            });
         }
-        ds.signals.push(SignalSeries {
-            descriptor: SignalDescriptor {
-                id: id.clone(),
-                name: id,
-                quantity: SignalQuantity::Dimensionless,
-                unit: "1".into(),
-                kind: "analog".into(),
-            },
-            samples,
-        });
     }
+    ds.signals = series.into_values().collect();
     ds
 }
 
@@ -1443,18 +1556,20 @@ fn publish_cblock_record(
     transitions: &[String],
     error: &str,
 ) -> Result<()> {
-    let mut frames_buf = String::new();
-    for f in frames {
-        frames_buf.push_str(&canonical_json(f));
-        frames_buf.push('\n');
+    if d == 0 {
+        for name in ["frames.jsonl", "events.jsonl"] {
+            let path = out_dir.join(name);
+            if !path.exists() {
+                File::create_new(path)?;
+            }
+        }
     }
-    fs::write(out_dir.join("frames.jsonl"), frames_buf.as_bytes())?;
-    fs::write(out_dir.join("events.jsonl"), b"")?;
+    let (frame_digest, event_digest, events) = native::verify_prefix(out_dir, frames, d)?;
 
     let metrics = json!({
         "schemaVersion": "1.0",
         "samples": frames.len(),
-        "events": 0,
+        "events": events,
         "lastTime": frames.last().and_then(|f| f["time"].as_f64()).unwrap_or(0.0),
     });
     fs::write(
@@ -1482,6 +1597,11 @@ fn publish_cblock_record(
     let manifest = json!({
         "format": "ddea.cblock-debug/1",
         "engine": "cblock-runner/1",
+        "framesSha256":frame_digest,
+        "eventsSha256":event_digest,
+        "snapshotSha256":sha256(&fs::read(out_dir.join("snapshot/input.json"))?),
+        "compilerDigest":compile_res.compiler_digest,
+        "closureDigest":compile_res.closure_digest,
         "executor": "cblock-runner",
         "platform": "windows",
         "runId": run_id,
@@ -1517,6 +1637,7 @@ fn drive_cblock_session(
     project_root_str: &str,
     req: &CBlockJobRequest,
     compile_res: &CBlockCompileResult,
+    native_input: Option<&native::Input>,
     step_timeout: Duration,
     cmd_rx: Receiver<JobCommand>,
     worker_slot: Arc<Mutex<Option<Arc<WorkerProcess>>>>,
@@ -1558,7 +1679,9 @@ fn drive_cblock_session(
         .as_f64()
         .filter(|&p| p.is_finite() && p > 0.0)
         .unwrap_or(1e-5);
-    let steps = if req.samples.is_empty() {
+    let steps = if let Some(input) = native_input {
+        input.steps
+    } else if req.samples.is_empty() {
         20u64
     } else {
         req.samples.len() as u64
@@ -1602,7 +1725,7 @@ fn drive_cblock_session(
     *worker_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(worker.clone());
 
     let mut seq = 1u64;
-    let start_payload = json!({
+    let mut start_payload = json!({
         "dllPath": compile_res.dll_path,
         "expectedDllSha256": compile_res.dll_sha256,
         "spec": cblock_spec,
@@ -1611,16 +1734,35 @@ fn drive_cblock_session(
         "samples": req.samples,
         "steps": steps,
     });
+    if let Some(input) = native_input {
+        start_payload.as_object_mut().unwrap().remove("samples");
+        start_payload
+            .as_object_mut()
+            .unwrap()
+            .extend(input.payload.as_object().unwrap().clone());
+    }
 
     let mut transitions = vec!["accepted".to_owned()];
+    let mut prefix = native::Prefix::default();
     let mut frames: Vec<Value> = Vec::new();
+    let dataset = |rows: &[Value]| build_cblock_dataset(run_id, period_s, rows, native_input);
     let mut s = 0u64;
     let mut d = 0u64;
+    // 交错向量和联合电路的帧间隔可与主时钟不同。暂停和恢复沿用最近提交的真实时刻。
+    let mut time_s = 0.0;
     let mut worker_pid: Option<u32> = None;
     let mut status = "failed".to_owned();
     let mut error = String::new();
 
-    match worker.request(seq, "start", &start_payload) {
+    match worker
+        .request(seq, "start", &start_payload)
+        .and_then(|reply| {
+            anyhow::ensure!(
+                reply["steps"] == steps && reply["pid"].as_u64().is_some_and(|id| id > 0),
+                "隔离进程帧数或进程标识与启动请求不符。"
+            );
+            Ok(reply)
+        }) {
         Ok(started) => {
             worker_pid = started["pid"].as_u64().map(|p| p as u32);
             let total_steps = started["steps"].as_u64().unwrap_or(steps);
@@ -1654,7 +1796,7 @@ fn drive_cblock_session(
                         out_dir: out_dir.to_path_buf(),
                         s,
                         d,
-                        time_s: 0.0,
+                        time_s,
                         frozen_revision: req.frozen_revision.clone(),
                         worker_pid,
                         symbol_path: compile_res.symbol_path.clone(),
@@ -1667,7 +1809,7 @@ fn drive_cblock_session(
                     out_dir: out_dir.to_path_buf(),
                     s: 0,
                     d: 0,
-                    time_s: 0.0,
+                    time_s,
                     frozen_revision: req.frozen_revision.clone(),
                     worker_pid,
                     symbol_path: compile_res.symbol_path.clone(),
@@ -1684,7 +1826,7 @@ fn drive_cblock_session(
                                     if let Err(e) = worker.request(seq, "pause", &Value::Null) {
                                         if force_cancelled.load(Ordering::SeqCst) {
                                             status = "cancelled".into();
-                                            error = "Forced worker cancellation".into();
+                                            error = "已强制取消原生工作进程。".into();
                                         } else {
                                             error = format!("{e:#}");
                                         }
@@ -1692,9 +1834,7 @@ fn drive_cblock_session(
                                     }
                                     paused = true;
                                     transitions.push("paused".into());
-                                    let time_s = s.saturating_sub(1) as f64 * period_s;
-                                    let ds = (!frames.is_empty())
-                                        .then(|| build_cblock_dataset(run_id, period_s, &frames));
+                                    let ds = (!frames.is_empty()).then(|| dataset(&frames));
                                     notify.push(JobEvent::CBlockPaused {
                                         run_id: run_id.into(),
                                         out_dir: out_dir.to_path_buf(),
@@ -1708,14 +1848,14 @@ fn drive_cblock_session(
                                     });
                                 }
                             }
-                            JobCommand::StepCircuit => {}
+                            JobCommand::StepCircuit | JobCommand::StepControl => {}
                             JobCommand::Resume => {
                                 if paused {
                                     seq += 1;
                                     if let Err(e) = worker.request(seq, "resume", &Value::Null) {
                                         if force_cancelled.load(Ordering::SeqCst) {
                                             status = "cancelled".into();
-                                            error = "Forced worker cancellation".into();
+                                            error = "已强制取消原生工作进程。".into();
                                         } else {
                                             error = format!("{e:#}");
                                         }
@@ -1723,7 +1863,6 @@ fn drive_cblock_session(
                                     }
                                     paused = false;
                                     transitions.push("resumed".into());
-                                    let time_s = s.saturating_sub(1) as f64 * period_s;
                                     notify.push(JobEvent::CBlockRunning {
                                         run_id: run_id.into(),
                                         out_dir: out_dir.to_path_buf(),
@@ -1744,7 +1883,7 @@ fn drive_cblock_session(
                                 }
                                 status = "cancelled".into();
                                 if force_cancelled.load(Ordering::SeqCst) {
-                                    error = "Forced worker cancellation".into();
+                                    error = "已强制取消原生工作进程。".into();
                                 }
                                 break 'driver;
                             }
@@ -1760,7 +1899,7 @@ fn drive_cblock_session(
                                 if let Err(e) = worker.request(seq, "resume", &Value::Null) {
                                     if force_cancelled.load(Ordering::SeqCst) {
                                         status = "cancelled".into();
-                                        error = "Forced worker cancellation".into();
+                                        error = "已强制取消原生工作进程。".into();
                                     } else {
                                         error = format!("{e:#}");
                                     }
@@ -1768,7 +1907,6 @@ fn drive_cblock_session(
                                 }
                                 paused = false;
                                 transitions.push("resumed".into());
-                                let time_s = s.saturating_sub(1) as f64 * period_s;
                                 notify.push(JobEvent::CBlockRunning {
                                     run_id: run_id.into(),
                                     out_dir: out_dir.to_path_buf(),
@@ -1781,7 +1919,11 @@ fn drive_cblock_session(
                                 });
                                 continue 'driver;
                             }
-                            Ok(JobCommand::Pause | JobCommand::StepCircuit) => continue 'driver,
+                            Ok(
+                                JobCommand::Pause
+                                | JobCommand::StepCircuit
+                                | JobCommand::StepControl,
+                            ) => continue 'driver,
                             Ok(JobCommand::Cancel) | Ok(JobCommand::Shutdown) | Err(_) => {
                                 transitions.push("cancel-requested".into());
                                 if !force_cancelled.load(Ordering::SeqCst) {
@@ -1790,7 +1932,7 @@ fn drive_cblock_session(
                                 }
                                 status = "cancelled".into();
                                 if force_cancelled.load(Ordering::SeqCst) {
-                                    error = "Forced worker cancellation".into();
+                                    error = "已强制取消原生工作进程。".into();
                                 }
                                 break 'driver;
                             }
@@ -1807,7 +1949,7 @@ fn drive_cblock_session(
                             Err(e) => {
                                 if force_cancelled.load(Ordering::SeqCst) {
                                     status = "cancelled".into();
-                                    error = "Forced worker cancellation".into();
+                                    error = "已强制取消原生工作进程。".into();
                                 } else {
                                     status = "failed".into();
                                     error = format!("{e:#}");
@@ -1820,11 +1962,14 @@ fn drive_cblock_session(
                     seq += 1;
                     match worker.request(seq, "step", &Value::Null) {
                         Ok(frame) => {
-                            s = frame["s"].as_u64().unwrap_or(s + 1);
+                            if let Err(e) = prefix.accept(out_dir, &frame, s + 1, native_input) {
+                                status = "failed".into();
+                                error = format!("原生回执未提交。{e:#}");
+                                break 'driver;
+                            }
+                            s += 1;
                             d = s;
-                            let time_s = frame["time"]
-                                .as_f64()
-                                .unwrap_or_else(|| s.saturating_sub(1) as f64 * period_s);
+                            time_s = frame["time"].as_f64().unwrap_or_default();
                             let tick = s.saturating_sub(1);
                             frames.push(frame);
 
@@ -1839,7 +1984,7 @@ fn drive_cblock_session(
                                 if let Err(e) = worker.request(seq, "pause", &Value::Null) {
                                     if force_cancelled.load(Ordering::SeqCst) {
                                         status = "cancelled".into();
-                                        error = "Forced worker cancellation".into();
+                                        error = "已强制取消原生工作进程。".into();
                                     } else {
                                         error = format!("{e:#}");
                                     }
@@ -1847,7 +1992,7 @@ fn drive_cblock_session(
                                 }
                                 paused = true;
                                 transitions.push("paused".into());
-                                let ds = Some(build_cblock_dataset(run_id, period_s, &frames));
+                                let ds = Some(dataset(&frames));
                                 notify.push(JobEvent::CBlockPaused {
                                     run_id: run_id.into(),
                                     out_dir: out_dir.to_path_buf(),
@@ -1864,7 +2009,7 @@ fn drive_cblock_session(
                         Err(e) => {
                             if force_cancelled.load(Ordering::SeqCst) {
                                 status = "cancelled".into();
-                                error = "Forced worker cancellation".into();
+                                error = "已强制取消原生工作进程。".into();
                             } else {
                                 status = "failed".into();
                                 error = format!("{e:#}");
@@ -1878,7 +2023,7 @@ fn drive_cblock_session(
         Err(e) => {
             if force_cancelled.load(Ordering::SeqCst) {
                 status = "cancelled".into();
-                error = "Forced worker cancellation".into();
+                error = "已强制取消原生工作进程。".into();
             } else {
                 status = "failed".into();
                 error = format!("{e:#}");
@@ -1887,6 +2032,7 @@ fn drive_cblock_session(
     }
 
     worker.terminate();
+    drop(prefix);
     if let Err(e) = publish_cblock_record(
         out_dir,
         run_id,
@@ -1904,11 +2050,7 @@ fn drive_cblock_session(
         error = format!("无法发布 C-Block 记录：{e:#}。{error}");
     }
 
-    let time_s = frames
-        .last()
-        .and_then(|f| f["time"].as_f64())
-        .unwrap_or(0.0);
-    let final_ds = (!frames.is_empty()).then(|| build_cblock_dataset(run_id, period_s, &frames));
+    let final_ds = (!frames.is_empty()).then(|| dataset(&frames));
 
     notify.push(JobEvent::CBlockTerminal {
         run_id: run_id.into(),
@@ -1932,6 +2074,221 @@ mod tests {
     use ddea_app::cblock_build::CBlockToolchain;
     use ddea_app::{load_live_run_prefix, load_run_directory};
     use tempfile::tempdir;
+
+    fn control_graph() -> Value {
+        let mut doc = json!({
+            "schemaVersion":"1.0","interfaceVersion":"1.0","projectId":"independent","kind":"control",
+            "clocks":[{"clockId":"sample","period":0.00001}],"ports":[],"parameters":[],
+            "instances":[],"pathOverrides":[],"connections":[],"resources":[],"probes":[],
+            "experiment":{"workload":{"kind":"control-unified"},"endTime":0.00003,"samplePeriod":0.00001},
+            "components":[
+                {"id":"a","type":"Constant","value":2},
+                {"id":"b","type":"Constant","value":1},
+                {"id":"sum","type":"Sum","weights":{"in1":2,"in2":-1},"bias":0},
+                {"id":"gain","type":"Gain","gain":0.5},
+                {"id":"delay","type":"UnitDelay","initialValue":-0.5},
+                {"id":"limit","type":"Saturation","lowerLimit":0,"upperLimit":1},
+                {"id":"scope","type":"Scope"}
+            ]
+        });
+        for block in doc["components"].as_array_mut().unwrap() {
+            block["clockId"] = json!("sample");
+        }
+        doc["controlLinks"] = [
+            ("a", "sum", "in1"),
+            ("b", "sum", "in2"),
+            ("sum", "gain", "in"),
+            ("gain", "delay", "in"),
+            ("delay", "limit", "in"),
+            ("delay", "scope", "in1"),
+            ("limit", "scope", "in2"),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, (source, target, port))| {
+            json!({
+                "id":format!("wire_{index}"),
+                "from":{"componentId":source,"portId":"out"},
+                "to":{"componentId":target,"portId":port}
+            })
+        })
+        .collect();
+        doc
+    }
+
+    #[test]
+    fn unified_control_source_trust_and_new_file_guards() -> Result<()> {
+        let temp = tempdir()?;
+        let path = temp.path().join("示例.ddea");
+        let doc = control_graph();
+        let req = json!({"requestId":"save","document":doc});
+        let save =
+            |path: &Path| control::save_as(&req, false, false, || Ok(Some(path.to_path_buf())));
+        assert!(save(&path.with_extension("ddec")).is_err());
+        assert!(control::save_as(&req, true, false, || unreachable!()).is_err());
+        assert!(control::save_as(&req, false, false, || Ok(None))?.is_none());
+        assert_eq!(save(&path)?, Some(path.clone()));
+        let original = fs::read(&path)?;
+        assert!(save(&path).is_err());
+        let mut request = json!({"frozenDocument":doc,"frozenRevision":1,"sourcePath":path});
+        let mut ops = ProjectOps::default();
+        let mut runner = JobRunner::default();
+        let failed = runner
+            .start_job(&mut ops, None, &request)
+            .initial_job_status;
+        assert_eq!(
+            failed["diagnostics"][0]["code"], "control.source",
+            "{failed}"
+        );
+        assert!(ops.save(Some(&path), &doc, false).is_err());
+        assert_eq!(fs::read(&path)?, original);
+        let (loaded, _, null) = ops.open_path(&path);
+        assert!(!null, "{loaded}");
+        assert!(control::source(&ops, &request).unwrap().is_some());
+        request["frozenDocument"]["components"][1]["type"] = json!("CBlock");
+        let denied = runner
+            .start_job(&mut ops, None, &request)
+            .initial_job_status;
+        assert_eq!(denied["diagnostics"][0]["code"], "trust.denied", "{denied}");
+        request["frozenDocument"]["instances"] = json!([{"relativePath":"other.ddea"}]);
+        request["sourcePath"] = Value::Null;
+        assert_eq!(
+            runner
+                .start_job(&mut ops, None, &request)
+                .initial_job_status["status"],
+            "failed"
+        );
+        assert!(!temp.path().join(".ddea_runs").exists());
+        assert_eq!(ops.native_requests, [0, 0]);
+        Ok(())
+    }
+
+    #[test]
+    fn unified_control_uc09_pause_step_freeze_save_reopen_cancel() -> Result<()> {
+        resolve_worker_executable().context("请先在同一构建目录生成 ddea_worker.exe。")?;
+        let temp = tempdir()?;
+        let (old_path, _) = write_test_buck_project(temp.path(), "open");
+        let mut ops = ProjectOps::default();
+        ops.open_path(&old_path);
+        let mut runner = JobRunner::default();
+        let doc = control_graph();
+        let file = temp.path().join("独立控制.ddea");
+        for pass in 0..3 {
+            let mut request = json!({"frozenRevision":8,"frozenDocument":doc,"breakpoints":[2]});
+            if pass > 0 {
+                let (loaded, _, null) = ops.open_path(&file);
+                assert!(!null, "{loaded}");
+                assert_eq!(loaded["document"], doc);
+                request["sourcePath"] = json!(file);
+                request["frozenDocument"] = loaded["document"].clone();
+            }
+            let initial = runner
+                .start_job(&mut ops, None, &request)
+                .initial_job_status;
+            assert_eq!(initial["status"], "accepted", "{initial}");
+            let mut pauses = Vec::new();
+            loop {
+                match runner.event_rx.recv_timeout(Duration::from_secs(20))? {
+                    JobEvent::Paused {
+                        run_id,
+                        s,
+                        d,
+                        prepared,
+                        frozen_revision,
+                        snapshot,
+                        ..
+                    } => {
+                        assert_eq!(s, d);
+                        assert_eq!(frozen_revision, 8);
+                        assert_eq!(snapshot["model"]["components"][3]["gain"], 0.5);
+                        let live = prepared.expect("暂停必须读取已校验前缀。");
+                        assert!(live.ok && !live.is_complete, "{:?}", live.diagnostics);
+                        assert_eq!(
+                            live.dataset.find_signal("limit.out").unwrap().samples.len(),
+                            s as usize
+                        );
+                        assert_eq!(live.dataset.events.len(), s as usize * 6);
+                        pauses.push(s);
+                        if pass == 2 {
+                            assert!(runner.cancel(&run_id, false));
+                        } else if s == 2 {
+                            request["frozenRevision"] = json!(9);
+                            request["frozenDocument"]["components"][3]["gain"] = json!(5);
+                            assert!(!runner.step_control("other"));
+                            assert!(runner.step_control(&run_id));
+                        } else {
+                            assert!(runner.resume(&run_id));
+                        }
+                    }
+                    JobEvent::Terminal {
+                        run_id,
+                        control,
+                        out_dir,
+                        status,
+                        error,
+                        s,
+                        d,
+                        time_s,
+                        frozen_revision,
+                        is_complete,
+                        ..
+                    } => {
+                        assert!(control);
+                        assert_eq!(frozen_revision, 8);
+                        assert_eq!(s, d);
+                        if pass == 2 {
+                            assert_eq!(status, "cancelled", "{error}");
+                            assert!(!is_complete);
+                            assert!(!load_run_directory(&out_dir).is_complete);
+                            break;
+                        }
+                        assert_eq!(status, "completed", "{error}");
+                        assert!(is_complete);
+                        assert_eq!(pauses, [2, 3]);
+                        assert_eq!((s, time_s), (4, 0.00003));
+                        runner.retain_verified_record(&run_id);
+                        runner.clear_if_finished(&run_id);
+                        let loaded = load_run_directory(&out_dir);
+                        assert!(loaded.ok && loaded.is_complete, "{:?}", loaded.diagnostics);
+                        assert_eq!(loaded.manifest.engine_version, "control-unified/1");
+                        for (id, values) in [
+                            ("delay.out", [-0.5, 1.5, 1.5, 1.5]),
+                            ("limit.out", [0., 1., 1., 1.]),
+                        ] {
+                            let signal = loaded.dataset.find_signal(id).unwrap();
+                            assert_eq!(
+                                signal.samples.iter().map(|x| x.value).collect::<Vec<_>>(),
+                                values
+                            );
+                        }
+                        let events = &loaded.dataset.events;
+                        assert_eq!(events.len(), 18);
+                        assert!(events.iter().all(|event| event.key.time_s < 0.00003));
+                        let event = events
+                            .iter()
+                            .find(|event| event.source == "delay.out")
+                            .unwrap();
+                        assert_eq!(event.state_changes["inputs"]["in"], 1.5);
+                        assert_eq!(event.state_changes["state"]["stored"], 1.5);
+                        if pass == 0 {
+                            assert!(!temp.path().join(".ddea_runs").exists());
+                            control::save_as(
+                                &json!({"requestId":"save","document":doc}),
+                                false,
+                                false,
+                                || Ok(Some(file.clone())),
+                            )?;
+                        } else {
+                            assert!(out_dir.starts_with(temp.path().join(".ddea_runs")));
+                        }
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn long_buck_preview_budget_counts_ticks_not_pwm_frames() {
@@ -2057,7 +2414,7 @@ mod tests {
                     assert_eq!(pauses, [2, 3]);
                     assert_eq!(frozen_revision, 8);
                     assert_eq!((s, d, time_s), (4, 4, 0.000025));
-                    runner.retain_verified_circuit(&run_id);
+                    runner.retain_verified_record(&run_id);
                     runner.clear_if_finished(&run_id);
                     assert!(!temp.path().join(".ddea_runs").exists());
                     let loaded = ddea_app::load_run_directory(&out_dir);
@@ -2447,6 +2804,46 @@ mod tests {
         assert!(!out_dir.exists());
     }
 
+    #[test]
+    fn uc23_cblock_waveform_preserves_input_side_only() {
+        let side = |ds: &WaveformDataset, id: &str| ds.find_signal(id).unwrap().samples[0].side;
+        let mut input = native::Input {
+            payload: json!({"vectors":{"rows":[{}]}}),
+            steps: 1,
+        };
+        let mut frame = json!({"time":0., "events":[{
+            "source":"cblock.step", "path":["ctrl"], "eventTime":0., "side":"left",
+            "inputs":{"reference":12., "feedback":[11.,1.]}, "outputs":{"duty":0.5}
+        }], "values":{"reference":12., "feedback[0]":11., "feedback[1]":1., "duty":0.5}});
+        for expected in [SampleSide::Left, SampleSide::Right] {
+            frame["events"][0]["side"] = json!(expected.as_str());
+            let ds =
+                build_cblock_dataset("独立向量", 1e-5, std::slice::from_ref(&frame), Some(&input));
+            for input in ["reference", "feedback[0]", "feedback[1]"] {
+                assert_eq!(
+                    side(&ds, &format!(r#"["ctrl"].{input}"#)),
+                    expected,
+                    "{input}"
+                );
+            }
+            assert_eq!(side(&ds, r#"["ctrl"].duty"#), SampleSide::Right);
+        }
+        input.payload = json!({"vectors":{"circuit":{"relativePath":"dual.ddec"}}});
+        frame["events"][0]["side"] = json!("left");
+        let ds = build_cblock_dataset("联合电路", 1e-5, std::slice::from_ref(&frame), Some(&input));
+        assert_eq!(side(&ds, "reference"), SampleSide::Right);
+        frame["events"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"source":"pwm.load","eventTime":0.}));
+        let ds = build_cblock_dataset("联合电路", 1e-5, std::slice::from_ref(&frame), Some(&input));
+        assert_eq!(side(&ds, "reference"), SampleSide::Right);
+        assert_eq!(side(&ds, "duty"), SampleSide::Right);
+        frame["events"] = json!([]);
+        let ds = build_cblock_dataset("旧标量", 1e-5, &[frame], None);
+        assert_eq!(side(&ds, "reference"), SampleSide::Continuous);
+    }
+
     fn write_test_cblock_project(dir: &Path) -> (PathBuf, Value, CBlockBuildConfig) {
         fs::write(
             dir.join("pi_ctrl.h"),
@@ -2514,6 +2911,7 @@ mod tests {
                 component_id: "CB1".into(),
                 config: cfg,
                 samples: vec![1.0, 2.0, 3.0],
+                vectors: None,
                 breakpoints: Vec::new(),
                 pause_for_debugger: false,
                 frozen_revision: json!(1),
@@ -2549,6 +2947,7 @@ mod tests {
                 component_id: "CB1".into(),
                 config: cfg,
                 samples: vec![1.0, 2.0, 3.0, 4.0, 5.0],
+                vectors: None,
                 breakpoints: vec![Breakpoint::Commit(3)],
                 pause_for_debugger: true,
                 frozen_revision: json!(1),
@@ -2649,6 +3048,7 @@ mod tests {
                 component_id: "CB1".into(),
                 config: cfg,
                 samples: vec![1.0; 10],
+                vectors: None,
                 breakpoints: Vec::new(),
                 pause_for_debugger: true,
                 frozen_revision: json!(1),

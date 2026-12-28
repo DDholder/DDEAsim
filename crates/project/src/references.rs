@@ -16,6 +16,11 @@ impl Diagnostics {
     pub(crate) fn located(mut self, path: &str, source: &str) -> Self {
         if !path.is_empty() {
             for d in &mut self.0 {
+                d.origin = Some(Box::new(crate::control_inspection::Origin {
+                    path: path.split('/').map(String::from).collect(),
+                    source: source.to_owned(),
+                    port_id: None,
+                }));
                 d.message = format!("Instance {path} ({source}): {}", d.message);
             }
         }
@@ -129,9 +134,23 @@ pub(crate) fn resolve(root: &Value, mut load: impl FnMut(&str) -> Result<Value>)
             Some((dir, _)) => format!("{dir}/{name}"),
             None => name,
         };
+        // 引用字段位于父文档。保留目标实例的路径及旧诊断的消息内容。
+        let owner = parent.source.clone();
+        let at_reference = |errors: Diagnostics| {
+            let mut errors = errors.located(&path, &source);
+            for d in &mut errors.0 {
+                if let Some(origin) = &mut d.origin {
+                    origin.source.clone_from(&owner);
+                }
+            }
+            errors
+        };
         let error = |code: &str, field: &str, message: String| {
-            Diagnostics::one(code, format!("/instances/{i}/{field}"), message)
-                .located(&path, &source)
+            at_reference(Diagnostics::one(
+                code,
+                format!("/instances/{i}/{field}"),
+                message,
+            ))
         };
         if stack.len() > MAX_DEPTH || tree.nodes.len() > MAX_INSTANCES {
             return Err(error(
@@ -151,7 +170,7 @@ pub(crate) fn resolve(root: &Value, mut load: impl FnMut(&str) -> Result<Value>)
                 for d in &mut errors.0 {
                     d.pointer = format!("/instances/{i}/relativePath");
                 }
-                errors.located(&path, &source)
+                at_reference(errors)
             })?;
             check_template(&doc, &path, &source)?;
             tree.templates.insert(source.clone(), doc);

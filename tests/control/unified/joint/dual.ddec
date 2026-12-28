@@ -1,0 +1,80 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "joint-dual",
+  "kind": "circuit",
+  "clocks": [{"clockId":"sample","period":0.00001}],
+  "ports": [
+    {"portId":"referenceA","name":"A 路参考电压","kind":"signal","direction":"output","dtype":"double","width":1,"unit":"V","clockId":"sample","directInputs":[]},
+    {"portId":"measurementA","name":"A 路反馈电压","kind":"signal","direction":"output","dtype":"double","width":1,"unit":"V","clockId":"sample","directInputs":[]},
+    {"portId":"currentA","name":"A 路电感电流","kind":"signal","direction":"output","dtype":"double","width":1,"unit":"A","clockId":"sample","directInputs":[]},
+    {"portId":"resetA","name":"A 路复位","kind":"signal","direction":"output","dtype":"double","width":1,"unit":"1","clockId":"sample","directInputs":[]},
+    {"portId":"dutyA","name":"A 路占空比","kind":"signal","direction":"input","dtype":"double","width":1,"unit":"1","clockId":"sample"},
+    {"portId":"enableA","name":"A 路使能","kind":"signal","direction":"input","dtype":"double","width":1,"unit":"1","clockId":"sample"},
+    {"portId":"referenceB","name":"B 路参考电压","kind":"signal","direction":"output","dtype":"double","width":1,"unit":"V","clockId":"sample","directInputs":[]},
+    {"portId":"measurementB","name":"B 路反馈电压","kind":"signal","direction":"output","dtype":"double","width":1,"unit":"V","clockId":"sample","directInputs":[]},
+    {"portId":"currentB","name":"B 路电感电流","kind":"signal","direction":"output","dtype":"double","width":1,"unit":"A","clockId":"sample","directInputs":[]},
+    {"portId":"resetB","name":"B 路复位","kind":"signal","direction":"output","dtype":"double","width":1,"unit":"1","clockId":"sample","directInputs":[]},
+    {"portId":"dutyB","name":"B 路占空比","kind":"signal","direction":"input","dtype":"double","width":1,"unit":"1","clockId":"sample"},
+    {"portId":"enableB","name":"B 路使能","kind":"signal","direction":"input","dtype":"double","width":1,"unit":"1","clockId":"sample"}
+  ],
+  "instances": [
+    {"instanceId":"ctrlA","targetProjectId":"joint-dual-controller","relativePath":"dual-controller.ddea","interfaceVersion":"1.0","fidelity":"L1","overrides":{"kp":0.05,"ki":100}},
+    {"instanceId":"ctrlB","targetProjectId":"joint-dual-controller","relativePath":"dual-controller.ddea","interfaceVersion":"1.0","fidelity":"L1","overrides":{"kp":0.08,"ki":75}}
+  ],
+  "connections": [
+    {"from":{"instanceId":"self","portId":"referenceA"},"to":{"instanceId":"ctrlA","portId":"reference"}},
+    {"from":{"instanceId":"self","portId":"measurementA"},"to":{"instanceId":"ctrlA","portId":"measurement"}},
+    {"from":{"instanceId":"self","portId":"currentA"},"to":{"instanceId":"ctrlA","portId":"current"}},
+    {"from":{"instanceId":"self","portId":"resetA"},"to":{"instanceId":"ctrlA","portId":"reset"}},
+    {"from":{"instanceId":"ctrlA","portId":"duty"},"to":{"instanceId":"self","portId":"dutyA"}},
+    {"from":{"instanceId":"ctrlA","portId":"enable"},"to":{"instanceId":"self","portId":"enableA"}},
+    {"from":{"instanceId":"self","portId":"referenceB"},"to":{"instanceId":"ctrlB","portId":"reference"}},
+    {"from":{"instanceId":"self","portId":"measurementB"},"to":{"instanceId":"ctrlB","portId":"measurement"}},
+    {"from":{"instanceId":"self","portId":"currentB"},"to":{"instanceId":"ctrlB","portId":"current"}},
+    {"from":{"instanceId":"self","portId":"resetB"},"to":{"instanceId":"ctrlB","portId":"reset"}},
+    {"from":{"instanceId":"ctrlB","portId":"duty"},"to":{"instanceId":"self","portId":"dutyB"}},
+    {"from":{"instanceId":"ctrlB","portId":"enable"},"to":{"instanceId":"self","portId":"enableB"}}
+  ],
+  "components": [
+    {"id":"VinA","type":"Voltage","p":"inA","n":"0","value":24},
+    {"id":"QA","type":"Switch","p":"inA","n":"swA","model":"buck-model.json","drive":"dutyA"},
+    {"id":"DA","type":"Diode","p":"0","n":"swA","model":"buck-model.json"},
+    {"id":"LA","type":"L","p":"swA","n":"outA","value":0.00047,"initialCurrent":1},
+    {"id":"CA","type":"C","p":"outA","n":"0","value":0.00022,"initialVoltage":12},
+    {"id":"loadA","type":"R","p":"outA","n":"0","value":12},
+    {"id":"VinB","type":"Voltage","p":"inB","n":"0","value":24},
+    {"id":"QB","type":"Switch","p":"inB","n":"swB","model":"buck-model.json","drive":"dutyB"},
+    {"id":"DB","type":"Diode","p":"0","n":"swB","model":"buck-model.json"},
+    {"id":"LB","type":"L","p":"swB","n":"outB","value":0.00047,"initialCurrent":1.5},
+    {"id":"CB","type":"C","p":"outB","n":"0","value":0.00022,"initialVoltage":12},
+    {"id":"loadB","type":"R","p":"outB","n":"0","value":8}
+  ],
+  "resources": [{"relativePath":"buck-model.json"}],
+  "experiment": {
+    "seed": 1,
+    "toolchain": "DDEAsim",
+    "endTime": 0.0001,
+    "switchFrequency": 100000,
+    "workload": {"kind":"circuit-l1","mode":"unified"},
+    "samplePeriod": 0.000005,
+    "maxStep": 1e-7,
+    "coupling": {
+      "version": 1,
+      "measurements": [
+        {"portId":"referenceA","kind":"stimulus","initial":12.8},
+        {"portId":"measurementA","kind":"voltage","p":"outA","n":"0"},
+        {"portId":"currentA","kind":"current","component":"LA","sign":1},
+        {"portId":"resetA","kind":"stimulus","initial":0,"changes":[{"time":0.00003,"value":1},{"time":0.00004,"value":0}]},
+        {"portId":"referenceB","kind":"stimulus","initial":11.8},
+        {"portId":"measurementB","kind":"voltage","p":"outB","n":"0"},
+        {"portId":"currentB","kind":"current","component":"LB","sign":1},
+        {"portId":"resetB","kind":"stimulus","initial":0,"changes":[{"time":0.00006,"value":1},{"time":0.00007,"value":0}]}
+      ],
+      "drivers": [
+        {"id":"dutyA","dutyPort":"dutyA","enablePort":"enableA","frequency":100000,"mode":"synchronous","initialDuty":0.5},
+        {"id":"dutyB","dutyPort":"dutyB","enablePort":"enableB","frequency":100000,"mode":"synchronous","initialDuty":0.5}
+      ]
+    }
+  }
+}

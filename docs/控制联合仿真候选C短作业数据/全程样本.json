@@ -1,0 +1,2222 @@
+[
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 0,
+    "order": 1,
+    "warmup": true,
+    "wallMs": 120.62780000269413,
+    "peakBytes": 8351744,
+    "runId": "6560c4e12a364fcabe39203288620478"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 0,
+    "order": 2,
+    "warmup": true,
+    "wallMs": 137.3449000529945,
+    "peakBytes": 8810496,
+    "runId": "be470de2bd344fd38bd6efc27b88b802"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 0,
+    "order": 3,
+    "warmup": true,
+    "wallMs": 121.64390017278492,
+    "peakBytes": 8093696,
+    "runId": "0e7b2313786246c6b5b37acc4671f3d5"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 0,
+    "order": 1,
+    "warmup": true,
+    "wallMs": 267.28460006415844,
+    "peakBytes": 9297920,
+    "runId": "4900edb9961541f69ac736971f3d8bee"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 0,
+    "order": 2,
+    "warmup": true,
+    "wallMs": 270.8095998968929,
+    "peakBytes": 9662464,
+    "runId": "51b4f4249c7b4edabe0658d4e32cfaa3"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 0,
+    "order": 3,
+    "warmup": true,
+    "wallMs": 241.58990010619164,
+    "peakBytes": 9035776,
+    "runId": "1a98deee90454ad995df96944af4d01f"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 1,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 247.54809984005988,
+    "peakBytes": 9302016,
+    "runId": "0b2cfb52c4c6421689f9a76eab7746c3"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 1,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 229.05640001408756,
+    "peakBytes": 9048064,
+    "runId": "283e4cf4ff214b22a9845f6cd473a2d5"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 1,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 264.9769000709057,
+    "peakBytes": 9760768,
+    "runId": "1b310a2eff544cadaa22cdd81222a2f3"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 1,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 113.73550002463162,
+    "peakBytes": 8388608,
+    "runId": "7d28d91ee592497ca0744ed25f7bb0f6"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 1,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 112.34050011262298,
+    "peakBytes": 8257536,
+    "runId": "173a89e2222b4051b66c27e9bbd9754f"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 1,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 134.86999995075166,
+    "peakBytes": 8822784,
+    "runId": "0cdca2f744c542a1971f48f34091a7b1"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 2,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 129.40189987421036,
+    "peakBytes": 8732672,
+    "runId": "1e517203130a4717854fc94b81c3ec8a"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 2,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 111.63149983622134,
+    "peakBytes": 8486912,
+    "runId": "491ee224114e43b4a7f994eb57c83faa"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 2,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 108.06780005805194,
+    "peakBytes": 8167424,
+    "runId": "e47e27f91f4840e2b162cfd11b982a06"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 2,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 259.26010007970035,
+    "peakBytes": 9633792,
+    "runId": "f5d9527d8fc04a848046123b40ee0507"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 2,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 250.05859998054802,
+    "peakBytes": 9351168,
+    "runId": "2649ed45f4d74f0f9cd4066fc85f0ab2"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 2,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 238.05700009688735,
+    "peakBytes": 9068544,
+    "runId": "859f457fdda741fe96fc9e5bcb4b90fd"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 3,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 255.10800001211464,
+    "peakBytes": 9703424,
+    "runId": "c92080e5eefe4b0ead74dc0637384aec"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 3,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 234.47749996557832,
+    "peakBytes": 8953856,
+    "runId": "47b2f5f12b594117af1a26f873fc0b74"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 3,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 250.5279998295009,
+    "peakBytes": 9293824,
+    "runId": "df37bb48b1ae4936b89c294bd99b083e"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 3,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 128.38100013323128,
+    "peakBytes": 8851456,
+    "runId": "7e760c466c72415297b590db8b388a20"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 3,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 115.95549993216991,
+    "peakBytes": 8278016,
+    "runId": "818ab2f22caa4b31a8aa0cb22c6e01d0"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 3,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 109.33459992520511,
+    "peakBytes": 8482816,
+    "runId": "2608768472cf4d88a0ae96588118ddb5"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 4,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 128.229099791497,
+    "peakBytes": 8253440,
+    "runId": "8a84042452044cf1ba4e40a73188dc9e"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 4,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 120.3397000208497,
+    "peakBytes": 8486912,
+    "runId": "1fa15521c5174e3cb5433d3d15ca81be"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 4,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 134.56039992161095,
+    "peakBytes": 8646656,
+    "runId": "3def1a13493e475390b7f43bf7009507"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 4,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 260.8155000489205,
+    "peakBytes": 9101312,
+    "runId": "596d1dc248cd438780d76a0443408a29"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 4,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 278.2201999798417,
+    "peakBytes": 9273344,
+    "runId": "4bb411a593594136bc69539ad3a6e082"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 4,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 273.34529999643564,
+    "peakBytes": 9674752,
+    "runId": "a6c2a75ff47147edb8c84464ec5fce3e"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 5,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 227.78859990648925,
+    "peakBytes": 9048064,
+    "runId": "201d5757e3e547b19898f56deed6dbc8"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 5,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 273.0870998930186,
+    "peakBytes": 9662464,
+    "runId": "6321c9a6f794455782bd09838e12a65f"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 5,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 252.3864998947829,
+    "peakBytes": 9379840,
+    "runId": "5553dd859791493ba8bf9c0748dc5dfe"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 5,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 108.78270003013313,
+    "peakBytes": 8298496,
+    "runId": "5ce590c26cd54fc68f9bb59aec3d020e"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 5,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 122.57759994827211,
+    "peakBytes": 8806400,
+    "runId": "93aa29832cd04f4db908aad8f92d326a"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 5,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 107.75439999997616,
+    "peakBytes": 8232960,
+    "runId": "a3b82497ca184d35ad872031ef634bdd"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 6,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 110.69279978983104,
+    "peakBytes": 8302592,
+    "runId": "c8b4222641c04ffcbcd6e26bddd7c927"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 6,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 126.21859996579587,
+    "peakBytes": 8765440,
+    "runId": "af98b13c09974c748093332c869c97dc"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 6,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 115.268399938941,
+    "peakBytes": 8261632,
+    "runId": "6d8fda276c0c4a97b4866b3e2479e4fd"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 6,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 263.8944999780506,
+    "peakBytes": 9383936,
+    "runId": "7f64e0b4a9224383a4000214bca0e86b"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 6,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 268.6942000873387,
+    "peakBytes": 9707520,
+    "runId": "d8feb52543984830a51ddab5042b9e16"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 6,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 244.99389994889498,
+    "peakBytes": 9084928,
+    "runId": "107af240c27e48ef958da222553545a3"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 7,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 251.49119994603097,
+    "peakBytes": 9289728,
+    "runId": "85854a65ecce408092b53a3a39267ee4"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 7,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 225.94720008783042,
+    "peakBytes": 9072640,
+    "runId": "c25325c168c34be08bf472e63e14c6a7"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 7,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 261.6176998708397,
+    "peakBytes": 9584640,
+    "runId": "48ab2e2d178e44e1b41f129038c3ef67"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 7,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 108.93610003404319,
+    "peakBytes": 8482816,
+    "runId": "e1dffcf8160c45f888d2cf9e19c6ab4e"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 7,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 114.6182999946177,
+    "peakBytes": 8249344,
+    "runId": "d5e9cfe88b584f41b8a5e5e4a288b375"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 7,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 123.07380000129342,
+    "peakBytes": 8794112,
+    "runId": "d714a42c7dc0476b900fdba7b128b6be"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 8,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 130.1627999637276,
+    "peakBytes": 8650752,
+    "runId": "4abcb4ebd85544db9d0fe9092294a4ea"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 8,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 112.58439999073744,
+    "peakBytes": 8503296,
+    "runId": "c4d7a2855a864dc1ab42d3f6bed84b07"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 8,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 111.3028998952359,
+    "peakBytes": 8282112,
+    "runId": "345be2e7a2b645dc88a227ece4c3654a"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 8,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 252.88829999044538,
+    "peakBytes": 9707520,
+    "runId": "33c34a98829641dea19cf6aba8eee429"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 8,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 250.47860015183687,
+    "peakBytes": 9510912,
+    "runId": "900a379de5c04e63ad96a5844da9bbaa"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 8,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 237.35659988597035,
+    "peakBytes": 8974336,
+    "runId": "9e9e4efdd2ab48ef901be821c680d8a3"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 9,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 264.7909999359399,
+    "peakBytes": 9633792,
+    "runId": "fa37ff11d2d44f328db2822f76ed9abd"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 9,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 239.5774000324309,
+    "peakBytes": 9076736,
+    "runId": "b8cc1f16b78f49319143381fbed82f19"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 9,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 257.94350006617606,
+    "peakBytes": 9523200,
+    "runId": "3475eb7c71a94832813cd20785eb01c4"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 9,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 121.54889991506934,
+    "peakBytes": 8630272,
+    "runId": "b3d8407175794b28adbf8b4a73004b4c"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 9,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 118.03989997133613,
+    "peakBytes": 8208384,
+    "runId": "d6fe3241491146b9a6c8bf0a61ab2155"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 9,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 111.9474999140948,
+    "peakBytes": 8302592,
+    "runId": "cc05d3e8895b423696fb5b44c7aedb50"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 10,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 119.07309992238879,
+    "peakBytes": 8105984,
+    "runId": "d37a8571e5e54fa2a122fcd616ecbeef"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 10,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 113.28079993836582,
+    "peakBytes": 8495104,
+    "runId": "35feeb44cd19499c9fdcd629d6520a7b"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 10,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 121.96419993415475,
+    "peakBytes": 8802304,
+    "runId": "7e5a3bdb6be94f14aed41c38384b61c0"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 10,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 234.154200181365,
+    "peakBytes": 8990720,
+    "runId": "6f57431f5f784d1cba75a3c77982b613"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 10,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 251.90889998339117,
+    "peakBytes": 9297920,
+    "runId": "2112f384b6d84c1c906b29c81b70ecb1"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 10,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 279.62590008974075,
+    "peakBytes": 9736192,
+    "runId": "c6edb2e65f11495fa52693c4477f1cd8"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 11,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 231.72069992870092,
+    "peakBytes": 9121792,
+    "runId": "f5d2b30922a944c88cf8aaee88e8093a"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 11,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 272.7554999291897,
+    "peakBytes": 9699328,
+    "runId": "4af89064ad7045868df025d447f1e33f"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 11,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 240.5846999026835,
+    "peakBytes": 9289728,
+    "runId": "310425d9851f4689bfec2f001d96e3bf"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 11,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 118.85749991051853,
+    "peakBytes": 8216576,
+    "runId": "ee4c6fa2860c42d4846adb26aab62bd7"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 11,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 130.69169991649687,
+    "peakBytes": 8839168,
+    "runId": "22b016467ab5474a808fd67ef5ca0bff"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 11,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 116.00089981220663,
+    "peakBytes": 8462336,
+    "runId": "f1dd1b0307b34da6820c4cd878297fcf"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 12,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 107.91809996590018,
+    "peakBytes": 8380416,
+    "runId": "821137b3ef1b456fa72accb51d695a91"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 12,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 124.55309997312725,
+    "peakBytes": 8806400,
+    "runId": "bf5b5185321e443b833e786f29ade60c"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 12,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 113.49900020286441,
+    "peakBytes": 8142848,
+    "runId": "7330a1384b45489e9c23a1cabe17f300"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 12,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 251.09859998337924,
+    "peakBytes": 9400320,
+    "runId": "6197b41c2ba34ca7abe1b4f202dacc6f"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 12,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 273.9234999753535,
+    "peakBytes": 9756672,
+    "runId": "16b2b9ca58d048ef9cdca174d5831ea5"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 12,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 228.12969982624054,
+    "peakBytes": 9056256,
+    "runId": "ed440b4f9af34fc98b73d7418b683297"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 13,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 257.42490007542074,
+    "peakBytes": 9400320,
+    "runId": "22e897814a734a178c63f351f7c8f3c7"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 13,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 234.8376999143511,
+    "peakBytes": 9101312,
+    "runId": "9780599925414e42915a550defb7cd1b"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 13,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 273.3096999581903,
+    "peakBytes": 9719808,
+    "runId": "602cd10ec1b74545802e3288bd0b5612"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 13,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 115.3663001023233,
+    "peakBytes": 8507392,
+    "runId": "7b5587c3731146a9834e25cb7ab4b033"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 13,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 110.43639993295074,
+    "peakBytes": 8114176,
+    "runId": "750fd2c204714d838c8baa1ec707fe5c"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 13,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 129.54679992981255,
+    "peakBytes": 8798208,
+    "runId": "f5fb3508bfcb44c1b915147a6a44e0f9"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 14,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 127.86529981531203,
+    "peakBytes": 8605696,
+    "runId": "b19d7bd82f17480889a8983ddc331bad"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 14,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 110.36930000409484,
+    "peakBytes": 8445952,
+    "runId": "3a24e6b374b14ae3a0a75d229943db05"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 14,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 118.49140003323555,
+    "peakBytes": 8196096,
+    "runId": "8e4ff93f63c14542ad619174db108f2e"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 14,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 277.5171999819577,
+    "peakBytes": 9752576,
+    "runId": "62730d229c7341d5b0b20405c1fc8506"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 14,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 257.16479984112084,
+    "peakBytes": 9306112,
+    "runId": "5f70e8f03bf7471f9c0227d09689efeb"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 14,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 233.8206998538226,
+    "peakBytes": 8974336,
+    "runId": "c2c8989b53f645ba998a25375c2050c8"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 15,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 264.5471999421716,
+    "peakBytes": 9617408,
+    "runId": "d9e96d0469fc4849b23d411110b83655"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 15,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 237.8614000044763,
+    "peakBytes": 9027584,
+    "runId": "5ad030f0d9a7453a9bb3116d18034849"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 15,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 259.67299984768033,
+    "peakBytes": 9375744,
+    "runId": "b6fdf1e8424743b992be2462b0a6d999"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 15,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 130.22610009647906,
+    "peakBytes": 8704000,
+    "runId": "e790d175e1ab4f1f8de95e91d9569560"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 15,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 118.8653998542577,
+    "peakBytes": 8278016,
+    "runId": "fb3ee6f791ff416db896137965307f79"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 15,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 124.63929993100464,
+    "peakBytes": 8499200,
+    "runId": "414170c74eea44e783303155c362e55f"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 16,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 123.2526998501271,
+    "peakBytes": 8269824,
+    "runId": "253e69f239d942e88960174b89e00ac0"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 16,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 120.45469996519387,
+    "peakBytes": 8388608,
+    "runId": "24e8c831eaa945a5aa81beb3ff2af9f6"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 16,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 139.02010000310838,
+    "peakBytes": 8806400,
+    "runId": "f4ce7c8b70bb4f45aa384a9d880a8ff3"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 16,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 245.8875000011176,
+    "peakBytes": 8933376,
+    "runId": "4cc40af7300b491f97b264ca25f0142d"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 16,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 247.21849989145994,
+    "peakBytes": 9424896,
+    "runId": "25d9fd41e9414ce1849a25fd816df75f"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 16,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 263.22930003516376,
+    "peakBytes": 9703424,
+    "runId": "855176d8b8df43aca1b7ca2d1d2ce395"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 17,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 242.51869996078312,
+    "peakBytes": 8990720,
+    "runId": "6504da741a5d41888404cb37d681d5e3"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 17,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 267.1249001286924,
+    "peakBytes": 9568256,
+    "runId": "ee7fcf79b4794d14b3e16302a77ea319"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 17,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 247.79319996014237,
+    "peakBytes": 9351168,
+    "runId": "385132fc94fa4857878aae009394e110"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 17,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 112.82019992358983,
+    "peakBytes": 8290304,
+    "runId": "4ab48c2f11e646cf8e16aeb7f8751591"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 17,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 121.04099988937378,
+    "peakBytes": 8744960,
+    "runId": "2984effc61bf4bc5b94267da82875a72"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 17,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 111.86660011298954,
+    "peakBytes": 8425472,
+    "runId": "9ec8c6a31b6a49dca75c6801b6015809"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 18,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 114.10130001604557,
+    "peakBytes": 8507392,
+    "runId": "57ca5e3240cb47ef8c4417fcd0e88b70"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 18,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 128.80140007473528,
+    "peakBytes": 8675328,
+    "runId": "7f6b6fd92aae408a9fe3f2f707580d85"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 18,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 108.92889997921884,
+    "peakBytes": 8261632,
+    "runId": "cca723c648634a9eaa4c7360deafb0a0"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 18,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 247.9105000384152,
+    "peakBytes": 9289728,
+    "runId": "8736f00abfa8473ea4d437f877cb7d1d"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 18,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 265.1981001254171,
+    "peakBytes": 9809920,
+    "runId": "3b73461d210b47798a49ca9d69d37be9"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 18,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 225.59479996562004,
+    "peakBytes": 8929280,
+    "runId": "262a3ea4a8e7493782f631e103fc3fbb"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 19,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 262.04479997977614,
+    "peakBytes": 9363456,
+    "runId": "ecc8c026ced74d19bb85cfd2ec5816fd"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 19,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 228.43939997255802,
+    "peakBytes": 9031680,
+    "runId": "1ac7a66adcdb452f8c35a8d830574e55"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 19,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 275.1702000387013,
+    "peakBytes": 9588736,
+    "runId": "7703104f5f404c2baa08d50083c0bd9b"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 19,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 108.66340016946197,
+    "peakBytes": 8413184,
+    "runId": "d16d0b08636a45e889a1d3b0d4c2e443"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 19,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 117.49979993328452,
+    "peakBytes": 8241152,
+    "runId": "a41b3fe0d8b741d08b48af247b438b97"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 19,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 124.81290008872747,
+    "peakBytes": 8736768,
+    "runId": "10b5b6f1a0dc43518bbd5fe8e2a0f697"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 20,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 122.0718000549823,
+    "peakBytes": 8732672,
+    "runId": "535a347ed8b34018905b0cce431f5029"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 20,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 116.3788998965174,
+    "peakBytes": 8450048,
+    "runId": "ada20c81768c4ffb92192fdb758b9cad"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 20,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 113.67480014450848,
+    "peakBytes": 8245248,
+    "runId": "1a1c1b65302743cf9b0c5d441ff7a811"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 20,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 271.50500006973743,
+    "peakBytes": 9625600,
+    "runId": "9b77c233dbf242e6afc00dbeb6d8068d"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 20,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 248.43569984659553,
+    "peakBytes": 9400320,
+    "runId": "59e354f6e1a64564b94647f265ebe48d"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 20,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 244.61410008370876,
+    "peakBytes": 9113600,
+    "runId": "786cbf77037a4ebebf48f5539b1487de"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 21,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 271.2890999391675,
+    "peakBytes": 9646080,
+    "runId": "0849af8817db44b8b2b9b7e2a51993c2"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 21,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 231.8470999598503,
+    "peakBytes": 8974336,
+    "runId": "70be4b1ea11a41f79afff87f0e2aefee"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 21,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 253.1276000663638,
+    "peakBytes": 9269248,
+    "runId": "ea00373f584744b2b30d9966626598a6"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 21,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 125.70360000245273,
+    "peakBytes": 8843264,
+    "runId": "1645e02b69434042b0881de8237e020c"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 21,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 115.12500001117587,
+    "peakBytes": 8253440,
+    "runId": "836cbfd334c0459da0ae1a1b66f6ffd3"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 21,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 113.60500007867813,
+    "peakBytes": 8503296,
+    "runId": "3656ce8e876e4edaaa8c5ad50d6cf10b"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 22,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 116.88670003786683,
+    "peakBytes": 8114176,
+    "runId": "b758a332dc8f437580b2088ac9c7c976"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 22,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 108.38099988177419,
+    "peakBytes": 8372224,
+    "runId": "3e9bcdd3bce640c28052c9cebae9f242"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 22,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 127.55690002813935,
+    "peakBytes": 8818688,
+    "runId": "6e4f79049fb745f7bdddeec28918d0e4"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 22,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 237.6558999530971,
+    "peakBytes": 9015296,
+    "runId": "26479072180b4ad3a0e14592caab4342"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 22,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 253.0660000629723,
+    "peakBytes": 9428992,
+    "runId": "a78ef77a817944898d9fb526adbe3b65"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 22,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 281.8797000218183,
+    "peakBytes": 9809920,
+    "runId": "39315545b04a40ffa9fc72588711c3ce"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 23,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 244.15719998069108,
+    "peakBytes": 8970240,
+    "runId": "dcb52a70deb24718ad16d11778f766a7"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 23,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 269.95269977487624,
+    "peakBytes": 9728000,
+    "runId": "737b6613367d43b496af216f69897cba"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 23,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 247.52510013058782,
+    "peakBytes": 9371648,
+    "runId": "223ad853e9df415ab89850336cfdcf4d"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 23,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 115.17159990034997,
+    "peakBytes": 8265728,
+    "runId": "bc96d912276f4281a0dca3cce5d88004"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 23,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 131.46639987826347,
+    "peakBytes": 8769536,
+    "runId": "0f6e615af7ea42c59815c7d8ed1495cd"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 23,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 120.38509990088642,
+    "peakBytes": 8478720,
+    "runId": "6d6414994f8048608cf9a85ce0db51c3"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 24,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 115.70079997181892,
+    "peakBytes": 8486912,
+    "runId": "e8afc12f0af1422dae81e5862802dd15"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 24,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 121.93989986553788,
+    "peakBytes": 8785920,
+    "runId": "eeb56456ea014881b46d149bdd901513"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 24,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 112.63460014015436,
+    "peakBytes": 8269824,
+    "runId": "a1c6540c0b684aac80cb67c6218819c1"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 24,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 239.27509994246066,
+    "peakBytes": 9252864,
+    "runId": "934ee8a4d87d4952a82566080c1fe5a3"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 24,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 282.38380001857877,
+    "peakBytes": 9691136,
+    "runId": "8b994110d97444d18f4502b4cdd80c41"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 24,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 231.67489981278777,
+    "peakBytes": 8929280,
+    "runId": "1a1656b7f60f41f29d19d6fdbf76a4d2"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 25,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 266.8269998393953,
+    "peakBytes": 9342976,
+    "runId": "32ced2ce23aa4fd189dd3c30610fe0a0"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 25,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 238.45429997891188,
+    "peakBytes": 8966144,
+    "runId": "ba34c4a0b08545958e1edb419f0b7f48"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 25,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 280.6267999112606,
+    "peakBytes": 9572352,
+    "runId": "46a31e95ccb0400094a0a47a4c3ec34b"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 25,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 112.30030003935099,
+    "peakBytes": 8433664,
+    "runId": "912e3eb7a2294356b75ca31c81877b18"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 25,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 111.24100000597537,
+    "peakBytes": 8220672,
+    "runId": "d551e4a96254459798cd48a3202d5c4c"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 25,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 126.40510010533035,
+    "peakBytes": 8777728,
+    "runId": "45b09e19c8904e8bb5578644c17c03bb"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 26,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 126.70540018007159,
+    "peakBytes": 8802304,
+    "runId": "16b930e9f56245f18a4579c342612507"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 26,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 113.10620000585914,
+    "peakBytes": 8273920,
+    "runId": "06e43e1da443485680a205b441302143"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 26,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 114.98939990997314,
+    "peakBytes": 8228864,
+    "runId": "53f2b54e63014f0492a089daaec19108"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 26,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 267.4052999354899,
+    "peakBytes": 9568256,
+    "runId": "6228a93327e24e38b6a55914c4090904"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 26,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 257.7106000389904,
+    "peakBytes": 9302016,
+    "runId": "2bb1887f070641d28a16631ea30c8956"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 26,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 234.80059998109937,
+    "peakBytes": 9076736,
+    "runId": "ea20545454c1404689aa12c958821bf7"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 27,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 257.78330001048744,
+    "peakBytes": 9592832,
+    "runId": "16432694e9db4dd0b66cf5a6271fcaa6"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 27,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 242.99540021456778,
+    "peakBytes": 9240576,
+    "runId": "4d8a7032ddc441bd82d3b39b41593a92"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 27,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 262.22550007514656,
+    "peakBytes": 9297920,
+    "runId": "ac7c5a4f35974a5183ae0942a649c0f7"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 27,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 126.22469989582896,
+    "peakBytes": 8790016,
+    "runId": "395f85a6c5394c7ca644f52641e1a42e"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 27,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 113.67390002124012,
+    "peakBytes": 8224768,
+    "runId": "26f58151f62a479bb12b559e7cbbfcce"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 27,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 107.15299984440207,
+    "peakBytes": 8445952,
+    "runId": "bb28f421602b446083b075f112d8a48f"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 28,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 113.52519993670285,
+    "peakBytes": 8290304,
+    "runId": "21d7044ed4c044ec860a77918af7cb7f"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 28,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 113.2943001575768,
+    "peakBytes": 8458240,
+    "runId": "5365030e8e244209bf6021ca2374cc32"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 28,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 132.01140007004142,
+    "peakBytes": 8777728,
+    "runId": "c7478d5c82fc4bef9abe4989dd41a1e0"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 28,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 236.53310001827776,
+    "peakBytes": 8953856,
+    "runId": "3dec47a5d8c34adb8418f47302e98d5e"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 28,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 256.50619994848967,
+    "peakBytes": 9453568,
+    "runId": "3424b8b29c9a467ba715db7a425b8c26"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 28,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 262.7175999805331,
+    "peakBytes": 9740288,
+    "runId": "917185ff030b43a58a9330cd3675b8bd"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 29,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 236.3181000109762,
+    "peakBytes": 9076736,
+    "runId": "f9490141644b4b2ba2ae2f32d9e4d77c"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 29,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 274.2626001127064,
+    "peakBytes": 9596928,
+    "runId": "43a5dc00c1904fc681f84b7a4d1c3316"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 29,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 248.48100007511675,
+    "peakBytes": 9453568,
+    "runId": "df220ed3c1ed4e5ea40f7b1f1dfdbd2e"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 29,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 111.68139986693859,
+    "peakBytes": 8228864,
+    "runId": "f7b3cb0b018c4bab9ba43ec40eaece8c"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 29,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 130.74259995482862,
+    "peakBytes": 8818688,
+    "runId": "126036be20a241c28201bcc02198b9bb"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 29,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 116.57639988698065,
+    "peakBytes": 8421376,
+    "runId": "5e523a840e664afe85863c8db090edf4"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 30,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 114.00729999877512,
+    "peakBytes": 8351744,
+    "runId": "cf40a303311f44beb071894b037d6973"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 30,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 129.67349984683096,
+    "peakBytes": 8761344,
+    "runId": "a99e7fa171ac462b919dc02cd0545aaf"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 30,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 118.08519996702671,
+    "peakBytes": 8249344,
+    "runId": "30f0a8850fe947e2af53a1d5feb813e9"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 30,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 261.87040004879236,
+    "peakBytes": 9302016,
+    "runId": "484ad60a4852476aa6cdfdee538270c5"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 30,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 267.87370000965893,
+    "peakBytes": 9711616,
+    "runId": "76d0bf69ac544458bf79c763536a402d"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 30,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 240.6745001208037,
+    "peakBytes": 9129984,
+    "runId": "d3f33c5e51bc4bdaa77048e3aee09be7"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 31,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 252.19899998046458,
+    "peakBytes": 9383936,
+    "runId": "b9b3ff0cf2b54fdd8cf8294a23052573"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 31,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 242.79229994863272,
+    "peakBytes": 9048064,
+    "runId": "b536d38ec51249b9ae3fd36b7de0d361"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 31,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 255.50700002349913,
+    "peakBytes": 9756672,
+    "runId": "70bd60acfa3b451cb4536ecb18442286"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 31,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 115.06390012800694,
+    "peakBytes": 8491008,
+    "runId": "4c82b3a682a342d6ab9738a64bd7c2a0"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 31,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 111.20510008186102,
+    "peakBytes": 8265728,
+    "runId": "91d9f7237f564a9e8c72733712b20f15"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 31,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 134.8602999933064,
+    "peakBytes": 8740864,
+    "runId": "752bb4e8c02b4372afe054ac534ec7b7"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 32,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 134.257199941203,
+    "peakBytes": 8777728,
+    "runId": "14f68e1554fc42f693023704fa906240"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 32,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 111.84079991653562,
+    "peakBytes": 8462336,
+    "runId": "7ab5e9c2189b4c788e9f9ee19b91286b"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 32,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 115.06380001083016,
+    "peakBytes": 8212480,
+    "runId": "f03e2ebc78414240ad34fbba2aa6d9d8"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 32,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 265.4852999839932,
+    "peakBytes": 9617408,
+    "runId": "3519865dd9c6497cae9bff683d6bf263"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 32,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 252.9474999755621,
+    "peakBytes": 9400320,
+    "runId": "cfd6ad95d24745c7bcac38c1c1cd4604"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 32,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 241.5620000101626,
+    "peakBytes": 8933376,
+    "runId": "cd2fabd3154f4e2b878d70aace5b555b"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 33,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 274.5473999530077,
+    "peakBytes": 9629696,
+    "runId": "1fa94bfd64254fe7b5d7767655ce9cc1"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 33,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 232.93469985947013,
+    "peakBytes": 9048064,
+    "runId": "da89398511fb4b47a6059a6493c57958"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 33,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 243.93250001594424,
+    "peakBytes": 9506816,
+    "runId": "24edf4ea31d74610ad74f225e0d112e0"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 33,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 121.01539992727339,
+    "peakBytes": 8806400,
+    "runId": "8ac690b3bd2e4c8cb6782c24f0c73173"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 33,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 114.63809991255403,
+    "peakBytes": 8212480,
+    "runId": "ab2ff0a1dd164b31ad73f6db7d57d3a0"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 33,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 111.39909992925823,
+    "peakBytes": 8433664,
+    "runId": "50a77233f8bf4661bcf6b83bdd45cd8a"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 34,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 117.2066000290215,
+    "peakBytes": 8224768,
+    "runId": "9809def88bcd40bdaae90d52afdb6b11"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 34,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 115.91960000805557,
+    "peakBytes": 8323072,
+    "runId": "70a5315fae7e4929b6a240baa9a7cce1"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 34,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 120.48639985732734,
+    "peakBytes": 8818688,
+    "runId": "78bdeeeb03024bb3b448c34d720fbe03"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 34,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 232.87940002046525,
+    "peakBytes": 9162752,
+    "runId": "d7c3b14e62354dcfa137df71cf3309a4"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 34,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 254.02119988575578,
+    "peakBytes": 9388032,
+    "runId": "980fda48e6f648bf97fae38402a0e266"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 34,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 264.8925001267344,
+    "peakBytes": 9609216,
+    "runId": "97706a63ef6b49a09c67a7b0042dfcf0"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 35,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 232.58910002186894,
+    "peakBytes": 9105408,
+    "runId": "077d4109374f421dbacdec474bbc4cdb"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 35,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 272.7703000418842,
+    "peakBytes": 9752576,
+    "runId": "f1c627fd87114c53801584295b7e6dd1"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 35,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 253.5880000796169,
+    "peakBytes": 9297920,
+    "runId": "d787d83dc539422bba21efbcc1870ee7"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 35,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 115.53819989785552,
+    "peakBytes": 8228864,
+    "runId": "5b4806be12ac4c46a872e6356e6a1a8d"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 35,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 133.07560002431273,
+    "peakBytes": 8781824,
+    "runId": "9769abbff4b64ff8944a152939def386"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 35,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 124.64459985494614,
+    "peakBytes": 8478720,
+    "runId": "9e8a2b6f320442ea8cd3205a80fe0cb3"
+  },
+  {
+    "case": "C",
+    "version": "U0",
+    "iteration": 36,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 124.49109996668994,
+    "peakBytes": 8445952,
+    "runId": "ebd79262e5134bd8ac444b39d93cbfa8"
+  },
+  {
+    "case": "C",
+    "version": "C0",
+    "iteration": 36,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 140.63240005634725,
+    "peakBytes": 8802304,
+    "runId": "a1a67058ad864154b8b166e2422b8e68"
+  },
+  {
+    "case": "C",
+    "version": "C1",
+    "iteration": 36,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 125.15069986693561,
+    "peakBytes": 8249344,
+    "runId": "cdf456fe43024b689d70541f668191aa"
+  },
+  {
+    "case": "V06",
+    "version": "U0",
+    "iteration": 36,
+    "order": 1,
+    "warmup": false,
+    "wallMs": 284.037500154227,
+    "peakBytes": 9392128,
+    "runId": "2b2b47c577be4ea3bfccb3093a0512da"
+  },
+  {
+    "case": "V06",
+    "version": "C0",
+    "iteration": 36,
+    "order": 2,
+    "warmup": false,
+    "wallMs": 287.4354999512434,
+    "peakBytes": 9707520,
+    "runId": "f3fe3d55c16b4bd892f67622d35ded06"
+  },
+  {
+    "case": "V06",
+    "version": "C1",
+    "iteration": 36,
+    "order": 3,
+    "warmup": false,
+    "wallMs": 234.0196999721229,
+    "peakBytes": 9027584,
+    "runId": "b557c76f7e15484a8aa323d50f85bdd9"
+  }
+]

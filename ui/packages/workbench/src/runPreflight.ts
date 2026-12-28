@@ -3,6 +3,8 @@ import type { DeviceSolveRequest } from './bridge.js';
 import type { SimulationLevel } from './simulation.js';
 import { incompleteWiring, voltageObservations } from './measurements.js';
 import { isCircuitL1 } from './circuitExperiment.js';
+import { couplingIssue } from './coupling.js';
+import { controlRunProblem, isUnifiedControl } from './controlInspection.js';
 
 export interface RunPreflightInput {
   doc: SchematicDocument;
@@ -24,13 +26,19 @@ export interface RunPreflightInput {
 export function runPreflight(input: RunPreflightInput): string | undefined {
   const { doc, level, deviceKind, deviceSpec, driveProblem, loadProblem } = input;
   const independent = level === 'L2' && deviceKind === 'dpt';
+  const control = controlRunProblem(doc, input.local);
+  if (control) return control;
+  if (isUnifiedControl(doc)) {
+    if (!input.hostAvailable) return '独立控制实验需要桌面工作台。';
+    return input.reasons[0];
+  }
   if (!independent && doc.view?.openNets?.length) {
     return driveProblem || '电气线已断开，可接入新元件或接回断点。';
   }
   if (input.local) return;
   if (isCircuitL1(doc) && level === 'L1') {
     if (!input.hostAvailable) return '电路仿真需要桌面工作台。';
-    return driveProblem || loadProblem || incompleteWiring(doc) || input.reasons[0];
+    return driveProblem || loadProblem || couplingIssue(doc) || incompleteWiring(doc) || input.reasons[0];
   }
   if (doc.kind === 'control' && !doc.experiment) return '这是工程模板。请返回组合工程，或新建控制图运行信号源。';
   if (!input.hostAvailable || !input.projectLoaded) return '请在桌面工作台打开工程，或新建控制图进行本地仿真。';

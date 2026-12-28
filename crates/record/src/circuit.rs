@@ -24,6 +24,7 @@ pub fn circuit_worker(snapshot: &Value) -> Result<Value> {
 }
 
 pub struct CircuitTrace {
+    joint: Option<crate::control::JointTrace>,
     plan_digest: Value,
     ids: Vec<String>,
     units: Value,
@@ -34,6 +35,17 @@ pub struct CircuitTrace {
 }
 
 impl CircuitTrace {
+    /// 工作进程自建元数据。仅接受启动请求中的摘要，不接收外部通道或时钟。
+    pub fn for_worker(snapshot: &Value, plan_digest: &Value) -> Result<(Self, Value)> {
+        let info = circuit_worker(snapshot)?;
+        anyhow::ensure!(
+            info["planDigest"].is_string() && *plan_digest == info["planDigest"],
+            "冻结电路和启动计划不一致。"
+        );
+        Ok((Self::from_expected(snapshot, &info)?, info))
+    }
+
+    /// 宿主或重放读入的元数据来自进程外，仍须独立核对全部字段。
     pub fn new(snapshot: &Value, worker: &Value) -> Result<Self> {
         let mut expected = circuit_worker(snapshot)?;
         if let Some(pid) = worker
@@ -48,6 +60,10 @@ impl CircuitTrace {
                 "记录的计划、通道或时钟与冻结电路不一致。",
             ));
         }
+        Self::from_expected(snapshot, &expected)
+    }
+
+    fn from_expected(snapshot: &Value, expected: &Value) -> Result<Self> {
         let mut units = json!({});
         let mut ids = Vec::new();
         for channel in expected["channels"]
@@ -62,6 +78,7 @@ impl CircuitTrace {
             ids.push(id.to_owned());
         }
         Ok(Self {
+            joint: crate::control::JointTrace::new(snapshot)?,
             plan_digest: expected["planDigest"].clone(),
             ids,
             units,
@@ -102,6 +119,8 @@ impl CircuitTrace {
         let seq = self.seen + 1;
         let expected = if seq == self.steps {
             self.end
+        } else if let Some(time) = self.joint.as_ref().and_then(|j| j.hardware_time(self.seen)) {
+            time
         } else {
             self.seen as f64 * self.period
         };
@@ -121,7 +140,12 @@ impl CircuitTrace {
                     })
             })
             && frame["events"].as_array().is_some_and(|events| {
-                let mut last = self.seen.saturating_sub(1) as f64 * self.period;
+                let previous = self.seen.saturating_sub(1);
+                let mut last = self
+                    .joint
+                    .as_ref()
+                    .and_then(|j| j.hardware_time(previous))
+                    .unwrap_or(previous as f64 * self.period);
                 let tolerance = 32. * f64::EPSILON * expected;
                 events.iter().all(|event| {
                     let Some(time) = event["eventTime"].as_f64() else {
@@ -140,6 +164,9 @@ impl CircuitTrace {
                 "/waves",
                 "电路样本与冻结的通道、单位或采样时刻不一致。",
             ));
+        }
+        if let Some(trace) = &mut self.joint {
+            trace.observe(frame, self.seen)?;
         }
         self.seen = seq;
         Ok(())

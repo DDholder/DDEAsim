@@ -1,0 +1,14 @@
+{
+  "format": "ddea.study/1",
+  "caseId": "pfc-fault-160",
+  "kind": "pfc",
+  "seed": 0,
+  "config": {
+    "start": "warm",
+    "load_ohm": 160,
+    "fault": [
+      4497,
+      4503
+    ]
+  }
+}

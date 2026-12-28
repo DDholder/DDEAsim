@@ -387,7 +387,10 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
         connectionIds: [connId],
       });
     }
-    if (fromPort.clockId !== toPort.clockId) {
+    // 统一图的跨速率策略由宿主按周期、相位和滤波规则校验。旧图仍要求同一时钟。
+    const transfer = Array.isArray(doc.controlLinks) && 'transfer' in conn
+      ? (conn.transfer as { kind?: unknown } | null)?.kind : undefined;
+    if (fromPort.clockId !== toPort.clockId && transfer !== 'hold' && transfer !== 'decimate') {
       errorConnectionSet.add(connId);
       diagnostics.push({
         severity: 'error',

@@ -1,0 +1,114 @@
+{
+  "maxParallel": 3,
+  "memoryMiB": 192,
+  "cases": [
+    {
+      "caseId": "llc-100-10-500",
+      "seed": 0,
+      "study": "llc-100-10-500.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-100-10-1430",
+      "seed": 0,
+      "study": "llc-100-10-1430.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-100-10-1440",
+      "seed": 0,
+      "study": "llc-100-10-1440.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-100-10-1451",
+      "seed": 0,
+      "study": "llc-100-10-1451.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-100-10-1452",
+      "seed": 0,
+      "study": "llc-100-10-1452.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-100-10-1500",
+      "seed": 0,
+      "study": "llc-100-10-1500.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-100-10-1550",
+      "seed": 0,
+      "study": "llc-100-10-1550.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-100-10-1560",
+      "seed": 0,
+      "study": "llc-100-10-1560.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-100-5-2000",
+      "seed": 0,
+      "study": "llc-100-5-2000.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-100-10-2000",
+      "seed": 0,
+      "study": "llc-100-10-2000.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-100-20-2000",
+      "seed": 0,
+      "study": "llc-100-20-2000.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-90-5-2000",
+      "seed": 0,
+      "study": "llc-90-5-2000.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-90-10-2000",
+      "seed": 0,
+      "study": "llc-90-10-2000.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-90-20-2000",
+      "seed": 0,
+      "study": "llc-90-20-2000.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-90-5-5000",
+      "seed": 0,
+      "study": "llc-90-5-5000.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-120-5-2000",
+      "seed": 0,
+      "study": "llc-120-5-2000.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-120-10-2000",
+      "seed": 0,
+      "study": "llc-120-10-2000.json",
+      "memoryMiB": 64
+    },
+    {
+      "caseId": "llc-120-20-2000",
+      "seed": 0,
+      "study": "llc-120-20-2000.json",
+      "memoryMiB": 64
+    }
+  ]
+}

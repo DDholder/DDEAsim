@@ -8,9 +8,15 @@ use crate::{
     switching::{monitors, next_step, root_seed, sample},
 };
 use anyhow::{Result, anyhow, ensure};
+use std::time::Instant;
 
 mod bound;
 use bound::ExcursionBound;
+mod monitor;
+pub use monitor::{AdvanceStop, Monitor, Threshold, ThresholdHit};
+mod topology;
+use topology::Topology;
+pub use topology::TransientProfile;
 
 struct Segment {
     point: Resolved,
@@ -26,8 +32,20 @@ impl Segment {
         gates: &Gates,
         seed: Modes,
         o: SwitchOptions,
+        topology: &mut Option<Topology>,
     ) -> Result<Self> {
-        let point = resolve(net, storage, time, gates, seed, o.modes)?;
+        let point = if let Some(cache) = topology {
+            let started = Instant::now();
+            cache.stats.resolutions += 1;
+            let result =
+                crate::devices::resolve_with(net, storage, time, gates, seed, o.modes, |modes| {
+                    cache.plan(net, modes)
+                });
+            cache.stats.settle += started.elapsed();
+            result?
+        } else {
+            resolve(net, storage, time, gates, seed, o.modes)?
+        };
         let indicators = monitors(net, &point, o.modes);
         let bound = ExcursionBound::new(net, &point, &indicators);
         Ok(Self {
@@ -44,6 +62,7 @@ impl Segment {
         gates: &Gates,
         roots: &[String],
         o: SwitchOptions,
+        topology: &mut Option<Topology>,
     ) -> Result<Self> {
         let seed = root_seed(net, self.point.modes.clone(), roots);
         Self::new(
@@ -53,6 +72,7 @@ impl Segment {
             gates,
             seed,
             o,
+            topology,
         )
     }
 }
@@ -81,6 +101,7 @@ pub struct Transient {
     stats: RunStats,
     stable: Sample,
     last_roots: Vec<NaturalTransition>,
+    topology: Option<Topology>,
 }
 impl Transient {
     pub fn new(net: Network, options: SwitchOptions) -> Result<Self> {
@@ -88,6 +109,35 @@ impl Transient {
     }
     /// 直接在第一段实际驱动下求解，避免人为制造一个全关断工况。
     pub fn with_gates(net: Network, options: SwitchOptions, initial: &Gates) -> Result<Self> {
+        Self::build(net, options, initial, None)
+    }
+
+    /// 显式试验入口。LU 和导数缓存仍由 options.cache_capacity 决定。
+    /// topology_capacity 为零时每次重新装配，计时和求解路径与启用缓存时相同。
+    pub fn profiled(
+        net: Network,
+        options: SwitchOptions,
+        initial: &Gates,
+        topology_capacity: usize,
+    ) -> Result<Self> {
+        Self::build(
+            net,
+            options,
+            initial,
+            Some(Topology::new(topology_capacity)?),
+        )
+    }
+
+    pub fn profile(&self) -> Option<TransientProfile> {
+        self.topology.as_ref().map(|v| v.stats)
+    }
+
+    fn build(
+        net: Network,
+        options: SwitchOptions,
+        initial: &Gates,
+        mut topology: Option<Topology>,
+    ) -> Result<Self> {
         let gates: Gates = options
             .validate(&net)?
             .into_iter()
@@ -100,7 +150,15 @@ impl Transient {
             initial.keys().all(|k| gates.contains_key(k)),
             "存在未绑定的初始驱动。"
         );
-        let active = Segment::new(&net, &net.initial, 0., &gates, vec![], options)?;
+        let active = Segment::new(
+            &net,
+            &net.initial,
+            0.,
+            &gates,
+            vec![],
+            options,
+            &mut topology,
+        )?;
         let stable = sample(&net, &active.point, &active.point.state)?;
         // 仅建立一次并联漏电阻与电容的关联，调阻和换流均不改变支路拓扑。
         let leakage_branches = net
@@ -118,6 +176,7 @@ impl Transient {
             .collect();
         Ok(Self {
             leakage_branches,
+            topology,
             last_roots: Vec::new(),
             meter: None,
             net,
@@ -170,10 +229,12 @@ impl Transient {
     /// 在同一个已提交的状态上由 MNA 方程求支路电流。电容只依赖电位导数的差，
     /// 任意公共模导数不影响结果。这里不对记录帧做数值差分。
     pub fn currents(&self) -> Result<Storage> {
-        let point = &self.active.point;
-        let p = &point.plan;
-        let x = &point.state.x;
-        let t = self.time();
+        self.currents_at(&self.active, &self.active.point.state, &self.stable)
+    }
+    fn currents_at(&self, segment: &Segment, state: &State, point: &Sample) -> Result<Storage> {
+        let p = &segment.point.plan;
+        let x = &state.x;
+        let t = state.time;
         let mut result = Storage::new();
         let mut dx = Vec::new();
         if self.net.linear.iter().any(|e| e.kind == Kind::C) {
@@ -188,7 +249,7 @@ impl Transient {
             dx = if self.options.cache_capacity == 0 {
                 factor().solve(&b)
             } else {
-                self.active.derivative.get_or_init(factor).solve(&b)
+                segment.derivative.get_or_init(factor).solve(&b)
             };
             let residual = p.e().mv(&dx);
             ensure!(
@@ -223,10 +284,15 @@ impl Transient {
             *total += leak;
             ensure!(total.is_finite(), "{id} 电容端电流非有限。");
         }
-        for (id, obs) in &self.stable.devices {
+        for (id, obs) in &point.devices {
             result.insert(id.clone(), obs.current);
         }
         Ok(result)
+    }
+    fn left_limit(&self, segment: &Segment, state: &State) -> Result<(Sample, Storage)> {
+        let point = sample(&self.net, &segment.point, state)?;
+        let currents = self.currents_at(segment, state, &point)?;
+        Ok((point, currents))
     }
     pub fn set_resistance(&mut self, id: &str, ohms: f64) -> Result<()> {
         self.set_resistances([(id, ohms)])
@@ -262,15 +328,18 @@ impl Transient {
         if !changed {
             return Ok(());
         }
+        let mut topology = self.topology.as_ref().map(Topology::revised);
         let active = self.active.settle(
             &net,
             &self.active.point.state,
             &self.gates,
             &[],
             self.options,
+            &mut topology,
         )?;
         self.stable = sample(&net, &active.point, &active.point.state)?;
         self.net = net;
+        self.topology = topology;
         self.active = active;
         self.version += 1;
         Ok(())
@@ -278,6 +347,15 @@ impl Transient {
     /// Apply the entire drive vector now (absent means low), then integrate
     /// to absolute time `end` in seconds. Equal time changes gates only.
     pub fn advance(&mut self, end: f64, drives: &Gates) -> Result<()> {
+        self.integrate_until(end, drives, None).map(|_| ())
+    }
+
+    fn integrate_until(
+        &mut self,
+        end: f64,
+        drives: &Gates,
+        stop: Option<&[Threshold]>,
+    ) -> Result<AdvanceStop> {
         ensure!(
             end.is_finite() && end >= self.time(),
             "invalid or past transient appointment"
@@ -291,43 +369,79 @@ impl Transient {
         let mut version = self.version;
         let mut pending = if changes > 0 {
             version += 1;
-            Some(
-                self.active
-                    .settle(&self.net, &self.active.point.state, drives, &[], o)?,
-            )
+            Some(self.active.settle(
+                &self.net,
+                &self.active.point.state,
+                drives,
+                &[],
+                o,
+                &mut self.topology,
+            )?)
         } else {
             None
         };
         let mut state = pending.as_ref().unwrap_or(&self.active).point.state.clone();
+        let active = pending.as_ref().unwrap_or(&self.active);
+        let mut watch = stop
+            .filter(|limits| !limits.is_empty())
+            .map(|limits| monitor::Watch::bind(&self.net, active, limits, o))
+            .transpose()?;
+        let mut hits = watch.as_ref().map_or_else(Vec::new, |w| w.initial(&state));
+        let mut left = if hits.is_empty() {
+            None
+        } else {
+            Some(self.left_limit(active, &state)?)
+        };
         let mut totals = self.stats;
         let mut meter = self.meter.clone();
         let mut roots = Vec::new();
         totals.edges += changes;
         let mut next = self.suggested;
-        while state.time < end {
+        while state.time < end && hits.is_empty() {
             ensure!(
                 totals.frames - self.stats.frames < o.max_steps,
                 "switching step budget exhausted"
             );
             let segment = pending.as_ref().unwrap_or(&self.active);
+            if let Some(watch) = &mut watch {
+                watch.arm(&state);
+            }
             let mut stepper =
                 Stepper::new(&segment.point.plan, &mut self.solver).with_key(FactorKey {
                     mode: version,
                     ..Default::default()
                 });
-            let step = next_step(
+            let timer = self.topology.as_ref().map(|_| Instant::now());
+            if timer.is_some() {
+                stepper.probe_time = Some(Default::default());
+            }
+            let mut step = next_step(
                 &mut stepper,
                 &state,
                 next,
                 end,
-                &segment.indicators,
+                watch
+                    .as_ref()
+                    .map_or(&segment.indicators, |w| &w.indicators),
                 o,
                 |h| {
                     segment.bound.as_ref().is_some_and(|bound| {
-                        bound.excludes(&segment.point.plan, &state, h, &segment.indicators)
+                        bound.excludes(
+                            &segment.point.plan,
+                            &state,
+                            h,
+                            &segment.indicators,
+                            watch.as_ref(),
+                        )
                     })
                 },
             )?;
+            if let (Some(timer), Some(cache), Some(probes)) =
+                (timer, &mut self.topology, stepper.probe_time)
+            {
+                cache.stats.integration += timer.elapsed().saturating_sub(probes);
+                cache.stats.probes += probes;
+            }
             if let Some(meter) = &mut meter {
                 meter.integrate(
                     &self.net,
@@ -341,10 +455,23 @@ impl Transient {
             next = step.trial.suggested_step;
             totals.frames += 1;
             totals.retries += step.retries;
+            if stop.is_some() && !step.roots.is_empty() {
+                left = Some(self.left_limit(segment, &state)?);
+                if let Some(watch) = &watch {
+                    hits = watch.extract(&mut step.roots, &state, o.roots.time_tolerance);
+                }
+            }
             totals.roots += step.roots.len();
             if !step.roots.is_empty() {
                 version += 1;
-                let settled = segment.settle(&self.net, &state, drives, &step.roots, o)?;
+                let settled = segment.settle(
+                    &self.net,
+                    &state,
+                    drives,
+                    &step.roots,
+                    o,
+                    &mut self.topology,
+                )?;
                 for (i, d) in self.net.devices.iter().enumerate() {
                     let before = segment.point.modes[i];
                     let after = settled.point.modes[i];
@@ -365,6 +492,9 @@ impl Transient {
                 }
                 state = settled.point.state.clone();
                 pending = Some(settled);
+                if stop.is_some() {
+                    break;
+                }
             }
         }
         // No user-visible state or event count changes until all substeps and
@@ -388,6 +518,14 @@ impl Transient {
         self.last_roots = roots;
         self.suggested = next;
         self.version = version;
-        Ok(())
+        hits.sort_by(|a, b| a.id.cmp(&b.id));
+        let (left, left_currents) = left.unzip();
+        Ok(AdvanceStop {
+            time: self.time(),
+            time_tolerance: o.roots.time_tolerance,
+            hits,
+            left,
+            left_currents,
+        })
     }
 }

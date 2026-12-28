@@ -1,5 +1,6 @@
 //! G2/V08 synthetic fixture. C3 produces the gates once; N3 and the independent
 //! charge-space RK4 reference both consume those physical intervals.
+pub mod unified;
 use anyhow::{Context, Result, anyhow, ensure};
 use ddea_control::{
     AdcSide,

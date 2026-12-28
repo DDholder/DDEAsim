@@ -68,6 +68,7 @@ pub struct Stepper<'a, S: StageSolver = LinearSolver> {
     plan: &'a CircuitPlan,
     solver: &'a mut S,
     key: FactorKey,
+    pub(crate) probe_time: Option<std::time::Duration>,
 }
 impl Stepper<'_> {
     /// 寻根内点只取两个半步的终值。时变源保留整步的求值时刻、顺序和错误检查。
@@ -94,6 +95,7 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
             plan,
             solver,
             key: Default::default(),
+            probe_time: None,
         }
     }
     pub fn with_key(mut self, key: FactorKey) -> Self {

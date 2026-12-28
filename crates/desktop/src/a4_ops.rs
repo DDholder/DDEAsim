@@ -782,6 +782,31 @@ pub fn handle_report_export(
 
     let sweep_overlay = if let Some(v) = payload_val.get("sweepOverlay").filter(|v| v.is_object()) {
         match normalize_sweep_overlay_from_ui(v.clone()) {
+            Ok(s)
+                if s.curves
+                    .iter()
+                    .any(|c| c.operating_condition.evidence.is_some())
+                    || !s.comparisons.is_empty() =>
+            {
+                // 调用方传回的交越和差值只是显示缓存，专项报告仅使用宿主已校验的同组分析。
+                let verified = a4_state.last_sweep_overlay.as_ref().filter(|r| {
+                    r.display_freq_unit == s.display_freq_unit
+                        && r.curves.len() == s.curves.len()
+                        && r.curves.iter().zip(&s.curves).all(|(a, b)| {
+                            a.curve_id == b.curve_id
+                                && a.source_kind == b.source_kind
+                                && a.operating_condition == b.operating_condition
+                        })
+                });
+                Some(
+                    verified
+                        .ok_or_else(|| {
+                            json!({"code":"report.invalid_sweep",
+                    "message":"待导出的曲线与宿主已核对的记录不符，请重新分析。"})
+                        })?
+                        .clone(),
+                )
+            }
             Ok(s) => Some(s),
             Err(e) => {
                 return Err(json!({
@@ -827,6 +852,10 @@ pub fn handle_cblock_compile(
     project_ops: &mut ProjectOps,
     payload_val: &Value,
 ) -> (Value, Option<Value>) {
+    #[cfg(test)]
+    {
+        project_ops.native_requests[0] += 1;
+    }
     let component_id = payload_val["componentId"]
         .as_str()
         .filter(|s| !s.trim().is_empty())
@@ -984,6 +1013,56 @@ mod tests {
         assert_eq!(dpt["openLoopReplay"], true);
         assert_eq!(dpt["openLoopLabel"], OPEN_LOOP_REPLAY_LABEL);
         assert!((dpt["metrics"]["vdsPeakV"].as_f64().unwrap() - 485.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn sweep_uc28_imports_manifest_and_reports_only_verified_state() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/control/unified/sweep");
+        let ops = ProjectOps::default();
+        let mut a4 = A4State::default();
+        let imported = ["l1-result.json", "external-synthetic.json"].map(|name| {
+            let response = handle_sweep_import_curve(
+                &ops,
+                &json!({
+                    "path":dir.join(name),"sourceKind":"prototype_measured","loopSign":-1
+                }),
+            );
+            assert_eq!(response["diagnostics"], json!([]), "{response}");
+            response["curve"].clone()
+        });
+        let mut overlay = handle_sweep_analyze_overlay(
+            &mut a4,
+            &json!({"curves":imported,"displayFreqUnit":"rad/s"}),
+        );
+        assert_eq!(overlay["ok"], true);
+        assert_eq!(overlay["comparisons"][0]["status"], "synthetic");
+        assert_eq!(overlay["curves"][0]["sourceKind"], "L1_injection");
+        assert_eq!(overlay["curves"][1]["sourceKind"], "software");
+        assert_eq!(
+            overlay["curves"][0]["invalidPoints"][0]["invalidReason"],
+            "未达到稳态"
+        );
+        let tmp = tempdir().unwrap();
+        let path = tmp.path().join("report.json");
+        overlay["comparisons"][0]["message"] = "伪造的缓存".into();
+        overlay["curves"][0]["crossovers"] = json!([]);
+        handle_report_export(&a4, &json!({"format":"json","sweepOverlay":overlay}), &path).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("伪造的缓存"));
+        assert!(text.contains("合成外部夹具"));
+        let report: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(
+            report["sweepOverlay"]["curves"][0]["crossovers"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        overlay["curves"][0]["curveId"] = "其他记录".into();
+        assert!(
+            handle_report_export(&a4, &json!({"format":"json","sweepOverlay":overlay}), &path)
+                .is_err()
+        );
     }
 
     #[test]

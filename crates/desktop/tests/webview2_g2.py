@@ -70,7 +70,7 @@ def execution_plan(editor):
 
 
 def exercise(entry, *, demo=False, drive=False, load=False, pwm_step='', igbt_voltage=0, branch=False, series='',
-             meter=False, editor='', ui_dir=UI, driver=None):
+             meter=False, editor='', ui_dir=UI, driver=None, measurement=None):
     # Restrict the loopback origin to the bundle and test driver only.
     assets = {'/assets/' + p.name: p for p in (ui_dir / 'assets').iterdir() if p.is_file()}
     html = (ui_dir / 'index.html').read_text(encoding='utf8').replace(
@@ -100,6 +100,21 @@ def exercise(entry, *, demo=False, drive=False, load=False, pwm_step='', igbt_vo
             self.wfile.write(data)
 
         def do_POST(self):
+            if measurement and self.path == '/measure/' + measurement[0]:
+                # 性能驱动只能请求下一个预先约定的工况，不从页面取得文件名或命令。
+                if int(self.headers.get('Content-Length', 0)) or self.headers.get('Sec-Fetch-Site') != 'same-origin':
+                    return self.send_error(403)
+                try:
+                    answer = measurement[1]()
+                except Exception as exc:
+                    answer = dict(error=str(exc))
+                data = json.dumps(answer).encode('utf8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             if self.path not in ('/peer', '/result', '/diagram'):
                 return self.send_error(404)
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
@@ -122,15 +137,28 @@ def exercise(entry, *, demo=False, drive=False, load=False, pwm_step='', igbt_vo
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            proc = subprocess.run([
+            args = [
                 HOST, '--smoke', '--smoke-timeout-ms', '70000', '--smoke-report', report,
                 '--dev-url', f'http://127.0.0.1:{server.server_port}/',
                 *(['--mode', 'control'] if demo else ['--project', entry]),
-            ], timeout=80)
+            ]
+            if measurement is None:
+                proc = subprocess.run(args, timeout=80)
+            else:
+                with subprocess.Popen(args) as proc:
+                    try:
+                        proc.wait(timeout=80)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                        raise
+                    evidence['/hostPeak'] = measurement[2](proc)
         finally:
             server.shutdown()
             thread.join()
     result = evidence.get('/result', {})
+    if measurement and result:
+        result['hostPeakWorkingSetBytes'] = evidence['/hostPeak']
     if proc.returncode or not result or 'error' in result:
         raise AssertionError((read(report), result.get('error'), result.get('stack')))
     return result, evidence.get('/peer')
@@ -396,10 +424,12 @@ class WebView2G2(unittest.TestCase):
             expected = None
             for mode, ext in [('circuit', 'ddec'), ('control', 'ddea')]:
                 folder = base / mode
-                shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns('.ddea_runs'))
+                # 每次从旧工程重新生成副本，隔离工作区里上一次另存的结果。
+                shutil.copytree(CASE, folder, ignore=shutil.ignore_patterns(
+                    '.ddea_runs', 'buck_coupled.circuit-l1.ddec'))
                 entry = folder / f'buck_{mode}_entry.{ext}'
                 root = folder / 'buck_coupled.ddec'
-                ev, peer = exercise(entry)
+                ev, peer = exercise(entry, ui_dir=Path(os.getenv('DDEA_TOPOLOGY_UI', UI)))
                 self.assertEqual(root.read_bytes(), (CASE / root.name).read_bytes())
                 root = Path(ev['path'])
                 self.assertEqual(ev['receipt']['surfaceMode'], mode)

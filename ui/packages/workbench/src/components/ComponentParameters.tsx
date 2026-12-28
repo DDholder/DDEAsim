@@ -3,9 +3,14 @@ import { createUpdateComponentPropsCommand, type CanvasCommand, type ComponentDe
 import { defaultThresholdVoltage, isSignalSource, sampleSignal, signalDefaults, validateSignal } from '../signals.js';
 import { resistanceError } from '../resistance.js';
 import { controllerFrequencyIssue } from '../controllerWiring.js';
+import {
+  controlModelDraft, modelField, modelFieldVisible, modeOptions, parseControlModel,
+} from '../controlModelParameters.js';
 
 interface ParameterProps {
   component: ComponentDecl;
+  independentControl?: boolean;
+  taskPeriod?: number;
   legacyCircuit?: boolean;
   fixedDrive?: boolean;
   synchronous?: boolean;
@@ -45,6 +50,7 @@ const captions: Record<string, Caption> = {
   a: ['状态系数 a'], b: ['输入系数 b'], d: ['直通系数 d'],
   kp: ['比例增益 Kp'], ki: ['积分增益 Ki'], kd: ['微分增益 Kd'], filterRadS: ['微分滤波角频率', 'rad/s'],
   gain: ['增益'], tau: ['时间常数', 's'], bias: ['偏置'], initialIntegral: ['积分初值'],
+  initialFilter: ['微分滤波初值'], nFilter: ['微分滤波角频率', 'rad/s'],
   min: ['输出下限'], max: ['输出上限'], target: ['目标值'], initial: ['初始值'],
   lowerLimit: ['限幅下限'], upperLimit: ['限幅上限'],
   vin: ['输入电压', 'V'], l: ['电感', 'H'], c: ['电容', 'F'], rLoad: ['负载电阻', 'Ω'],
@@ -53,9 +59,11 @@ const captions: Record<string, Caption> = {
   slope: ['斜率', '1/s'], amplitude: ['幅值'], frequency: ['频率', 'Hz'], phase: ['初相位', 'rad'],
   period: ['周期', 's'], pulseWidth: ['脉冲宽度', '%'], phaseDelay: ['相位延迟', 's'],
   num: ['分子系数'], den: ['分母系数'], signs: ['输入符号'], weights: ['输入权重'],
+  numerator: ['分子系数'], denominator: ['分母系数'], initialState: ['离散状态初值'],
+  domain: ['模型形式'], realization: ['控制器实现'], method: ['离散化方法'], prewarpRadS: ['预畸变角频率', 'rad/s'],
 };
 
-const listKeys = new Set(['num', 'den', 'signs', 'weights']);
+const listKeys = new Set(['num', 'den', 'numerator', 'denominator', 'signs', 'weights']);
 
 function caption(type: string, key: string): Caption {
   if (key === 'c' && type === 'StateSpace') return ['输出系数 c'];
@@ -64,7 +72,7 @@ function caption(type: string, key: string): Caption {
   return captions[key] ?? engineeringCaptions[key];
 }
 
-export function parameterDraft(component: ComponentDecl): Draft {
+export function parameterDraft(component: ComponentDecl, independentControl = false): Draft {
   const draft: Draft = {};
   if (isSignalSource(component.type) || component.type === 'PWM') {
     for (const [key, fallback] of Object.entries(signalDefaults(component.type))) {
@@ -86,14 +94,33 @@ export function parameterDraft(component: ComponentDecl): Draft {
       }
     }
     if (component.type === 'R' || component.type === 'VariableResistor') draft.powerRole = component.powerRole ?? 'load';
+    // 独立实验显示内置缺省值。只提交实际编辑的字段，兼容旧实验及显式初值、限幅别名。
+    if (independentControl && (component.type === 'PI' || component.type === 'PID')) {
+      draft.kp ??= '0.01';
+      draft.ki ??= '10';
+      draft.bias ??= '0.5';
+      if (!draft.initial) draft.initialIntegral ??= '0';
+      if (!draft.lowerLimit) draft.min ??= '0.05';
+      if (!draft.upperLimit) draft.max ??= '0.95';
+      if (component.type === 'PID') {
+        draft.kd ??= '0';
+        if (!draft.nFilter) draft.filterRadS ??= '1000';
+        draft.initialFilter ??= '0';
+      }
+    }
+    if (independentControl && ['UnitDelay', 'Hold', 'ZOH'].includes(component.type) && !draft.initial) {
+      draft.initialValue ??= '0';
+    }
     if (component.type === 'Sum') {
       const weights = component.weights as Record<string, number> | undefined;
       const signs = Array.isArray(component.signs) ? component.signs : [];
       draft.bias ??= '0';
-      draft[weights ? 'weights' : 'signs'] = [weights?.in1 ?? signs[0] ?? 1, weights?.in2 ?? signs[1] ?? 1].join(', ');
+      const count = Math.max(2, Math.min(signs.length, 4), ...[3, 4].filter(i => weights?.[`in${i}`] !== undefined));
+      draft[weights || independentControl ? 'weights' : 'signs'] = Array.from({ length: count }, (_, index) =>
+        weights?.[`in${index + 1}`] ?? signs[index] ?? 1).join(', ');
     }
   }
-  return draft;
+  return independentControl ? { ...draft, ...controlModelDraft(component) } : draft;
 }
 
 // 草稿保留负号、未完成的指数等中间输入；空项和非法系数不能静默变成零或被丢弃。
@@ -111,6 +138,14 @@ export function parameterChanges(initial: Draft, draft: Draft, parsed: Record<st
       continue;
     }
     if (draft[key] === initial[key]) continue;
+    if (modelField(key, initial)) {
+      if (key === 'prewarpRadS' || key === 'method') patch.method = parsed.method;
+      else {
+        patch[key] = parsed[key];
+        if ((key === 'domain' || key === 'realization') && !modelFieldVisible('method', draft)) patch.method = undefined;
+      }
+      continue;
+    }
     if (key === 'modelLevel' || key === 'powerRole') {
       patch[key] = parsed[key] === 'ideal' || parsed[key] === 'load' ? undefined : parsed[key];
       continue;
@@ -125,11 +160,11 @@ export function parameterChanges(initial: Draft, draft: Draft, parsed: Record<st
 
 type Parsed = { patch: Record<string, unknown>; error: null } | { error: string; field?: string };
 
-export function parseParameters(component: ComponentDecl, draft: Draft): Parsed {
+export function parseParameters(component: ComponentDecl, draft: Draft, period?: number): Parsed {
   const patch: Record<string, number | number[]> = {};
   const { type } = component;
   for (const [key, text] of Object.entries(draft)) {
-    if (key === 'modelLevel' || key === 'powerRole') continue;
+    if (key === 'modelLevel' || key === 'powerRole' || modelField(key, draft)) continue;
     const engineering = Object.hasOwn(engineeringCaptions, key);
     if (engineering && draft.modelLevel !== 'engineering') continue;
     if (key === 'leakageResistance' && !text.trim()) continue;
@@ -140,7 +175,7 @@ export function parseParameters(component: ComponentDecl, draft: Draft): Parsed 
       if (key === 'signs' && (list.length !== 2 || list.some(v => Math.abs(v) !== 1))) {
         return { field: key, error: '请为两个输入分别填写 1（相加）或 -1（相减）。' };
       }
-      if (key === 'weights' && list.length !== 2) return { field: key, error: '请分别填写两个输入的权重。' };
+      if (key === 'weights' && (list.length < 2 || list.length > 4)) return { field: key, error: '请填写两至四个输入的权重。' };
       patch[key] = list;
     } else {
       const value = decimal(text);
@@ -152,7 +187,7 @@ export function parseParameters(component: ComponentDecl, draft: Draft): Parsed 
       const positive = (key === 'value' && ['R', 'L', 'C'].includes(type))
         || key === 'leakageResistance'
         || (key === 'c' && type !== 'StateSpace')
-        || ['filterRadS', 'tau', 'l', 'rLoad', 'switchingHz', 'switchFrequency', 'thresholdVoltage'].includes(key)
+        || ['filterRadS', 'nFilter', 'tau', 'l', 'rLoad', 'switchingHz', 'switchFrequency', 'thresholdVoltage'].includes(key)
         || (type === 'BuckAveragePlant' && key === 'vin');
       if (positive && value <= 0) return { field: key, error: `${name}必须大于 0。` };
       if (key === 'duty' && type === 'BuckAveragePlant' && (value <= 0 || value >= 1)) {
@@ -165,21 +200,24 @@ export function parseParameters(component: ComponentDecl, draft: Draft): Parsed 
     return { error: '下限必须小于上限。' };
   }
   if (patch.lowerLimit > patch.upperLimit) return { error: '限幅下限不能大于上限。' };
-  const { num, den } = patch;
+  const num = patch.numerator ?? patch.num, den = patch.denominator ?? patch.den;
   if (Array.isArray(den)) {
-    if (den[0] === 0) return { field: 'den', error: '分母最高次项系数不能为 0。' };
+    if (den[0] === 0) return { field: patch.denominator ? 'denominator' : 'den', error: '分母最高次项系数不能为 0。' };
     if (Array.isArray(num) && num.slice(0, Math.max(0, num.length - den.length)).some(v => v !== 0)) {
-      return { field: 'num', error: '分子的阶数不能高于分母。' };
+      return { field: patch.numerator ? 'numerator' : 'num', error: '分子的阶数不能高于分母。' };
     }
   }
   if (Array.isArray(patch.weights)) {
-    const [in1, in2] = patch.weights;
-    return { error: null, patch: { ...patch, weights: { ...component.weights as object, in1, in2 } } };
+    const weights = Object.fromEntries(patch.weights.map((weight, index) => [`in${index + 1}`, weight]));
+    return { error: null, patch: { ...patch, weights } };
   }
   const error = validateSignal({ ...component, ...patch });
   if (error) return { error };
+  const model = parseControlModel(component, draft, patch, period);
+  if (model.error !== null) return model;
   return { error: null, patch: {
     ...patch,
+    ...model.patch,
     ...(draft.modelLevel ? { modelLevel: draft.modelLevel } : {}),
     ...(draft.powerRole ? { powerRole: draft.powerRole } : {}),
   } };
@@ -265,17 +303,18 @@ function SignalPreview({ source }: { source: ComponentDecl }) {
 
 export function ComponentParameters(props: ParameterProps) {
   const { component, readOnly } = props;
-  const initial = parameterDraft(component);
+  const initial = parameterDraft(component, props.independentControl);
   // 切换元件、撤销重做或进入只读时重建草稿；画布视图变化不应清空输入。
   const key = JSON.stringify([component.id, component.type, readOnly, initial]);
   return <ParameterForm key={key} {...props} initial={initial} />;
 }
 
-function ParameterForm({ component, legacyCircuit, fixedDrive, synchronous, sharedGateVoltage, dynamicDrive, endTime, resistanceDrive, readOnly, onExecuteCommand, initial }: ParameterProps & { initial: Draft }) {
+function ParameterForm({ component, taskPeriod, legacyCircuit, fixedDrive, synchronous, sharedGateVoltage, dynamicDrive, endTime, resistanceDrive, readOnly, onExecuteCommand, initial }: ParameterProps & { initial: Draft }) {
   const [draft, setDraft] = useState(initial);
   const errorId = useId();
   const engineering = draft.modelLevel === 'engineering';
   const keys = Object.keys(initial).filter(key => {
+    if (!modelFieldVisible(key, draft)) return false;
     if (key === 'modelLevel' || key === 'powerRole') return !legacyCircuit;
     return !Object.hasOwn(engineeringCaptions, key) || engineering;
   });
@@ -284,7 +323,7 @@ function ParameterForm({ component, legacyCircuit, fixedDrive, synchronous, shar
 
   let parsed: Parsed = fixedDrive && (Number(draft.value) < 0 || Number(draft.value) > 1)
     ? { field: 'value', error: '占空比须在 0 至 1 之间，例如 0.4 表示 40%。' }
-    : parseParameters(component, draft);
+    : parseParameters(component, draft, taskPeriod);
   if (resistanceDrive && parsed.error === null) {
     const error = resistanceError({ ...component, ...parsed.patch }, endTime);
     if (error) parsed = { error };
@@ -318,15 +357,24 @@ function ParameterForm({ component, legacyCircuit, fixedDrive, synchronous, shar
             </label>;
           }
           const [name, originalUnit] = caption(component.type, key);
+          if (key in modeOptions) {
+            return <label key={key} className="parameter-list"><span>{name}</span>
+              <select className="a3-input" data-parameter={key} data-testid={`control-${key}`} value={draft[key]} disabled={readOnly}
+                onChange={event => setDraft({ ...draft, [key]: event.target.value })}>
+                {Object.entries(modeOptions[key as keyof typeof modeOptions]).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+              </select>
+            </label>;
+          }
           const unit = resistanceDrive && ['value', 'initialValue', 'finalValue', 'amplitude', 'bias'].includes(key) ? 'Ω'
             : resistanceDrive && key === 'slope' ? 'Ω/s' : originalUnit;
-          const list = listKeys.has(key);
+          const list = listKeys.has(key) || modelField(key, draft);
           const invalid = parsed.error !== null && (parsed.field ? parsed.field === key : edited.includes(key));
           return (
             <label key={key} className={list ? 'parameter-list' : undefined}>
               <span>{name}{unit && <small>{unit}</small>}</span>
               <input type="text" className="a3-input" data-parameter={key} disabled={readOnly}
-                placeholder={key === 'leakageResistance' ? '留空表示无穷大' : undefined}
+                placeholder={key === 'leakageResistance' ? '留空表示无穷大' : key === 'initialState' ? '留空表示全零' :
+                  key === 'prewarpRadS' ? '留空表示不预畸变' : undefined}
                 data-testid={key === 'switchFrequency' ? 'simulation-switch-frequency' : key === 'gateVoltage' ? 'pwm-gate-voltage' : undefined}
                 aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
                 value={draft[key]} onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
@@ -348,9 +396,11 @@ function ParameterForm({ component, legacyCircuit, fixedDrive, synchronous, shar
       {engineering && component.type === 'C' && <div className="parameter-note">10 nH 请填 1e-8。漏电阻留空表示不计漏电。</div>}
       {engineering && component.type === 'Voltage' && <div className="parameter-note">电源内阻与理想电压源串联。</div>}
       {'thresholdVoltage' in draft && <div className="parameter-note">栅极 G 相对发射极 E 的电压超过阈值时允许从 C 向 E 导通。{engineering && '导通压降等于饱和压降加上电流与导通电阻的乘积。'}{component.type === 'Switch' && '修改阈值后按 IGBT 保存。'}</div>}
-      {('num' in draft || 'den' in draft) && <div className="parameter-note">按降幂排列，系数之间用逗号分隔。</div>}
+      {('num' in draft || 'den' in draft || 'numerator' in draft) && <div className="parameter-note">按降幂排列，系数之间用逗号分隔。</div>}
+      {draft.domain && <div className="parameter-note">初值用 JSON 向量填写，例如 [0, 0]。{component.type === 'StateSpace' &&
+        'a 为方阵，例如 [[0,1],[-2,-3]]。b 和 c 为向量，例如 [0,1]。'}</div>}
       {'signs' in draft && <div className="parameter-note">按输入顺序填写 1（相加）或 -1（相减），用逗号分隔。</div>}
-      {'weights' in draft && <div className="parameter-note">按输入顺序填写两个权重，用逗号分隔。</div>}
+      {'weights' in draft && <div className="parameter-note">按输入顺序填写两至四个权重，用逗号分隔。</div>}
       {parsed.error !== null && <div id={errorId} data-testid="parameters-error" role="alert">{parsed.error}</div>}
       {source && parsed.error === null && <SignalPreview source={{ ...component, ...parsed.patch }} />}
       {keys.length > 0 && <div className="parameter-actions">

@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "uc01-rate",
+  "kind": "circuit",
+  "ports": [],
+  "components": [
+    {"id": "V", "type": "Voltage", "p": "in", "n": "0", "value": 1},
+    {"id": "R", "type": "R", "p": "in", "n": "0", "value": 1000}
+  ],
+  "experiment": {
+    "workload": {"kind": "circuit-l1"},
+    "endTime": 0.001,
+    "samplePeriod": 0.00001,
+    "controls": [
+      {"id": "value", "type": "Constant", "value": 1, "period": 0.0002},
+      {"id": "slow", "type": "UnitDelay", "inputs": ["value"], "initial": 0, "period": 0.0002},
+      {"id": "fast", "type": "Gain", "inputs": ["slow"], "gain": 1, "period": 0.00001}
+    ]
+  }
+}

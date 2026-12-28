@@ -1,7 +1,45 @@
 //! 载波边沿按绝对周期计算，控制回调只发生在已接受的时刻。
 use super::*;
-use ddea_control::{Controller, PiConfig};
-use ddea_project::DutySource;
+use ddea_control::{Controller, DiscretePi, PiConfig};
+use ddea_project::{DutySource, SampledPi};
+
+fn config(pi: &SampledPi) -> PiConfig {
+    PiConfig {
+        kp: pi.kp,
+        ki: pi.ki,
+        bias: pi.bias,
+        lower: pi.lower,
+        upper: pi.upper,
+    }
+}
+
+pub(super) fn initial_duty(pi: &SampledPi) -> Result<f64> {
+    match &pi.source {
+        Some(s) => s.sample(0.),
+        None => Ok(pi.fixed_duty.unwrap_or(0.5)),
+    }
+}
+
+/// 只核对内置同步 PI 的数值与比较寄存器范围。独立的算术副本不构造控制通道、
+/// 不调用 ISR。首个载波装载既有半周期初值，新命令只写影子寄存器。
+pub(super) fn preview_sampled(pi: &SampledPi, sample: &Sample) -> Result<(f64, bool)> {
+    if pi.source.is_some() || pi.fixed_duty.is_some() {
+        let duty = initial_duty(pi)?;
+        return Ok((duty, (duty * pi.period as f64).round() > 0.));
+    }
+    let (p, n) = pi.feedback.as_ref().context("PI 缺少电压测量输入。")?;
+    let measurement = voltage(sample, p)? - voltage(sample, n)?;
+    let period = pi.period as f64;
+    let duty = DiscretePi::new(config(pi), pi.initial)
+        .and_then(|mut trial| trial.step(pi.target, measurement, period * TICK))
+        .map_err(anyhow::Error::msg)?
+        .duty;
+    ensure!(
+        duty >= 0. && (duty * period).round() < period,
+        "同步 PI 初始占空比超出 PWM 可表示的范围。"
+    );
+    Ok((duty, true))
+}
 
 pub struct SampledPwm {
     pub id: String,
@@ -13,46 +51,18 @@ pub struct SampledPwm {
     active: u64,
 }
 impl SampledPwm {
-    pub fn map_references(&mut self, reference: impl Fn(&str) -> bool) {
-        let Some((p, n)) = &mut self.feedback else {
-            return;
-        };
-        for node in [p, n] {
-            if reference(node) {
-                *node = "0".into();
-            }
-        }
-    }
-    pub fn bind(snapshot: &Value, reject: bool) -> Result<Option<Self>> {
-        let Some(pi) = ddea_project::sampled_pi(snapshot)? else {
-            return Ok(None);
-        };
+    pub fn bind(pi: SampledPi, reject: bool) -> Result<Self> {
         let period = pi.period;
-        let duty = match &pi.source {
-            Some(s) => s.sample(0.)?,
-            None => pi.fixed_duty.unwrap_or(0.5),
-        };
+        let duty = initial_duty(&pi)?;
         let ctl = if pi.source.is_none() && pi.fixed_duty.is_none() {
             Some(
-                Controller::with_sampled_pi(
-                    PiConfig {
-                        kp: pi.kp,
-                        ki: pi.ki,
-                        bias: pi.bias,
-                        lower: pi.lower,
-                        upper: pi.upper,
-                    },
-                    pi.target,
-                    pi.initial,
-                    reject,
-                    period,
-                )
-                .map_err(anyhow::Error::msg)?,
+                Controller::with_sampled_pi(config(&pi), pi.target, pi.initial, reject, period)
+                    .map_err(anyhow::Error::msg)?,
             )
         } else {
             None
         };
-        Ok(Some(Self {
+        Ok(Self {
             id: pi.drive,
             ctl,
             period,
@@ -60,7 +70,7 @@ impl SampledPwm {
             feedback: pi.feedback,
             duty,
             active: (duty * period as f64).round() as u64,
-        }))
+        })
     }
     pub fn sample(&mut self, tick: u64, sample: &Sample, events: &mut Vec<Value>) -> Result<bool> {
         let t = tick as f64 * TICK;
@@ -111,7 +121,7 @@ pub struct Pwm {
     pub id: String,
     frequency: f64,
     duty: Option<f64>,
-    control: Option<String>,
+    pub(super) control: Option<String>,
     #[serde(default, deserialize_with = "duty_source")]
     duty_source: Option<DutySource>,
     #[serde(default)]
@@ -148,33 +158,44 @@ impl Pwm {
         );
         Ok(pwm)
     }
+    pub fn initial(&self, outputs: &Storage) -> Result<bool> {
+        Ok(self.evaluate(0., outputs)?.2)
+    }
     pub fn update(&mut self, t: f64, outputs: &Storage) -> Result<bool> {
+        let (loaded, next, high) = self.evaluate(t, outputs)?;
+        self.loaded = loaded;
+        self.next = next;
+        Ok(high)
+    }
+    fn evaluate(&self, t: f64, outputs: &Storage) -> Result<(f64, f64, bool)> {
         let cycle = t * self.frequency - self.phase;
         let k = (cycle + 32. * f64::EPSILON * cycle.abs().max(1.)).floor();
         let start = (k + self.phase) / self.frequency;
-        if t == 0. || same(start, t) {
-            self.loaded = match (&self.control, &self.duty_source) {
+        let loaded = if t == 0. || same(start, t) {
+            match (&self.control, &self.duty_source) {
                 (Some(id), _) => outputs
                     .get(id)
                     .with_context(|| format!("找不到驱动控制量 {id}。"))?
                     .clamp(0., 1.),
                 (_, Some(source)) => source.sample(t)?,
                 _ => self.duty.context("PWM 输入未连接。")?,
-            };
-        }
+            }
+        } else {
+            self.loaded
+        };
         let period = self.frequency.recip();
-        let split = start + self.loaded * period;
+        let split = start + loaded * period;
         let end = (k + 1. + self.phase) / self.frequency;
         let (a, b) = if self.inverted {
             (split + self.dead_time, end)
         } else {
             (start + self.dead_time, split)
         };
-        self.next = [a, b, end]
+        let next = [a, b, end]
             .into_iter()
             .filter(|&x| x > t && !same(x, t))
             .fold(end, f64::min);
-        ensure!(self.next > t, "驱动 {} 的边沿间隔低于时间分辨率。", self.id);
-        Ok((t > a || same(t, a)) && t < b && !same(t, b))
+        ensure!(next > t, "驱动 {} 的边沿间隔低于时间分辨率。", self.id);
+        Ok((loaded, next, (t > a || same(t, a)) && t < b && !same(t, b)))
     }
 }

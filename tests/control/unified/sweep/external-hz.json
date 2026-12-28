@@ -1,0 +1,66 @@
+{
+  "format": "ddea.external-sweep/1",
+  "synthetic": true,
+  "calibration": {
+    "id": "合成校准条目-UC28",
+    "date": "2026-01-01"
+  },
+  "uncertainty": {
+    "gainDb": 0.25,
+    "phaseDeg": 1.5
+  },
+  "curve": {
+    "source": "hardware",
+    "source_id": "UC28 合成记录 · 频率",
+    "operating_point": "24 V / 12 V / 12 Ω",
+    "injection": "ctrl_pi/duty:X",
+    "response": "ctrl_pi/duty:C",
+    "quantity": "loop_gain",
+    "frequency_unit": "Hz",
+    "gain_unit": "dB",
+    "phase_unit": "deg",
+    "points": [
+      {
+        "frequency": 125,
+        "gain": 6,
+        "phase": -170
+      },
+      {
+        "frequency": 250,
+        "gain": -6,
+        "phase": 170
+      },
+      {
+        "frequency": 500,
+        "gain": 6,
+        "phase": -170
+      },
+      {
+        "frequency": 1000,
+        "gain": -6,
+        "phase": 170
+      },
+      {
+        "frequency": 1500,
+        "gain": null,
+        "phase": null,
+        "gap": "合成缺测点"
+      },
+      {
+        "frequency": 2000,
+        "gain": 6,
+        "phase": 170
+      },
+      {
+        "frequency": 4000,
+        "gain": -6,
+        "phase": -170
+      },
+      {
+        "frequency": 8000,
+        "gain": 6,
+        "phase": 170
+      }
+    ]
+  }
+}

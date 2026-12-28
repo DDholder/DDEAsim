@@ -1,0 +1,229 @@
+{
+  "候选": "C",
+  "工作区基线": "fa0e809e83a4b806a439aa1c551758507d1f1790",
+  "候选包SHA256": "02a20aca3012c15e6d04dea4f6ecdc49a5659d9601eb1c327f0e4bf122a41cf3",
+  "交接材料修订": 2,
+  "交接包SHA256": "86bc47d1275075e926aa29151e739a8308f5dc53dff8eb281f10d27ee4167806",
+  "适用范围": "Windows x64 开发机。按项目另存与显式选择，不自动迁移。",
+  "本机验收通过": true,
+  "批准默认切换": false,
+  "默认入口已更改": false,
+  "门禁": {
+    "UC23": "通过",
+    "UC24": "本机开发候选通过，干净机便携包另验",
+    "UC31": "待独立人员盲测",
+    "UC32": "待干净 Windows x64 验收",
+    "UC30": "通过已列明的旧项目与同目录单 PI 副本范围",
+    "UC29": "本机缓存和六档性能对照通过，非指定参考机",
+    "完整G3": "未验收",
+    "样机与外部库": "未验收"
+  },
+  "阶段复核": {
+    "UC09与UC13": "空白图和动态双环复验通过",
+    "UC18": "两份同源模板分别核对独立实验、L0、M2、M3，带实验文件不能直接绑定 L1",
+    "UC23与UC24": "本机核对9份实际记录，原生进程与包内程序一致",
+    "已知联合工况": "8例完整重放、2例错误接口阻断，未替代人员盲测",
+    "双入口与CLI": "每份2001帧、16004个事件，8个运行标识互异",
+    "恢复": {
+      "D": 1984,
+      "S": 2001,
+      "replay": "record.incomplete",
+      "resumable": false
+    },
+    "UC22": "PI 与滤波 PID 硬件事件离线跳步复算通过。产品仅使用逐 tick 执行。"
+  },
+  "G2": {
+    "通过": true,
+    "Rust": {
+      "passed": 813,
+      "ignored": 16,
+      "ignoredTests": [
+        "cpp_round_trip",
+        "official_win46_rejects_startup_files_and_modified_dependencies",
+        "pcb::experiment::window::tests::v37_real_run",
+        "real_bad_circuits_do_not_publish_partial_results",
+        "real_callback_waveforms_have_expected_values_and_signs",
+        "real_solver_can_be_killed_and_reaped",
+        "rebuild_eka_examples",
+        "t04_eka",
+        "t15_eka",
+        "t15_eka_moved",
+        "t23_eka_output",
+        "v15_large_strip",
+        "v15_running_cancel",
+        "v36_p4_export",
+        "v37_p4_export",
+        "window::tests::verified_pi_record_and_inconsistent_sides"
+      ]
+    },
+    "WebView2": {
+      "G1": 4,
+      "A3": 6,
+      "G2": 13,
+      "另验A4": 4,
+      "另验原生": 1,
+      "另验拓扑": 6
+    }
+  },
+  "程序清单": {
+    "交付文件": 227,
+    "G2程序": {
+      "ddea.exe": "62652ab235682777fa4fa08617172e86b802e6920f5f556fc21f70a75c3ebdb9",
+      "ddea_diff.exe": "6f82446e98a81c12354280ee5f643ab1aedca968abd5fee76b0876fecef252aa",
+      "desktop_host.exe": "0c9612ed9a21f08d9799cb2b72941df4fd03c46534bd397d5478d68f1024ff3b",
+      "ddea_worker.exe": "55f53414ae6603a400da3aa0be8afe1c966cea725d074c66cf2aefcb79d80fbf",
+      "ddea_llc.exe": "1f5c7d4a8a4aa760d979a2a35a3df0fda8df1457d6fadb071fd70456ea9bf319",
+      "ddea_g1_firmware.dll": "87fb199a9e2d86fe1e659f2f31a052bf86cf6bb815a92a8d70748e8fc1859963",
+      "g1_variants.exe": "889bfe03999d35f21479e4c13651f9be59a446aac5e4c246a0038335a8eef665",
+      "app_snapshot_seed.exe": "a4454bb8b545785b83f4317dc4062211b419810440493839b25571c198beeedc",
+      "ddea_spice.exe": "746f927eddbe9f2890629df7f8d0c9f4770eeb1d73a78a3b63c4e84b4c6a9a81",
+      "ddea_cblock_runner.exe": "2e7fe2c7a539a93d9dffeae5228710dd20b6db22dd764979ed083cd61425550f"
+    },
+    "阶段U6专项构建": {
+      "desktop_host.exe": "8abc71303c5f4b12fade35d2c82ed4d6575a2fa98d03cadfcdee17d42bf9354e",
+      "ddea_cblock_runner.exe": "c3709b0c0809a23ee63d479d98b45cf0148710f778800b7d334540d38a6ff65f"
+    },
+    "本轮来源": 651,
+    "来源清单SHA256": "a146f2b0863ba55d5b810a608d8d60705eab22cd75bc3a6e4a03e4b4b05bf596"
+  },
+  "性能": {
+    "样本数": 120,
+    "PFC窗口毫秒": {
+      "record-cold": {
+        "median": 185.23084999999998,
+        "p95": 200.4829
+      },
+      "record-warm": {
+        "median": 197.16355000000001,
+        "p95": 211.2262
+      },
+      "solve-cold": {
+        "median": 31.599249999999998,
+        "p95": 36.3355
+      },
+      "solve-warm": {
+        "median": 32.2542,
+        "p95": 37.466300000000004
+      },
+      "ui-cold": {
+        "median": 146.91084999999998,
+        "p95": 280.7508
+      },
+      "ui-warm": {
+        "median": 156.44025,
+        "p95": 166.20399999999998
+      }
+    },
+    "与旧版对照毫秒": {
+      "V06": {
+        "previous": {
+          "median": 239.58329996094108,
+          "p95": 249.01379994116724
+        },
+        "candidate": {
+          "median": 256.4562000334263,
+          "p95": 276.93270007148385
+        }
+      },
+      "C": {
+        "previous": {
+          "median": 106.70299991033971,
+          "p95": 106.96609993465245
+        },
+        "candidate": {
+          "median": 118.77579987049103,
+          "p95": 123.147799866274
+        }
+      }
+    }
+  },
+  "证据文件SHA256": {
+    "target/acceptance/control-U6-0fn4u7vp/report.json": "37ba68f28aaf8f22eb4dff6e77a0e750323f6a1fa1047a0c2f9022762d8ca280",
+    "target/acceptance/g2-lh6kln5n/report.json": "b743f8b19d972c60c1853c14ccdbeba657ee28d7b14bfb9eb033e6f14f7a17c9",
+    "target/acceptance/rust-0n5kytpc/g1-231zoc7o/report.json": "f39a142d71c820dec948d3ccb8d8a90b2c8a11d034c15b7a237d5fc26d021eea",
+    "target/acceptance/g3-75m6qbow/report.json": "098d14ec91bb68aaa28d356c022fe137a7114cd66adb6f8bdd3fc509e5f9c4ff",
+    "target/acceptance/uc18-continuity-ey_kv_1d/report.json": "fae3bd1318501bdcc0ae1d53b8efeaca219df12d72b723dd5504e44f9dc5d669",
+    "target/acceptance/control-U9-candidate-C-279289296/symbols-C/report.json": "a3e7cf30c7dec61339e8c400e56a54f46c37516e6ff26c47e1e06c1c58dcad51",
+    "target/acceptance/control-U9-candidate-C-279289296/portable-C/report.json": "db298ea37348e42f9ab27ec4c0c57dfdbb0425a949037e4f34a77b261f189272",
+    "target/acceptance/uc32-replay-C/report.json": "7576393de8c6ba6e768eee2ea73d0ac5cc0d1460cd31ddff319b7d05f9536efc",
+    "target/acceptance/control-U9-candidate-C-279289296/native-C/native-uc23.json": "1df694395aea7e355ba7f1d4530399176e65c66353b410cd3bde28a323dfb1fe",
+    "target/acceptance/control-U9-candidate-C-279289296/capture-C/capture.json": "ab099ee05ec987112a11c3b04827ef29fb86c8880d9d2cad5fd71b3951f9789b",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C/run-20261226-154413/summary.json": "df0cec56e832c9043aa6ed9e9d199669a73d712aaf8696b99ac4d7c9ab48430a",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C2/bad/比较.json": "fe6fdd38968f4396444332c3d5eac640eb5c90585424edf925e22b4a65485339",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C2/cap/比较.json": "05337ef1e0bcc328f6116d064cb6bc84ad6de64d581d4c7a373645a65fd1582d",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C2/dual/比较.json": "8f807edf40bc7125aa20d15b57c5501b28aa887499cf3706e46b97714f277071",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C2/rate/比较.json": "a7a4d5f2eb0c4b03f2ff18a3e3172df18c8b7fe0f98c3fa95a0335bbf0dcee02",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C2/trip/比较.json": "2d471eb92e5a76fed98d7d408e937d1b5edea7a0ab9a8c885c9deeb2d0f8b3c7",
+    "target/acceptance/control-U9-candidate-C-279289296/symbols-C/tests.log": "c37cf5bface13b048e9333e94423a052a40f375f40eb3861f89d24c7596769f1",
+    "target/acceptance/control-U9-candidate-C-279289296/symbols-C/native-qNDF5J/debugger.log": "884542997c1440f5d6e4d89fe4d041f6432efff8fba652b6dceab3d918694874",
+    "target/acceptance/control-U9-candidate-C-279289296/packages/freeze.json": "0c947feaeb888ff6584eb57e655cef63bd09170f9217b81d44b8924ec5dd57f7",
+    "target/acceptance/control-U9-candidate-C-279289296/packages/DDEAsim-win-x64.zip": "02a20aca3012c15e6d04dea4f6ecdc49a5659d9601eb1c327f0e4bf122a41cf3",
+    "target/acceptance/control-U9-candidate-C-279289296/DDEAsim-UC31-UC32-C2.zip": "86bc47d1275075e926aa29151e739a8308f5dc53dff8eb281f10d27ee4167806",
+    "docs/控制联合仿真验收索引.json": "74cc784a1b043e6d4a093dbcc21e03bff86de190b9195f7d1cc764f6883199b8",
+    "target/acceptance/control-standalone/uc09-vej1v96w/experiment/报告.json": "7bc49530b06e142f4cb9deefc465e402bc788b58a4b52e6de8d7e74f29395db9",
+    "target/acceptance/control-standalone/uc13-ougzi4kx/experiment/报告.json": "90504efab498b3efcc18ae193e7e96f7ffc848e5bb1957f5153ef0c3168ec0f4",
+    "target/acceptance/control-U9-candidate-C-279289296/quality-C.log": "1c5a237290947740e1e7c8d2e809063ba96aa0f142a4149bcf60fbf0f73db5ec",
+    "target/acceptance/control-U9-candidate-C-279289296/stage-U6-C.log": "4db38e48c5c31bca4c8392f393a7b89520fc7bb3a30f620bd0c0d13bea7ea1c4",
+    "target/acceptance/control-U9-candidate-C-279289296/package-C.log": "cdc5dbeeeed541b60a3aa778a1e213df043b52e44a56f0f64f0c212cb917d093",
+    "target/acceptance/control-U9-candidate-C-279289296/native-C.log": "3ac3303855c5fa3edefbff2518d0203926f028b5805cc0bd836277ee38632668",
+    "target/acceptance/control-U9-candidate-C-279289296/webview2-topology-C.log": "7e1196f259613507ce62b6b6db93ba9a7a5f31119700ca45df08401a6e2d088d",
+    "target/acceptance/control-U9-candidate-C-279289296/webview2-a4-C.log": "dab931cd2bd909c1b8c389911be7d0779804a306b4587060bf5b3a4767b2a153",
+    "target/acceptance/control-U9-candidate-C-279289296/g2-C.log": "3fe7ad99cea5f228224ab6f404315b926aca6216c6c2d37da7be6b27ecbee91f",
+    "target/acceptance/control-U9-candidate-C-279289296/pfc-C.log": "bcf1731637e235bdc068b65653b85acbeba579705cb81c28a644ec6482100c03",
+    "target/acceptance/control-U9-candidate-C-279289296/portable-units-C.log": "35171c4992aee653c6bd1708a588572c852be1b517d9ecc33973482c34295545",
+    "target/acceptance/control-U9-candidate-C-279289296/portable-C.log": "6a77dc4f653ddd54b2267b89f0dfc1797c82fc6121e656a867a0ab956a5b3263",
+    "target/acceptance/control-U9-candidate-C-279289296/capture-C.log": "0e4476e9ba6a0020f77c53663552ab66f9785d886354673eff1abc0831983e85",
+    "target/acceptance/control-U9-candidate-C-279289296/uc18-C.log": "38245e8b60a01f82a3c238378ae99d3bd260afa20012aa51f820aee827f815a2",
+    "target/acceptance/control-U9-candidate-C-279289296/uc09-C.log": "8a0140369c384e5621fda3e0fe1d3867f04ef8e7bc8d82a51799f0e2c668a118",
+    "target/acceptance/control-U9-candidate-C-279289296/uc13-C.log": "545ef78a1696612fb619756805caf640cb1b936f088544c73d9d13c0118ea840",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C.log": "e22dbfffe6d81d22734e70f154e3080c60c3acf5dbea12fcdbc8fceb85b44479",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C-cap.log": "6d7e42e39ff3fce7ea952b6e44ceef9e9ff7c632ff35cae468ad8d501ac984f8",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C-rate.log": "2f709adbd8c311a1fdcb2b31d6bff062aa0dbdb8205f7c5c12ab3338577cf72e",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C-trip.log": "8e1750acb6c6c8b7dddfa20bb076d76897e7511347ba2a81bde3194a9e562136",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C-dual.log": "2b577f498a57122b2fe75bf7917a674ef902eea00ebc3d262b69615fded3d993",
+    "target/acceptance/control-U9-candidate-C-279289296/uc31-C-bad.log": "9c939770bb0c14d995a1b1bf2e1ca3d4be5eff979d4604950ce462dcb564de05",
+    "docs/控制联合仿真候选交接.md": "af88ffe952fa2817befc1785267280c5af3c11cdb91c0ecfc37dd5631d32d86e",
+    "docs/控制联合仿真干净机验收.md": "0ca29c373c216c5e9ce18053d56b647eb617e4bbe863e1348cc4b81ab8b7ff3e",
+    "target/acceptance/control-U6-0fn4u7vp/sources.json": "1d890fadb7cea62d8face6530aec7703b1b605d9679d4eaecd186764b9918545",
+    "target/acceptance/control-U9-da_nph83/template.out": "f3eccc10085eccc68c4a32e43d582fa0b7492a661ffcbf88b83c243953fd5375",
+    "target/acceptance/control-U9-da_nph83/portable.err": "b767bebb7c66fc702f51b77d63ee1196ffa023bfe9af2db42a8db492f46164f3",
+    "target/acceptance/control-U9-da_nph83/display.err": "af5330754e6d8ed389c5d1465f2506645822b34072c26306a64526d004479516",
+    "target/acceptance/control-U9-da_nph83/report.json": "61c6a4e115e8760b9b5ed636e741b1fcb90a1224c36c4be04bc126d815517a86",
+    "target/acceptance/control-U9-da_nph83/sources.json": "a146f2b0863ba55d5b810a608d8d60705eab22cd75bc3a6e4a03e4b4b05bf596",
+    "target/acceptance/control-U9-da_nph83/package.json": "6708cdcaabac93582695f0fbf72897e5c344ec9c08641ef8e48af472d6d629ed",
+    "target/acceptance/control-U9-da_nph83/legacy/legacy.json": "d0185168f22290a1ed0e67261f0f2fbfaff4441aeafc16e0c1353fd2bdedb814",
+    "target/acceptance/control-U9-da_nph83/upgrade/joint-create-replay.json": "23d80728292b9c0c7aab77f12fa8256e241ad6329b7b9b25862c9d306c60655c",
+    "target/acceptance/control-U9-da_nph83/samples/performance.json": "b036de6b2ba186c176d97bb5eb86fd2ebe77e1f85e73e38df6dc929748104d03",
+    "target/acceptance/control-U9-candidate-C-279289296/candidate-C.log": "21083461ccdd16db624d02458ddba724fac014b224e4cd149f49c584b46480ee",
+    "target/acceptance/control-U9-da_nph83/upgrade/upgrade-uc30-buck_circuit_entry.json": "fb6bc73f8fd7cd7fc9a6434755b71f4249f3cedbd32c14dbe345f2a29150bf43",
+    "target/acceptance/control-U9-da_nph83/upgrade/upgrade-uc30-buck_control_entry.json": "4cb2085a8321f5eef948e262d1e0b37c0156052de2a4fe4bb471c724699ee05d",
+    "docs/控制联合仿真候选C性能样本.csv": "05ed97bd66178754b498063527d588870f6035bde8ca55104b3ee37c336a3cb3",
+    "docs/控制联合仿真候选C原始样本/事件跳步对照.json": "4ecac4dd90cbaef3af19745d3d4b4be07dc7184efffcf4ccfa590a3b93b684fa",
+    "docs/控制联合仿真候选C原始样本/控制图缓存.json": "457c2a3cdd492e21789fe6c4547cb42815daf6a6d3547791ed31e409b0b5fc76",
+    "docs/控制联合仿真候选C原始样本/旧版C对照.json": "4e5a138b38726dc6af6facbf58ba0b188b8d2a4a977a419b60cfdd01da2a8a65",
+    "docs/控制联合仿真候选C原始样本/旧版V06对照.json": "9e81e0560ad56eb1c715dc44e60999970b392d62dcf42deaf4fbde01aabcd917",
+    "docs/控制联合仿真候选C原始样本/电路缓存.json": "9e31ca1290d15285ade8567b2e04de3a3e1e7f1df9491750529ccf9f7b415003"
+  },
+  "补充工具和用例SHA256": {
+    "tools/control_portable_compare.py": "a5e2121327e1fc3dd68ef51af0f773d17fc4c16f858685b63ff7ac6748d4725c",
+    "tools/control_portable_check.py": "ae38219981da0cd0ff864a2e829eb47e1780b600d1131fe29f882242c1134af7",
+    "tests/control/portable/test_compare.py": "503ceae93ea120116d2479ddef57b45132a56b011735c50e2722fd6a43684749",
+    "tests/control/portable/workbench.py": "f186136100c85fb61aab2d3c8ab72cf8eb7eb0129de5a410487de15eef5d9b4a",
+    "tests/control/continuity/event_jump.py": "e0d4e0a8e7d2630e673ce32ac9a2e2edaa93f8e65cd3ef1d4c4c067ed47f8215",
+    "tests/control/continuity/verify.py": "96da238c2aec3266e32b6c1b59ac6897567e2445fba83e2a8cedd73896458d59",
+    "tests/control/standalone/actions.js": "f8dcd3394b461fe0123d655677016adeb83fba51f3e9d5d2fff282eba204c08d",
+    "tests/control/standalone/bench.py": "0386d83ef6b22e43572f5fd2de77fd7026a16a8eac6f35c60894f6e9741227ff",
+    "tests/control/blind/control.js": "a0e10dbbc3142c83190cc9f57e7cce47cde80e6d213b612cceef731de01acf8a",
+    "tests/control/blind/reference.py": "f65c3b865f9a873025618044a29dbe712a39fd7087be25e9706e2b1803d83455",
+    "tests/control/blind/run.py": "147068b9d79c37c769cbe42f5b3a9e52ce8ffdf942aa4402936277012eb3f902",
+    "tests/control/blind/接口适配.md": "2ce03eaea2391a8a66cde428dec008223b9a39210414eaf030522843759b15bf",
+    "tests/control/blind/盲测规格.md": "c69ddb39e91a58fdff9bf6d5d264193a71d815a3a798de694452de4eb3b226fe",
+    "tests/control/blind_b/actions.js": "403084254d61815a3a6c28acab48efaf9106cfabb444951328e84147a42ae26b",
+    "tests/control/blind_b/bench.py": "451d4ccd12cd2af20e2a4d039f162d2e4a6c039c4f43e43be0df2a3f2124ef0d",
+    "tests/control/blind_b/reference.py": "ec2d4548359af032cfcc78b79b50c4fb6b1db14b48a27cb3c9e74ae34274bcd2",
+    "tests/control/blind_b/review.py": "9f57fc654681e6fbbbd6dd322fb3c27fcdac02c4d1b47d61188df7fed4d5bece",
+    "tests/control/blind_b/verify.py": "3beaa38d5d226d081a4ee0a412592bf9a92a3cb6fe1df9ef0648c6f5c68e1307",
+    "tests/control/blind_b/补充判据.md": "3702846c1290096d5836fb83313e577d111de27ed930de1494262fd6c071f6b6",
+    "tests/control/blind_b/规格.md": "196e1d9a9b9cc328bb08ead042855e9f6d5da836ecc1b3d0b0e7a0cbe60a3d7f"
+  }
+}

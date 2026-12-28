@@ -1,0 +1,11 @@
+{
+  "format": "ddea.study/1",
+  "caseId": "pfc-previous-mean",
+  "kind": "pfc",
+  "seed": 0,
+  "config": {
+    "start": "warm",
+    "load_ohm": 160,
+    "currentSource": "previousMean"
+  }
+}

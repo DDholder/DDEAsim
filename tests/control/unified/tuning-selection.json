@@ -1,0 +1,18 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "u0-selection",
+  "kind": "control",
+  "ports": [],
+  "clocks": [{"clockId": "sample", "period": 0.00001}],
+  "components": [
+    {"id": "piA", "type": "PI", "kp": 0.01, "ki": 10},
+    {"id": "plantA", "type": "TransferFn", "num": [2], "den": [0.002, 1]},
+    {"id": "piB", "type": "PI", "kp": 0.03, "ki": 20},
+    {"id": "plantB", "type": "TransferFn", "num": [3], "den": [0.003, 1]}
+  ],
+  "connections": [
+    {"from": {"instanceId": "piA", "portId": "out"}, "to": {"instanceId": "plantA", "portId": "in"}},
+    {"from": {"instanceId": "piB", "portId": "out"}, "to": {"instanceId": "plantB", "portId": "in"}}
+  ]
+}

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { COMPONENT_DRAG_TYPE } from '@ddea/canvas';
 import { componentLabel, filterCatalog, type CatalogType } from '../componentCatalog.js';
+import { capabilityDescription, controlCapability } from '../controlInspection.js';
 import './library.css';
 
 export { componentLabel };
@@ -104,22 +105,30 @@ function LibraryPanel({ kind, activeType, onSelect, disabled }: ComponentLibrary
           <details open key={title}>
             <summary>{title}<span>{items.length}</span></summary>
             <div className="library-tiles">
-              {items.map(({ type, label, symbol, capabilities }) => (
+              {items.map(({ type, label, symbol, capabilities }) => {
+                const cap = kind === 'control' ? controlCapability(type) : undefined;
+                const hint = capabilities.measurement === 'sink' ? '放置后先点左侧输入，再点信号端口或导线。双击示波器查看波形。'
+                  : type === 'Ammeter' ? '断开支路后串联接入，电流从正端流向负端为正。上方输出接示波器。'
+                  : capabilities.measurement === 'differential' ? '将正负端接到被测节点，右侧输出接示波器。可测范围取决于仿真记录。'
+                  : `拖动或点击放置${label}`;
+                return (
                 <button key={type} type="button" data-testid={`library-${type}`} className="library-tile"
+                  data-preview={cap?.preview} data-wire={cap?.wire} data-standalone={cap?.standalone}
+                  data-l0={cap?.l0} data-l1={cap?.l1} data-requires-trust={cap?.requiresTrust}
                   draggable={!disabled} onDragStart={event => {
                     event.dataTransfer.effectAllowed = 'copy';
                     event.dataTransfer.setData(COMPONENT_DRAG_TYPE, type);
                   }}
-                  title={capabilities.measurement === 'sink' ? '放置后先点左侧输入，再点信号端口或导线。双击示波器查看波形。'
-                    : type === 'Ammeter' ? '断开支路后串联接入，电流从正端流向负端为正。上方输出接示波器。'
-                    : capabilities.measurement === 'differential' ? '将正负端接到被测节点，右侧输出接示波器。可测范围取决于仿真记录。'
-                    : `拖动或点击放置${label}`}
+                  title={cap ? `${hint}\n${capabilityDescription(cap)}` : hint}
                   aria-pressed={activeType === type} disabled={disabled} onClick={() => onSelect(type)}>
                   <svg width="44" height="28" viewBox="0 0 44 28" stroke="currentColor" fill="none"
                     strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{symbol}</svg>
                   <span>{label}</span>
+                  {cap && <small>{cap.requiresTrust ? '执行需授权' : cap.standalone ? '可独立运行'
+                    : cap.preview ? '本地预览' : '运行未开放'}</small>}
                 </button>
-              ))}
+                );
+              })}
             </div>
           </details>
         ))}

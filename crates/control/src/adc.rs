@@ -51,6 +51,7 @@ struct Reading {
     saturated: bool,
 }
 
+#[derive(Clone)]
 pub struct Adc {
     config: AdcConfig,
     last: Option<Tick>,

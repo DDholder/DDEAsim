@@ -356,6 +356,13 @@ body,
   z-index: 1;
 }
 .scope-tools .btn, .signal-sub .btn { padding: 2px 6px; font-size: 12px; white-space: nowrap; }
+.study-results { min-width: 0; }
+.study-scroll { overflow: auto; max-height: 19rem; }
+.study-scroll th, .study-scroll td { white-space: nowrap; }
+.study-scroll tr > :first-child { position: sticky; left: 0; background: var(--panel, #fff); }
+.study-values { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); }
+.study-values dt { font-size: 12px; opacity: .78; }
+.study-values dd { margin: 4px 0; font-variant-numeric: tabular-nums; }
 .signal-id, .signal-sub span:first-child { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .signal-sub span:nth-child(2) { flex-shrink: 0; margin-left: auto; }
 .signal-sub { gap: 6px; align-items: center; }
@@ -470,6 +477,25 @@ body,
 .cursor-panel {
   border-right: 1px solid var(--border);
   overflow-y: auto;
+}
+
+.joint-event-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px auto;
+  gap: 6px;
+  margin: 4px 0;
+}
+.joint-event-search :is(select, input) {
+  min-width: 0;
+  font: inherit;
+}
+.control-event {
+  max-height: 48%;
+  flex-shrink: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .panel-title-row {
@@ -1056,6 +1082,7 @@ body,
 
 .cblock-left-col,
 .cblock-right-col {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1070,6 +1097,21 @@ body,
   flex-direction: column;
   gap: 5px;
 }
+
+.cblock-inputs, .cblock-inputs fieldset, .cblock-inputs label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+}
+.cblock-inputs fieldset { border: 1px solid var(--border); border-radius: 5px; }
+.cblock-inputs textarea { font: 12px/1.45 Consolas, monospace; resize: vertical; }
+.cblock-inputs :is(input, textarea, select) { max-width: 100%; min-width: 0; }
+.cblock-inputs p, .cblock-comparison p { margin: 5px 0; overflow-wrap: anywhere; }
+.cblock-comparison { overflow: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.cblock-comparison table { width: 100%; border-collapse: collapse; }
+.cblock-comparison :is(td,th) { padding: 5px; border-bottom: 1px solid var(--border); text-align: left; }
+.cblock-comparison input { width: 78px; }
 
 .cblock-field-row {
   display: grid;
@@ -1135,6 +1177,17 @@ body,
   font-size: 11px;
   color: var(--muted);
 }
+
+.tuning-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.tuning-ctl select { max-width: min(32em, 64vw); }
+.tuning-draft input { width: 8em; }
 
 .tuning-grid {
   display: grid;

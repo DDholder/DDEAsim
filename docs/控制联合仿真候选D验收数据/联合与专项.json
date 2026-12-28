@@ -1,0 +1,1510 @@
+{
+  "ok": true,
+  "zipSha256": "98b55fa098cdc26f5a5dd123c7bffef585f7779c73cf1e962e6bb0e2b6d8f290",
+  "binaries": {
+    "ddea.exe": "5c5ed8524dab39e7e2638fd11acafb2c40389fc0fe2b080f356e297f6dd81dd7",
+    "ddea_diff.exe": "4d684bc454b4572f762a3681d0924ed2e1d04f43a664e34549654de832e05f7a",
+    "desktop_host.exe": "99b625fe48332158f98ecb158bab9cef33720597243fe59c269026379b8bb55a",
+    "ddea_worker.exe": "4cdda9e138502ade78ea398863f5774c520ce93a62bb0c4dc479bf8784bb0207",
+    "ddea_llc.exe": "e6406333da6d23e011d92f92ff5c2022250e84c65d1ac9a90b408a1459c2f300",
+    "ddea_g1_firmware.dll": "87fb199a9e2d86fe1e659f2f31a052bf86cf6bb815a92a8d70748e8fc1859963",
+    "g1_variants.exe": "0b5e6f5675c3d6a4b75e585d68b03331a3facfec679c146360cf7dc708a146dc",
+    "app_snapshot_seed.exe": "9050c9f59a338b50db3e73d941a1d4379576c6d44aa3201be59f8b16d32fa1e4",
+    "ddea_spice.exe": "e1e59cbb643d4191aa49d9e8d321077dc80cfdddeae2e662e8e1e9671c8be474",
+    "ddea_cblock_runner.exe": "6866ae35574f9e78b5e359f5ddb38b67559ca4a27d7b69d02c823ef39f585918"
+  },
+  "scriptSha256": "a51a178a73e9f24a8076c0a7a3b4edb32a532e93b2ff856dfcfcbb47fa8f90d8",
+  "joint": {
+    "rc": {
+      "reference": 0.1591330755354175,
+      "voltages": [
+        0.15913308594556863,
+        0.15913307813779523
+      ],
+      "errors": [
+        1.0410151130013645e-08,
+        2.6023777299766238e-09
+      ],
+      "ratio": 4.00024600967791
+    },
+    "m2": {
+      "planDigest": "c1e582eb7de96cb1ca1f88f42e1265c4f73f7a4d0b37d020392a3c7e566f4250",
+      "frames": 2001,
+      "templateSha256": "4387e4ba6c772ab903de05730667484f5cee57a90692f92ae9a1996e56e6dc15",
+      "sameEntry": true,
+      "operatingPoint": {
+        "current_a": 1.0,
+        "valley_current_a": 0.7,
+        "voltage_v": 12.0
+      },
+      "mapped": {
+        "bias": 0.5,
+        "ki": 10.0,
+        "kp": 0.0199
+      },
+      "instances": {
+        "ctrl_pi": {
+          "samples": 2000,
+          "blockEvents": 6000,
+          "firstCommand": 0.5,
+          "digest": "f6ced5dfb17ef83c2ee6b568123d381e0ee73796c0bf1d1a3f35d5f1b1a134e4",
+          "firstDifference": null
+        }
+      }
+    },
+    "pid": {
+      "planDigest": "8b9732546ccfe83e5f352d43c1a4db7fa291482e3dd56d3cd34617cb0161d4f2",
+      "frames": 2001,
+      "templateSha256": "debfcd70b2bafc9cdc61e898367e4fd01b2dcb91bb596e0c8ecb0a2a93df1799",
+      "operatingPoint": {
+        "current_a": 1.0,
+        "valley_current_a": 0.7,
+        "voltage_v": 12.0
+      },
+      "mapped": null,
+      "instances": {
+        "ctrl_pi": {
+          "samples": 2000,
+          "blockEvents": 6000,
+          "firstCommand": 0.5,
+          "digest": "f69ab89f9d084747586d8dfe7deff0d3b8826c7f20561efef9b5735810f71ccb",
+          "firstDifference": null
+        }
+      }
+    },
+    "feedback": {
+      "planDigest": "d6376eb17440a891db66acc71db68d3b3f61ea3c1a1e2a273b7c0278078e9f7d",
+      "frames": 2001,
+      "templateSha256": "4387e4ba6c772ab903de05730667484f5cee57a90692f92ae9a1996e56e6dc15",
+      "instances": {
+        "ctrl_pi": {
+          "samples": 2000,
+          "blockEvents": 6000,
+          "firstCommand": 0.6212,
+          "digest": "28861e6a7b6a2ed5f71b2b5ae63a40c3c7dabb7ec7d3b5a2eba262eaaa1c2706",
+          "firstDifference": null
+        }
+      },
+      "isr.write": 2000,
+      "pwm.load": 2000
+    },
+    "dual": {
+      "planDigest": "3482f502f59a7aafb1923827a7aff9f856d3cd59eda8fcc1e8684896d04c3d89",
+      "frames": 21,
+      "templateSha256": "2e5c34de6d27d7d87b70b0191a1675afcae82ebf4f9fa85cac7dbed8bf10025c",
+      "instances": {
+        "ctrlA": {
+          "samples": 10,
+          "blockEvents": 40,
+          "firstCommand": 0.5153,
+          "digest": "f98a300e819deaa7b10fa736c8d30a97049597ae6f2cc1b358977c4e12aa15d7",
+          "firstDifference": null
+        },
+        "ctrlB": {
+          "samples": 10,
+          "blockEvents": 40,
+          "firstCommand": 0.42328750000000004,
+          "digest": "b605718d90323f589c5218f02963599f26be8976946e7df9519ff208271674ce",
+          "firstDifference": null
+        }
+      }
+    },
+    "eka": {
+      "inputSha256": "b60c9bcbbdeb74a0efac21839b5b512765e3fc6a9582e5c78f5c454f77f30fb1",
+      "frames": 801,
+      "events": 158,
+      "channels": 55,
+      "meanV": 11.998156476726406,
+      "halfStepMaxDeltaV": 1.0193019761572941e-09,
+      "energyJ": {
+        "input": 0.0019060491417735206,
+        "load": 0.0019194091527456535,
+        "loss": 8.677870905818363e-07,
+        "storedDelta": -1.4227791865370487e-05,
+        "residual": -6.197344295526979e-12
+      },
+      "firstReplayDifference": null
+    }
+  },
+  "hardware": {
+    "m3": {
+      "samples": 2000,
+      "blockEvents": 6000,
+      "firstCommand": 0.49997040293040296,
+      "digest": "5e63445b6c60bc0aac607394714e1dcc79759964a9a06616328b5ea9610eaaf9",
+      "firstDifference": null,
+      "frames": 2001,
+      "events": 26004,
+      "circuitDigest": "353393757193e83033f9370d0060fd2f46132669131791207864d417d71f244e",
+      "firstCode": 2048,
+      "maxQuantizationErrorV": 0.0029299475912338835,
+      "writeTicks": [
+        11,
+        111,
+        211,
+        311
+      ],
+      "replay": true
+    },
+    "tuned": {
+      "samples": 2000,
+      "blockEvents": 6000,
+      "firstCommand": 0.499941391941392,
+      "digest": "5a903510a94da6dc234c0f19306d2cb121c6447dba4c396da52423d48ce326eb",
+      "firstDifference": null,
+      "overrides": {
+        "bias": 0.5,
+        "ki": 10.0,
+        "kp": 0.0199
+      },
+      "before": "c1e582eb7de96cb1ca1f88f42e1265c4f73f7a4d0b37d020392a3c7e566f4250",
+      "after": "e00a80cd14d627fa9dd9df4551032127380465efb58cc539dc1898e712f16802",
+      "initialSynchronous": 0.5,
+      "initialHardware": 0.499941391941392
+    },
+    "timing": {
+      "delay-96": {
+        "samples": 6,
+        "blockEvents": 18,
+        "firstCommand": 0.530270402930403,
+        "digest": "63d7811cba9f6de91813de8f8c44e33f908e64af54096baae8342ab5014ef155",
+        "firstDifference": null,
+        "frames": 7,
+        "events": 75,
+        "circuitDigest": "02c1befdb12cd61ad2d332ff5293657c59a8d68764c74dc22c621a999d4c1213",
+        "firstWrite": 99,
+        "firstLoad": 100
+      },
+      "delay-97": {
+        "samples": 6,
+        "blockEvents": 18,
+        "firstCommand": 0.530270402930403,
+        "digest": "63d7811cba9f6de91813de8f8c44e33f908e64af54096baae8342ab5014ef155",
+        "firstDifference": null,
+        "frames": 7,
+        "events": 75,
+        "circuitDigest": "62b284c44524557ad15e9d4466ddb34d984a340b8f39078e14107aae7d96ce5d",
+        "firstWrite": 100,
+        "firstLoad": 200
+      },
+      "delay-98": {
+        "samples": 6,
+        "blockEvents": 18,
+        "firstCommand": 0.530270402930403,
+        "digest": "63d7811cba9f6de91813de8f8c44e33f908e64af54096baae8342ab5014ef155",
+        "firstDifference": null,
+        "frames": 7,
+        "events": 75,
+        "circuitDigest": "8f1ab90f46b73efa19a5cd9f7cbdcf692b7c7551723fba367d64af4cd2dc94ec",
+        "firstWrite": 101,
+        "firstLoad": 200
+      },
+      "drop": {
+        "samples": 2,
+        "blockEvents": 6,
+        "firstCommand": 0.530270402930403,
+        "digest": "62fe574098edeabc97ee1508bd4d0f1ccf9a5ce2a05b9f76191add7abc0468af",
+        "firstDifference": null,
+        "frames": 7,
+        "events": 55,
+        "circuitDigest": "37e56bab5b6187d62252c40770f03fd2ed8afd403e880293261c05a703fd7d8b",
+        "starts": [
+          [
+            3,
+            0,
+            100
+          ],
+          [
+            303,
+            300,
+            300
+          ]
+        ],
+        "missed": 4
+      },
+      "coalesce": {
+        "samples": 3,
+        "blockEvents": 9,
+        "firstCommand": 0.530270402930403,
+        "digest": "afacd4ee2b6af18a9d63d8be0e2a7301990a70626b8cd85ee5939532d256794a",
+        "firstDifference": null,
+        "frames": 7,
+        "events": 62,
+        "circuitDigest": "a295fb259617c0afd545572c6f41459e08aade790117639a8b194a316e1caf2d",
+        "starts": [
+          [
+            3,
+            0,
+            100
+          ],
+          [
+            253,
+            200,
+            250
+          ],
+          [
+            503,
+            400,
+            250
+          ]
+        ],
+        "missed": 2
+      }
+    },
+    "protection": {
+      "samples": 2,
+      "blockEvents": 6,
+      "firstCommand": 0.530270402930403,
+      "digest": "61a30998801780bb8c8b4fe24abff4f0a9106d472acb3c1d2bc5a8f121d253a1",
+      "firstDifference": null,
+      "frames": 3,
+      "events": 27,
+      "circuitDigest": "94830f3748e876f8d18191dc1a1afb8bd53e69a7ba546e16c3631d4f4aa18070",
+      "tripSeconds": 2.0835503773656643e-06,
+      "reference": 2.083550377367751e-06,
+      "rootSeconds": 4.051860394957159e-06,
+      "faultSeconds": 8e-06
+    }
+  },
+  "study": {
+    "results": {
+      "cases": {
+        "llc-100-10-1430": {
+          "case": "llc-100-10-1430",
+          "frames": 65,
+          "single": "a708805f-1d88-47c5-b3a4-2150d8baed77",
+          "batch": "12e97dcd-8675-4810-81fb-685bd4116b99",
+          "replay": "a93ca58f-7ee5-4ed0-9656-636c6a17e3a2",
+          "snapshot": "9cf398963077f15861a43cc363e64e14e323d8d617f1303e9f1a97796df3168b",
+          "digest": "11860dd1237ad175428c9a30dee8ef27322a340623c8987879645f77c84b0efa",
+          "metrics": {
+            "gain": 1.0021970069895723,
+            "phase": 0.29806800657132115,
+            "phase_deg": 0.29806800657132115,
+            "high": "Failed",
+            "low": "Failed",
+            "high_clamp": false,
+            "low_clamp": false,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Failed",
+              "clamp_ns": 0.0
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-100-10-1440": {
+          "case": "llc-100-10-1440",
+          "frames": 65,
+          "single": "2cff8cac-a4d1-417c-a923-5a3c820678ed",
+          "batch": "ee9b383e-0ad0-477a-bec8-44b39c1e7761",
+          "replay": "a328cb24-67cd-4ff6-829a-66225e1138f1",
+          "snapshot": "9056f74f5c53abd0562e21ae7c16a1f1fe08e6764f1f9b309acb0725c39212f8",
+          "digest": "2cf07622970af98c116ebaa93731fe0014517f172d2c6723eb6cb0e25a832c3e",
+          "metrics": {
+            "gain": 1.002197003436438,
+            "phase": 0.2980672577154615,
+            "phase_deg": 0.2980672577154615,
+            "high": "Critical",
+            "low": "Critical",
+            "high_clamp": false,
+            "low_clamp": false,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Critical",
+              "clamp_ns": 0.0
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-100-10-1451": {
+          "case": "llc-100-10-1451",
+          "frames": 65,
+          "single": "dbeffd9a-a377-4535-be11-f53d72173279",
+          "batch": "e3f72377-dae8-4343-af34-d5d5c3e76ea6",
+          "replay": "abc556bd-32a2-42cb-989f-0b2034c250dc",
+          "snapshot": "35c342aacdd16f00f31aefd2165857f6734435466df5e7e684576fddbf6eed54",
+          "digest": "da226c2b41c878fa82609cddd785aa791213e227bf9536a77c80e937390556c4",
+          "metrics": {
+            "gain": 1.0021970033021823,
+            "phase": 0.29806672507161186,
+            "phase_deg": 0.29806672507161186,
+            "high": "Critical",
+            "low": "Critical",
+            "high_clamp": false,
+            "low_clamp": false,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Critical",
+              "clamp_ns": 0.0
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-100-10-1452": {
+          "case": "llc-100-10-1452",
+          "frames": 65,
+          "single": "7175e1dd-a840-4193-9600-a6b139683de8",
+          "batch": "08ec81e0-86ec-4501-bacf-99e331646b27",
+          "replay": "13f59e58-1268-4ab5-b4de-31e917e186b7",
+          "snapshot": "8cb631a8633c77679ce4d724e0bd0224f5ae3d94e7c0d50c352543eb3b360707",
+          "digest": "0c677c019cde1e37b15cdf405d5726f63b5ecafed5913cb78082791971e244ed",
+          "metrics": {
+            "gain": 1.0021970417640977,
+            "phase": 0.2980714019022123,
+            "phase_deg": 0.2980714019022123,
+            "high": "Critical",
+            "low": "Critical",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Critical",
+              "clamp_ns": 0.05538809374257963
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-100-10-1500": {
+          "case": "llc-100-10-1500",
+          "frames": 65,
+          "single": "51380223-9553-4b6c-a72e-2fb563885be8",
+          "batch": "acfc850c-588f-41f9-9ca0-25f52ba85c92",
+          "replay": "1f1d02be-eb7d-4874-a969-4e66167c93f4",
+          "snapshot": "36e7ab322758cb24d4b599e33af294fa5efcf4362932c1eec4c7509f01a00cf9",
+          "digest": "092072c9169843d8eca58874b8038eee0259ddcc4cfe31b519e54c302933bcd6",
+          "metrics": {
+            "gain": 1.002197011076616,
+            "phase": 0.29806741023447947,
+            "phase_deg": 0.29806741023447947,
+            "high": "Critical",
+            "low": "Critical",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Critical",
+              "clamp_ns": 4.8553572997009
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-100-10-1550": {
+          "case": "llc-100-10-1550",
+          "frames": 65,
+          "single": "e5a947ac-ae9b-4535-bd9f-8ec52343874c",
+          "batch": "1e0006c7-c948-4549-8f9e-ac551b80fae9",
+          "replay": "8a6410e5-85bc-4626-bbf0-11c781fde202",
+          "snapshot": "f09164b26aefa87d5c634463ab290a49ef244e864bb77c1f60dc5cce658aa08b",
+          "digest": "22dd742f5848c570bce8315954cbbbf1a8020e11510289ecc394e31323ee472b",
+          "metrics": {
+            "gain": 1.002196973048486,
+            "phase": 0.2980595119858419,
+            "phase_deg": 0.2980595119858419,
+            "high": "Critical",
+            "low": "Critical",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Critical",
+              "clamp_ns": 9.855241151542764
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-100-10-1560": {
+          "case": "llc-100-10-1560",
+          "frames": 65,
+          "single": "4cb9477b-a4fd-4d47-8452-8855baa1b721",
+          "batch": "7c14c830-b5ef-41df-a69f-8e814d66869c",
+          "replay": "675a6954-9a48-4efc-8234-39c28a9cba4d",
+          "snapshot": "118762a077a686cafcac55c6d7a8682b9adc09feb79cafe063a9e6851c93cafc",
+          "digest": "c02a1803bc13a00a436e047b79c9f704182bfcba4e78a04d5b9ed8f27011fea5",
+          "metrics": {
+            "gain": 1.0021969632270897,
+            "phase": 0.29805794144529835,
+            "phase_deg": 0.29805794144529835,
+            "high": "Established",
+            "low": "Established",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Established",
+              "clamp_ns": 10.8552240215816
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-100-10-2000": {
+          "case": "llc-100-10-2000",
+          "frames": 65,
+          "single": "968d0b67-ec9b-43d8-861a-dc38e388cf1d",
+          "batch": "461beac6-a63e-4f59-93fc-c4a33ae91503",
+          "replay": "7594f0f6-acce-4ec4-8edf-0787904a7062",
+          "snapshot": "00dd5890768f75b28d5d92b1daf6484ca901a78f9742ea44e027479b02b4f5f5",
+          "digest": "0f8115a06bece3128451fda5242bb6436cd5a6f4461569fead36e34cf37b67a3",
+          "metrics": {
+            "gain": 1.0021966724751186,
+            "phase": 0.2980002383781033,
+            "phase_deg": 0.2980002383781033,
+            "high": "Established",
+            "low": "Established",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Established",
+              "clamp_ns": 54.854355139650146
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-100-10-500": {
+          "case": "llc-100-10-500",
+          "frames": 65,
+          "single": "4f133627-ecb6-4ffe-8e11-4bb7b6375fdf",
+          "batch": "4b1fe685-19db-4c79-9350-ed89e55d2294",
+          "replay": "c575d164-4fa7-4762-8598-0d193e95983d",
+          "snapshot": "54773fc8ee15840362af9e165c7f0c685d3a9ea02716bf947f3516072b4dc1ce",
+          "digest": "58f403682c0acdb93da21ea0e412e93cfd438380c88ba6cd904de03d65ec40a3",
+          "metrics": {
+            "gain": 1.0021974276937895,
+            "phase": 0.2981428670699758,
+            "phase_deg": 0.2981428670699758,
+            "high": "Failed",
+            "low": "Failed",
+            "high_clamp": false,
+            "low_clamp": false,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Failed",
+              "clamp_ns": 0.0
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-100-20-2000": {
+          "case": "llc-100-20-2000",
+          "frames": 65,
+          "single": "97c5dbde-8152-4af7-9383-1e7da4ead0da",
+          "batch": "787ba79d-68d2-4276-95a6-288e88de39cf",
+          "replay": "a98b5815-0b6f-4e5f-a5e5-c855371e20b0",
+          "snapshot": "6ef9f3fca26a697b182ab1fbd2902d16bfb4686c57a660076c810af3af1693c7",
+          "digest": "20992dc5d0a9371436e54ac7665956f5aa42dc71e16bec24345858cae622ca2f",
+          "metrics": {
+            "gain": 1.0022065123281156,
+            "phase": 0.14925272747075044,
+            "phase_deg": 0.14925272747075044,
+            "high": "Established",
+            "low": "Established",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Established",
+              "clamp_ns": 26.868678712282335
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-100-5-2000": {
+          "case": "llc-100-5-2000",
+          "frames": 65,
+          "single": "3ec46c60-3a6e-442f-99c8-ef29e94e9314",
+          "batch": "7064ab3c-d791-4038-a633-81da48a091f5",
+          "replay": "08289335-d67d-4b5c-8a7a-8cb44a2fcb4b",
+          "snapshot": "3c2d48bddfad4beffc34648b58e08d84bf8891aee2b9d19ec4590b4e281ca3ad",
+          "digest": "c44df38bdb2a349038cc4fb0f8ffdf25f1e7bf5cd0511150f884fc551e2dadc4",
+          "metrics": {
+            "gain": 1.0021563851760396,
+            "phase": 0.5956845822660571,
+            "phase_deg": 0.5956845822660571,
+            "high": "Established",
+            "low": "Established",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 100000.0,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Established",
+              "clamp_ns": 69.19588782704429
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-120-10-2000": {
+          "case": "llc-120-10-2000",
+          "frames": 65,
+          "single": "496293e2-0d96-4c36-be83-ee7600cfa006",
+          "batch": "d28e3225-9750-48a7-bdf0-a5e638045f1e",
+          "replay": "4a45193e-fb8e-4d34-b46b-255b50ecaf34",
+          "snapshot": "839064b751f7ec6bd56301c517db5834cd70623726946c3eaead3be4581c9093",
+          "digest": "734b3798605cd391ff162b9b652d0a8cafe5a221f82be3c31e5ba1fa924d8c01",
+          "metrics": {
+            "gain": 0.9446054119598487,
+            "phase": -7.580618559267258,
+            "phase_deg": -7.580618559267258,
+            "high": "Established",
+            "low": "Established",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 119999.04000767994,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Established",
+              "clamp_ns": 52.64880745297272
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-120-20-2000": {
+          "case": "llc-120-20-2000",
+          "frames": 65,
+          "single": "eca63fcd-1c95-488c-8c2d-c437bc917754",
+          "batch": "2a95ef2c-e821-43c5-b784-1d2165ae901c",
+          "replay": "7791e027-d83a-4fee-8b73-6d19383ed83d",
+          "snapshot": "2e71df66cf84c2ff97d19bb55d2bdad60d089a403fe2604190a7b07626b3b965",
+          "digest": "99a929ecc97aebb0866c1b78be3b69fc2da06b16846b90f08d632acfaf61f6b3",
+          "metrics": {
+            "gain": 0.9508311498857948,
+            "phase": -3.806656241906536,
+            "phase_deg": -3.806656241906536,
+            "high": "Critical",
+            "low": "Critical",
+            "high_clamp": false,
+            "low_clamp": false,
+            "actual_hz": 119999.04000767994,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Critical",
+              "clamp_ns": 0.0
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-120-5-2000": {
+          "case": "llc-120-5-2000",
+          "frames": 65,
+          "single": "151160e1-25dd-45d0-8f3b-feab2d106ad1",
+          "batch": "0e15e0c5-606d-4a52-870a-c76630f6b9f0",
+          "replay": "dc80e99c-d0eb-4cae-80c6-3a17b4af2a43",
+          "snapshot": "703f82a35f798d2fabe278f780e3a19a88ea3e413e2543f5a6e407d487b6bc45",
+          "digest": "264b51994a09042fee68e51dfdce0a4accca7d0734c44dd1a98be47b7c10e2de",
+          "metrics": {
+            "gain": 0.9208709581973763,
+            "phase": -14.90509700793175,
+            "phase_deg": -14.90509700793175,
+            "high": "Established",
+            "low": "Established",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 119999.04000767994,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Established",
+              "clamp_ns": 102.76171665511706
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-90-10-2000": {
+          "case": "llc-90-10-2000",
+          "frames": 65,
+          "single": "ae9f75e6-dd5a-458f-906d-7cc412cdbf79",
+          "batch": "ba1bec99-fc17-4e48-8947-002b3fbe77aa",
+          "replay": "6b5bce46-00a3-4afa-bb67-df964b62f225",
+          "snapshot": "aebfe00af2ac283057bb280ab9150a4170b52193945c2deac781893a916871ab",
+          "digest": "4e14da6ff1a865224386c648b0b9121273f818c9e38d9f82104c4f53d4729565",
+          "metrics": {
+            "gain": 1.039203958178877,
+            "phase": 5.287392360356653,
+            "phase_deg": 5.287392360356653,
+            "high": "Established",
+            "low": "Established",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 89999.28000575995,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Established",
+              "clamp_ns": 54.60919366855641
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-90-20-2000": {
+          "case": "llc-90-20-2000",
+          "frames": 65,
+          "single": "500cccea-80dd-4d81-8b41-7fc6e8e1fc84",
+          "batch": "8e4ad1a5-8c19-421c-bdb2-16677e62f679",
+          "replay": "62357595-1136-47ba-99e7-5931bd25a0ed",
+          "snapshot": "91bf26ef02754f52876cdb4134ee4490e6cdb1a60b8e8c37d6a0fc84a8d22511",
+          "digest": "40c3ba0bfe206bce2020b867e662e838e87e7cb13bec220e97e38e34adaff7b6",
+          "metrics": {
+            "gain": 1.0425286247419383,
+            "phase": 2.649552652262381,
+            "phase_deg": 2.649552652262381,
+            "high": "Established",
+            "low": "Established",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 89999.28000575995,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Established",
+              "clamp_ns": 41.722510022313564
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-90-5-2000": {
+          "case": "llc-90-5-2000",
+          "frames": 65,
+          "single": "21194138-81b4-4a9d-8a69-914d2d589ed7",
+          "batch": "f49b9330-0d86-44be-91e7-7ab7ec7b3353",
+          "replay": "da267eb5-47b9-48bc-a9ba-6968db1d2ad0",
+          "snapshot": "fbec7d504a46ec0d49cc411705c0ff1bbd09c5b77542b06d5d322d85bc421a2d",
+          "digest": "3813081afa1027ba73f0a743f21181d423c6377286d4077891773152d45097b2",
+          "metrics": {
+            "gain": 1.026215529900114,
+            "phase": 10.485960336615484,
+            "phase_deg": 10.485960336615484,
+            "high": "Established",
+            "low": "Established",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 89999.28000575995,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Established",
+              "clamp_ns": 14.570209167164485
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-90-5-5000": {
+          "case": "llc-90-5-5000",
+          "frames": 65,
+          "single": "881940a1-7cea-4502-acd8-562aa53b9840",
+          "batch": "9a6244c9-ec1c-406b-a8bb-f271213ab9d5",
+          "replay": "607ab8a6-fb8c-4265-b73a-26734c9d95c7",
+          "snapshot": "a2ef06e4a7ce420675f87ba95ef6405a1e29ec4c9d009a6e693e566c8cb75d72",
+          "digest": "62e272a52e24ca93d5823a71120f476ae8c9010f61f8fd81ac0813b3ace9a3be",
+          "metrics": {
+            "gain": 1.02621418832678,
+            "phase": 10.485569847334709,
+            "phase_deg": 10.485569847334709,
+            "high": "Failed",
+            "low": "Failed",
+            "high_clamp": false,
+            "low_clamp": false,
+            "actual_hz": 89999.28000575995,
+            "writes": 1,
+            "versions": 2,
+            "lastHigh": {
+              "verdict": "Failed",
+              "clamp_ns": 0.0
+            }
+          },
+          "firstDifference": null
+        },
+        "pfc-cold-144": {
+          "case": "pfc-cold-144",
+          "frames": 10000,
+          "single": "67d9b809-d020-4ef0-8400-561b49659caa",
+          "batch": "821a8598-cbd7-4405-8587-137131265f4c",
+          "replay": "b29c60bb-a647-4b88-b12f-be1a9e15c969",
+          "snapshot": "b2c58aed4562ea14259380ee62b108055b011279cdb20de05126999d6122719e",
+          "digest": "0b84228a22d0d210ab1cc46e2365e8f935a006ff8c7bc4f233565c7470d80f58",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 366.3789090309698,
+            "peakAbsCurrentA": 103.45428916122071,
+            "thdPercent": null,
+            "fundamentalPeakA": null,
+            "maxPeakErrorA": null,
+            "warmupNs": 0,
+            "blockedPeriods": 3895,
+            "lockedPeriods": 6105,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 145,
+            "energy": {
+              "imbalance_j": 2.666808995854808e-10,
+              "input_j": 255.23901547836695,
+              "loss_j": 9.15193478149894,
+              "output_j": 190.69931715166618,
+              "stored_delta_j": 55.387763544935154
+            },
+            "reference": {
+              "method": "segmented_rk4",
+              "firstDifferentGate": null,
+              "differentGatePeriods": 0,
+              "meanBusDeltaV": -2.8421709430404007e-13,
+              "thdDeltaPoints": null,
+              "peakDeltaA": -5.684341886080802e-14,
+              "warmupDeltaNs": 0,
+              "maxCurrentDeltaA": 3.5837999234900053e-13,
+              "maxBusDeltaV": 4.547473508864641e-13,
+              "energyDeltaJ": {
+                "imbalance_j": 2.1316282072803006e-13,
+                "input_j": 2.2737367544323206e-13,
+                "loss_j": 2.362554596402333e-13,
+                "output_j": -1.1368683772161603e-13,
+                "stored_delta_j": -1.0658141036401503e-13
+              }
+            }
+          },
+          "firstDifference": null
+        },
+        "pfc-cold-160": {
+          "case": "pfc-cold-160",
+          "frames": 10000,
+          "single": "b0d1c6c1-fa65-47d4-bc14-952903eca4b6",
+          "batch": "6b7259ec-d369-45ef-bbc8-cc89507d28de",
+          "replay": "2153736b-ba8a-461a-b136-61599615b836",
+          "snapshot": "7f506a292b11a813563c9b562908a6a86b30cdca8e4a60a02ee1bc2bba575775",
+          "digest": "67dccfef154fe0d6966b55e0cc9630dddfd241a2570e3572f28193231f60b70f",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 368.3315457595091,
+            "peakAbsCurrentA": 103.40012217527834,
+            "thdPercent": null,
+            "fundamentalPeakA": null,
+            "maxPeakErrorA": null,
+            "warmupNs": 0,
+            "blockedPeriods": 3895,
+            "lockedPeriods": 6105,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 145,
+            "energy": {
+              "imbalance_j": 2.290718725816987e-10,
+              "input_j": 238.02161465661365,
+              "loss_j": 8.852684881507717,
+              "output_j": 173.52635102273925,
+              "stored_delta_j": 55.64257875213762
+            },
+            "reference": {
+              "method": "segmented_rk4",
+              "firstDifferentGate": null,
+              "differentGatePeriods": 0,
+              "meanBusDeltaV": -7.958078640513122e-13,
+              "thdDeltaPoints": null,
+              "peakDeltaA": -5.684341886080802e-14,
+              "warmupDeltaNs": 0,
+              "maxCurrentDeltaA": 3.7214675785435247e-13,
+              "maxBusDeltaV": 5.115907697472721e-13,
+              "energyDeltaJ": {
+                "imbalance_j": 2.2737367544323206e-13,
+                "input_j": 3.410605131648481e-13,
+                "loss_j": 2.504663143554353e-13,
+                "output_j": -8.526512829121202e-14,
+                "stored_delta_j": -4.973799150320701e-14
+              }
+            }
+          },
+          "firstDifference": null
+        },
+        "pfc-cold-176": {
+          "case": "pfc-cold-176",
+          "frames": 10000,
+          "single": "88513f04-ad9e-4247-930b-f43bc72a09ff",
+          "batch": "de86990c-73e4-4c25-ab6e-f80048a77256",
+          "replay": "ff8361d2-b779-4697-9800-3a9e4251ff93",
+          "snapshot": "812bfe6abf59ed345bde15820ed344e5e06ea17027d3fdc3ee1c0c962bb395c9",
+          "digest": "10c5d31b4645c2faf75e905bb681505c7e54dcfe9970adb964d4f324e3aad546",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 369.9864200633162,
+            "peakAbsCurrentA": 103.35584259593362,
+            "thdPercent": null,
+            "fundamentalPeakA": null,
+            "maxPeakErrorA": null,
+            "warmupNs": 0,
+            "blockedPeriods": 3895,
+            "lockedPeriods": 6105,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 146,
+            "energy": {
+              "imbalance_j": 1.8552270830696216e-11,
+              "input_j": 223.69098553744067,
+              "loss_j": 8.631081080233946,
+              "output_j": 159.22077099044162,
+              "stored_delta_j": 55.839133466746546
+            },
+            "reference": {
+              "method": "segmented_rk4",
+              "firstDifferentGate": null,
+              "differentGatePeriods": 0,
+              "meanBusDeltaV": -7.389644451905042e-13,
+              "thdDeltaPoints": null,
+              "peakDeltaA": -8.526512829121202e-14,
+              "warmupDeltaNs": 0,
+              "maxCurrentDeltaA": 4.156675004196586e-13,
+              "maxBusDeltaV": 5.115907697472721e-13,
+              "energyDeltaJ": {
+                "imbalance_j": 7.176481631177012e-13,
+                "input_j": 8.810729923425242e-13,
+                "loss_j": 2.575717417130363e-13,
+                "output_j": -2.842170943040401e-14,
+                "stored_delta_j": -7.105427357601002e-14
+              }
+            }
+          },
+          "firstDifference": null
+        },
+        "pfc-fault-144": {
+          "case": "pfc-fault-144",
+          "frames": 10000,
+          "single": "366cba75-6129-4875-9a82-6b550ebd7412",
+          "batch": "be538c74-8c4b-4570-b24a-ad247abbe514",
+          "replay": "3876788d-50ae-477f-823f-2824bab18f10",
+          "snapshot": "6ce91dd7e161c0e09880a30e17a34510978fb873a11bb12620e9912ca5c8947c",
+          "digest": "256af0f13167d12ef5e8e9384aff4a99a011ca45eff74b042ef82a8975bbeab5",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 399.9972047216677,
+            "peakAbsCurrentA": 7.459541779614244,
+            "thdPercent": null,
+            "fundamentalPeakA": null,
+            "maxPeakErrorA": null,
+            "warmupNs": 480000000,
+            "blockedPeriods": 6,
+            "lockedPeriods": 10000,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 234,
+            "energy": {
+              "imbalance_j": -4.781508522455624e-12,
+              "input_j": 223.9108237052558,
+              "loss_j": 1.6808895093795182,
+              "output_j": 222.23325101068454,
+              "stored_delta_j": -0.003316814803469015
+            },
+            "reference": {
+              "method": "segmented_rk4",
+              "firstDifferentGate": null,
+              "differentGatePeriods": 0,
+              "meanBusDeltaV": 1.3642420526593924e-12,
+              "thdDeltaPoints": null,
+              "peakDeltaA": 2.149391775674303e-13,
+              "warmupDeltaNs": 0,
+              "maxCurrentDeltaA": 4.53859172466764e-13,
+              "maxBusDeltaV": 5.115907697472721e-13,
+              "energyDeltaJ": {
+                "imbalance_j": -8.104628079763643e-14,
+                "input_j": 3.410605131648481e-13,
+                "loss_j": 4.007905118896815e-13,
+                "output_j": 2.842170943040401e-14,
+                "stored_delta_j": -7.105427357601002e-15
+              }
+            }
+          },
+          "firstDifference": null
+        },
+        "pfc-fault-160": {
+          "case": "pfc-fault-160",
+          "frames": 10000,
+          "single": "0d072b79-191c-4a45-bf06-deaae56333c6",
+          "batch": "77401511-5f47-477e-b4b9-89cb980a555d",
+          "replay": "aa762fef-5ecb-48df-a4ab-6734e4718c43",
+          "snapshot": "482876027982a93d89cf504d0d9776547f965d4d44c405a63d00b793939a85dc",
+          "digest": "77c4566339055f5cbf1da3141c424d6a3e93ee689ef613c9ec3d8da37d0c236e",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 399.9972021029748,
+            "peakAbsCurrentA": 6.7498657211981925,
+            "thdPercent": null,
+            "fundamentalPeakA": null,
+            "maxPeakErrorA": null,
+            "warmupNs": 480000000,
+            "blockedPeriods": 6,
+            "lockedPeriods": 10000,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 234,
+            "energy": {
+              "imbalance_j": 3.5695890687748033e-12,
+              "input_j": 201.3666358310927,
+              "loss_j": 1.3631361298774936,
+              "output_j": 200.00625600286256,
+              "stored_delta_j": -0.0027563016509120075
+            },
+            "reference": {
+              "method": "segmented_rk4",
+              "firstDifferentGate": null,
+              "differentGatePeriods": 0,
+              "meanBusDeltaV": -2.1600499167107046e-12,
+              "thdDeltaPoints": null,
+              "peakDeltaA": 1.6431300764452317e-13,
+              "warmupDeltaNs": 0,
+              "maxCurrentDeltaA": 3.7214675785435247e-13,
+              "maxBusDeltaV": 4.547473508864641e-13,
+              "energyDeltaJ": {
+                "imbalance_j": 7.52065076881081e-13,
+                "input_j": 1.0800249583553523e-12,
+                "loss_j": 4.0611958240788226e-13,
+                "output_j": -5.684341886080802e-14,
+                "stored_delta_j": -2.1316282072803006e-14
+              }
+            }
+          },
+          "firstDifference": null
+        },
+        "pfc-fault-176": {
+          "case": "pfc-fault-176",
+          "frames": 10000,
+          "single": "a4ea02e5-2bb5-4144-9a3e-3839cb11d0a6",
+          "batch": "c760a3c0-875a-4f5c-bc9a-8db703935b22",
+          "replay": "27edde99-8724-45c4-849a-f7bc7c915955",
+          "snapshot": "35eece180b718c63db8f1a7900b95bc01cc7ee026e8f65ee7a3f23d0382daff0",
+          "digest": "c6ac312c8678cd560b1da8ec648628a33983cb8df975c61f089ddc936d542dae",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 399.9981092761444,
+            "peakAbsCurrentA": 6.170796870677339,
+            "thdPercent": null,
+            "fundamentalPeakA": null,
+            "maxPeakErrorA": null,
+            "warmupNs": 460000000,
+            "blockedPeriods": 6,
+            "lockedPeriods": 10000,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 234,
+            "energy": {
+              "imbalance_j": 7.405187574249794e-13,
+              "input_j": 182.94738345401672,
+              "loss_j": 1.128573758944347,
+              "output_j": 181.82233684918424,
+              "stored_delta_j": -0.003527154112610731
+            },
+            "reference": {
+              "method": "segmented_rk4",
+              "firstDifferentGate": null,
+              "differentGatePeriods": 0,
+              "meanBusDeltaV": -1.7053025658242404e-13,
+              "thdDeltaPoints": null,
+              "peakDeltaA": 2.957634137601417e-13,
+              "warmupDeltaNs": 0,
+              "maxCurrentDeltaA": 4.600764214046649e-13,
+              "maxBusDeltaV": 5.684341886080801e-13,
+              "energyDeltaJ": {
+                "imbalance_j": 8.586464872450961e-13,
+                "input_j": 1.0516032489249483e-12,
+                "loss_j": 3.9901415505028126e-13,
+                "output_j": -1.1368683772161603e-13,
+                "stored_delta_j": -9.237055564881302e-14
+              }
+            }
+          },
+          "firstDifference": null
+        },
+        "pfc-warm-144": {
+          "case": "pfc-warm-144",
+          "frames": 10000,
+          "single": "fedbe353-00c3-441f-92bb-447a07d21386",
+          "batch": "f66a63a6-8f42-4014-8623-14a5fd37dfd6",
+          "replay": "42b74fb3-db6d-4600-b720-224898bd4fa2",
+          "snapshot": "19753ce6b7da944d0c4ba2f343410b34bd08627e8b95d6f1081af099436334a3",
+          "digest": "a9ea8be3ba9a1a558f3e792a8ad0c6d12e1aaea1a4258e15be292305a5ee72d5",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 399.99935268226403,
+            "peakAbsCurrentA": 7.459003561288597,
+            "thdPercent": 6.307625420099937,
+            "fundamentalPeakA": 6.886600676847677,
+            "maxPeakErrorA": 3.752640559406828e-14,
+            "warmupNs": 480000000,
+            "blockedPeriods": 0,
+            "lockedPeriods": 10000,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 240,
+            "energy": {
+              "imbalance_j": -3.6060043839825084e-12,
+              "input_j": 223.91347928113143,
+              "loss_j": 1.6809356652278176,
+              "output_j": 222.2356342560496,
+              "stored_delta_j": -0.003090640142374923
+            },
+            "reference": {
+              "method": "segmented_rk4",
+              "firstDifferentGate": null,
+              "differentGatePeriods": 0,
+              "meanBusDeltaV": 1.2505552149377763e-12,
+              "thdDeltaPoints": -4.796163466380676e-13,
+              "peakDeltaA": 1.2612133559741778e-13,
+              "warmupDeltaNs": 0,
+              "maxCurrentDeltaA": 3.6060043839825084e-13,
+              "maxBusDeltaV": 5.684341886080801e-13,
+              "energyDeltaJ": {
+                "imbalance_j": 3.1752378504279477e-13,
+                "input_j": 5.684341886080801e-13,
+                "loss_j": 4.072298054325074e-13,
+                "output_j": -1.7053025658242404e-13,
+                "stored_delta_j": 1.4210854715202004e-14
+              }
+            }
+          },
+          "firstDifference": null
+        },
+        "pfc-warm-160": {
+          "case": "pfc-warm-160",
+          "frames": 10000,
+          "single": "1a940765-0316-459d-9e6b-ec70607633f9",
+          "batch": "836fa5b8-b7ac-4c31-8fe5-951cb79903c7",
+          "replay": "d5a95d1b-fe86-4c34-8edf-f21a5dc227ec",
+          "snapshot": "3e0e3bbc7c88d0aa067d03bf5ee5b2d8381dbd62ed323a4c81113df0fa5149ad",
+          "digest": "f674c4b21df04cd105f8f70048bd7b5320ce691ed7ac591b638433bbfcf5ccf9",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 399.99912640422264,
+            "peakAbsCurrentA": 6.749831259114455,
+            "thdPercent": 6.804652714102015,
+            "fundamentalPeakA": 6.193383717471304,
+            "maxPeakErrorA": 3.4784675140286936e-14,
+            "warmupNs": 480000000,
+            "blockedPeriods": 0,
+            "lockedPeriods": 10000,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 240,
+            "energy": {
+              "imbalance_j": -1.80810921790453e-12,
+              "input_j": 201.36877176410223,
+              "loss_j": 1.3631718498226808,
+              "output_j": 200.0081779569511,
+              "stored_delta_j": -0.0025780426697394887
+            },
+            "reference": {
+              "method": "segmented_rk4",
+              "firstDifferentGate": null,
+              "differentGatePeriods": 0,
+              "meanBusDeltaV": -3.979039320256561e-13,
+              "thdDeltaPoints": -9.299228054260311e-13,
+              "peakDeltaA": 2.398081733190338e-14,
+              "warmupDeltaNs": 0,
+              "maxCurrentDeltaA": 3.6415315207705135e-13,
+              "maxBusDeltaV": 5.684341886080801e-13,
+              "energyDeltaJ": {
+                "imbalance_j": 1.156186257844638e-12,
+                "input_j": 1.4210854715202004e-12,
+                "loss_j": 4.070077608275824e-13,
+                "output_j": -1.1368683772161603e-13,
+                "stored_delta_j": -2.842170943040401e-14
+              }
+            }
+          },
+          "firstDifference": null
+        },
+        "pfc-warm-176": {
+          "case": "pfc-warm-176",
+          "frames": 10000,
+          "single": "a7d15457-ff8e-43aa-a6b7-771626ad0ee2",
+          "batch": "f731e4a5-b14f-4c95-a15b-013234768965",
+          "replay": "6d4afefd-5cbd-472e-b854-a56c6f2d31bd",
+          "snapshot": "4a187c862d443c35ef8b456c9360a3c93211f572550046dcf2b31b8bdd2570a8",
+          "digest": "a1029b36cf77799fd66db76b7ab8571c4b68130258eae4d38d3375ac07fbdc3d",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 399.99987113058495,
+            "peakAbsCurrentA": 6.170345207957829,
+            "thdPercent": 7.348605820982685,
+            "fundamentalPeakA": 5.627003048865746,
+            "maxPeakErrorA": 3.269086390478293e-14,
+            "warmupNs": 460000000,
+            "blockedPeriods": 0,
+            "lockedPeriods": 10000,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 240,
+            "energy": {
+              "imbalance_j": -2.4000801346346634e-12,
+              "input_j": 182.94916022997134,
+              "loss_j": 1.1286022956976238,
+              "output_j": 181.82393686623615,
+              "stored_delta_j": -0.0033789319600359136
+            },
+            "reference": {
+              "method": "segmented_rk4",
+              "firstDifferentGate": null,
+              "differentGatePeriods": 0,
+              "meanBusDeltaV": 1.1368683772161603e-13,
+              "thdDeltaPoints": -1.0951239914902544e-12,
+              "peakDeltaA": 1.4654943925052066e-13,
+              "warmupDeltaNs": 0,
+              "maxCurrentDeltaA": 3.526068326209497e-13,
+              "maxBusDeltaV": 5.684341886080801e-13,
+              "energyDeltaJ": {
+                "imbalance_j": 7.134293156241256e-13,
+                "input_j": 9.947598300641403e-13,
+                "loss_j": 4.092282068768327e-13,
+                "output_j": -8.526512829121202e-14,
+                "stored_delta_j": -4.263256414560601e-14
+              }
+            }
+          },
+          "firstDifference": null
+        },
+        "llc-feedback": {
+          "case": "llc-feedback",
+          "frames": 65,
+          "single": "8c3e1db3-67f1-459b-8bf9-7a83ec7d610d",
+          "batch": null,
+          "replay": "2e2da0ea-f907-45de-9aff-fff7d6a1a998",
+          "snapshot": "4c4342be63901699c718efc196410618f7757d65c91d68799c1ab68575d902ff",
+          "digest": "ecd5fd60a4eb54d704ec5ae781eb8ad1c36600e9d9233221219dd8de22c66ec6",
+          "metrics": {
+            "gain": 0.9452933118690734,
+            "phase": -7.486305402318269,
+            "phase_deg": -7.486305402318269,
+            "high": "Established",
+            "low": "Established",
+            "high_clamp": true,
+            "low_clamp": true,
+            "actual_hz": 119726.06675925483,
+            "writes": 61,
+            "versions": 9,
+            "lastHigh": {
+              "verdict": "Established",
+              "clamp_ns": 52.689553874427745
+            }
+          },
+          "firstDifference": null
+        },
+        "pfc-previous-mean": {
+          "case": "pfc-previous-mean",
+          "frames": 10000,
+          "single": "2a75489b-1797-4746-b601-80b4ce393338",
+          "batch": null,
+          "replay": "b05f1ecd-4b6a-44a8-a556-63b5e5cb89e8",
+          "snapshot": "17d35c1eae98ef11466be068bda8f206d96ca04a86f541b53de07733f9ffca73",
+          "digest": "b5d92d6f9ae2f4b7822c1a52dbe7af59576aa608fd30d458f667de3aca75bd9a",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 399.9996000304458,
+            "peakAbsCurrentA": 7.070087672214448,
+            "thdPercent": 4.698240503244958,
+            "fundamentalPeakA": 6.19557445481542,
+            "maxPeakErrorA": 3.413502119853362e-14,
+            "warmupNs": 480000000,
+            "blockedPeriods": 0,
+            "lockedPeriods": 10000,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 240,
+            "energy": {
+              "imbalance_j": -2.8204105717577477e-12,
+              "input_j": 201.3695071733532,
+              "loss_j": 1.3608849763542419,
+              "output_j": 200.01187199397495,
+              "stored_delta_j": -0.00324979697315797
+            },
+            "reference": null
+          },
+          "firstDifference": null
+        },
+        "pfc-timed": {
+          "case": "pfc-timed",
+          "frames": 10000,
+          "single": "e76df576-bed3-4d10-ad3e-5a371486700c",
+          "batch": null,
+          "replay": "e2bb6c58-2a0f-455c-9885-4df9b6c93c52",
+          "snapshot": "48c3b8a6180d845cd66e7a545526831c6e07b2f21190059f3d07e8b9c65d3b74",
+          "digest": "f1f70e57760b4c8bc824f6d6cc0ea540802fe6e9f9371b90e51fa40f2b5b609a",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 399.9999161398741,
+            "peakAbsCurrentA": 7.466208699300624,
+            "thdPercent": 9.757274902437292,
+            "fundamentalPeakA": 6.197452345122047,
+            "maxPeakErrorA": 3.5833315481514916e-14,
+            "warmupNs": 480000000,
+            "blockedPeriods": 0,
+            "lockedPeriods": 10000,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 240,
+            "energy": {
+              "imbalance_j": 8.317790900491673e-13,
+              "input_j": 201.3831680556929,
+              "loss_j": 1.3715450737204047,
+              "output_j": 200.015325133756,
+              "stored_delta_j": -0.0037021517843385254
+            },
+            "reference": null
+          },
+          "firstDifference": null
+        },
+        "pfc-gain": {
+          "case": "pfc-gain",
+          "frames": 10000,
+          "single": "e7aab67a-04b8-4343-aebd-1d5457839aa8",
+          "batch": null,
+          "replay": "11ed3f18-e61b-491c-9be7-e421116af2e2",
+          "snapshot": "544cb24e86fde79de92818887348a9eb555b57e8a08277eb45043cce6b69a5d9",
+          "digest": "e0c96d21dadbc94dc4a8be95ed34e35792a35ba30c8251c6dfc2888ac303c467",
+          "metrics": {
+            "periods": 10000,
+            "solver": "segmented_gauss_legendre4",
+            "meanBusV": 399.99657480055646,
+            "peakAbsCurrentA": 6.65944391100131,
+            "thdPercent": 6.395088206764826,
+            "fundamentalPeakA": 6.192026378336759,
+            "maxPeakErrorA": 5.240252676230739e-14,
+            "warmupNs": 400000000,
+            "blockedPeriods": 0,
+            "lockedPeriods": 10000,
+            "voltageLimitedPeriods": 0,
+            "currentLimitedPeriods": 240,
+            "energy": {
+              "imbalance_j": -2.036149027162537e-12,
+              "input_j": 201.36894826198576,
+              "loss_j": 1.3618465450356436,
+              "output_j": 200.0054983059233,
+              "stored_delta_j": 0.0016034110288458692
+            },
+            "reference": null
+          },
+          "firstDifference": null
+        }
+      },
+      "boundsNs": [
+        [
+          143.0,
+          144.0
+        ],
+        [
+          145.1,
+          145.2
+        ],
+        [
+          155.0,
+          156.0
+        ]
+      ],
+      "negatives": {
+        "firstDifference": {
+          "firstDifference": {
+            "frame": 1,
+            "left": 1430,
+            "path": "/edges/1/tick",
+            "right": 1440
+          },
+          "frames": 65,
+          "identical": false,
+          "leftCase": "llc-100-10-1430",
+          "leftRunId": "a708805f-1d88-47c5-b3a4-2150d8baed77",
+          "ok": true,
+          "rightCase": "llc-100-10-1440",
+          "rightRunId": "2cff8cac-a4d1-417c-a923-5a3c820678ed",
+          "sameInput": false
+        },
+        "damagedRejected": 3,
+        "wrongCaseRefused": true,
+        "unstable": "PFC 预热 80 个工频周期仍未连续稳定 3 个周期，无法报告 THD"
+      }
+    },
+    "checks": {
+      "UC25": "通过",
+      "UC26": "通过"
+    }
+  },
+  "U7": {
+    "cases": 31,
+    "frames": 121235,
+    "reference": "7378e569f7c37e36b3f2adcc584e5c2d7c18fe0db6fd2c625af12729b8570fdd"
+  },
+  "sweep": {
+    "basic": {
+      "runId": "e43af7f8-4a75-4ed8-892e-21bb59f91c56",
+      "frames": 35506,
+      "digest": "5efe16625a9106f6700ecce4a7c6cc8d9501a1f403d29d33288292e8738a478f",
+      "snapshot": "2dfcf92470420494870d58c81615a230c6d09ae1f9c2f4ce4fda4873c40445b3",
+      "points": [
+        {
+          "frequency": 500.0,
+          "gain": -9.576848301764269,
+          "gap": null,
+          "phase": -20.899306015426184,
+          "maxRetestError": 2.467639688096712e-05,
+          "cycles": [
+            22,
+            22
+          ],
+          "reasons": []
+        },
+        {
+          "frequency": 1000.0,
+          "gain": 4.600289668477771,
+          "gap": null,
+          "phase": -37.3943791901598,
+          "maxRetestError": 8.24922998501655e-06,
+          "cycles": [
+            67,
+            67
+          ],
+          "reasons": []
+        },
+        {
+          "frequency": 2000.0,
+          "gain": null,
+          "gap": "未达到稳态",
+          "phase": null,
+          "maxRetestError": null,
+          "cycles": [
+            83,
+            83
+          ],
+          "reasons": [
+            "Unsettled"
+          ]
+        }
+      ]
+    },
+    "extended": {
+      "runId": "23b8fa82-30b2-4ec2-aef7-ac7df55a8ea2",
+      "frames": 17802,
+      "digest": "f8bd8be3f2d48e5911918468e894a9444dbb0be8872eaa76c8f9ea06e14372cf",
+      "snapshot": "7b2ed2464c7759ea9f6e94ac6931415622e97252e0a1bf48955223e52fbd9ed8",
+      "points": [
+        {
+          "frequency": 2000.0,
+          "gain": -19.955557179794173,
+          "gap": null,
+          "phase": 174.84243495351257,
+          "maxRetestError": 0.0005225668580041336,
+          "cycles": [
+            126,
+            130
+          ],
+          "reasons": []
+        }
+      ]
+    },
+    "plant": {
+      "runId": "5c0eb0ef-0b73-4afb-a8ae-8518929f8e37",
+      "frames": 13802,
+      "digest": "d1ac4474f57f1f871a16d72612248e56fd571e96eb94dfbfcb385ad3b7ba47f6",
+      "snapshot": "0b1b713f14d4720b2e8fb2dcdab98729659da3ad62c5f69a15e100e23f1bcf41",
+      "points": [
+        {
+          "frequency": 500.0,
+          "gain": 29.965163735601074,
+          "gap": null,
+          "phase": -3.32548252692306,
+          "maxRetestError": 2.6028872225932118e-05,
+          "cycles": [
+            22,
+            22
+          ],
+          "reasons": []
+        }
+      ]
+    },
+    "closed": {
+      "runId": "4fa49fc3-ea2f-4428-982b-acfd850a70e2",
+      "frames": 13802,
+      "digest": "d1ac4474f57f1f871a16d72612248e56fd571e96eb94dfbfcb385ad3b7ba47f6",
+      "snapshot": "bcedaf22d538170f40746cd7628d1b66379f8d25ad9705630482a383c8979c92",
+      "points": [
+        {
+          "frequency": 500.0,
+          "gain": 27.583255981549755,
+          "gap": null,
+          "phase": 1.8399761896125413,
+          "maxRetestError": 1.9829985481032918e-05,
+          "cycles": [
+            22,
+            22
+          ],
+          "reasons": []
+        }
+      ]
+    },
+    "limited": {
+      "runId": "8dbeb722-ebf0-4c3f-972e-708e5d86d6b6",
+      "frames": 6802,
+      "digest": "c22d5d3c39f8e2d4aee81a6e7760113c76b54e13d636a0ae68c6a0e8afa43bef",
+      "snapshot": "4ba3f1dc71cc32ac99a767c2df64105140d50927dc65e64d933f6e742ab5cecc",
+      "points": [
+        {
+          "frequency": 1000.0,
+          "gain": null,
+          "gap": "发生限幅、工作模式变化、未达到稳态",
+          "phase": null,
+          "maxRetestError": null,
+          "cycles": [
+            9,
+            9
+          ],
+          "reasons": [
+            "Limited",
+            "ModeChanged",
+            "Unsettled"
+          ]
+        }
+      ]
+    },
+    "light": {
+      "runId": "86b63dbc-9f48-4275-a50b-f095b4679d74",
+      "frames": 8002,
+      "digest": "9ff58f488e6406cbf0df58edc832bf1c0322f4333b7bd36706f026ababea02fa",
+      "snapshot": "eff0656d4899661ccb015077393f72641b7c23c8f3f0a2008593751f5da5a10d",
+      "points": [
+        {
+          "frequency": 1000.0,
+          "gain": null,
+          "gap": "工作模式变化、未达到稳态",
+          "phase": null,
+          "maxRetestError": null,
+          "cycles": [
+            15,
+            15
+          ],
+          "reasons": [
+            "ModeChanged",
+            "Unsettled"
+          ]
+        }
+      ]
+    }
+  },
+  "U8": {
+    "cases": 6,
+    "frames": 95716,
+    "reference": "3afa44b624dfc210f0f172018fe0d617298aa35723203406a2ad4235dcdb2fa8"
+  }
+}

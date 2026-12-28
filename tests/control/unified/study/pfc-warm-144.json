@@ -1,0 +1,10 @@
+{
+  "format": "ddea.study/1",
+  "caseId": "pfc-warm-144",
+  "kind": "pfc",
+  "seed": 0,
+  "config": {
+    "start": "warm",
+    "load_ohm": 144
+  }
+}

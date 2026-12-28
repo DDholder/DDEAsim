@@ -158,6 +158,41 @@ fn batch_note(c: &BatchCaseResult) -> String {
     notes.join("；")
 }
 
+fn comparison_lines(sweep: &SweepOverlayResult) -> Vec<String> {
+    let mut lines = Vec::new();
+    for pair in &sweep.comparisons {
+        let id = pair.external_id.as_deref().unwrap_or("未导入");
+        lines.push(format!(
+            "电路 L1 {} · 外部 {} · 可比 {} 点。{}",
+            pair.run_id, id, pair.compared, pair.message
+        ));
+        for point in &pair.differences {
+            let w = point["omegaRadS"].as_f64().unwrap_or_default();
+            let diff = match (point["gainDb"].as_f64(), point["phaseDeg"].as_f64()) {
+                (Some(m), Some(p)) => format!("外部 − L1 为 {m:.5} dB、{p:.5}°"),
+                _ => "缺测或不在共同有效频带内".to_owned(),
+            };
+            lines.push(format!(
+                "{:.6} Hz（{w:.6} rad/s）· {diff}",
+                w / std::f64::consts::TAU
+            ));
+        }
+    }
+    for c in &sweep.curves {
+        if c.operating_condition.evidence.is_none() {
+            let label = match c.source_kind {
+                crate::SourceKind::L1Injection => "外部声明的 L1 标签，未核对注入清单。",
+                crate::SourceKind::PrototypeMeasured => {
+                    "外部样机记录，校准与测量不确定度待核，未验收。"
+                }
+                _ => continue,
+            };
+            lines.push(format!("{} · {label}", c.label));
+        }
+    }
+    lines
+}
+
 pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
     let mut md = String::new();
     let _ = writeln!(md, "# {}", report.title);
@@ -177,6 +212,9 @@ pub fn render_comparison_markdown(report: &ComparisonReport) -> String {
             sweep.display_freq_unit.as_str()
         );
         let _ = writeln!(md);
+        for line in comparison_lines(sweep) {
+            let _ = writeln!(md, "- {}", escape_html(&line));
+        }
         for curve in &sweep.curves {
             let _ = writeln!(
                 md,
@@ -385,6 +423,9 @@ th{{background:#0f172a;color:#cbd5e1}}
             "<h2>扫频叠加分析（{}）</h2>",
             escape_html(sweep.display_freq_unit.as_str())
         );
+        for line in comparison_lines(sweep) {
+            let _ = writeln!(html, "<p>{}</p>", escape_html(&line));
+        }
         for curve in &sweep.curves {
             let sk = curve.source_kind.as_str();
             let _ = writeln!(

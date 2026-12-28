@@ -96,8 +96,18 @@ fn encode(frames: &[Value], start: Cursor) -> Result<Encoded> {
         }
         for (ordinal, event) in frame["events"].as_array().unwrap().iter().enumerate() {
             let mut event = event.clone();
-            for key in ["s", "time", "microstep"] {
+            for key in ["s", "time"] {
                 event[key] = frame[key].clone();
+            }
+            // 统一控制任务带独立微步，不能用承载事件的采样帧微步覆盖。
+            if !(event["microstep"].is_u64()
+                && event["tick"].is_u64()
+                && event["clockId"].is_string()
+                && event["sequence"].is_u64()
+                && event["inputs"].is_object()
+                && event["state"].is_object())
+            {
+                event["microstep"] = frame["microstep"].clone();
             }
             event["eventIndex"] = ordinal.into();
             events.push_str(&canonical_json(&event));

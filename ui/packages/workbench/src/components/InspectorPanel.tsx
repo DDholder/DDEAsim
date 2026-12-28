@@ -21,6 +21,7 @@ import { ComponentParameters } from './ComponentParameters.js';
 import { changeResistance, initialResistance } from '../resistance.js';
 import { referenceChoices, referenceIssue } from '../circuitReferences.js';
 import { isCircuitL1 } from '../circuitExperiment.js';
+import { isUnifiedControl } from '../controlInspection.js';
 import './parameters.css';
 
 export interface InspectorPanelProps {
@@ -164,6 +165,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             doc={document} part={selectedComp} disabled={readOnly} execute={onExecuteCommand} />}
         <ComponentParameters
           component={selectedComp}
+          independentControl={document.kind === 'control' && isUnifiedControl(document)}
+          taskPeriod={document.clocks?.find(clock => clock.clockId === selectedComp.clockId)?.period}
           legacyCircuit={document.kind === 'circuit' && !!document.experiment && !isCircuitL1(document)}
           synchronous={selectedComp.type === 'PWM' && controllerPwmId(document) === selectedComp.id}
           sharedGateVoltage={isCircuitL1(document) && selectedComp.type === 'PWM' &&
@@ -484,6 +487,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       <td>
                         <input
                           type="number"
+                          data-testid="instance-override" data-parameter={paramId}
                           step="any"
                           className="a3-input a3-input-sm"
                           disabled={readOnly}
@@ -501,6 +505,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           disabled={readOnly}
                           onClick={() => removeOverride(paramId)}
                           title="恢复模板默认值"
+                          data-testid="instance-override-reset" data-parameter={paramId}
                         >
                           重置
                         </button>
@@ -517,6 +522,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               type="text"
               className="a3-input a3-input-sm"
               placeholder="参数名"
+              data-testid="instance-override-key"
               value={newOverrideKey}
               onChange={(e) => setNewOverrideKey(e.target.value)}
             />
@@ -525,11 +531,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               step="any"
               className="a3-input a3-input-sm"
               value={newOverrideVal}
+              data-testid="instance-override-value"
               onChange={(e) => setNewOverrideVal(e.target.value)}
             />
             <button
               type="button"
               className="btn btn-xs btn-primary"
+              data-testid="instance-override-set"
               disabled={readOnly}
               onClick={() => {
                 const k = newOverrideKey.trim();

@@ -91,10 +91,7 @@ pub(crate) struct TimedDense {
 }
 impl StageSolver for TimedDense {
     fn solve_stage(&mut self, a: &Matrix, b: &[f64], key: FactorKey) -> Result<Vec<f64>> {
-        Ok(self
-            .solver
-            .solve_impl::<true>(a, b, key, &mut self.metrics)?
-            .x)
+        self.solver.stage::<true>(a, b, key, &mut self.metrics)
     }
 }
 

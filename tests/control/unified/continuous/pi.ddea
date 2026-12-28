@@ -1,0 +1,20 @@
+{
+  "schemaVersion":"1.0",
+  "interfaceVersion":"1.0",
+  "projectId":"continuous-pi",
+  "kind":"control",
+  "parameters":[
+    {"parameterId":"kp","default":0.1,"min":0,"max":1,"unit":"1","visible":true,"structural":false}
+  ],
+  "ports":[
+    {"portId":"e","name":"误差电压","direction":"input","kind":"signal","dtype":"double","width":1,"unit":"V","clockId":"continuous"},
+    {"portId":"u","name":"控制电压","direction":"output","kind":"signal","dtype":"double","width":1,"unit":"V","clockId":"continuous","directInputs":["e"]}
+  ],
+  "components":[
+    {"id":"regulator","type":"PI","clockId":"continuous","unit":"V","kp":0.1,"ki":200,"initialIntegral":0}
+  ],
+  "controlLinks":[
+    {"from":{"portId":"e"},"to":{"componentId":"regulator","portId":"in"}},
+    {"from":{"componentId":"regulator","portId":"out"},"to":{"portId":"u"}}
+  ]
+}

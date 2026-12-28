@@ -25,6 +25,7 @@ export function signalDefaults(type: string): Record<string, number> {
 }
 
 export function isLocalSignalDiagram(doc: SchematicDocument): boolean {
+  if (doc.controlLinks !== undefined) return false;
   if (doc.experiment || doc.experimentRoot || doc.instances?.length || doc.ports?.length) return false;
   const components = doc.components ?? [];
   return doc.kind === 'control'

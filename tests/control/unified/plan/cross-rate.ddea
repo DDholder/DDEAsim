@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0", "interfaceVersion": "1.0",
+  "projectId": "uc04-rate", "kind": "control",
+  "ports": [],
+  "clocks": [
+    {"clockId": "slow", "period": 0.0002},
+    {"clockId": "fast", "period": 0.00001}
+  ],
+  "components": [
+    {"id": "source", "type": "Constant", "clockId": "slow", "value": 1},
+    {"id": "gain", "type": "Gain", "clockId": "fast", "gain": 2}
+  ],
+  "controlLinks": [
+    {"from": {"componentId": "source", "portId": "out"}, "to": {"componentId": "gain", "portId": "in"}}
+  ],
+  "experiment": {"workload": {"kind": "control-unified"}}
+}

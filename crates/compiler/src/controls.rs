@@ -38,6 +38,31 @@ impl Block {
             _ => (0., 1.),
         })
     }
+    fn candidate(&self, values: &Storage) -> Result<(f64, f64)> {
+        let u = self.inputs.first().map_or(0., |id| values[id]);
+        let mut state = self.state;
+        let mut previous = self.previous;
+        match self.ty.as_str() {
+            "UnitDelay" => state = u,
+            "PI" | "PID" => {
+                state += u * self.param("ki", 0.)? * self.period;
+                previous = u;
+            }
+            "StateSpace" => {
+                let a = self.param("a", 0.)?;
+                let h = a * self.period;
+                state = h.exp() * state
+                    + self.param("b", 1.)? * u * if a == 0. { self.period } else { h.exp_m1() / a };
+            }
+            _ => {}
+        }
+        ensure!(
+            state.is_finite() && values[&self.id].is_finite(),
+            "控制块 {} 输出或状态溢出。",
+            self.id
+        );
+        Ok((state, previous))
+    }
 }
 pub struct Controls {
     blocks: Vec<Block>,
@@ -45,7 +70,7 @@ pub struct Controls {
     sensors: BTreeMap<String, Value>,
 }
 impl Controls {
-    pub fn new(exp: &Value, period: f64, end: f64, plan: &Value) -> Result<Self> {
+    pub fn new(exp: &Value, period: f64, end: f64, channels: &[Value]) -> Result<Self> {
         let mut blocks = Vec::new();
         let mut outputs = Storage::new();
         let mut sensors = BTreeMap::new();
@@ -69,11 +94,7 @@ impl Controls {
                 "控制块 {id} 类型或输入数量无效。"
             );
             ensure!(
-                !plan["channels"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|c| c["id"] == id),
+                !channels.iter().any(|c| c["id"] == id),
                 "控制块 {id} 与通道重名。"
             );
             let mut block = Block {
@@ -112,9 +133,7 @@ impl Controls {
         for b in &blocks {
             for input in &b.inputs {
                 if !outputs.contains_key(input) {
-                    let c = plan["channels"]
-                        .as_array()
-                        .unwrap()
+                    let c = channels
                         .iter()
                         .find(|c| {
                             c["id"] == *input && (c["kind"] == "voltage" || c["kind"] == "current")
@@ -136,7 +155,18 @@ impl Controls {
             .map(Block::next)
             .fold(f64::INFINITY, f64::min)
     }
-    pub fn sample(&mut self, t: f64, plant: &Transient) -> Result<()> {
+    /// 预检复用同一套方程和状态范围校验，不推进时钟、积分或延时。
+    pub fn preview(&self, plant: &Transient) -> Result<Storage> {
+        if !same(self.next(), 0.) {
+            return Ok(self.outputs.clone());
+        }
+        let values = self.evaluate(0., plant)?;
+        for block in self.blocks.iter().filter(|b| same(b.next(), 0.)) {
+            block.candidate(&values)?;
+        }
+        Ok(values)
+    }
+    fn evaluate(&self, t: f64, plant: &Transient) -> Result<Storage> {
         let mut values = self.outputs.clone();
         let point = plant.sample();
         let mut currents = None;
@@ -226,30 +256,15 @@ impl Controls {
                 values.insert(id.to_owned(), solved[&key(id)]);
             }
         }
+        Ok(values)
+    }
+    pub fn sample(&mut self, t: f64, plant: &Transient) -> Result<()> {
+        let values = self.evaluate(t, plant)?;
         for b in &mut self.blocks {
-            if !due.contains(&b.id) {
+            if !same(t, b.next()) {
                 continue;
             }
-            let u = b.inputs.first().map_or(0., |id| values[id]);
-            match b.ty.as_str() {
-                "UnitDelay" => b.state = u,
-                "PI" | "PID" => {
-                    b.state += u * b.param("ki", 0.)? * b.period;
-                    b.previous = u;
-                }
-                "StateSpace" => {
-                    let a = b.param("a", 0.)?;
-                    let h = a * b.period;
-                    b.state = h.exp() * b.state
-                        + b.param("b", 1.)? * u * if a == 0. { b.period } else { h.exp_m1() / a };
-                }
-                _ => {}
-            }
-            ensure!(
-                b.state.is_finite() && values[&b.id].is_finite(),
-                "控制块 {} 输出或状态溢出。",
-                b.id
-            );
+            (b.state, b.previous) = b.candidate(&values)?;
             b.tick += 1;
             self.outputs.insert(b.id.clone(), values[&b.id]);
         }

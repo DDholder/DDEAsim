@@ -105,6 +105,9 @@
 }
 
 .library-tile:disabled { color: #75869b; cursor: not-allowed; }
+.library-tile small { font-size: 11px; color: #52667e; }
+.library-tile[data-preview="true"] small { color: #076655; }
+.library-tile[data-requires-trust="true"] small { color: #925000; }
 .library-tile:focus-visible, .library-results summary:focus-visible {
   outline: 2px solid #1764d9;
   outline-offset: -2px;

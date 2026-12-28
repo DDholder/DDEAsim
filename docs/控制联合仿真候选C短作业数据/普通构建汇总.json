@@ -1,0 +1,148 @@
+{
+  "ok": false,
+  "cases": {
+    "V06": {
+      "evidence": {
+        "ok": true,
+        "frames": 101,
+        "events": 646,
+        "channels": 15,
+        "digest": "89c2a00032288c41800fe19bdb558a7100cd3109567bb821d7ef41bd064123b1",
+        "planDigest": "af545149373e7bde2d36efa926ee18772a948dba71a35b565c0220ee59aa774c",
+        "firstDifference": null,
+        "eventSources": {
+          "pwm.load": 100,
+          "adc.latch": 100,
+          "adc.ready": 100,
+          "isr.write": 100,
+          "gate.duty": 200,
+          "D1": 46
+        },
+        "transitions": {},
+        "framesSha256": "e3ee93bee14ad2e162983b7d16372795c83270d928d886a63686736612ea9b61",
+        "eventsSha256": "1b114b81a4dce0fc034e3565a6da832cf60a8f3ced34e40cb7568d1c43d746d9",
+        "excluded": [
+          "manifest.runId",
+          "manifest.projectRoot",
+          "manifest.worker.pid"
+        ],
+        "identicalFiles": [
+          "snapshot/input.json",
+          "waves/1.json",
+          "waves/2.json",
+          "events.jsonl",
+          "waves/1.index.json",
+          "waves/2.index.json",
+          "metrics.json",
+          "diagnostics.jsonl"
+        ]
+      },
+      "timings": {
+        "U0": {
+          "median": 254.03235014528036,
+          "p95": 277.6040998287499
+        },
+        "C0": {
+          "median": 264.77889996021986,
+          "p95": 295.8899000659585
+        },
+        "C1": {
+          "median": 253.32135008648038,
+          "p95": 268.1539000477642
+        }
+      },
+      "pairedMedianMs": -13.104549958370626,
+      "faster": 33,
+      "replays": 3
+    },
+    "C": {
+      "evidence": {
+        "ok": true,
+        "frames": 101,
+        "events": 0,
+        "channels": 6,
+        "digest": "163e1898bd59622f8375e25ea7ca84d4ab45dc10f5abbe6887a71cedaea290f8",
+        "planDigest": "182c839707ce8cb20deff8193c499f63a101b655c38ea8ed20fe783e4d8e7052",
+        "firstDifference": null,
+        "eventSources": {},
+        "transitions": {
+          "Y[\"fast\"]": [
+            0.0002
+          ],
+          "Y[\"slow\"]": [
+            0.0002
+          ]
+        },
+        "framesSha256": "ba1711dace71a7cc77361b7cacb588a9c75a2d36303f9920b122529a10f3e62d",
+        "eventsSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "excluded": [
+          "manifest.runId",
+          "manifest.projectRoot",
+          "manifest.worker.pid"
+        ],
+        "identicalFiles": [
+          "snapshot/input.json",
+          "waves/1.json",
+          "waves/2.json",
+          "events.jsonl",
+          "waves/1.index.json",
+          "waves/2.index.json",
+          "metrics.json",
+          "diagnostics.jsonl"
+        ]
+      },
+      "timings": {
+        "U0": {
+          "median": 114.47230004705489,
+          "p95": 122.92629992589355
+        },
+        "C0": {
+          "median": 128.9655501022935,
+          "p95": 134.8613000009209
+        },
+        "C1": {
+          "median": 126.93999998737127,
+          "p95": 137.31130002997816
+        }
+      },
+      "pairedMedianMs": 0.3611999563872814,
+      "faster": 17,
+      "replays": 3
+    }
+  },
+  "rounds": 36,
+  "os": "Windows-11-10.0.26300-SP0",
+  "anchorZip": "02a20aca3012c15e6d04dea4f6ecdc49a5659d9601eb1c327f0e4bf122a41cf3",
+  "anchorReport": "61c6a4e115e8760b9b5ed636e741b1fcb90a1224c36c4be04bc126d815517a86",
+  "programs": {
+    "U0": {
+      "ddea.exe": "5708f49b8b19bd526e91a56e4f9d14286e474ca5ad0a6c0afded231328de620b",
+      "ddea_worker.exe": "414b6d8d16c59520711b9578c326ad541b82097607ef909b6f8d47f3f3dc29fd"
+    },
+    "C0": {
+      "ddea.exe": "62652ab235682777fa4fa08617172e86b802e6920f5f556fc21f70a75c3ebdb9",
+      "ddea_worker.exe": "55f53414ae6603a400da3aa0be8afe1c966cea725d074c66cf2aefcb79d80fbf"
+    },
+    "C1": {
+      "ddea.exe": "e1b5d199db549a3e8112044f86f306346ccc5a78613fb4fcdc8250d0c9643178",
+      "ddea_worker.exe": "0c23852d523cc894d3b1a590b16686f995a4e17c42ba8a36c7f6b6fb355d3b23"
+    }
+  },
+  "inputs": {
+    "V06": {
+      "buck-model.json": "295c8f5a179d7c850249bb96f2598f67e985fcf8e920e8f5d39f5e2ee8392969",
+      "buck_pi.ddea": "d7c48d755cb19847c700c48032e952b2f15a379b34a0d3320cf776e43a4d616e",
+      "model.ddec": "25646e6ef4781a25028a75260d36df082d066a0e9813c44c133d746b17a2aab7",
+      "parameter.ddec": "ddcfd0d4ff540d75ce362da1e5a072bd6b44309f56064e9da74a52ad120750ce",
+      "rewire.ddec": "9bc0a07414d0cfafce8c4e7fce5ca39f7417d9d2add3bba386e461a43c26cc3d"
+    },
+    "C": {
+      "model.ddec": "ff09e536eea4f9022a2a5634ece16befa19ce15b40b6d7e04baeb9080ab89a49",
+      "parameter.ddec": "859ca31c66d21a2243ecfc9657dbfd3677d5d6666fb78d832fbf85199cc77fc6",
+      "rewire.ddec": "e2b5f323b8e6696f26f8b6ec69ca42e796398637f426eccfd45c4b12f6c1c6ec"
+    }
+  },
+  "samplesSha256": "e4b2dc8d795f7d6f42da87a8720735084b9e7692fcf8560d271a4965470f030d",
+  "equivalent": true,
+  "error": "C 本轮未确认相对候选 C 有改善。"
+}

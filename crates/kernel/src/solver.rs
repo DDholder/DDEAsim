@@ -163,6 +163,12 @@ impl Lu {
     // subset of the solution must be unique and check the original residual.
     pub fn solve(&self, b: &[f64]) -> Vec<f64> {
         let mut x = vec![0.; self.lu.nc];
+        self.solve_into(b, &mut x);
+        x
+    }
+
+    // 同一次分解的列置换固定。仅覆盖主元列，调用方将自由变量初始化为零。
+    fn solve_into(&self, b: &[f64], x: &mut [f64]) {
         for i in 0..self.rank {
             let mut v = b[self.rows[i]];
             for j in 0..i {
@@ -177,14 +183,15 @@ impl Lu {
             }
             x[self.cols[i]] = v / self.lu[(i, i)];
         }
-        x
     }
     pub fn left_inverse(&self) -> Matrix {
         let mut result = Matrix::zeros(self.lu.nc, self.lu.nr);
         let mut b = vec![0.; self.lu.nr];
+        let mut column = vec![0.; self.lu.nc];
         for j in 0..self.lu.nr {
             b[j] = 1.;
-            for (i, x) in self.solve(&b).into_iter().enumerate() {
+            self.solve_into(&b, &mut column);
+            for (i, &x) in column.iter().enumerate() {
                 result[(i, j)] = x;
             }
             b[j] = 0.;
@@ -333,26 +340,31 @@ impl Factor {
     fn solve<const TIMED: bool>(
         &self,
         b: &[f64],
+        rhs: &mut Vec<f64>,
         metrics: &mut DenseMetrics,
-    ) -> Result<SolveResult> {
-        let mut rhs = b.to_vec();
+    ) -> Result<(Vec<f64>, f64)> {
+        rhs.resize(b.len(), 0.);
         for (i, v) in rhs.iter_mut().enumerate() {
-            *v *= self.rows[i];
+            *v = b[i] * self.rows[i];
             ensure!(v.is_finite(), "LU: equation row {i}: nonfinite scaled RHS");
         }
-        let mut x = measure::<TIMED, _>(&mut metrics.solve, || self.lu.solve(&rhs));
+        let mut x = measure::<TIMED, _>(&mut metrics.solve, || self.lu.solve(rhs));
         for (v, s) in x.iter_mut().zip(&self.cols) {
             *v *= s;
         }
         let backward_error = check_residual(&self.original, self.matrix_norm, b, &x)?;
-        Ok(SolveResult {
+        Ok((x, backward_error))
+    }
+
+    fn diagnostics(&self, x: Vec<f64>, backward_error: f64) -> SolveResult {
+        SolveResult {
             x,
             backward_error,
             rcond: self.rcond,
             min_abs_pivot: self.min_pivot,
             row_scale: self.rows.clone(),
             column_scale: self.cols.clone(),
-        })
+        }
     }
 }
 
@@ -378,6 +390,8 @@ fn check_residual(a: &Matrix, matrix_norm: f64, b: &[f64], x: &[f64]) -> Result<
 pub struct LinearSolver {
     capacity: usize,
     cache: Vec<Factor>,
+    // 每次完全改写。与分解缓存分离，换右端、重试和禁缓存时仍然重新求值。
+    scaled_rhs: Vec<f64>,
     stats: SolverStats,
 }
 impl Default for LinearSolver {
@@ -390,6 +404,7 @@ impl LinearSolver {
         Self {
             capacity,
             cache: vec![],
+            scaled_rhs: vec![],
             stats: SolverStats::default(),
         }
     }
@@ -397,15 +412,27 @@ impl LinearSolver {
         self.stats
     }
     pub fn solve(&mut self, a: &Matrix, b: &[f64], key: FactorKey) -> Result<SolveResult> {
-        self.solve_impl::<false>(a, b, key, &mut DenseMetrics::default())
+        self.solve_impl::<false, _>(a, b, key, &mut DenseMetrics::default(), Factor::diagnostics)
     }
-    pub(crate) fn solve_impl<const TIMED: bool>(
+    /// 积分和回放仅消费解向量，仍执行相同的主元、条件数和残差检查。
+    pub(crate) fn stage<const TIMED: bool>(
         &mut self,
         a: &Matrix,
         b: &[f64],
         key: FactorKey,
         metrics: &mut DenseMetrics,
-    ) -> Result<SolveResult> {
+    ) -> Result<Vec<f64>> {
+        self.solve_impl::<TIMED, _>(a, b, key, metrics, |_, x, _| x)
+    }
+
+    fn solve_impl<const TIMED: bool, T>(
+        &mut self,
+        a: &Matrix,
+        b: &[f64],
+        key: FactorKey,
+        metrics: &mut DenseMetrics,
+        output: impl FnOnce(&Factor, Vec<f64>, f64) -> T,
+    ) -> Result<T> {
         ensure!(
             a.nr > 0 && a.nr == a.nc && a.nr == b.len(),
             "LU requires a nonempty square matrix and matching RHS"
@@ -433,7 +460,10 @@ impl LinearSolver {
         if let Some(i) = self.cache.iter().rposition(|f| f.key == key) {
             if self.cache[i].original == *a {
                 self.stats.hits += 1;
-                if let Ok(result) = self.cache[i].solve::<TIMED>(b, metrics) {
+                if let Ok((x, error)) =
+                    self.cache[i].solve::<TIMED>(b, &mut self.scaled_rhs, metrics)
+                {
+                    let result = output(&self.cache[i], x, error);
                     self.cache[i..].rotate_left(1);
                     return Ok(result);
                 }
@@ -445,12 +475,13 @@ impl LinearSolver {
         loop {
             self.stats.factorizations += 1;
             let result = Factor::compute::<TIMED>(a, key, metrics)
-                .and_then(|f| Ok((f.solve::<TIMED>(b, metrics)?, f)));
+                .and_then(|f| Ok((f.solve::<TIMED>(b, &mut self.scaled_rhs, metrics)?, f)));
             if retry && result.is_err() {
                 retry = false;
                 continue;
             }
-            let (value, f) = result?;
+            let ((x, error), f) = result?;
+            let value = output(&f, x, error);
             if self.capacity > 0 {
                 if self.cache.len() == self.capacity {
                     self.cache.remove(0);

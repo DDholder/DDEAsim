@@ -1,0 +1,57 @@
+{
+  "archive": "02a20aca3012c15e6d04dea4f6ecdc49a5659d9601eb1c327f0e4bf122a41cf3",
+  "sourceReport": "fae3bd1318501bdcc0ae1d53b8efeaca219df12d72b723dd5504e44f9dc5d669",
+  "script": "e0d4e0a8e7d2630e673ce32ac9a2e2edaa93f8e65cd3ef1d4c4c067ed47f8215",
+  "PI": {
+    "events": 26001,
+    "ticks": 200000,
+    "visited": 10000,
+    "counts": {
+      "pwm.load": 2000,
+      "gate.duty": 4000,
+      "adc.trigger": 2000,
+      "adc.latch": 2000,
+      "adc.ready": 2000,
+      "isr.start": 2000,
+      "control.sample": 2000,
+      "controller.out": 2000,
+      "enabled.out": 2000,
+      "error.out": 2000,
+      "isr.write": 2000,
+      "pwm.compare": 2000,
+      "load": 1
+    },
+    "changes": 69,
+    "firstChangedTick": 2900,
+    "firstDifference": null,
+    "maxCommandError": 0.0,
+    "tickStream": "e0052ef3266770f8c31cf1a83f96421f331d8adae32645ea8de8153c114b1d88",
+    "standaloneStream": "ad9b6e6a056b9d78d391c495253cde5bd64cbab29214a5468ef4c39f71b79253"
+  },
+  "PID": {
+    "events": 26001,
+    "ticks": 200000,
+    "visited": 10000,
+    "counts": {
+      "pwm.load": 2000,
+      "gate.duty": 4000,
+      "adc.trigger": 2000,
+      "adc.latch": 2000,
+      "adc.ready": 2000,
+      "isr.start": 2000,
+      "control.sample": 2000,
+      "controller.out": 2000,
+      "enabled.out": 2000,
+      "error.out": 2000,
+      "isr.write": 2000,
+      "pwm.compare": 2000,
+      "load": 1
+    },
+    "changes": 127,
+    "firstChangedTick": 2300,
+    "firstDifference": null,
+    "maxCommandError": 1.1102230246251565e-16,
+    "tickStream": "1d80eeeda5a832c7ecb2b7e6fce9d7588525bb27eaa7ed0e545977dd44f8b0ba",
+    "standaloneStream": "662f3b95a3176c9ded8e7702bd36366225d0c8e0166fcb3600774b1ff23e92a9"
+  }
+}

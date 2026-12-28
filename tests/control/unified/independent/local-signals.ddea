@@ -1,0 +1,26 @@
+{
+  "schemaVersion":"1.0",
+  "interfaceVersion":"1.0",
+  "kind":"control",
+  "projectId":"unified-local-signals",
+  "ports":[],
+  "clocks":[{"clockId":"sample","period":0.00001}],
+  "components":[
+    {"id":"x","type":"Step","clockId":"sample","stepTime":0.00002,"initialValue":1,"finalValue":-1},
+    {"id":"ref","type":"Constant","clockId":"sample","value":0.25},
+    {"id":"sum","type":"Sum","clockId":"sample","weights":{"in1":2,"in2":-3},"bias":0.125},
+    {"id":"gain","type":"Gain","clockId":"sample","gain":0.5},
+    {"id":"delay","type":"UnitDelay","clockId":"sample","initialValue":0.125},
+    {"id":"limit","type":"Saturation","clockId":"sample","lowerLimit":-0.5,"upperLimit":0.5},
+    {"id":"scope","type":"Scope","clockId":"sample"}
+  ],
+  "controlLinks":[
+    {"from":{"componentId":"x","portId":"out"},"to":{"componentId":"sum","portId":"in1"}},
+    {"from":{"componentId":"ref","portId":"out"},"to":{"componentId":"sum","portId":"in2"}},
+    {"from":{"componentId":"sum","portId":"out"},"to":{"componentId":"gain","portId":"in"}},
+    {"from":{"componentId":"gain","portId":"out"},"to":{"componentId":"delay","portId":"in"}},
+    {"from":{"componentId":"delay","portId":"out"},"to":{"componentId":"limit","portId":"in"}},
+    {"from":{"componentId":"limit","portId":"out"},"to":{"componentId":"scope","portId":"in1"}}
+  ],
+  "experiment":{"workload":{"kind":"control-unified"},"endTime":0.00005,"samplePeriod":0.00001}
+}

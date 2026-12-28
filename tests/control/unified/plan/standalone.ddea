@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "1.0", "interfaceVersion": "1.0",
+  "projectId": "uc03-independent", "kind": "control",
+  "ports": [],
+  "clocks": [{"clockId": "sample", "period": 0.00001}],
+  "components": [
+    {"id": "source", "type": "Constant", "clockId": "sample", "value": 1},
+    {"id": "gain", "type": "Gain", "clockId": "sample", "gain": 2},
+    {"id": "delay", "type": "UnitDelay", "clockId": "sample", "initial": 0}
+  ],
+  "controlLinks": [
+    {"from": {"componentId": "source", "portId": "out"}, "to": {"componentId": "gain", "portId": "in"}},
+    {"from": {"componentId": "gain", "portId": "out"}, "to": {"componentId": "delay", "portId": "in"}}
+  ],
+  "experiment": {"workload": {"kind": "control-unified"}, "endTime": 0.001, "samplePeriod": 0.00001}
+}

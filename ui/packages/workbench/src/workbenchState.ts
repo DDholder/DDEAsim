@@ -1,5 +1,6 @@
 import {
   CommandHistory,
+  canonicalJson,
   computeModelDigest,
   createEmptyDocument,
   createRenameProbeCommand,
@@ -26,6 +27,8 @@ import type {
   CompositeTreeSummary,
   DiagnosticItem,
   ExternalDiffPayload,
+  HostTuningAnalyzeRequest,
+  ControlInspection,
   InstancePlan,
   JobStatusPayload,
   JobStatusValue,
@@ -45,6 +48,9 @@ import type {
   TuningAnalyzeResult,
 } from './bridge.js';
 import { controllerId } from './controllerWiring.js';
+import { tuningPreview, type TuningEdit } from './controlTuning.js';
+import type { JointTarget } from './jointTuning.js';
+import { isUnifiedControl } from './controlInspection.js';
 import { resolveCircuitDocument } from './measurements.js';
 import { circuitTarget, isCircuitL1, isLegacyCircuit } from './circuitExperiment.js';
 
@@ -109,6 +115,11 @@ export interface WorkbenchState {
   activePlacementType: string | null;
   highlightedNetId: string | null;
   projectDiagnostics: DiagnosticItem[];
+  controlInspection?: ControlInspection;
+  /** 只存放打开时读取的子工程接口，断线期间仍能重新接回，不写入工程。 */
+  jointPorts?: unknown[];
+  controlRequestId?: string;
+  controlInspectionError?: string;
   externalDiff: ExternalDiffPayload | null;
   externalDiffOpen: boolean;
   trust: TrustState;
@@ -120,6 +131,8 @@ export interface WorkbenchState {
   peerFallback: PeerUnavailablePayload | null;
   peerNotice: string | null;
   tuningResult: TuningAnalyzeResult | null;
+  tuningSession?: { request: HostTuningAnalyzeRequest; revision: number; digest: string; joint?: JointTarget };
+  tuningStale?: boolean;
   // A4 state (view/session-only, never alters model digest)
   modelDiffReport: ModelDiffReport | null;
   doublePulseResult: L2ShortWindowResult | null;
@@ -457,6 +470,10 @@ export function syncProbeTreeNamesFromDoc(
   };
 }
 
+export const clearControlInspection = {
+  controlInspection: undefined, controlRequestId: undefined, controlInspectionError: undefined,
+};
+
 export function applyProjectLoaded(
   state: WorkbenchState,
   payload: ProjectLoadedPayload,
@@ -494,8 +511,10 @@ export function applyProjectLoaded(
     surfaceMode: nextMode,
     projectLoaded: true,
     sourcePath: rootPath || payload.sourcePath || null,
-    requiresSaveAs: isLegacyCircuit(source),
+    requiresSaveAs: isLegacyCircuit(source) || (source.kind === 'control' && !isUnifiedControl(source)),
     entryProjectId: rootPath ? payload.document.projectId : null,
+    tuningSession: undefined,
+    tuningStale: false,
     tuningResult: null,
     history,
     savedRevision: history.modelRevision,
@@ -509,6 +528,9 @@ export function applyProjectLoaded(
     activePlacementType: null,
     highlightedNetId: null,
     projectDiagnostics: [...(payload.diagnostics ?? [])],
+    ...clearControlInspection,
+    controlInspection: payload.controlInspection,
+    jointPorts: payload.controlInspection?.plan?.ports,
     externalDiff: null,
     externalDiffOpen: false,
     trust: {
@@ -535,15 +557,74 @@ export function applyProjectTreeValidated(
   state: WorkbenchState,
   payload: ProjectTreeValidatedPayload,
 ): WorkbenchState {
+  // 控制预检只读取送检副本。不能将其运行计划、探针、信任或诊断写入活动工程树。
+  if (payload.requestId !== undefined) {
+    if (!state.controlRequestId || payload.requestId !== state.controlRequestId) return state;
+    return {
+      ...state, ...clearControlInspection, controlInspection: payload.controlInspection,
+      controlInspectionError: payload.controlInspection ? undefined :
+        payload.diagnostics?.[0]?.message ?? '宿主未返回控制预检结果，请重新检查。',
+    };
+  }
   // 副本没有宿主工程。原件发出的校验不能把旧路径、探针或运行计划带入副本。
   if (state.draftOrigin) return state;
   return {
-    ...state,
+    ...(payload.tree && payload.tree.contentDigest !== state.treeSummary?.contentDigest ? invalidateTuning(state) : state),
     treeSummary: payload.tree ?? state.treeSummary,
     probeTree: payload.probeTree ?? state.probeTree,
     normalizedPlan: payload.normalizedPlan ?? state.normalizedPlan,
+    controlInspection: state.controlRequestId ? state.controlInspection : payload.controlInspection,
     projectDiagnostics: [...(payload.diagnostics ?? [])],
   };
+}
+
+export function beginTuning(state: WorkbenchState, request: HostTuningAnalyzeRequest, joint?: JointTarget): WorkbenchState {
+  return {
+    ...state, tuningResult: null, tuningStale: false,
+    tuningSession: { request, revision: state.history.modelRevision, digest: computeModelDigest(state.history.present), joint },
+  };
+}
+
+function currentTuning(state: WorkbenchState) {
+  const session = state.tuningSession;
+  return session && session.revision === state.history.modelRevision && session.digest === computeModelDigest(state.history.present);
+}
+
+export function receiveTuning(state: WorkbenchState, result: TuningAnalyzeResult): WorkbenchState {
+  const request = state.tuningSession?.request;
+  if (!request || result.requestId !== request.requestId || state.tuningResult || !currentTuning(state)) return state;
+  if (request.format && result.ok && (!result.responses || canonicalJson(result.loopSelection) !== canonicalJson(request.loopSelection))) {
+    return invalidateTuning(state);
+  }
+  return { ...state, tuningResult: result };
+}
+
+function invalidateTuning(state: WorkbenchState): WorkbenchState {
+  if (!state.tuningSession && !state.tuningResult) return state;
+  return { ...state, tuningSession: undefined, tuningResult: null, tuningStale: true };
+}
+
+export function applyTuningEdit(state: WorkbenchState, edit: TuningEdit, verified?: JointTarget): WorkbenchState {
+  if (!state.tuningSession || !state.tuningResult || !currentTuning(state) || isJobActive(state.job.status) ||
+      state.externalDiff?.breaking || state.editConflict || state.batchSummary?.running) return state;
+  const { request, joint } = state.tuningSession;
+  const { edit: expected } = tuningPreview(state.history.present, request, state.tuningResult, state.tuningSession.digest, joint);
+  if (!expected || canonicalJson(expected) !== canonicalJson(edit)) return state;
+  if (edit.kind === 'joint') {
+    if (!joint || !verified || canonicalJson(verified) !== canonicalJson(joint) || state.projectDiagnostics.length ||
+        state.externalDiff?.hasChanges || state.draftOrigin) return state;
+    const instance = state.history.present.instances?.find(item => item.instanceId === edit.target);
+    if (!instance || instance.fidelity !== 'L1' || state.history.present.pathOverrides?.some(item => item.path === edit.target)) return state;
+    const command = createUpdateOverridesCommand(instance.instanceId, { ...instance.overrides, ...edit.patch });
+    return applyCanvasCommand(state, { ...command, label: `整定联合实例 ${edit.target}`, id: 'tuning.apply' });
+  }
+  if (edit.kind === 'instance') {
+    if (!canApplyPiTuning(state) || controllerId(state.history.present) !== edit.target) return state;
+    const { kp, ki, bias } = edit.patch;
+    return applyPiTuning(state, { kp, ki, bias });
+  }
+  return applyCanvasCommand(state, { ...createUpdateComponentPropsCommand(edit.target, edit.patch),
+    label: `整定控制器 ${edit.target}`, id: 'tuning.apply' });
 }
 
 export function applyCanvasCommand(
@@ -569,8 +650,9 @@ export function applyCanvasCommand(
     : state.trust;
 
   return {
-    ...state,
+    ...(res.modelChanged ? invalidateTuning(state) : state),
     history: res.state,
+    ...(res.modelChanged && clearControlInspection),
     probeTree: nextProbeTree,
     trust: nextTrust,
   };
@@ -608,8 +690,9 @@ export function undoWorkbench(state: WorkbenchState): WorkbenchState {
   const res = undo(state.history);
   if (!res.command) return state;
   return {
-    ...state,
+    ...(res.modelChanged ? invalidateTuning(state) : state),
     history: res.state,
+    ...(res.modelChanged && clearControlInspection),
     probeTree: res.modelChanged
       ? syncProbeTreeNamesFromDoc(state.probeTree, res.state.present)
       : state.probeTree,
@@ -627,8 +710,9 @@ export function redoWorkbench(state: WorkbenchState): WorkbenchState {
   const res = redo(state.history);
   if (!res.command) return state;
   return {
-    ...state,
+    ...(res.modelChanged ? invalidateTuning(state) : state),
     history: res.state,
+    ...(res.modelChanged && clearControlInspection),
     probeTree: res.modelChanged
       ? syncProbeTreeNamesFromDoc(state.probeTree, res.state.present)
       : state.probeTree,
@@ -672,6 +756,8 @@ export function canApplyPiTuning(state: WorkbenchState): boolean {
     isCircuitL1(doc) && workload?.mode === 'pi' && doc.experiment?.fixedDuty === undefined &&
     doc.experiment?.dutySource === undefined &&
     doc.instances?.length === 1 && controller?.fidelity === 'L1' &&
+    !['kd', 'filterRadS', 'nFilter'].some(key => controller.overrides?.[key] !== undefined ||
+      state.normalizedPlan?.instances.find(instance => instance.path === controller.instanceId)?.effective.parameters[key] !== undefined) &&
     controllerId(doc) === controller.instanceId &&
     // 优先级更高的路径覆盖会遮蔽本次整定的参数。
     !doc.pathOverrides?.some((item) => item.path === controller.instanceId)
@@ -681,9 +767,9 @@ export function canApplyPiTuning(state: WorkbenchState): boolean {
 export function applyPiTuning(state: WorkbenchState, pi: L1PiParameters): WorkbenchState {
   if (!canApplyPiTuning(state) || ![pi.kp, pi.ki, pi.bias].every(Number.isFinite)) return state;
   const controller = state.history.present.instances![0];
-  return applyCanvasCommand(state, createUpdateOverridesCommand(controller.instanceId, {
+  return applyCanvasCommand(state, { ...createUpdateOverridesCommand(controller.instanceId, {
     ...controller.overrides, kp: pi.kp, ki: pi.ki, bias: pi.bias,
-  }));
+  }), label: `整定 L1 实例 ${controller.instanceId}`, id: 'tuning.apply' });
 }
 
 export function toggleProbeSelection(state: WorkbenchState, persistentKey: string): WorkbenchState {
@@ -784,7 +870,8 @@ export function applyTrustStatus(
   state: WorkbenchState,
   payload: TrustStatusPayload,
 ): WorkbenchState {
-  if (state.draftOrigin || (state.requiresSaveAs && isCircuitL1(state.history.present))) return state;
+  if (state.draftOrigin || (state.requiresSaveAs &&
+    (isCircuitL1(state.history.present) || isUnifiedControl(state.history.present)))) return state;
   return {
     ...state,
     trust: {
@@ -803,8 +890,9 @@ export function applyExternalDiff(
   if (state.draftOrigin) return { ...state, draftOrigin: applyExternalDiff(state.draftOrigin, payload) };
   // Never discard or overwrite state.history (unsaved parent edits & pathOverrides remain in memory).
   return {
-    ...state,
+    ...(payload.hasChanges ? invalidateTuning(state) : state),
     externalDiff: payload,
+    ...(payload.hasChanges && clearControlInspection),
     externalDiffOpen: payload.hasChanges,
   };
 }

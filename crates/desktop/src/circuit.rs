@@ -5,7 +5,10 @@ use ddea_app::Diagnostic;
 use ddea_project::Project;
 use serde_json::{Value, json};
 use std::{
-    io::Write,
+    collections::BTreeMap,
+    fs::File,
+    io::{Read, Write},
+    os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Component, Path, PathBuf, Prefix},
 };
 use tempfile::NamedTempFile;
@@ -178,7 +181,10 @@ pub(super) fn source(ops: &ProjectOps, request: &Value) -> Result<Option<PathBuf
             "请传递完整的通用 L1 电路修订，测点必须属于冻结的实验。",
         ));
     }
-    if request["sourcePath"].is_null() && standalone(doc) {
+    if request["sourcePath"].is_null()
+        && doc["experiment"]["workload"]["mode"] != "unified"
+        && standalone(doc)
+    {
         return Ok(None);
     }
     if let Some(path) = request["sourcePath"].as_str().map(Path::new)
@@ -266,36 +272,75 @@ pub(super) fn compile(ops: &mut ProjectOps, request: &Value) -> Value {
     };
     reply["requestId"] = request["requestId"].clone();
     reply["frozenRevision"] = request["frozenRevision"].clone();
+    let doc = &request["frozenDocument"];
+    if reply["controlPlan"].is_object() {
+        // 联合预检必须使用与回执同一次冻结的控制计划，避免再次读取磁盘得到另一版模板。
+        reply["controlInspection"] = json!({
+            "ok":true, "mode":"draft", "digest":reply["modelDigest"],
+            "capabilityVersion":ddea_project::control_capabilities()["version"],
+            "requiresTrust":reply["controlPlan"]["requiresTrust"] == true,
+            "migration":{"readOnly":true,"changes":[]}, "diagnostics":[], "plan":reply["controlPlan"],
+        });
+    } else if ddea_project::control_inspection::relevant(doc)
+        && let Ok(path) = source(ops, request)
+    {
+        reply["controlInspection"] =
+            ops.control_preview(path.as_deref(), doc)["controlInspection"].clone();
+    }
     reply
 }
 
 /// 只认启动时指定的临时夹具目录，不从页面或随后打开的工程获取写入目标。
 pub(super) fn smoke_target(project: Option<&Path>, name: Option<&str>) -> Result<Option<PathBuf>> {
-    let Some(name) = name.filter(|name| !name.is_empty()) else {
-        return Ok(None);
+    smoke_file(project, name, ".ddec")
+}
+
+fn ordinary_name(name: &str, suffix: &str) -> bool {
+    let Some(stem) = name.strip_suffix(suffix) else {
+        return false;
     };
-    let stem = name
-        .strip_suffix(".ddec")
-        .context("冒烟文件名必须使用 .ddec 后缀。")?;
     let first = stem
         .split('.')
         .next()
         .unwrap_or_default()
+        .trim_end()
         .to_ascii_uppercase();
+    !first.is_empty()
+        && !stem.ends_with(['.', ' '])
+        && !stem
+            .chars()
+            .any(|ch| ch.is_control() || r#"\/:*?"<>|"#.contains(ch))
+        && !matches!(
+            first.as_str(),
+            "AUX" | "CON" | "PRN" | "NUL" | "CONIN$" | "CONOUT$" | "CLOCK$"
+        )
+        && !["COM", "LPT"].iter().any(|key| {
+            first.strip_prefix(key).is_some_and(|n| {
+                matches!(
+                    n,
+                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
+                )
+            })
+        })
+}
+
+pub(super) fn smoke_file(
+    project: Option<&Path>,
+    name: Option<&str>,
+    suffix: &str,
+) -> Result<Option<PathBuf>> {
+    let Some(name) = name.filter(|name| !name.is_empty()) else {
+        return Ok(None);
+    };
+    let stem = name
+        .strip_suffix(suffix)
+        .with_context(|| format!("冒烟文件名必须使用 {suffix} 后缀。"))?;
     ensure!(
-        !first.is_empty()
+        ordinary_name(name, suffix)
             && name.len() <= 180
             && stem
                 .chars()
-                .all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.'))
-            && !stem.ends_with('.')
-            && !matches!(first.as_str(), "AUX" | "CON" | "PRN" | "NUL")
-            && !["COM", "LPT"]
-                .iter()
-                .any(|key| first.strip_prefix(key).is_some_and(|n| matches!(
-                    n,
-                    "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-                ))),
+                .all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | '.')),
         "冒烟写入只允许指定普通文件名。"
     );
     let entry = project
@@ -376,6 +421,7 @@ pub(super) fn save_as(
     ensure!(!busy, "当前无法另存电路，请在作业结束后重试。");
     let doc = &request["document"];
     let migration = request.get("sourcePath").is_some();
+    let joint = doc["experiment"]["workload"]["mode"] == "unified";
     ensure!(
         request
             .as_object()
@@ -388,9 +434,16 @@ pub(super) fn save_as(
                 doc["experiment"]["workload"]["kind"] == "circuit-l1"
             })
             && doc.get("experimentRoot").is_none()
-            && (migration || standalone(doc)),
-        "只可另存独立电路，或为当前打开的旧格式工程创建副本。"
+            && (if joint {
+                !template && !migration
+            } else {
+                migration || standalone(doc)
+            }),
+        "请另存独立电路、同目录内置联合电路，或为当前打开的旧格式工程创建副本。"
     );
+    if joint {
+        return save_joint(doc, choose);
+    }
     if migration {
         return save_migration(ops, request).map(Some);
     }
@@ -408,6 +461,113 @@ pub(super) fn save_as(
     write_temp(&path, doc)?
         .persist_noclobber(&path)
         .context("无法保存新工程，请检查目录权限并使用未占用的文件名。")?;
+    Ok(Some(path))
+}
+
+fn joint_diagnostic(error: anyhow::Error) -> anyhow::Error {
+    let Some(d) = error
+        .downcast_ref::<ddea_project::Diagnostics>()
+        .and_then(|ds| ds.0.first())
+    else {
+        return anyhow::anyhow!("联合工程核验失败，请检查实例、端口和实验绑定。");
+    };
+    let reason = if d
+        .message
+        .chars()
+        .any(|ch| ('\u{4e00}'..='\u{9fff}').contains(&ch))
+    {
+        d.message.as_str()
+    } else {
+        "请核对所示实例的模板、接口版本、端口与接线。"
+    };
+    anyhow::anyhow!("联合工程核验失败（{} {}）。{reason}", d.code, d.pointer)
+}
+
+/// 首次保存时只能由宿主选定根目录。模板禁止写入和删除共享，直至新根原子落盘。
+/// 此处不发放运行回执。重开后仍须针对实际磁盘依赖重新预检。
+fn save_joint(
+    doc: &Value,
+    choose: impl FnOnce() -> Result<Option<PathBuf>>,
+) -> Result<Option<PathBuf>> {
+    let mut root = doc.clone();
+    let instances = root
+        .as_object_mut()
+        .and_then(|m| m.remove("instances"))
+        .context("联合电路缺少 /instances 声明。")?;
+    let instances = instances
+        .as_array()
+        .filter(|items| !items.is_empty() && items.len() < ddea_project::MAX_INSTANCES)
+        .context("请在 /instances 声明同目录的控制模板，实例数量不得超过工程限制。")?;
+    ensure!(
+        standalone(&root)
+            && root.get("module").is_none()
+            && root["experiment"]["coupling"].is_object(),
+        "新联合根只允许内置电路和明确的 /experiment/coupling 绑定，不能包含模块、资源或外部代码。"
+    );
+    let mut names = BTreeMap::new();
+    for (index, instance) in instances.iter().enumerate() {
+        let name = instance["relativePath"]
+            .as_str()
+            .filter(|s| ordinary_name(s, ".ddea"))
+            .with_context(|| {
+                format!("请在 /instances/{index}/relativePath 填写同目录下的普通 .ddea 文件名。")
+            })?;
+        names.entry(name).or_insert(index);
+    }
+    let Some(path) = choose()? else {
+        return Ok(None);
+    };
+    validate_target(&path, "ddec")?;
+    let dir = path.parent().context("未找到联合根工程的目录。")?;
+    const REPARSE_POINT: u32 = 0x400;
+    const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    ensure!(
+        path.file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| ordinary_name(s, ".ddec"))
+            && dir.ancestors().all(|p| p
+                .symlink_metadata()
+                .is_ok_and(|m| m.is_dir() && m.file_attributes() & REPARSE_POINT == 0)),
+        "请选择本地普通目录中的新 .ddec 文件，不能经过链接或重解析点。"
+    );
+    let mut locks = Vec::with_capacity(names.len());
+    for (name, index) in names {
+        let location = format!("/instances/{index}/relativePath（{name}）");
+        let mut file = File::options()
+            .read(true)
+            .share_mode(1)
+            .custom_flags(OPEN_REPARSE_POINT)
+            .open(dir.join(name))
+            .with_context(|| format!("无法锁定 {location}，请确认同目录模板存在且未被写入。"))?;
+        let meta = file
+            .metadata()
+            .with_context(|| format!("无法读取 {location} 的文件属性。"))?;
+        ensure!(
+            meta.is_file() && meta.file_attributes() & REPARSE_POINT == 0,
+            "{location} 必须是普通文件。"
+        );
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes)
+            .with_context(|| format!("无法读取 {location}。"))?;
+        let child = ddea_project::parse_json(&bytes)
+            .with_context(|| format!("{location} 的工程格式无效。"))?;
+        ensure!(
+            super::control::builtin_template(&child),
+            "{location} 必须是内置控制模板，不能带实验、嵌套实例、外部资源或原生模块。"
+        );
+        locks.push(file);
+    }
+    // 复用工程树的硬链接、身份、版本和接线检查，并按正式运行白名单核对冻结结果。
+    let snapshot = ddea_project::lock_tree_snapshot(&Project {
+        source: path.clone(),
+        document: doc.clone(),
+    })
+    .map_err(joint_diagnostic)?;
+    ddea_record::authorize_builtin(&snapshot).map_err(joint_diagnostic)?;
+    write_temp(&path, doc)?
+        .persist_noclobber(&path)
+        .context("无法保存联合工程，请检查目录权限并使用未占用的文件名。")?;
+    drop(locks);
     Ok(Some(path))
 }
 
@@ -459,6 +619,10 @@ fn save_migration(ops: &ProjectOps, request: &Value) -> Result<PathBuf> {
 }
 
 fn write_temp(path: &Path, doc: &Value) -> Result<NamedTempFile> {
+    write_project_temp(path, doc, "ddec")
+}
+
+fn validate_target(path: &Path, extension: &str) -> Result<()> {
     ensure!(
         path.is_absolute()
             && matches!(path.components().next(), Some(Component::Prefix(p))
@@ -468,9 +632,18 @@ fn write_temp(path: &Path, doc: &Value) -> Result<NamedTempFile> {
                 Component::ParentDir => false,
                 _ => true,
             })
-            && path.extension().is_some_and(|v| v == "ddec"),
-        "请选择本地磁盘上的 .ddec 文件。"
+            && path.extension().is_some_and(|v| v == extension),
+        "请选择本地磁盘上的 .{extension} 文件。"
     );
+    Ok(())
+}
+
+pub(super) fn write_project_temp(
+    path: &Path,
+    doc: &Value,
+    extension: &str,
+) -> Result<NamedTempFile> {
+    validate_target(path, extension)?;
     let mut file = NamedTempFile::new_in(path.parent().context("未找到工程目录。")?)
         .context("无法创建临时工程文件。")?;
     writeln!(file, "{}", serde_json::to_string_pretty(doc)?).context("无法写入工程文件。")?;
@@ -660,6 +833,229 @@ mod tests {
         assert!(!failed);
         assert_eq!(loaded["document"], divider());
         assert_eq!(trust["trustGranted"], false);
+        Ok(())
+    }
+
+    fn blank_joint(dir: &Path) -> Result<Value> {
+        let fixtures =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/control/unified/joint");
+        let mut doc = ddea_project::read_json(fixtures.join("dual.ddec"))?;
+        // 新工程只用内置理想器件，不带原工况的外部模型卡。
+        doc.as_object_mut().unwrap().remove("resources");
+        for part in doc["components"].as_array_mut().unwrap() {
+            part.as_object_mut().unwrap().remove("model");
+        }
+        fs::copy(
+            fixtures.join("dual-controller.ddea"),
+            dir.join("dual-controller.ddea"),
+        )?;
+        Ok(json!({"requestId":"blank","document":doc}))
+    }
+
+    #[test]
+    fn uc31_joint_new_reopens_before_preflight_and_never_overwrites() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut request = blank_joint(dir.path())?;
+        let old = dir.path().join("old.ddec");
+        fs::write(&old, divider().to_string())?;
+        let mut ops = ProjectOps::default();
+        ops.open_path(&old);
+        let path = dir.path().join("联合实验.ddec");
+        let pick = || Ok(Some(path.clone()));
+        let unbound =
+            json!({"requestId":"review","frozenRevision":1,"frozenDocument":request["document"]});
+        assert_eq!(
+            compile(&mut ops, &unbound)["diagnostics"][0]["code"],
+            "circuit.source"
+        );
+        assert!(save_as(&ops, &request, false, false, || Ok(None))?.is_none());
+        // 两个实例既可共用同一模板，也可引用两个独立模板。
+        save_as(&ops, &request, false, false, || {
+            Ok(Some(dir.path().join("shared.ddec")))
+        })?;
+        let mut other = ddea_project::read_json(dir.path().join("dual-controller.ddea"))?;
+        other["projectId"] = json!("secondary");
+        fs::write(dir.path().join("控制器 B.ddea"), other.to_string())?;
+        let second = &mut request["document"]["instances"][1];
+        second["targetProjectId"] = json!("secondary");
+        second["relativePath"] = json!("控制器 B.ddea");
+        assert_eq!(
+            save_as(&ops, &request, false, false, pick)?.as_ref(),
+            Some(&path)
+        );
+        assert_eq!(ops.root_path.as_ref(), Some(&old));
+        assert_eq!(ddea_project::read_json(&old)?, divider());
+        let mut changed = request.clone();
+        changed["document"]["projectId"] = json!("replacement");
+        assert!(save_as(&ops, &changed, false, false, pick).is_err());
+        assert_eq!(ddea_project::read_json(&path)?, request["document"]);
+        let (loaded, trust, failed) = ops.open_path(&path);
+        assert!(!failed && loaded["readOnly"] == false, "{loaded}");
+        assert_eq!(trust["trustGranted"], false);
+        assert!(ops.circuit_receipt.is_none());
+        let mut bound = json!({"requestId":"review","sourcePath":path,
+            "frozenRevision":1,"frozenDocument":loaded["document"]});
+        let review = compile(&mut ops, &bound);
+        assert_eq!(review["ok"], true, "{review}");
+        bound["circuitPlanDigest"] = review["planDigest"].clone();
+        check_receipt(&ops, &bound, &review["planDigest"])?;
+        Ok(())
+    }
+
+    #[test]
+    fn uc31_joint_new_rejects_unbound_paths_and_forged_requests() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let request = blank_joint(dir.path())?;
+        let ops = ProjectOps::default();
+        let denied = |req: &Value| save_as(&ops, req, false, false, || unreachable!()).is_err();
+        assert!(save_as(&ops, &request, true, false, || unreachable!()).is_err());
+        assert!(save_as(&ops, &request, false, true, || unreachable!()).is_err());
+        for key in ["path", "sourcePath", "templates", "trustGranted"] {
+            let mut bad = request.clone();
+            bad[key] = json!("forged");
+            assert!(denied(&bad), "{key}");
+        }
+        for name in [
+            "../x.ddea",
+            ".\\x.ddea",
+            "sub/x.ddea",
+            "a:x.ddea",
+            "C:\\x.ddea",
+            "\\\\server\\x.ddea",
+            "AUX.ddea",
+            "COM1.ddea",
+            "x.ddec",
+            "x.ddea ",
+            ".ddea",
+        ] {
+            let mut bad = request.clone();
+            bad["document"]["instances"][1]["relativePath"] = json!(name);
+            assert!(denied(&bad), "{name}");
+        }
+        for (field, value) in [
+            ("module", json!("code.dll")),
+            ("resources", json!([{"relativePath":"model.json"}])),
+            ("instances", json!([])),
+            ("experimentRoot", json!({})),
+            ("templates", json!({})),
+            ("components", json!([{"id":"code","type":"CBlock"}])),
+        ] {
+            let mut bad = request.clone();
+            bad["document"][field] = value;
+            assert!(denied(&bad), "{field}");
+        }
+        let elsewhere = tempfile::tempdir()?;
+        let missing = elsewhere.path().join("root.ddec");
+        assert!(save_as(&ops, &request, false, false, || Ok(Some(missing.clone()))).is_err());
+        assert!(!missing.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn uc31_joint_new_rejects_changed_or_unsafe_templates_before_write() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let req = blank_joint(dir.path())?;
+        let ops = ProjectOps::default();
+        let child = dir.path().join("dual-controller.ddea");
+        let original = ddea_project::read_json(&child)?;
+        let path = dir.path().join("root.ddec");
+        let reject = |request: &Value| {
+            let err = save_as(&ops, request, false, false, || Ok(Some(path.clone()))).unwrap_err();
+            assert!(!path.exists());
+            err.to_string()
+        };
+        let mut invalid = req.clone();
+        invalid["document"]["connections"][0]["to"]["portId"] = json!("missing");
+        let message = reject(&invalid);
+        assert!(message.contains("/connections/0"), "{message}");
+        for (key, value) in [
+            ("experiment", json!({})),
+            ("module", json!("code.dll")),
+            ("components", json!([{"id":"cb","type":"CBlock"}])),
+            ("instances", json!([{"relativePath":"other.ddea"}])),
+            ("resources", json!([{"relativePath":"other.json"}])),
+            ("projectId", json!("wrong")),
+            ("interfaceVersion", json!("2.0")),
+        ] {
+            let mut bad = original.clone();
+            bad[key] = value;
+            fs::write(&child, bad.to_string())?;
+            let message = reject(&req);
+            if key == "projectId" {
+                assert!(
+                    message.contains("reference.target /instances/0/targetProjectId"),
+                    "{message}"
+                );
+            }
+        }
+        fs::write(&child, original.to_string())?;
+        let writer = File::options().write(true).open(&child)?;
+        assert!(reject(&req).contains("/instances/0/relativePath"));
+        drop(writer);
+        fs::hard_link(&child, dir.path().join("alias.ddea"))?;
+        assert!(reject(&req).contains("reference.path"));
+        Ok(())
+    }
+
+    #[test]
+    fn joint_dual_entry_binds_frozen_template_and_rejects_stale_edits() -> Result<()> {
+        let fixtures =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/control/unified/joint");
+        let dir = tempfile::tempdir()?;
+        for name in [
+            "m2.ddec",
+            "m2-control.ddea",
+            "controller.ddea",
+            "buck-model.json",
+        ] {
+            fs::copy(fixtures.join(name), dir.path().join(name))?;
+        }
+        let root = dir.path().join("m2.ddec");
+        let mut ops = ProjectOps::default();
+        let doc = ddea_project::read_json(&root)?;
+        let mut request =
+            json!({"requestId":"joint","frozenDocument":doc,"sourcePath":root,"frozenRevision":1});
+        let mut digest = Value::Null;
+        for entry in ["m2.ddec", "m2-control.ddea"] {
+            let (loaded, _, bad) = ops.open_path(&dir.path().join(entry));
+            assert!(!bad && loaded["readOnly"] == false, "{loaded}");
+            assert_eq!(ops.root_path.as_deref(), Some(root.as_path()));
+            let report = compile(&mut ops, &request);
+            assert_eq!(report["ok"], true, "{report}");
+            assert_eq!(report["controlPlan"]["mode"], "unified");
+            assert_eq!(report["controlInspection"]["plan"], report["controlPlan"]);
+            assert_eq!(loaded["controlInspection"]["plan"], report["controlPlan"]);
+            assert_eq!(report["coupling"]["drivers"][0]["dutyPort"], "duty");
+            let channels = report["channels"].as_array().unwrap();
+            assert!(
+                channels
+                    .iter()
+                    .any(|v| v["kind"] == "control" && v["block"] == "duty")
+            );
+            if digest != Value::Null {
+                assert_eq!(digest, report["planDigest"]);
+            }
+            digest = report["planDigest"].clone();
+        }
+        request["circuitPlanDigest"] = digest.clone();
+        check_receipt(&ops, &request, &digest)?;
+        let mut changed = request.clone();
+        changed["frozenDocument"]["instances"][0]["overrides"]["kp"] = json!(0.0199);
+        assert!(check_receipt(&ops, &changed, &digest).is_err());
+        let control = dir.path().join("controller.ddea");
+        let mut child = ddea_project::read_json(&control)?;
+        child["components"][0]["weights"]["in2"] = json!(-0.9);
+        fs::write(control, child.to_string())?;
+        let mut runner = super::super::job_runner::JobRunner::default();
+        let status = runner
+            .start_job(&mut ops, None, &request)
+            .initial_job_status;
+        assert_eq!(status["status"], "failed", "{status}");
+        assert_eq!(
+            status["diagnostics"][0]["code"], "circuit.stale_plan",
+            "{status}"
+        );
+        assert!(!dir.path().join(".ddea_runs").exists());
         Ok(())
     }
 

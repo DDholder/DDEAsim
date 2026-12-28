@@ -1,0 +1,11 @@
+{
+  "format": "ddea.study/1",
+  "caseId": "llc-100-10-1500",
+  "kind": "llc",
+  "seed": 0,
+  "config": {
+    "requested_hz": 100000,
+    "load_ohm": 10,
+    "dead_ticks": 1500
+  }
+}

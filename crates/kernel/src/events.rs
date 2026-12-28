@@ -226,6 +226,7 @@ pub fn locate_step(
     let mut roots = vec![];
     loop {
         let end = &trial.second_half.end;
+        let start_probes = stepper.probe_time.map(|_| std::time::Instant::now());
         let mut probes = Probes {
             stepper,
             start,
@@ -239,6 +240,9 @@ pub fn locate_step(
                 earliest = earliest.min(t);
                 times.push((t, item));
             }
+        }
+        if let (Some(timer), Some(elapsed)) = (start_probes, &mut stepper.probe_time) {
+            *elapsed += timer.elapsed();
         }
         if times.is_empty() && accepted {
             break;

@@ -1,0 +1,30 @@
+.studio-dialog:has(.control-template) { width: min(840px, 95vw); }
+.studio-dialog:has(.control-template) > .dock-body { overflow: auto; min-height: 0; }
+.control-template { color: var(--text); font-size: 13px; }
+.control-template p { margin: 5px 0; color: #53687a; }
+.control-template :is(.ct-heading, .ct-meta, .ct-rate, footer, .ct-params) {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.control-template :is(.ct-top, .ct-clock, .ct-port) {
+  display: grid; gap: 8px; align-items: end; margin-top: 6px;
+}
+.control-template .ct-top { grid-template-columns: 2fr 1fr; }
+.control-template .ct-clock { grid-template-columns: 1.3fr 1fr 1fr .6fr .6fr auto; }
+.control-template .ct-port { grid-template-columns: 1fr 1.2fr .8fr auto; }
+.control-template .ct-heading { border-bottom: 1px solid #ccdae6; padding-bottom: 6px; margin-top: 18px; }
+.control-template strong { flex: 1; font-size: 14px; overflow-wrap: anywhere; }
+.control-template .ct-block { background: #f5f8fc; border-radius: 5px; margin: 8px 0; padding: 8px 12px; }
+.control-template :is(input:not([type=checkbox]), select) {
+  box-sizing: border-box; width: 100%; border: 1px solid #bbcbd9; background: white;
+  color: var(--text); font: inherit; padding: 4px 7px; height: 30px; border-radius: 4px;
+}
+.control-template label { min-width: 0; display: block; }
+.control-template :is(.ct-meta, .ct-rate) label { display: flex; white-space: nowrap; align-items: center; gap: 6px; }
+.control-template :is(.ct-meta, .ct-rate) :is(select, input) { width: 112px; }
+.control-template .ct-wire > label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 6px; align-items: center; margin-top: 6px; overflow-wrap: anywhere; }
+.control-template .ct-rate { margin: 6px 0; justify-content: flex-end; }
+.control-template footer { position: sticky; bottom: -18px; background: white; border-top: 1px solid #ccdae6; padding: 10px 0; margin-top: 16px; justify-content: flex-end; }
+.control-template footer span { flex: 1; min-width: 12em; overflow-wrap: anywhere; }
+@media (max-width: 720px) {
+  .control-template :is(.ct-clock, .ct-port) { grid-template-columns: 1fr 1fr; }
+}

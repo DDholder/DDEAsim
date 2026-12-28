@@ -1,0 +1,495 @@
+{
+  "ok": true,
+  "cases": {
+    "V06": {
+      "evidence": {
+        "ok": true,
+        "frames": 101,
+        "events": 646,
+        "channels": 15,
+        "digest": "89c2a00032288c41800fe19bdb558a7100cd3109567bb821d7ef41bd064123b1",
+        "planDigest": "af545149373e7bde2d36efa926ee18772a948dba71a35b565c0220ee59aa774c",
+        "firstDifference": null,
+        "eventSources": {
+          "pwm.load": 100,
+          "adc.latch": 100,
+          "adc.ready": 100,
+          "isr.write": 100,
+          "gate.duty": 200,
+          "D1": 46
+        },
+        "transitions": {},
+        "framesSha256": "e3ee93bee14ad2e162983b7d16372795c83270d928d886a63686736612ea9b61",
+        "eventsSha256": "1b114b81a4dce0fc034e3565a6da832cf60a8f3ced34e40cb7568d1c43d746d9",
+        "excluded": [
+          "manifest.runId",
+          "manifest.projectRoot",
+          "manifest.worker.pid"
+        ],
+        "identicalFiles": [
+          "snapshot/input.json",
+          "waves/1.json",
+          "waves/2.json",
+          "events.jsonl",
+          "waves/1.index.json",
+          "waves/2.index.json",
+          "metrics.json",
+          "diagnostics.jsonl"
+        ]
+      },
+      "timings": {
+        "U0": {
+          "median": 262.61540001723915,
+          "p95": 280.34509997814894
+        },
+        "C0": {
+          "median": 279.04780011158437,
+          "p95": 295.3453999944031
+        },
+        "C1": {
+          "median": 247.23464995622635,
+          "p95": 259.72660002298653
+        }
+      },
+      "pairedMedianMs": -32.44470013305545,
+      "faster": 36,
+      "replays": 3,
+      "core": {
+        "invariant": {
+          "acceptedSteps": 10077,
+          "channels": [
+            {
+              "id": "V[\"in\",\"0\"]",
+              "kind": "voltage",
+              "n": "0",
+              "p": "in",
+              "side": "right",
+              "unit": "V"
+            },
+            {
+              "id": "V[\"node_1\",\"0\"]",
+              "kind": "voltage",
+              "n": "0",
+              "p": "node_1",
+              "side": "right",
+              "unit": "V"
+            },
+            {
+              "id": "V[\"out\",\"0\"]",
+              "kind": "voltage",
+              "n": "0",
+              "p": "out",
+              "side": "right",
+              "unit": "V"
+            },
+            {
+              "id": "V[\"sw\",\"0\"]",
+              "kind": "voltage",
+              "n": "0",
+              "p": "sw",
+              "side": "right",
+              "unit": "V"
+            },
+            {
+              "id": "V[\"out\",\"node_1\"]",
+              "kind": "voltage",
+              "n": "node_1",
+              "p": "out",
+              "side": "right",
+              "unit": "V"
+            },
+            {
+              "component": "C1",
+              "id": "I[\"C1\"]",
+              "kind": "current",
+              "n": "0",
+              "p": "out",
+              "side": "right",
+              "unit": "A"
+            },
+            {
+              "component": "C_11",
+              "id": "I[\"C_11\"]",
+              "kind": "current",
+              "n": "0",
+              "p": "node_1",
+              "side": "right",
+              "unit": "A"
+            },
+            {
+              "component": "D1",
+              "id": "I[\"D1\"]",
+              "kind": "current",
+              "n": "sw",
+              "p": "0",
+              "side": "right",
+              "unit": "A"
+            },
+            {
+              "component": "L1",
+              "id": "I[\"L1\"]",
+              "kind": "current",
+              "n": "out",
+              "p": "sw",
+              "side": "right",
+              "unit": "A"
+            },
+            {
+              "component": "Q1",
+              "id": "I[\"Q1\"]",
+              "kind": "current",
+              "n": "sw",
+              "p": "in",
+              "side": "right",
+              "unit": "A"
+            },
+            {
+              "component": "Rf",
+              "id": "I[\"Rf\"]",
+              "kind": "current",
+              "n": "node_1",
+              "p": "out",
+              "side": "right",
+              "unit": "A"
+            },
+            {
+              "component": "Vin",
+              "id": "I[\"Vin\"]",
+              "kind": "current",
+              "n": "0",
+              "p": "in",
+              "side": "right",
+              "unit": "A"
+            },
+            {
+              "component": "load",
+              "id": "I[\"load\"]",
+              "kind": "current",
+              "n": "0",
+              "p": "out",
+              "side": "right",
+              "unit": "A"
+            },
+            {
+              "drive": "duty",
+              "id": "G[\"duty\"]",
+              "kind": "gate",
+              "side": "right",
+              "unit": "1"
+            },
+            {
+              "block": "duty",
+              "id": "Y[\"duty\"]",
+              "kind": "control",
+              "side": "right",
+              "unit": "1"
+            }
+          ],
+          "digest": "89c2a00032288c41800fe19bdb558a7100cd3109567bb821d7ef41bd064123b1",
+          "edges": 199,
+          "endTime": 0.001,
+          "events": 646,
+          "factorizations": 10281,
+          "luHits": 90517,
+          "maxStep": 1e-05,
+          "parameterDigest": "0fa952309037e04c1d5713be98c61c3bce1c18cbd9568293f438018978491c7c",
+          "planDigest": "af545149373e7bde2d36efa926ee18772a948dba71a35b565c0220ee59aa774c",
+          "retries": 0,
+          "rewireDigest": "4fd69129ef868fa6fa03a3b3c19a8db2fd2bb31d57e19457d9b97622b37359aa",
+          "roots": 46,
+          "samplePeriod": 1e-05,
+          "samples": 101,
+          "traceBytes": 88235,
+          "traceSha256": "73bcf61ea680c9a6eed036434373475f7cd57bcc432034f4e16a5042d1cbcfca"
+        },
+        "timings": {
+          "C0": {
+            "advanceMs": {
+              "median": 126.73614999999998,
+              "p95": 146.2291
+            },
+            "coldMs": {
+              "median": 1.7019,
+              "p95": 1.9949999999999999
+            },
+            "firstMs": {
+              "median": 1.2641,
+              "p95": 1.6869
+            },
+            "initMs": {
+              "median": 1.25135,
+              "p95": 1.6724
+            },
+            "parameterMs": {
+              "median": 1.3004,
+              "p95": 1.4938
+            },
+            "rewireMs": {
+              "median": 1.2149,
+              "p95": 1.3841
+            },
+            "serializeMs": {
+              "median": 0.31565,
+              "p95": 0.4115
+            }
+          },
+          "C1": {
+            "advanceMs": {
+              "median": 112.69755,
+              "p95": 129.4926
+            },
+            "coldMs": {
+              "median": 1.7116,
+              "p95": 2.1702000000000004
+            },
+            "firstMs": {
+              "median": 1.53015,
+              "p95": 1.8512
+            },
+            "initMs": {
+              "median": 1.5171999999999999,
+              "p95": 1.8397000000000001
+            },
+            "parameterMs": {
+              "median": 1.40445,
+              "p95": 1.6254
+            },
+            "rewireMs": {
+              "median": 1.24115,
+              "p95": 1.5747
+            },
+            "serializeMs": {
+              "median": 0.32299999999999995,
+              "p95": 0.4151
+            }
+          }
+        }
+      }
+    },
+    "C": {
+      "evidence": {
+        "ok": true,
+        "frames": 101,
+        "events": 0,
+        "channels": 6,
+        "digest": "163e1898bd59622f8375e25ea7ca84d4ab45dc10f5abbe6887a71cedaea290f8",
+        "planDigest": "182c839707ce8cb20deff8193c499f63a101b655c38ea8ed20fe783e4d8e7052",
+        "firstDifference": null,
+        "eventSources": {},
+        "transitions": {
+          "Y[\"fast\"]": [
+            0.0002
+          ],
+          "Y[\"slow\"]": [
+            0.0002
+          ]
+        },
+        "framesSha256": "ba1711dace71a7cc77361b7cacb588a9c75a2d36303f9920b122529a10f3e62d",
+        "eventsSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "excluded": [
+          "manifest.runId",
+          "manifest.projectRoot",
+          "manifest.worker.pid"
+        ],
+        "identicalFiles": [
+          "snapshot/input.json",
+          "waves/1.json",
+          "waves/2.json",
+          "events.jsonl",
+          "waves/1.index.json",
+          "waves/2.index.json",
+          "metrics.json",
+          "diagnostics.jsonl"
+        ]
+      },
+      "timings": {
+        "U0": {
+          "median": 116.94174993317574,
+          "p95": 128.2593000214547
+        },
+        "C0": {
+          "median": 130.8971499092877,
+          "p95": 139.7106999065727
+        },
+        "C1": {
+          "median": 115.95500016119331,
+          "p95": 125.15239999629557
+        }
+      },
+      "pairedMedianMs": -15.257000108249485,
+      "faster": 36,
+      "replays": 3,
+      "core": {
+        "invariant": {
+          "acceptedSteps": 100,
+          "channels": [
+            {
+              "id": "V[\"in\",\"0\"]",
+              "kind": "voltage",
+              "n": "0",
+              "p": "in",
+              "side": "right",
+              "unit": "V"
+            },
+            {
+              "component": "R",
+              "id": "I[\"R\"]",
+              "kind": "current",
+              "n": "0",
+              "p": "in",
+              "side": "right",
+              "unit": "A"
+            },
+            {
+              "component": "V",
+              "id": "I[\"V\"]",
+              "kind": "current",
+              "n": "0",
+              "p": "in",
+              "side": "right",
+              "unit": "A"
+            },
+            {
+              "block": "fast",
+              "id": "Y[\"fast\"]",
+              "kind": "control",
+              "side": "right",
+              "unit": "1"
+            },
+            {
+              "block": "slow",
+              "id": "Y[\"slow\"]",
+              "kind": "control",
+              "side": "right",
+              "unit": "1"
+            },
+            {
+              "block": "value",
+              "id": "Y[\"value\"]",
+              "kind": "control",
+              "side": "right",
+              "unit": "1"
+            }
+          ],
+          "digest": "163e1898bd59622f8375e25ea7ca84d4ab45dc10f5abbe6887a71cedaea290f8",
+          "edges": 0,
+          "endTime": 0.001,
+          "events": 0,
+          "factorizations": 20,
+          "luHits": 580,
+          "maxStep": 1e-05,
+          "parameterDigest": "4b3aa9b0b42256a8cdd675ac752076ebdda38923b7b031a56cd295ab58a2d27f",
+          "planDigest": "182c839707ce8cb20deff8193c499f63a101b655c38ea8ed20fe783e4d8e7052",
+          "retries": 0,
+          "rewireDigest": "9eb56ae99d2d74ece6b2fb86e4e302c5260267661ca76f5667ea4815e884feb0",
+          "roots": 0,
+          "samplePeriod": 1e-05,
+          "samples": 101,
+          "traceBytes": 10361,
+          "traceSha256": "02d37ed8981b3baf9c52eeb2ce1252ffd9c8815d8b14eb38d8147ddc0548a932"
+        },
+        "timings": {
+          "C0": {
+            "advanceMs": {
+              "median": 0.72715,
+              "p95": 1.1888999999999998
+            },
+            "coldMs": {
+              "median": 0.54615,
+              "p95": 0.6826
+            },
+            "firstMs": {
+              "median": 0.3036,
+              "p95": 0.4342
+            },
+            "initMs": {
+              "median": 0.29995,
+              "p95": 0.4292
+            },
+            "parameterMs": {
+              "median": 0.2986,
+              "p95": 0.3619
+            },
+            "rewireMs": {
+              "median": 0.27554999999999996,
+              "p95": 0.3585
+            },
+            "serializeMs": {
+              "median": 0.046450000000000005,
+              "p95": 0.0726
+            }
+          },
+          "C1": {
+            "advanceMs": {
+              "median": 0.6644,
+              "p95": 1.0227000000000002
+            },
+            "coldMs": {
+              "median": 0.5532,
+              "p95": 0.6289
+            },
+            "firstMs": {
+              "median": 0.35519999999999996,
+              "p95": 0.44
+            },
+            "initMs": {
+              "median": 0.34765,
+              "p95": 0.43110000000000004
+            },
+            "parameterMs": {
+              "median": 0.324,
+              "p95": 0.41859999999999997
+            },
+            "rewireMs": {
+              "median": 0.30929999999999996,
+              "p95": 0.3566
+            },
+            "serializeMs": {
+              "median": 0.0446,
+              "p95": 0.06219999999999999
+            }
+          }
+        }
+      }
+    }
+  },
+  "rounds": 36,
+  "os": "Windows-11-10.0.26300-SP0",
+  "anchorZip": "02a20aca3012c15e6d04dea4f6ecdc49a5659d9601eb1c327f0e4bf122a41cf3",
+  "anchorReport": "61c6a4e115e8760b9b5ed636e741b1fcb90a1224c36c4be04bc126d815517a86",
+  "programs": {
+    "U0": {
+      "ddea.exe": "5708f49b8b19bd526e91a56e4f9d14286e474ca5ad0a6c0afded231328de620b",
+      "ddea_worker.exe": "414b6d8d16c59520711b9578c326ad541b82097607ef909b6f8d47f3f3dc29fd"
+    },
+    "C0": {
+      "ddea.exe": "62652ab235682777fa4fa08617172e86b802e6920f5f556fc21f70a75c3ebdb9",
+      "ddea_worker.exe": "55f53414ae6603a400da3aa0be8afe1c966cea725d074c66cf2aefcb79d80fbf"
+    },
+    "C1": {
+      "ddea.exe": "33e02f97e8b95aad52078872e6bb8c418a0e8778e38c8406a67f9f010372a447",
+      "ddea_worker.exe": "6e039d437a2f36ba1a62d16a9c453304ec291f2dc1db8e1e494c1fbdc93eb808"
+    }
+  },
+  "inputs": {
+    "V06": {
+      "buck-model.json": "295c8f5a179d7c850249bb96f2598f67e985fcf8e920e8f5d39f5e2ee8392969",
+      "buck_pi.ddea": "d7c48d755cb19847c700c48032e952b2f15a379b34a0d3320cf776e43a4d616e",
+      "model.ddec": "25646e6ef4781a25028a75260d36df082d066a0e9813c44c133d746b17a2aab7",
+      "parameter.ddec": "ddcfd0d4ff540d75ce362da1e5a072bd6b44309f56064e9da74a52ad120750ce",
+      "rewire.ddec": "9bc0a07414d0cfafce8c4e7fce5ca39f7417d9d2add3bba386e461a43c26cc3d"
+    },
+    "C": {
+      "model.ddec": "ff09e536eea4f9022a2a5634ece16befa19ce15b40b6d7e04baeb9080ab89a49",
+      "parameter.ddec": "859ca31c66d21a2243ecfc9657dbfd3677d5d6666fb78d832fbf85199cc77fc6",
+      "rewire.ddec": "e2b5f323b8e6696f26f8b6ec69ca42e796398637f426eccfd45c4b12f6c1c6ec"
+    }
+  },
+  "samplesSha256": "45773ae42ee5c0cfd7fa08a9512bbb55f1050b92baa293ecb151a891c2e41533",
+  "meters": {
+    "C0": "3e327ac0efb35bfe5915b254fe3aeaa7cfa8c244d8e77d236474cee971c3da93",
+    "C1": "ac5ab4aae9d4018491526826d2f85d0cccacbcf15251ad3ac0d27edc81a3bec8"
+  },
+  "coreSha256": "9359e1db6bd66b171793e7fb9c7d891445f55bbbe1c98141ae58c59f8624a889",
+  "equivalent": true
+}

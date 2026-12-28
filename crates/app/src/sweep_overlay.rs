@@ -9,7 +9,9 @@ use serde_json::Value;
 use std::{f64::consts::TAU, path::Path};
 
 mod c4;
+mod evidence;
 pub use c4::{C4Sweep, HardwareStatus};
+pub use evidence::{SweepComparison, SweepEvidence};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum SourceKind {
@@ -86,6 +88,8 @@ pub struct OperatingCondition {
     pub note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub c4: Option<Box<C4Sweep>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub evidence: Option<Box<SweepEvidence>>,
 }
 
 // C4 缺测行不能填 0。JSON 的 null 在旧数值接口中仅用作无效点的哨兵，
@@ -255,6 +259,8 @@ pub struct SweepOverlayResult {
     pub ok: bool,
     pub display_freq_unit: FrequencyUnit,
     pub curves: Vec<AnalyzedSweepCurve>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub comparisons: Vec<SweepComparison>,
     pub diagnostics: Vec<Diagnostic>,
 }
 
@@ -562,6 +568,9 @@ pub fn import_sweep_curves(req: &SweepImportRequest) -> Result<Vec<SweepCurveInp
             let val: Value = ddea_project::parse_json(text.as_bytes()).map_err(|e| {
                 Diagnostic::new("sweep.json_invalid", format!("扫频 JSON 无效：{e}"))
             })?;
+            if let Some(result) = evidence::import(&val) {
+                return result.map(|c| vec![c]);
+            }
             if let Some(curves) = c4::import(&val) {
                 return curves;
             }
@@ -591,6 +600,10 @@ pub fn import_sweep_curves(req: &SweepImportRequest) -> Result<Vec<SweepCurveInp
         }
     };
 
+    if curve.operating_condition.evidence.is_some() {
+        evidence::verify(&curve)?;
+        return Ok(vec![curve]);
+    }
     if let Some(trace) = &curve.operating_condition.c4 {
         trace.analyze(&curve)?;
         return Ok(vec![curve]);
@@ -1041,6 +1054,12 @@ pub fn analyze_sweep_overlay(
     let mut analyzed = Vec::with_capacity(curves.len());
     let mut diagnostics = Vec::new();
     for c in curves {
+        if c.operating_condition.evidence.is_some()
+            && let Err(diag) = evidence::verify(c)
+        {
+            diagnostics.push(diag);
+            continue;
+        }
         let (res, ds) = if let Some(trace) = &c.operating_condition.c4 {
             match trace.analyze(c) {
                 Ok(result) => result,
@@ -1061,6 +1080,7 @@ pub fn analyze_sweep_overlay(
     SweepOverlayResult {
         ok,
         display_freq_unit,
+        comparisons: evidence::compare(&analyzed),
         curves: analyzed,
         diagnostics,
     }

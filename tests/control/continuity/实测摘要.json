@@ -1,0 +1,168 @@
+{
+  "ok": true,
+  "firstDifference": null,
+  "package": "D:\\Work\\AI\\DDEAsim\\target\\acceptance\\control-U9-candidate-267031631\\packages\\DDEAsim-win-x64",
+  "sha256": "84f2a06f6deb2f53463fce0d123bc7e4dbbb44f62c0b75a5c530ea53a4e0eb1b",
+  "filesBefore": 227,
+  "inputs": {
+    "tests/control/continuity/verify.py": "96da238c2aec3266e32b6c1b59ac6897567e2445fba83e2a8cedd73896458d59",
+    "tools/control_evidence.py": "82a994e326f9d17d373120b97e8af6fda372944a42d0d97f3189a02b988f343e",
+    "tools/control_independent_acceptance.py": "8a2cbcc5c566980e81b1e606482fc8509111b20e7b691788a9e2787079285804",
+    "tests/control/unified/independent/buck-controller.ddea": "9d30595a7e54a599c0784c71765e5dbcc69c137ab9d6766d6a129f214bb53778",
+    "tests/control/c3/buck.json": "5042f1207dcab30c33d4fc84469a3c3be6c27f58ca956a8d8b41592165d84747",
+    "target/acceptance/control-U9-candidate-267031631/packages/freeze.json": "ef2e6a3e659d0a6669c53cd6e3de08d3d90006c1243e997f7d447a4d1f8ca645",
+    "target/acceptance/control-U9-candidate-267031631/packages/DDEAsim-win-x64/runtime/ddea.exe": "36e30903227df0bd183a8e949b716746a67ae1b89caa1880586192f05b1f09bc",
+    "target/acceptance/control-U9-candidate-267031631/packages/DDEAsim-win-x64/runtime/ddea_worker.exe": "10322969baf43a32328d1a34b5fee505add811b6d26dfb81f0d2c126d6069f67",
+    "tests/control/unified/joint/controller.ddea": "4387e4ba6c772ab903de05730667484f5cee57a90692f92ae9a1996e56e6dc15",
+    "tests/control/unified/joint/controller-pid.ddea": "debfcd70b2bafc9cdc61e898367e4fd01b2dcb91bb596e0c8ecb0a2a93df1799",
+    "tests/control/unified/joint/buck-model.json": "295c8f5a179d7c850249bb96f2598f67e985fcf8e920e8f5d39f5e2ee8392969",
+    "tests/control/unified/joint/m2-control.ddea": "8d3a79829f39b0afa5ecd366a2c21f097a5d42603b206715853c61f4a84e772d",
+    "tests/control/unified/joint/m2.ddec": "761499eea549a57387f3a9fabe201f6b77673db78f9322a6e52313dea7e58bbb",
+    "tests/control/unified/joint/m2-pid.ddec": "ac107ca8501534a7934e3ca6970f9be27a434fdb1bffcc1b8ac7ab18d3d10708",
+    "tests/control/unified/joint/buck.ddec": "78232bc45049fc4b042add12f2efcee287f77bb356cd8bfd75e075c78969c506",
+    "tests/control/unified/joint/m3.ddec": "0034fded43b5abefffa13b10a3ff51e2ab3918ef74e2b181ed705ef2d8db8078"
+  },
+  "PI": {
+    "templateSha256": "4387e4ba6c772ab903de05730667484f5cee57a90692f92ae9a1996e56e6dc15",
+    "instance": "ctrl_pi",
+    "a": {
+      "planDigest": "7e2fc1880f84dc0d859313c287c886952f17c71793f36f4d011185f1bb03802d",
+      "commands": [
+        0.95,
+        0.9399,
+        0.9398,
+        0.9397,
+        0.9396
+      ],
+      "directFileDiagnostic": {
+        "code": "control.binding",
+        "message": "控制实例 ctrl_pi 需要直接引用无实验、无子实例和无资源的 L1 模板。",
+        "pointer": "/experiment/coupling",
+        "suggestion": "请检查网络连接、初值、驱动与实验设置后重新编译。"
+      }
+    },
+    "overrides": {
+      "bias": 0.5,
+      "ki": 10.0,
+      "kp": 0.0199,
+      "initialIntegral": 0
+    },
+    "l0": {
+      "planDigest": "ae515929a767621da1fd9df72e077116c731ef3e85b0e7cc705459a984a9110d",
+      "ticks": 100,
+      "maxCommandError": 1.1102230246251565e-16,
+      "returnMatched": true,
+      "resultSha256": "29b450606abb7b880600448ce5f7da6e45391358c1bd0d60013ca6bd000f2ade"
+    },
+    "m2": {
+      "planDigest": "c1e582eb7de96cb1ca1f88f42e1265c4f73f7a4d0b37d020392a3c7e566f4250",
+      "replayPlanDigest": "f6ced5dfb17ef83c2ee6b568123d381e0ee73796c0bf1d1a3f35d5f1b1a134e4",
+      "samples": 2000,
+      "firstInput": {
+        "measurement": 12.0,
+        "reference": 12.0
+      },
+      "firstCommand": 0.5,
+      "blockEvents": 6000,
+      "peerPlanDigest": "c1e582eb7de96cb1ca1f88f42e1265c4f73f7a4d0b37d020392a3c7e566f4250"
+    },
+    "feedback": {
+      "planDigest": "a09820d7830be8fdc9f2926b6cd8af28be17edb772984a8ac790e2f7d82d8890",
+      "replayPlanDigest": "6777d1d4161b0a75eca165398a023ae082cc8fd6e6f682bb79100df30bdbc0ac",
+      "samples": 2000,
+      "firstInput": {
+        "measurement": 0.0,
+        "reference": 12.0
+      },
+      "firstCommand": 0.74,
+      "blockEvents": 6000
+    },
+    "m3": {
+      "planDigest": "e00a80cd14d627fa9dd9df4551032127380465efb58cc539dc1898e712f16802",
+      "replayPlanDigest": "5a903510a94da6dc234c0f19306d2cb121c6447dba4c396da52423d48ce326eb",
+      "samples": 2000,
+      "firstInput": {
+        "measurement": 12.002930402930403,
+        "reference": 12.0
+      },
+      "firstCommand": 0.499941391941392,
+      "blockEvents": 6000,
+      "firstCode": 2048,
+      "gateEdges": 4000,
+      "writes": 2000
+    }
+  },
+  "PID": {
+    "templateSha256": "debfcd70b2bafc9cdc61e898367e4fd01b2dcb91bb596e0c8ecb0a2a93df1799",
+    "instance": "ctrl_pi",
+    "a": {
+      "planDigest": "d633230962105d394e42d0fbd3f7fe924fd529ec69e3e15c27823919dd9b72bd",
+      "commands": [
+        0.53,
+        0.4664746150615596,
+        0.4706571707975935,
+        0.47406343088045494,
+        0.4768341138385834
+      ],
+      "directFileDiagnostic": {
+        "code": "control.binding",
+        "message": "控制实例 ctrl_pi 需要直接引用无实验、无子实例和无资源的 L1 模板。",
+        "pointer": "/experiment/coupling",
+        "suggestion": "请检查网络连接、初值、驱动与实验设置后重新编译。"
+      }
+    },
+    "overrides": {
+      "kp": 0.02,
+      "ki": 10,
+      "bias": 0.5,
+      "kd": 2e-06,
+      "filterRadS": 20000,
+      "initialIntegral": 0
+    },
+    "l0": {
+      "planDigest": "7b9d477fffe90d970d1cde837b4107fc76f223a62c47a707f3e307b2190dca94",
+      "ticks": 100,
+      "maxCommandError": 0.0,
+      "returnMatched": true,
+      "resultSha256": "d2e781913a544198ea6dfa932e559a98c309e45be177ba70af7a1bbbd8130278"
+    },
+    "m2": {
+      "planDigest": "030a6d583e43af7d10e58a97903b8e1fb46d290ebd4aae88b08bb5a0b7f703ad",
+      "replayPlanDigest": "3476cbfdf715223bf8ab4187de69e85c934b6851a2cc95003cf34e25671e56b5",
+      "samples": 2000,
+      "firstInput": {
+        "measurement": 12.0,
+        "reference": 12.0
+      },
+      "firstCommand": 0.5,
+      "blockEvents": 6000,
+      "peerPlanDigest": "030a6d583e43af7d10e58a97903b8e1fb46d290ebd4aae88b08bb5a0b7f703ad"
+    },
+    "feedback": {
+      "planDigest": "3e77d29e04ca2eea5f9647ade5f52ed78f09a6c427075764189e4980d3472476",
+      "replayPlanDigest": "1bc3b390e35dd5631bd3e0cbec8b77ab0c8dc3d9d831c1687aca2ef1dcdf0cad",
+      "samples": 2000,
+      "firstInput": {
+        "measurement": 0.0,
+        "reference": 12.0
+      },
+      "firstCommand": 0.95,
+      "blockEvents": 6000
+    },
+    "m3": {
+      "planDigest": "f56067996c076f262ebbb6e153d9aa502670933b6a33571289cf2815b3d3bbe1",
+      "replayPlanDigest": "f64f04bb8cb1878b55492d02940e3a740acd2fc5091de0c3418320d5996383e5",
+      "samples": 2000,
+      "firstInput": {
+        "measurement": 12.002930402930403,
+        "reference": 12.0
+      },
+      "firstCommand": 0.4998241758241758,
+      "blockEvents": 6000,
+      "firstCode": 2048,
+      "gateEdges": 4000,
+      "writes": 2000
+    }
+  },
+  "filesAfter": 227
+}

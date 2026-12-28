@@ -1,0 +1,189 @@
+{
+  "format": "ddea.cblock-input/1",
+  "instances": [
+    {
+      "path": [
+        "ctrlA"
+      ],
+      "trigger": "periodic",
+      "periodTicks": 10000000,
+      "params": {
+        "gain": 0.05
+      },
+      "side": "left"
+    },
+    {
+      "path": [
+        "ctrlB"
+      ],
+      "trigger": "edge",
+      "periodTicks": 10000000,
+      "params": {
+        "gain": 0.08
+      },
+      "side": "left"
+    }
+  ],
+  "rows": [
+    {
+      "path": [
+        "ctrlA"
+      ],
+      "tick": 0,
+      "sequence": 0,
+      "inputs": {
+        "reference": 12,
+        "feedback": [
+          11.5,
+          0.4
+        ],
+        "fault": false
+      },
+      "reset": false
+    },
+    {
+      "path": [
+        "ctrlB"
+      ],
+      "tick": 100000,
+      "sequence": 0,
+      "inputs": {
+        "reference": 13,
+        "feedback": [
+          11.5,
+          0.6000000000000001
+        ],
+        "fault": false
+      },
+      "reset": false
+    },
+    {
+      "path": [
+        "ctrlA"
+      ],
+      "tick": 10000000,
+      "sequence": 1,
+      "inputs": {
+        "reference": 12,
+        "feedback": [
+          11.6,
+          0.4
+        ],
+        "fault": false
+      },
+      "reset": false
+    },
+    {
+      "path": [
+        "ctrlB"
+      ],
+      "tick": 10200000,
+      "sequence": 1,
+      "inputs": {
+        "reference": 13,
+        "feedback": [
+          11.6,
+          0.6000000000000001
+        ],
+        "fault": false
+      },
+      "reset": false
+    },
+    {
+      "path": [
+        "ctrlA"
+      ],
+      "tick": 20000000,
+      "sequence": 2,
+      "inputs": {
+        "reference": 12,
+        "feedback": [
+          11.7,
+          0.4
+        ],
+        "fault": true
+      },
+      "reset": true
+    },
+    {
+      "path": [
+        "ctrlB"
+      ],
+      "tick": 20500000,
+      "sequence": 2,
+      "inputs": {
+        "reference": 13,
+        "feedback": [
+          11.7,
+          0.6000000000000001
+        ],
+        "fault": false
+      },
+      "reset": false
+    },
+    {
+      "path": [
+        "ctrlA"
+      ],
+      "tick": 30000000,
+      "sequence": 3,
+      "inputs": {
+        "reference": 12,
+        "feedback": [
+          11.8,
+          0.4
+        ],
+        "fault": false
+      },
+      "reset": false
+    },
+    {
+      "path": [
+        "ctrlB"
+      ],
+      "tick": 31000000,
+      "sequence": 3,
+      "inputs": {
+        "reference": 13,
+        "feedback": [
+          11.8,
+          0.6000000000000001
+        ],
+        "fault": false
+      },
+      "reset": false
+    },
+    {
+      "path": [
+        "ctrlA"
+      ],
+      "tick": 40000000,
+      "sequence": 4,
+      "inputs": {
+        "reference": 12,
+        "feedback": [
+          11.9,
+          0.4
+        ],
+        "fault": false
+      },
+      "reset": false
+    },
+    {
+      "path": [
+        "ctrlB"
+      ],
+      "tick": 41700000,
+      "sequence": 4,
+      "inputs": {
+        "reference": 13,
+        "feedback": [
+          11.9,
+          0.6000000000000001
+        ],
+        "fault": false
+      },
+      "reset": false
+    }
+  ]
+}

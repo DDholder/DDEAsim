@@ -1,0 +1,33 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "kind": "control",
+  "projectId": "unified-buck-controller",
+  "clocks": [{"clockId":"sample","period":0.00001}],
+  "ports": [
+    {"portId":"reference","name":"参考电压","kind":"signal","direction":"input","dtype":"double","width":1,"unit":"V","clockId":"sample"},
+    {"portId":"measurement","name":"反馈电压","kind":"signal","direction":"input","dtype":"double","width":1,"unit":"V","clockId":"sample"},
+    {"portId":"duty","name":"占空比","kind":"signal","direction":"output","dtype":"double","width":1,"unit":"1","clockId":"sample","directInputs":["reference","measurement"]},
+    {"portId":"enable","name":"使能","kind":"signal","direction":"output","dtype":"double","width":1,"unit":"1","clockId":"sample","directInputs":[]}
+  ],
+  "components": [
+    {"id":"error","type":"Sum","clockId":"sample","unit":"V","weights":{"in1":1,"in2":-1}},
+    {"id":"controller","type":"PI","clockId":"sample","ports":[{"portId":"in","unit":"V"}],
+      "kp":0.01,"ki":10,"bias":0.5,"min":0.05,"max":0.95,"initialIntegral":0.45},
+    {"id":"enabled","type":"Constant","clockId":"sample","value":1}
+  ],
+  "controlLinks": [
+    {"from":{"portId":"reference"},"to":{"componentId":"error","portId":"in1"}},
+    {"from":{"portId":"measurement"},"to":{"componentId":"error","portId":"in2"}},
+    {"from":{"componentId":"error","portId":"out"},"to":{"componentId":"controller","portId":"in"}},
+    {"from":{"componentId":"controller","portId":"out"},"to":{"portId":"duty"}},
+    {"from":{"componentId":"enabled","portId":"out"},"to":{"portId":"enable"}}
+  ],
+  "experiment": {
+    "workload":{"kind":"control-unified"},
+    "endTime":0.00005,
+    "samplePeriod":0.00001,
+    "inputs":{"reference":{"initial":12},"measurement":{"initial":11}},
+    "inputSequence":[{"time":0.00001,"values":{"measurement":13}}]
+  }
+}
