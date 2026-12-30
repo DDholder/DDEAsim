@@ -213,6 +213,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             doc={document} part={selectedComp} disabled={readOnly} execute={onExecuteCommand} />}
         <ComponentParameters
           component={selectedComp}
+          connections={document.connections}
           wiringV2={v2}
           independentControl={document.kind === 'control' && isUnifiedControl(document)}
           taskPeriod={document.clocks?.find(clock => clock.clockId === selectedComp.clockId)?.period}

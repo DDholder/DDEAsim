@@ -1,6 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { formatSIValue, OPEN_LOOP_REPLAY_LABEL, OscilloscopeCanvas, type TimeWindowRange } from '@ddea/scope';
 import { isSwitchingDeviceType, type SchematicDocument } from '@ddea/canvas';
+import {
+  addRulerToState,
+  getRulerDeltaInfo,
+  moveRulerInState,
+  removeRulerFromState,
+  selectRulerInState,
+  setDeltaPairSlotInState,
+  swapDeltaPairInState,
+  toggleRulerValuesInState,
+  type ScopeRulerState,
+} from '../scopeRulers.js';
+import { ScopeReadingsTable, ScopeRulerStrip } from './ScopeRulerBar.js';
 import type {
   DiagnosticItem,
   DoublePulseMetrics,
@@ -116,11 +128,22 @@ function switchNodeRange(result: L2ShortWindowResult) {
 const RecordScope: React.FC<{ result: L2ShortWindowResult; replay: boolean; direct?: boolean }> = ({ result, replay, direct }) => {
   const [expanded, setExpanded] = useState(!!direct);
   const [view, setView] = useState([result.windowStart, result.windowEnd]);
-  const [cursor, setCursor] = useState<number | null>(null);
+  const [rulerState, setRulerState] = useState<ScopeRulerState>({
+    rulers: [],
+    activeRulerId: null,
+    deltaPair: null,
+    showRulerValues: true,
+  });
+  useEffect(() => {
+    setView([result.windowStart, result.windowEnd]);
+    setRulerState({ rulers: [], activeRulerId: null, deltaPair: null, showRulerValues: true });
+  }, [result.runId, result.windowStart, result.windowEnd]);
   const testId = replay ? 'l2-replay-scope' : 'l2-dpt-scope';
   const reset = () => setView([result.windowStart, result.windowEnd]);
   const windows = result.evidence?.metrics?.windows ?? [];
   const minHeight = result.dataset.signals.length >= 6 ? 480 : undefined;
+  const deltaInfo = getRulerDeltaInfo(rulerState);
+  const activeRuler = rulerState.rulers.find((r) => r.id === rulerState.activeRulerId) ?? rulerState.rulers[0] ?? null;
   return (
     <>
       {!direct && <button
@@ -135,7 +158,10 @@ const RecordScope: React.FC<{ result: L2ShortWindowResult; replay: boolean; dire
       {expanded && (
         <div data-testid={direct ? 'l2-solved-scope' : testId}>
           {replay && <span className="badge badge-incomplete" data-testid="scope-open-loop-banner">{OPEN_LOOP_REPLAY_LABEL}</span>}
-          <span className="empty-hint"> 滚轮缩放，双击复位{cursor !== null && ` · 游标 ${(cursor * 1e6).toFixed(4)} µs`}</span>
+          <span className="empty-hint">
+            {' '}拖动可横纵平移，滚轮缩放，双击复位
+            {activeRuler && ` · ${activeRuler.label} ${(activeRuler.time * 1e6).toFixed(4)} µs`}
+          </span>
           {direct && <div className="toolbar-group device-windows">
             <button type="button" className="btn btn-xs" onClick={reset}>全时段</button>
             {windows.map((w, i) => <button type="button" className="btn btn-xs" key={i} data-testid={`l2-edge-${i}`}
@@ -152,14 +178,49 @@ const RecordScope: React.FC<{ result: L2ShortWindowResult; replay: boolean; dire
               viewStart={view[0]}
               viewEnd={view[1]}
               bounds={{ minTime: result.windowStart, maxTime: result.windowEnd }}
-              cursor1={cursor}
-              cursor2={null}
+              cursor1={rulerState.rulers[0]?.time ?? null}
+              cursor2={rulerState.rulers[1]?.time ?? null}
               activeCursor={1}
+              rulers={rulerState.rulers}
+              activeRulerId={rulerState.activeRulerId}
+              deltaPair={rulerState.deltaPair}
+              showRulerValues={rulerState.showRulerValues}
               onViewChange={(start, end) => setView([start, end])}
-              onCursorChange={(_, time) => setCursor(time)}
+              onCursorChange={(_, time) => setRulerState((prev) => moveRulerInState(prev, prev.activeRulerId ?? 'c1', time))}
+              onRulerChange={(id, time) => setRulerState((prev) => moveRulerInState(prev, id, time))}
+              onSelectRuler={(id) => setRulerState((prev) => selectRulerInState(prev, id))}
               onResetView={reset}
             />
           </div>
+          <ScopeRulerStrip
+            rulers={rulerState.rulers}
+            activeRulerId={rulerState.activeRulerId}
+            deltaPair={rulerState.deltaPair}
+            deltaInfo={deltaInfo}
+            viewSpan={view[1] - view[0]}
+            showRulerValues={rulerState.showRulerValues}
+            onAddRuler={() => setRulerState((prev) => addRulerToState(prev, view[0], view[1]))}
+            onRemoveRuler={(id) => setRulerState((prev) => removeRulerFromState(prev, id))}
+            onSelectRuler={(id) => setRulerState((prev) => selectRulerInState(prev, id))}
+            onChangeDeltaSlot={(slot, id) => setRulerState((prev) => setDeltaPairSlotInState(prev, slot, id))}
+            onSwapDeltaPair={() => setRulerState(swapDeltaPairInState)}
+            onToggleRulerValues={() => setRulerState(toggleRulerValuesInState)}
+          />
+          {rulerState.rulers.length > 0 && (
+            <div className="record-ruler-readings">
+              <ScopeReadingsTable
+                signals={result.dataset.signals}
+                rulers={rulerState.rulers}
+                activeRulerId={rulerState.activeRulerId}
+                deltaInfo={deltaInfo}
+                viewSpan={view[1] - view[0]}
+                showWindowMetrics={false}
+                useSignalNames={result.source === 'p4'}
+                onSelectRuler={(id) => setRulerState((prev) => selectRulerInState(prev, id))}
+                onRemoveRuler={(id) => setRulerState((prev) => removeRulerFromState(prev, id))}
+              />
+            </div>
+          )}
         </div>
       )}
     </>

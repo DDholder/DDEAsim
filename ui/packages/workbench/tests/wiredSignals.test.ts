@@ -158,4 +158,31 @@ describe('第二版信号接线编译', () => {
     for (const id of ['circuit-sources', 'circuit-controls', 'circuit-drives', 'joint-create']) expect(html).not.toContain(id);
     expect(circuitSettingsIssue(d, '0')).toContain('断点');
   });
+
+  it('电路接线模式下的求和器按输入符号自动编译多路输入与权重（含超过 4 路）', () => {
+    const d = doc();
+    d.components = [
+      { id: 'a', type: 'Constant', value: 10, unit: 'V' },
+      { id: 'b', type: 'Constant', value: 3, unit: 'V' },
+      { id: 'c', type: 'Constant', value: 5, unit: 'V' },
+      { id: 'd', type: 'Constant', value: 2, unit: 'V' },
+      { id: 'e', type: 'Constant', value: 8, unit: 'V' },
+      { id: 'f', type: 'Constant', value: 4, unit: 'V' },
+      { id: 'sum6', type: 'Sum', signs: [1, -1, 1, -1, 1, -1], bias: 0, samplePeriod: 1e-5 },
+      { id: 'scope', type: 'Scope' },
+    ];
+    d.connections = [
+      line('a', 'sum6', 'in1'), line('b', 'sum6', 'in2'),
+      line('c', 'sum6', 'in3'), line('d', 'sum6', 'in4'),
+      line('e', 'sum6', 'in5'), line('f', 'sum6', 'in6'),
+      line('sum6', 'scope', 'in1'),
+    ];
+    const blocks = controls(d);
+    expect(blocks.find(b => b.id === 'sum6')).toMatchObject({
+      type: 'Sum',
+      inputs: ['a', 'b', 'c', 'd', 'e', 'f'],
+      weights: [1, -1, 1, -1, 1, -1],
+      unit: 'V',
+    });
+  });
 });

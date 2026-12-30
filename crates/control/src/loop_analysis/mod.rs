@@ -258,10 +258,14 @@ fn check_route(from: &Block, to: &Block, e: &Edge) -> Result<()> {
     }
     let expected = match to.kind.as_str() {
         "Sum" => {
-            let i = ["in1", "in2", "in3", "in4"]
-                .iter()
-                .position(|&s| s == e.to_port)
+            let n = e
+                .to_port
+                .strip_prefix("in")
+                .filter(|s| !s.starts_with('0'))
+                .and_then(|s| s.parse::<usize>().ok())
+                .filter(|n| (1..=256).contains(n))
                 .ok_or_else(bad)?;
+            let i = n - 1;
             to.params["weights"]
                 .get(&e.to_port)
                 .or_else(|| to.params["signs"].get(i))

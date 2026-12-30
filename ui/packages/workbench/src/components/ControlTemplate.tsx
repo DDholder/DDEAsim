@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { scopeInputPorts, type SchematicDocument } from '@ddea/canvas';
+import { scopeInputPorts, sumInputPorts, type SchematicDocument } from '@ddea/canvas';
 import { controlCapability } from '../controlInspection.js';
 import {
   addPort, buildTemplate, candidates, connect, deletePort, pinValue, rateRule, removeClock, templateDraft,
@@ -141,7 +141,9 @@ export function ControlTemplate({ document, onApply, onClose }: Props) {
                 value={external?.unit ?? unit} onChange={e => patch({ blocks: replace(blocks, i, { unit: e.target.value }) })}>{units}</select></label>}
           </div>
           {cap?.inputs.map(portId => sourceRow({ componentId: part.id, portId }))}
-          {!continuous && (part.type === 'Scope' ? scopeInputPorts(part).map(p => p.portId) : cap?.optionalInputs)
+          {!continuous && (part.type === 'Scope' ? scopeInputPorts(part).map(p => p.portId)
+            : part.type === 'Sum' ? Array.from(new Set([...(cap?.optionalInputs ?? []), ...sumInputPorts(part).slice(2).map(p => p.portId)]))
+            : cap?.optionalInputs)
             ?.map(portId => sourceRow({ componentId: part.id, portId }, true))}
         </section>;
       })}

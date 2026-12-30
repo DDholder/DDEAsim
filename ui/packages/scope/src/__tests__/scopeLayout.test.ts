@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { eventRuler, scopeLayout, wheelTarget, zoomVertical, AXIS, RULER } from '../scopeLayout.js';
+import {
+  eventRuler,
+  panTarget,
+  panVertical,
+  scopeLayout,
+  wheelTarget,
+  zoomVertical,
+  AXIS,
+  RULER,
+} from '../scopeLayout.js';
 
 const event = (sequence: number, time: number) => ({
   key: { sequence, time, stableId: 'pwm', priority: 0, microstep: 0, tick: sequence },
@@ -24,6 +33,44 @@ describe('多通道示波器可读性', () => {
     expect(result).toEqual({ minY: -1, maxY: 3 });
     expect(zoomVertical(result, 31, 112, 2)).toEqual(start);
     expect(zoomVertical(start, 31, 112, 0)).toEqual(start);
+  });
+
+  it('纵轴平移与上下留白一致，向下拖使曲线下移且往返可逆', () => {
+    const start = { minY: 0, maxY: 10 };
+    // height = 112 -> 有效绘图高 100px，向下拖 20px 时量程整体 +2，曲线下移 20px
+    const down = panVertical(start, 20, 112);
+    expect(down).toEqual({ minY: 2, maxY: 12 });
+    const back = panVertical(down, -20, 112);
+    expect(back).toEqual(start);
+    expect(panVertical(start, 0, 112)).toBe(start);
+    expect(panVertical(start, Number.NaN, 112)).toBe(start);
+  });
+
+  it('拖拽平移按区域区分纵轴、横轴与绘图区，并计入滚动后的轨道号', () => {
+    const layout = scopeLayout(1024, 440, 12);
+    const { left, pitch } = layout;
+    // 左侧纵轴刻度区：仅纵向平移，且命中滚入视口的第 4 轨
+    expect(panTarget(layout, left - 12, RULER + 20, pitch * 4)).toEqual({
+      horizontal: false,
+      vertical: true,
+      lane: 4,
+    });
+    // 底部时间轴区：仅横向平移
+    expect(panTarget(layout, left + 40, 440 - AXIS + 4, 0)).toMatchObject({
+      horizontal: true,
+      vertical: false,
+    });
+    // 波形绘图区：横纵双向平移
+    expect(panTarget(layout, left + 40, RULER + 30, 0)).toEqual({
+      horizontal: true,
+      vertical: true,
+      lane: 0,
+    });
+    // 顶部事件标尺区：不触发波形平移
+    expect(panTarget(layout, left + 40, RULER - 8, 0)).toMatchObject({
+      horizontal: false,
+      vertical: false,
+    });
   });
 
   it('密集事件只占顶部标尺的有限列，选中位置不被取整', () => {

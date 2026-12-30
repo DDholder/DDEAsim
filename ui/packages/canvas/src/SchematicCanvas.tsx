@@ -37,6 +37,8 @@ import {
 import {
   COMPONENT_DRAG_TYPE,
   scopeInputCount,
+  sumInputPorts,
+  sumInputSigns,
   getComponentSize,
   getComponentTypeDescriptor,
   getInstanceSize,
@@ -593,19 +595,27 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
   }
   const triangle = !comp.ports?.length && (comp.type === 'Gain' || comp.type === 'Comparator');
   const sum = !comp.ports?.length && comp.type === 'Sum';
+  const sumPorts = sum ? sumInputPorts(comp) : [];
+  const sumOval = sum && sumPorts.length <= 4;
   if (triangle) {
     ctx.beginPath();
     ctx.moveTo(-x, -y);
     ctx.lineTo(x, 0);
     ctx.lineTo(-x, y);
     ctx.closePath();
-  } else if (sum) {
-    // 两个输入端在椭圆外，需从实际引脚补至轮廓。
-    const offset = y * 0.36;
-    const edge = -x * Math.sqrt(1 - 0.36 ** 2);
-    for (const v of [-offset, offset]) trace(ctx, [-x, v], [edge, v]);
+  } else if (sumOval) {
+    // 椭圆边缘随纵坐标内收，需从各输入引脚补绘短引线至轮廓。
+    for (const port of sumPorts) {
+      const u = ((port.offsetRatio ?? 0.5) - 0.5) * 2;
+      const v = u * y;
+      const edge = -x * Math.sqrt(Math.max(0, 1 - u * u));
+      trace(ctx, [-x, v], [edge, v]);
+    }
     ctx.beginPath();
     ctx.ellipse(0, 0, x, y, 0, 0, Math.PI * 2);
+  } else if (sum) {
+    // 超过四路输入时改为圆角求和框，避免极性标记与瘦高椭圆边缘挤压。
+    drawRoundedRect(ctx, -x, -y, width, height, Math.min(12, x * 0.4));
   } else {
     drawRoundedRect(ctx, -x, -y, width, height, 2);
   }
@@ -683,20 +693,34 @@ function drawControlGlyph(ctx: CanvasRenderingContext2D, comp: ComponentDecl, po
     trace(ctx, [-15, 28], [15, 28]);
     return;
   }
-  if (sum || (triangle && comp.type === 'Comparator')) {
-    const weights = comp.weights as Record<string, number> | undefined;
-    const signs = Array.isArray(comp.signs) ? comp.signs : [];
+  if (sum) {
+    const signs = sumInputSigns(comp);
+    const count = sumPorts.length;
+    ctx.font = count > 2 ? 'bold 13px "Segoe UI", sans-serif' : 'bold 15px "Segoe UI", sans-serif';
+    sumPorts.forEach((port, i) => {
+      const u = ((port.offsetRatio ?? 0.5) - 0.5) * 2;
+      const v = u * y;
+      const edge = sumOval ? -x * Math.sqrt(Math.max(0, 1 - u * u)) : -x;
+      const px = count === 2 ? -x + 15 * width / size.width : sumOval ? edge + 10 * scale : -x + 12 * scale;
+      const negative = signs[i] < 0;
+      ctx.save();
+      ctx.translate(px, v);
+      upright();
+      ctx.fillText(negative ? '−' : '+', 0, 0);
+      ctx.restore();
+    });
+  } else if (triangle && comp.type === 'Comparator') {
     ctx.font = 'bold 15px "Segoe UI", sans-serif';
     for (const i of [0, 1]) {
-      const negative = sum ? (weights?.[`in${i + 1}`] ?? signs[i]) < 0 : i === 1;
       ctx.save();
       ctx.translate(-x + 15 * width / size.width, (i ? 1 : -1) * y * 0.36);
       upright();
-      ctx.fillText(negative ? '−' : '+', 0, 0);
+      ctx.fillText(i === 1 ? '−' : '+', 0, 0);
       ctx.restore();
     }
   }
   if (triangle) ctx.translate(-x / 3, 0);
+  if (sum && sumPorts.length > 2) ctx.translate(6 * scale, 0);
   upright();
   if (resistanceSource && (comp.type === 'Step' || comp.type === 'Constant')) {
     const step = comp.type === 'Step';

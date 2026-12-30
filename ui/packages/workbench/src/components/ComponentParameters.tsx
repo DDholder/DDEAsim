@@ -1,6 +1,17 @@
 import { useId, useState } from 'react';
-import { createUpdateComponentPropsCommand, isPowerSwitch, isWiredSignalBlock, type CanvasCommand, type ComponentDecl } from '@ddea/canvas';
-import { defaultThresholdVoltage, isSignalSource, sampleSignal, signalDefaults, validateSignal } from '../signals.js';
+import {
+  MAX_SUM_INPUTS,
+  createBatchCommand,
+  createRemoveConnectionCommand,
+  createUpdateComponentPropsCommand,
+  isPowerSwitch,
+  isWiredSignalBlock,
+  sumInputCount,
+  type CanvasCommand,
+  type ComponentDecl,
+  type SchematicDocument,
+} from '@ddea/canvas';
+import { defaultThresholdVoltage, endpointId, isSignalSource, sampleSignal, signalDefaults, validateSignal } from '../signals.js';
 import { resistanceError } from '../resistance.js';
 import { controllerFrequencyIssue } from '../controllerWiring.js';
 import {
@@ -9,6 +20,7 @@ import {
 
 interface ParameterProps {
   component: ComponentDecl;
+  connections?: SchematicDocument['connections'];
   wiringV2?: boolean;
   independentControl?: boolean;
   taskPeriod?: number;
@@ -133,7 +145,7 @@ export function parameterDraft(component: ComponentDecl, independentControl = fa
       const weights = component.weights as Record<string, number> | undefined;
       const signs = Array.isArray(component.signs) ? component.signs : [];
       draft.bias ??= '0';
-      const count = Math.max(2, Math.min(signs.length, 4), ...[3, 4].filter(i => weights?.[`in${i}`] !== undefined));
+      const count = sumInputCount(component);
       draft[weights || independentControl ? 'weights' : 'signs'] = Array.from({ length: count }, (_, index) =>
         weights?.[`in${index + 1}`] ?? signs[index] ?? 1).join(', ');
     }
@@ -174,6 +186,23 @@ function decimal(text: string): number {
   return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(token) ? Number(token) : NaN;
 }
 
+/** 支持输入逗号分隔的 1/-1（如 "1, -1, 1, -1"）或符号序列（如 "+-+-"、"+, -, +, -"）。 */
+function parseSumSigns(text: string): number[] | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  const compact = trimmed.replace(/[\s,，]+/g, '');
+  if (/^[+\-−]+$/.test(compact)) {
+    return [...compact].map(ch => ch === '+' ? 1 : -1);
+  }
+  const list = trimmed.split(/[,，]/).map(token => {
+    const t = token.trim();
+    if (t === '+') return 1;
+    if (t === '-' || t === '−') return -1;
+    return decimal(t);
+  });
+  return list.every(v => Number.isFinite(v) && Math.abs(v) === 1) ? list : null;
+}
+
 // 只提交数值真正变化的字段，不能把兼容旧工程的显示默认值写回模型。
 export function parameterChanges(initial: Draft, draft: Draft, parsed: Record<string, unknown>) {
   const patch: Record<string, unknown> = {};
@@ -200,6 +229,14 @@ export function parameterChanges(initial: Draft, draft: Draft, parsed: Record<st
       continue;
     }
     if (key === 'leakageResistance' && !initial[key].trim() && !draft[key].trim()) continue;
+    if (key === 'signs') {
+      const before = parseSumSigns(initial[key]);
+      const after = parseSumSigns(draft[key]);
+      if (!before || !after || before.length !== after.length || before.some((value, i) => value !== after[i])) {
+        patch[key] = parsed[key];
+      }
+      continue;
+    }
     const before = initial[key].split(/[,，]/).map(decimal);
     const after = draft[key].split(/[,，]/).map(decimal);
     if (before.length !== after.length || before.some((value, i) => value !== after[i])) patch[key] = parsed[key];
@@ -230,12 +267,19 @@ export function parseParameters(component: ComponentDecl, draft: Draft, period?:
     if (key === 'leakageResistance' && !text.trim()) continue;
     const [name] = caption(type, key);
     if (listKeys.has(key)) {
+      if (key === 'signs') {
+        const list = parseSumSigns(text);
+        if (!list || list.length < 2 || list.length > MAX_SUM_INPUTS) {
+          return { field: key, error: '请填写至少两个输入符号：1（相加）或 -1（相减），如 1, -1, 1, -1 或 +-+-。' };
+        }
+        patch[key] = list;
+        continue;
+      }
       const list = text.split(/[,，]/).map(decimal);
       if (!list.every(Number.isFinite)) return { field: key, error: `${name}须为逗号分隔的有限数值，不能留空。` };
-      if (key === 'signs' && (list.length !== 2 || list.some(v => Math.abs(v) !== 1))) {
-        return { field: key, error: '请为两个输入分别填写 1（相加）或 -1（相减）。' };
+      if (key === 'weights' && (list.length < 2 || list.length > MAX_SUM_INPUTS)) {
+        return { field: key, error: '请填写至少两个输入的权重。' };
       }
-      if (key === 'weights' && (list.length < 2 || list.length > 4)) return { field: key, error: '请填写两至四个输入的权重。' };
       patch[key] = list;
     } else {
       const value = decimal(text);
@@ -395,7 +439,7 @@ export function ComponentParameters(props: ParameterProps) {
   return <ParameterForm key={key} {...props} initial={initial} />;
 }
 
-function ParameterForm({ component, taskPeriod, legacyCircuit, wiringV2, fixedDrive, synchronous, sharedGateVoltage, dynamicDrive, endTime, resistanceDrive, readOnly, onExecuteCommand, initial }: ParameterProps & { initial: Draft }) {
+function ParameterForm({ component, connections, taskPeriod, legacyCircuit, wiringV2, fixedDrive, synchronous, sharedGateVoltage, dynamicDrive, endTime, resistanceDrive, readOnly, onExecuteCommand, initial }: ParameterProps & { initial: Draft }) {
   const [draft, setDraft] = useState(initial);
   const errorId = useId();
   const engineering = draft.modelLevel === 'engineering';
@@ -423,12 +467,43 @@ function ParameterForm({ component, taskPeriod, legacyCircuit, wiringV2, fixedDr
   const edited = keys.filter(key => draft[key] !== initial[key]);
   const dirty = edited.length > 0;
   const patch = parsed.error === null ? parameterChanges(initial, draft, parsed.patch) : {};
+  const nextSumCount = component.type === 'Sum' && parsed.error === null
+    ? Array.isArray(patch.signs)
+      ? patch.signs.length
+      : patch.weights && typeof patch.weights === 'object'
+        ? Object.keys(patch.weights as Record<string, unknown>).length
+        : undefined
+    : undefined;
+  const removedSumWires = nextSumCount !== undefined && nextSumCount < sumInputCount(component)
+    ? (connections ?? []).flatMap((wire, index) => {
+        const match = endpointId(wire.to) === component.id ? /^in([1-9]\d*)$/.exec(wire.to.portId) : null;
+        return match && Number(match[1]) > nextSumCount
+          ? [{ index, description: `${endpointId(wire.from)}.${wire.from.portId} → ${wire.to.portId}` }]
+          : [];
+      })
+    : [];
   const canApply = !readOnly && Object.keys(patch).length > 0;
   return (
     <form className="parameter-form" data-testid="component-parameters" onSubmit={event => {
       event.preventDefault();
-      if (canApply) onExecuteCommand(createUpdateComponentPropsCommand(component.id,
-        !wiringV2 && component.type === 'Switch' && 'thresholdVoltage' in patch ? { ...patch, type: 'IGBT' } : patch));
+      if (!canApply) return;
+      const nextPatch: Record<string, unknown> =
+        !wiringV2 && component.type === 'Switch' && 'thresholdVoltage' in patch
+          ? { ...patch, type: 'IGBT' }
+          : { ...patch };
+      if (nextSumCount !== undefined && component.ports?.length) {
+        nextPatch.ports = component.ports.filter(p => {
+          const match = /^in([1-9]\d*)$/.exec(p.portId);
+          return !match || Number(match[1]) <= nextSumCount;
+        });
+      }
+      const updateCmd = createUpdateComponentPropsCommand(component.id, nextPatch);
+      onExecuteCommand(removedSumWires.length
+        ? createBatchCommand('调整求和器输入端口', [
+            ...removedSumWires.slice().reverse().map(({ index }) => createRemoveConnectionCommand(index)),
+            updateCmd,
+          ])
+        : updateCmd);
     }}>
       {keys.length > 0 && <div className="parameter-fields">
         {keys.map(key => {
@@ -506,15 +581,19 @@ function ParameterForm({ component, taskPeriod, legacyCircuit, wiringV2, fixedDr
       {('num' in draft || 'den' in draft || 'numerator' in draft) && <div className="parameter-note">按降幂排列，系数之间用逗号分隔。</div>}
       {draft.domain && <div className="parameter-note">初值用 JSON 向量填写，例如 [0, 0]。{component.type === 'StateSpace' &&
         'a 为方阵，例如 [[0,1],[-2,-3]]。b 和 c 为向量，例如 [0,1]。'}</div>}
-      {'signs' in draft && <div className="parameter-note">按输入顺序填写 1（相加）或 -1（相减），用逗号分隔。</div>}
-      {'weights' in draft && <div className="parameter-note">按输入顺序填写两至四个权重，用逗号分隔。</div>}
+      {'signs' in draft && <div className="parameter-note">按输入顺序填写至少两个符号：1（相加）或 -1（相减），如 1, -1, 1, -1 或 +-+-，端口数量自动匹配。</div>}
+      {'weights' in draft && <div className="parameter-note">按输入顺序填写至少两个权重（用逗号分隔），端口数量自动匹配。</div>}
+      {!!removedSumWires.length && <div role="alert" className="sev-error" data-testid="sum-removed-wires">将断开以下接线，可一次撤销
+        {removedSumWires.map(item => <div key={item.index}>{item.description}</div>)}</div>}
       {parsed.error !== null && <div id={errorId} data-testid="parameters-error" role="alert">{parsed.error}</div>}
       {source && parsed.error === null && <SignalPreview source={{ ...component, ...parsed.patch }} />}
       {keys.length > 0 && <div className="parameter-actions">
         <span className="parameter-note">{readOnly ? '只读' : canApply ? '修改尚未应用' : '支持科学计数法'}</span>
         <button className="btn" type="button" data-testid="parameters-reset" disabled={readOnly || !dirty}
           onClick={() => setDraft(initial)}>还原</button>
-        <button className="btn btn-primary" type="submit" data-testid="parameters-apply" disabled={!canApply}>应用</button>
+        <button className="btn btn-primary" type="submit" data-testid="parameters-apply" disabled={!canApply}>
+          {removedSumWires.length ? '确认断开并应用' : '应用'}
+        </button>
       </div>}
     </form>
   );

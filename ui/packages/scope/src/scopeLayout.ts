@@ -17,6 +17,31 @@ export function zoomVertical(range: VerticalRange, y: number, height: number, fa
   return Number.isFinite(hi - lo) && hi - lo >= 1e-18 ? { minY: lo, maxY: hi } : range;
 }
 
+/** 与绘图时的上下 6 像素留白一致，使波形随指针纵向平移 deltaPx 像素。 */
+export function panVertical(range: VerticalRange, deltaPx: number, height: number): VerticalRange {
+  const { minY, maxY } = range;
+  const span = maxY - minY;
+  if (!Number.isFinite(deltaPx) || !Number.isFinite(span) || span <= 0 || deltaPx === 0) return range;
+  const usable = Math.max(1, height - 12);
+  const shift = (deltaPx / usable) * span;
+  const lo = minY + shift;
+  const hi = maxY + shift;
+  return Number.isFinite(lo) && Number.isFinite(hi) ? { minY: lo, maxY: hi } : range;
+}
+
+export function panTarget(layout: ReturnType<typeof scopeLayout>, x: number, y: number, scroll: number) {
+  const inPlotX = x >= layout.left && x <= layout.left + layout.plotWidth;
+  const inYAxisX = x >= 0 && x < layout.left;
+  const inLaneY = y >= RULER && y < RULER + layout.plotHeight;
+  const inXAxisY = y >= RULER + layout.plotHeight;
+  const offset = y + scroll - RULER;
+  return {
+    horizontal: inPlotX && (inLaneY || inXAxisY),
+    vertical: (inPlotX || inYAxisX) && inLaneY,
+    lane: Math.floor(offset / layout.pitch),
+  };
+}
+
 export function wheelTarget(layout: ReturnType<typeof scopeLayout>, x: number, y: number, scroll: number) {
   const inLane = y >= RULER && y < RULER + layout.plotHeight;
   const offset = y + scroll - RULER;

@@ -194,13 +194,45 @@ pub(super) fn validate(doc: &Value) -> Result<()> {
     );
     for (&id, part) in &map.parts {
         let kind = map.kind(id);
-        let inputs: &[&str] = match kind {
-            "Sum" | "Comparator" => &["in1", "in2"],
-            "PowerMeter" => &["voltage", "current"],
-            "EnergyMeter" => &["power"],
-            "Gain" | "PI" | "PID" | "Saturation" | "Hold" | "UnitDelay" | "ADC" | "ISR" => &["in"],
-            _ => &[],
+        let sum_inputs: Vec<String>;
+        let inputs: Vec<&str> = if kind == "Sum" {
+            let count = part
+                .get("signs")
+                .and_then(Value::as_array)
+                .map(Vec::len)
+                .unwrap_or(2);
+            ensure!(
+                (2..=256).contains(&count),
+                "求和器 {id} 至少需要两个且不超过 256 个输入权重。"
+            );
+            sum_inputs = (1..=count).map(|n| format!("in{n}")).collect();
+            sum_inputs.iter().map(String::as_str).collect()
+        } else {
+            match kind {
+                "Comparator" => vec!["in1", "in2"],
+                "PowerMeter" => vec!["voltage", "current"],
+                "EnergyMeter" => vec!["power"],
+                "Gain" | "PI" | "PID" | "Saturation" | "Hold" | "UnitDelay" | "ADC" | "ISR" => {
+                    vec!["in"]
+                }
+                _ => vec![],
+            }
         };
+        if kind == "Sum" {
+            for &(target, pin) in map.edges.keys() {
+                if target == id {
+                    ensure!(inputs.contains(&pin), "求和器 {id}.{pin} 超出输入范围。");
+                }
+            }
+        }
+        if let Some(block) = controls.get(id)
+            && kind == "Sum"
+        {
+            ensure!(
+                block["inputs"].as_array().map(Vec::len) == Some(inputs.len()),
+                "求和器 {id} 的输入数量与冻结输入不一致。"
+            );
+        }
         for (idx, pin) in inputs.iter().enumerate() {
             let expected = map.dependency(id, pin, false)?;
             if let Some(block) = controls.get(id) {
@@ -314,4 +346,69 @@ pub(super) fn validate(doc: &Value) -> Result<()> {
         "存在未接线的驱动或分析任务。"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate;
+    use serde_json::json;
+
+    fn sum6_doc(signs: serde_json::Value, control_inputs: serde_json::Value) -> serde_json::Value {
+        json!({
+            "components": [],
+            "experiment": {
+                "wiringVersion": 2,
+                "controls": [
+                    {"id": "a", "type": "Constant", "value": 10.0},
+                    {"id": "b", "type": "Constant", "value": 3.0},
+                    {"id": "c", "type": "Constant", "value": 5.0},
+                    {"id": "d", "type": "Constant", "value": 2.0},
+                    {"id": "e", "type": "Constant", "value": 8.0},
+                    {"id": "f", "type": "Constant", "value": 4.0},
+                    {"id": "sum6", "type": "Sum", "inputs": control_inputs, "weights": [1.0, -1.0, 1.0, -1.0, 1.0, -1.0]}
+                ],
+                "drives": [],
+                "measurementPlan": {"version": 1, "analysis": false, "channels": [r#"Y["sum6"]"#], "groups": []},
+                "wiring": {
+                    "components": [
+                        {"id": "a", "type": "Constant"},
+                        {"id": "b", "type": "Constant"},
+                        {"id": "c", "type": "Constant"},
+                        {"id": "d", "type": "Constant"},
+                        {"id": "e", "type": "Constant"},
+                        {"id": "f", "type": "Constant"},
+                        {"id": "sum6", "type": "Sum", "signs": signs},
+                        {"id": "scope", "type": "Scope"}
+                    ],
+                    "connections": [
+                        {"from": {"instanceId": "a", "portId": "out"}, "to": {"instanceId": "sum6", "portId": "in1"}},
+                        {"from": {"instanceId": "b", "portId": "out"}, "to": {"instanceId": "sum6", "portId": "in2"}},
+                        {"from": {"instanceId": "c", "portId": "out"}, "to": {"instanceId": "sum6", "portId": "in3"}},
+                        {"from": {"instanceId": "d", "portId": "out"}, "to": {"instanceId": "sum6", "portId": "in4"}},
+                        {"from": {"instanceId": "e", "portId": "out"}, "to": {"instanceId": "sum6", "portId": "in5"}},
+                        {"from": {"instanceId": "f", "portId": "out"}, "to": {"instanceId": "sum6", "portId": "in6"}},
+                        {"from": {"instanceId": "sum6", "portId": "out"}, "to": {"instanceId": "scope", "portId": "in1"}}
+                    ]
+                }
+            }
+        })
+    }
+
+    #[test]
+    fn sum_accepts_many_wired_inputs_and_rejects_mismatched_arity() {
+        validate(&sum6_doc(
+            json!([1, -1, 1, -1, 1, -1]),
+            json!(["a", "b", "c", "d", "e", "f"]),
+        ))
+        .expect("六路 +-+-+- 求和器接线应通过校验");
+
+        let err = validate(&sum6_doc(json!([1, -1]), json!(["a", "b"]))).unwrap_err();
+        assert!(err.to_string().contains("超出输入范围"), "{err}");
+
+        let err = validate(&sum6_doc(json!([1, -1, 1, -1, 1, -1]), json!(["a", "b"]))).unwrap_err();
+        assert!(
+            err.to_string().contains("输入数量与冻结输入不一致"),
+            "{err}"
+        );
+    }
 }

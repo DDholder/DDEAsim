@@ -151,13 +151,22 @@ describe('元件参数草稿', () => {
     }
   });
 
-  it('求和器可调整输入符号，并兼容已有的逐端口权重', () => {
+  it('求和器可调整输入符号自动识别多路端口（不限于 4 个），并兼容符号简写与逐端口权重', () => {
     const sum = { id: 'S', type: 'Sum', bias: 0, signs: [1, -1] };
     expect(edit(sum, { signs: '-1, 1' })).toMatchObject({ patch: { signs: [-1, 1] } });
-    expect(edit(sum, { signs: '1, 2' }).error).toContain('两个输入');
+    expect(edit(sum, { signs: '1, -1, 1, -1' })).toMatchObject({ patch: { signs: [1, -1, 1, -1] } });
+    expect(edit(sum, { signs: '1, -1, 1, -1, 1, -1' })).toMatchObject({ patch: { signs: [1, -1, 1, -1, 1, -1] } });
+    expect(edit(sum, { signs: '+-+-+-' })).toMatchObject({ patch: { signs: [1, -1, 1, -1, 1, -1] } });
+    expect(edit(sum, { signs: '1, 2' }).error).toContain('至少两个');
+    expect(edit(sum, { signs: '1' }).error).toContain('至少两个');
+    expect(parameterDraft({ id: 'S6', type: 'Sum', bias: 0, signs: [1, -1, 1, -1, 1, -1] })).toEqual({
+      bias: '0', signs: '1, -1, 1, -1, 1, -1',
+    });
     const weighted = { ...sum, weights: { in1: 0.5 } };
     expect(parameterDraft(weighted)).toEqual({ bias: '0', weights: '0.5, -1' });
-    expect(edit(weighted, { weights: '2, -0.5' })).toMatchObject({ patch: { weights: { in1: 2, in2: -0.5 } } });
+    expect(edit(weighted, { weights: '2, -0.5, 1, -1, 0.25, -0.25' })).toMatchObject({
+      patch: { weights: { in1: 2, in2: -0.5, in3: 1, in4: -1, in5: 0.25, in6: -0.25 } },
+    });
   });
 
   it('只读模式保留预览，禁用所有参数与提交按钮，保留 C-Block 入口', () => {

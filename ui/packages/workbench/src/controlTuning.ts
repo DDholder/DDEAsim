@@ -14,7 +14,7 @@ const controllerTypes = ['PI', 'PID', 'Gain', 'TransferFn', 'TransferFunction', 
 function inputGain(part: ComponentDecl, port: string): number {
   if (part.type !== 'Sum') return 1;
   const weights = part.weights as Record<string, unknown> | undefined;
-  const index = /^in([1-4])$/.exec(port);
+  const index = /^in([1-9]\d*)$/.exec(port);
   const legacy = Array.isArray(part.signs) && index ? part.signs[Number(index[1]) - 1] : undefined;
   const gain = weights?.[port] ?? legacy ?? 1;
   return typeof gain === 'number' ? gain : NaN;

@@ -145,21 +145,31 @@ fn block(v: &Value, i: usize, inspect_interrupt: bool) -> Result<()> {
         }
     }
     if let Some(weights) = v.get("weights") {
-        fields(
-            weights,
-            &format!("{at}/weights"),
-            &["in1", "in2", "in3", "in4"],
-            &[],
-        )?;
-        if !weights.as_object().unwrap().values().all(Value::is_number) {
-            return Err(deny(format!("{at}/weights"), "求和端口权重必须为数值。"));
+        let Some(map) = weights.as_object() else {
+            return Err(deny(format!("{at}/weights"), "求和端口权重必须为对象。"));
+        };
+        for (key, value) in map {
+            let valid_port = key
+                .strip_prefix("in")
+                .filter(|s| !s.starts_with('0'))
+                .and_then(|s| s.parse::<usize>().ok())
+                .is_some_and(|n| (1..=256).contains(&n));
+            if !valid_port {
+                return Err(deny(
+                    format!("{at}/weights/{key}"),
+                    "求和权重端口须为 in1 至 in256。",
+                ));
+            }
+            if !value.is_number() {
+                return Err(deny(format!("{at}/weights"), "求和端口权重必须为数值。"));
+            }
         }
     }
     let signs = array(v, "signs", &at)?;
-    if signs.len() > 4 || !signs.iter().all(Value::is_number) {
+    if signs.len() > 256 || !signs.iter().all(Value::is_number) {
         return Err(deny(
             format!("{at}/signs"),
-            "求和权重须为至多四项的数值数组。",
+            "求和权重须为不超过 256 项的数值数组。",
         ));
     }
     ports(v, &at)

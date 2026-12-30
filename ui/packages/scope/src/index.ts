@@ -40,4 +40,22 @@ export {
   type OscilloscopeCanvasProps,
   type SignalDisplayMode,
 } from './OscilloscopeCanvas.js';
-export type { VerticalRange } from './scopeLayout.js';
+export {
+  RULER_PALETTE,
+  computeRulerDelta,
+  createDefaultRulers,
+  createNextRuler,
+  formatChannelDelta,
+  formatRulerTime,
+  layoutVerticalLabels,
+  pickNextRulerTime,
+  probeSignalAtTime,
+  resolveRulerPair,
+  rulerColorForIndex,
+  updateRulerPairSelection,
+  type RulerChannelReading,
+  type ScopeRuler,
+  type ScopeRulerDelta,
+  type ScopeRulerPair,
+} from './rulers.js';
+export { panTarget, panVertical, type VerticalRange } from './scopeLayout.js';

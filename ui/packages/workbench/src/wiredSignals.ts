@@ -1,5 +1,5 @@
 import {
-  electricalField, isScopeInput, isWiredSignalBlock, powerTarget, solvedOutputs,
+  MAX_SUM_INPUTS, electricalField, isScopeInput, isWiredSignalBlock, powerTarget, solvedOutputs, sumInputCount,
   type ComponentDecl, type ConnectionDecl, type ConnectionEndpoint, type SchematicDocument,
 } from '@ddea/canvas';
 import { endpointId, freezeSource, isSignalSource } from './signals.js';
@@ -317,21 +317,35 @@ export function compileWiredSignals(diagram: SchematicDocument): SchematicDocume
         add(c, type, [u], { period, phase, initial, latency, ...(type === 'ADC' && { window, bits, ...(bits && { min, max }) }) });
         break;
       }
-      case 'Sum':
       case 'Comparator': {
         const a = input(c, 'in1'), b = input(c, 'in2');
         units.join(a, b, id + '.in2');
-        if (type === 'Comparator') {
-          units.set(out, '1', id + '.out');
-          add(c, type, [a, b]);
-        } else {
-          units.join(out, a, id + '.out');
-          const signs = c.signs ?? [1, 1];
-          if (!Array.isArray(signs) || signs.length !== 2 || !signs.every(Number.isFinite)) {
-            throw new Error(`求和器 ${id} 需要两个有限的输入权重。`);
-          }
-          add(c, type, [a, b], { weights: [...signs], bias: param('bias', 0) });
+        units.set(out, '1', id + '.out');
+        add(c, type, [a, b]);
+        break;
+      }
+      case 'Sum': {
+        const signs = c.signs;
+        if (signs !== undefined && (!Array.isArray(signs) || signs.length < 2 || signs.length > MAX_SUM_INPUTS || !signs.every(Number.isFinite))) {
+          throw new Error(`求和器 ${id} 至少需要两个有限的输入权重。`);
         }
+        const weightsObj = c.weights && typeof c.weights === 'object' && !Array.isArray(c.weights)
+          ? (c.weights as Record<string, unknown>)
+          : undefined;
+        const count = sumInputCount(c);
+        const weights = Array.from({ length: count }, (_, idx) => {
+          const w = weightsObj?.[`in${idx + 1}`] ?? signs?.[idx] ?? 1;
+          if (typeof w !== 'number' || !Number.isFinite(w)) {
+            throw new Error(`求和器 ${id} 的第 ${idx + 1} 路输入权重无效。`);
+          }
+          return w;
+        });
+        const ins = Array.from({ length: count }, (_, idx) => input(c, `in${idx + 1}`));
+        for (let idx = 1; idx < ins.length; idx++) {
+          units.join(ins[0], ins[idx], `${id}.in${idx + 1}`);
+        }
+        units.join(out, ins[0], id + '.out');
+        add(c, type, ins, { weights, bias: param('bias', 0) });
         break;
       }
       case 'Gain':

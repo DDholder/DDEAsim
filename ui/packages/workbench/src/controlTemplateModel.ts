@@ -1,4 +1,4 @@
-import { isScopeInput, type ClockSpec, type ComponentDecl, type PortDecl, type SchematicDocument } from '@ddea/canvas';
+import { isScopeInput, isSumInput, type ClockSpec, type ComponentDecl, type PortDecl, type SchematicDocument } from '@ddea/canvas';
 import { controlCapability, controlDraft, directInputPorts, isUnifiedControl } from './controlInspection.js';
 
 export const templateUnits = ['1', 'V', 'A', 's', 'Hz', 'rad', 'rad/s', 'W', 'J', 'Ω', 'F', 'H',
@@ -207,6 +207,7 @@ export function buildTemplate(d: Template): SchematicDocument {
       `${dest} 的来源无效，请重新选择。`);
     const cap = b && controlCapability(b.part.type);
     check(b && b.part.type === 'Scope' ? isScopeInput(b.part, to.portId)
+      : b && b.part.type === 'Sum' ? (isSumInput(b.part, to.portId) || Boolean(cap && [...cap.inputs, ...cap.optionalInputs].includes(to.portId)))
       : cap ? [...cap.inputs, ...cap.optionalInputs].includes(to.portId) : output?.direction === 'output' && a,
       `目标 ${to.componentId ?? '模板'}.${to.portId} 不存在或方向不符。`);
     const key = pinValue(d, to);

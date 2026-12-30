@@ -1,4 +1,4 @@
-import { isPwmTerminal, isLocalSignalBlock, isNumericSource, isScopeInput, type ComponentDecl, type ConnectionEndpoint, type SchematicDocument } from '@ddea/canvas';
+import { isPwmTerminal, isLocalSignalBlock, isNumericSource, isScopeInput, sumInputCount, type ComponentDecl, type ConnectionEndpoint, type SchematicDocument } from '@ddea/canvas';
 import type { SignalSeries, WaveformDataset } from '@ddea/scope';
 
 export const defaultPwmFrequency = 100;
@@ -200,14 +200,14 @@ function compile(component: ComponentDecl, inputs: Block[], stepS: number): Bloc
         throw new Error(`${id} 的权重须按输入端口指定。`);
       }
       if (signs !== undefined && !Array.isArray(signs)) throw new Error(`${id} 的求和符号须为数值数组。`);
-      const weight = (port: string, i: number) => {
+      const count = sumInputCount(component);
+      const gains = Array.from({ length: count }, (_, idx) => {
+        const port = `in${idx + 1}`;
         const explicit = (weights as Record<string, unknown> | undefined)?.[port];
-        const value = explicit === undefined ? signs?.[i] : explicit;
+        const value = explicit === undefined ? signs?.[idx] : explicit;
         return value === undefined ? 1 : finite(value, `${id}.${port} 的权重`);
-      };
-      const a = weight('in1', 0);
-      const b = weight('in2', 1);
-      return (_, i) => bias + a * input(i) + b * input(i, 1);
+      });
+      return (_, i) => gains.reduce((acc, gain, idx) => acc + gain * input(i, idx), bias);
     }
     case 'UnitDelay': {
       const initial = component.initialValue === undefined ? param('initial', 0) : param('initialValue', 0);
@@ -248,7 +248,11 @@ function plan(doc: SchematicDocument, stepS: number): { blocks: Block[]; order: 
       throw new Error(`本地信号仿真不支持 ${id} 的自定义端口或时钟。`);
     }
     const inputs: Block[] = [];
-    const ports = isSignalSource(type) ? [] : type === 'Sum' ? ['in1', 'in2'] : ['in'];
+    const ports = isSignalSource(type)
+      ? []
+      : type === 'Sum'
+        ? Array.from({ length: sumInputCount(component) }, (_, idx) => `in${idx + 1}`)
+        : ['in'];
     const series: SignalSeries = {
       color: traceColors[byId.size % traceColors.length],
       descriptor: {

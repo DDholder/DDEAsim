@@ -607,7 +607,8 @@ export function validateControlDomain(doc: SchematicDocument): ControlValidation
           if (weights && typeof weights[w.toPortId] === 'number') {
             weight = weights[w.toPortId];
           } else if (Array.isArray(targetComp.signs)) {
-            const portIdx = w.toPortId === 'in2' ? 1 : 0;
+            const match = /^in([1-9]\d*)$/.exec(w.toPortId);
+            const portIdx = match ? Number(match[1]) - 1 : 0;
             const sign = targetComp.signs[portIdx];
             if (typeof sign === 'number') weight = sign;
           }

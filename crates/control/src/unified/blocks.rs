@@ -81,23 +81,40 @@ impl Operator {
                 weights: [("in".to_owned(), number(p, "gain", 1.)?)].into(),
             },
             "Sum" => {
+                const MAX_SUM_INPUTS: usize = 256;
+                let parse_port = |key: &str| {
+                    key.strip_prefix("in")
+                        .filter(|s| !s.starts_with('0'))
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .filter(|n| (1..=MAX_SUM_INPUTS).contains(n))
+                };
                 if p.get("weights").is_some_and(|v| {
                     v.as_object().is_none_or(|w| {
-                        w.iter().any(|(key, value)| {
-                            !matches!(key.as_str(), "in1" | "in2" | "in3" | "in4")
-                                || !value.is_number()
-                        })
+                        w.iter()
+                            .any(|(key, value)| parse_port(key).is_none() || !value.is_number())
                     })
                 }) || p.get("signs").is_some_and(|v| {
                     v.as_array()
-                        .is_none_or(|s| s.len() > 4 || !s.iter().all(Value::is_number))
+                        .is_none_or(|s| s.len() > MAX_SUM_INPUTS || !s.iter().all(Value::is_number))
                 }) {
                     return Err(
-                        "求和权重须按 in1 至 in4 端口指定，符号须为至多四项的数值数组。".into(),
+                        "求和权重须按 in1 至 in256 端口指定，符号须为不超过 256 项的数值数组。"
+                            .into(),
                     );
                 }
+                let mut count = 4usize;
+                if let Some(signs) = p.get("signs").and_then(Value::as_array) {
+                    count = count.max(signs.len());
+                }
+                if let Some(w) = p.get("weights").and_then(Value::as_object) {
+                    for key in w.keys() {
+                        if let Some(n) = parse_port(key) {
+                            count = count.max(n);
+                        }
+                    }
+                }
                 let mut weights = Inputs::new();
-                for i in 0..4 {
+                for i in 0..count {
                     let key = format!("in{}", i + 1);
                     let coefficient = weight(p, &key, i)?;
                     weights.insert(key, coefficient);

@@ -7,13 +7,9 @@ import {
   OscilloscopeCanvas,
   type VerticalRange,
   formatSIValue,
-  sampleAtTime,
-  sampleEnvelopeAtTime,
   type AppMode,
   type DiscreteEventRecord,
   type EnvelopeDataset,
-  type EnvelopeProbeResult,
-  type SampleProbeResult,
   type ScopeRenderStats,
   type ScopeSelectionMode,
   type SignalDisplayMode,
@@ -93,6 +89,20 @@ import {
 import { computeLocalTuningFallback } from './tuningAdapter.js';
 import { DockLayout } from './components/DockLayout.js';
 import { ScopeInputs } from './components/ScopeInputs.js';
+import { ScopeReadingsTable, ScopeRulerStrip } from './components/ScopeRulerBar.js';
+import {
+  addRulerToState,
+  cycleActiveRulerInState,
+  getRulerDeltaInfo,
+  initRulerState,
+  moveRulerInState,
+  removeRulerFromState,
+  selectRulerInState,
+  setDeltaPairSlotInState,
+  swapDeltaPairInState,
+  toggleRulerValuesInState,
+  type ScopeRulerState,
+} from './scopeRulers.js';
 import { ScopeSession, ScopeSessions, type ScopeBaseline, type ScopePanel, useSignalMetrics } from './scopeSession.js';
 import { circuitInterfaces, projectNetworkTags, withNetworkTags } from './networkTags.js';
 import { InspectorPanel } from './components/InspectorPanel.js';
@@ -164,33 +174,6 @@ function computeDatasetBounds(
     return { minTime: 0, maxTime: 1e-3 };
   }
   return { minTime, maxTime };
-}
-
-function formatProbeCell(probe: SampleProbeResult, unit: string): string {
-  if (!probe.inRange || probe.value === null) return '超出范围';
-  if (
-    probe.atDiscontinuity &&
-    probe.leftValue !== undefined &&
-    probe.rightValue !== undefined
-  ) {
-    return `t⁻=${formatSIValue(probe.leftValue, unit)} | t⁺=${formatSIValue(probe.rightValue, unit)}`;
-  }
-  return formatSIValue(probe.value, unit);
-}
-
-function formatEnvelopeProbeCell(probe: EnvelopeProbeResult, unit: string): string {
-  if (!probe.inRange || probe.vMin === null || probe.vMax === null) return '超出范围';
-  if (
-    probe.atDiscontinuity &&
-    probe.leftValue !== undefined &&
-    probe.rightValue !== undefined
-  ) {
-    return `t⁻=${formatSIValue(probe.leftValue, unit)} | t⁺=${formatSIValue(probe.rightValue, unit)}`;
-  }
-  if (Math.abs(probe.vMax - probe.vMin) <= 1e-12 * Math.max(1, Math.abs(probe.vMax))) {
-    return formatSIValue(probe.vMin, unit);
-  }
-  return `[${formatSIValue(probe.vMin, unit)}, ${formatSIValue(probe.vMax, unit)}]`;
 }
 
 function formatSurfaceMode(mode: SurfaceMode | AppMode): string {
@@ -299,9 +282,7 @@ export const App: React.FC = () => {
   const [viewStart, setViewStart] = useState<number>(0);
   const [viewEnd, setViewEnd] = useState<number>(1e-3);
   const [plotWidthPx, setPlotWidthPx] = useState<number>(960);
-  const [cursor1, setCursor1] = useState<number | null>(null);
-  const [cursor2, setCursor2] = useState<number | null>(null);
-  const [activeCursor, setActiveCursor] = useState<1 | 2>(1);
+  const [rulerState, setRulerState] = useState<ScopeRulerState>(() => initRulerState(0, 1e-3));
   const [displayMode, setDisplayMode] = useState<SignalDisplayMode>('stacked');
   const [scopeDetails, setScopeDetails] = useState(false);
   const [selectedEvent, setSelectedEvent] = useState<DiscreteEventRecord | null>(null);
@@ -523,9 +504,7 @@ export const App: React.FC = () => {
     setDataset(loaded);
     setViewStart(b.minTime);
     setViewEnd(b.maxTime);
-    const span = b.maxTime - b.minTime;
-    setCursor1(b.minTime + span * 0.25);
-    setCursor2(b.minTime + span * 0.75);
+    setRulerState((prev) => initRulerState(b.minTime, b.maxTime, prev.showRulerValues));
     setSelectedEvent(loaded.events[0] ?? null);
     setEventPage(0);
     setErrorBanner(null);
@@ -615,9 +594,7 @@ export const App: React.FC = () => {
           setEnvelopeDataset(null);
           setEnvelopeMeta(null);
           setVerticalRanges(new Map());
-          const span = b.maxTime - b.minTime;
-          setCursor1(b.minTime + span * 0.25);
-          setCursor2(b.minTime + span * 0.75);
+          setRulerState((prev) => initRulerState(b.minTime, b.maxTime, prev.showRulerValues));
         }
         if (first || followRecord.current) {
           setViewStart(b.minTime);
@@ -1040,8 +1017,38 @@ export const App: React.FC = () => {
     bridgeRef.current?.requestEnvelope(viewStart, viewEnd, plotWidthPx);
   }, [runMeta?.runId, runMeta?.envelopeMode, dataset, viewStart, viewEnd, plotWidthPx, scopes, popup.target]);
 
+  const deltaInfo = useMemo(() => getRulerDeltaInfo(rulerState), [rulerState]);
+  const cursor1 = rulerState.rulers.find((r) => r.id === 'c1')?.time ?? rulerState.rulers[0]?.time ?? null;
+  const cursor2 = rulerState.rulers.find((r) => r.id === 'c2')?.time ?? rulerState.rulers[1]?.time ?? null;
+  const activeRuler =
+    rulerState.rulers.find((r) => r.id === rulerState.activeRulerId) ?? rulerState.rulers[0] ?? null;
+  const activeCursor: 1 | 2 = activeRuler?.id === 'c2' ? 2 : 1;
+
+  const addRuler = () => {
+    setRulerState((prev) => addRulerToState(prev, viewStart, viewEnd));
+    setScopeDetails(true);
+  };
+  const removeRuler = (rulerId: string) => setRulerState((prev) => removeRulerFromState(prev, rulerId));
+  const moveRuler = (rulerId: string, time: number) =>
+    setRulerState((prev) => moveRulerInState(prev, rulerId, time));
+  const selectRuler = (rulerId: string) => setRulerState((prev) => selectRulerInState(prev, rulerId));
+  const changeDeltaSlot = (slot: 'from' | 'to', rulerId: string) =>
+    setRulerState((prev) => setDeltaPairSlotInState(prev, slot, rulerId));
+  const swapDeltaPair = () => setRulerState(swapDeltaPairInState);
+  const toggleRulerValues = () => setRulerState(toggleRulerValuesInState);
+  const cycleActiveRuler = () => setRulerState((prev) => cycleActiveRulerInState(prev, viewStart, viewEnd));
+  const setCursor1 = (time: number) => moveRuler('c1', time);
+  const setCursor2 = (time: number) => moveRuler('c2', time);
+
   const recordVisible = !measurement.current || !scopes.length || !!popup.target || activeDock === '';
-  const signalMetrics = useSignalMetrics(recordVisible ? dataset : null, bounds, cursor1, cursor2, runMeta, circuit);
+  const signalMetrics = useSignalMetrics(
+    recordVisible ? dataset : null,
+    bounds,
+    deltaInfo?.from.time ?? null,
+    deltaInfo?.to.time ?? null,
+    runMeta,
+    circuit,
+  );
 
   const envelopeSignalById = useMemo(() => {
     const map = new Map<string, EnvelopeDataset['signals'][number]>();
@@ -1527,11 +1534,7 @@ export const App: React.FC = () => {
 
   const handleSelectEventRow = (ev: DiscreteEventRecord): void => {
     setSelectedEvent(ev);
-    if (activeCursor === 1) {
-      setCursor1(ev.key.time);
-    } else {
-      setCursor2(ev.key.time);
-    }
+    moveRuler(activeRuler?.id ?? 'c1', ev.key.time);
   };
 
   const editNode = (id: string) => {
@@ -1839,7 +1842,7 @@ export const App: React.FC = () => {
     setStatusMessage(`已打开批量用例 ${caseResult.caseId} 的诊断信息`);
   };
 
-  const deltaT = cursor1 !== null && cursor2 !== null ? cursor2 - cursor1 : null;
+  const deltaT = deltaInfo?.deltaT ?? null;
   const cblockWizardComponent = useMemo(
     () => (doc.components ?? []).find((c) => c.id === wb.cblockWizardComponentId) ?? null,
     [doc.components, wb.cblockWizardComponentId],
@@ -1865,7 +1868,11 @@ export const App: React.FC = () => {
   const recordView = {
       scopeOrder, envelopeSignalById, signalMetrics, handleSelectEventRow, handleToggleSignal, showSignals,
       viewStart, viewEnd, handleResetView, handlePlotWidthChange, cursor1, cursor2, deltaT, setCursor1, setCursor2,
-      activeCursor, eventPage, setEventPage, selectedEvent, setSelectedEvent, scopeDetails, setScopeDetails, displayMode,
+      activeCursor, rulers: rulerState.rulers, activeRulerId: activeRuler?.id ?? null,
+      activeRulerLabel: activeRuler?.label ?? '无', activeRulerColor: activeRuler?.color,
+      deltaPair: rulerState.deltaPair, deltaInfo, showRulerValues: rulerState.showRulerValues,
+      addRuler, removeRuler, moveRuler, selectRuler, changeDeltaSlot, swapDeltaPair, toggleRulerValues,
+      eventPage, setEventPage, selectedEvent, setSelectedEvent, scopeDetails, setScopeDetails, displayMode,
       verticalRanges, dataset, baseline, setBaseline,
       onVerticalChange: setVerticalRanges,
       onViewChange: (start: number, end: number) => {
@@ -1877,7 +1884,9 @@ export const App: React.FC = () => {
   const renderScopeExperience = (embedded = false, panel?: ScopePanel) => {
     const { scopeOrder, envelopeSignalById, signalMetrics, handleSelectEventRow, handleToggleSignal, showSignals,
       viewStart, viewEnd, handleResetView, handlePlotWidthChange, cursor1, cursor2, deltaT, setCursor1, setCursor2,
-      activeCursor, eventPage, setEventPage, selectedEvent, setSelectedEvent, scopeDetails, setScopeDetails, displayMode,
+      activeCursor, rulers, activeRulerId, deltaPair, deltaInfo, showRulerValues,
+      addRuler, removeRuler, moveRuler, selectRuler, changeDeltaSlot, swapDeltaPair, toggleRulerValues,
+      eventPage, setEventPage, selectedEvent, setSelectedEvent, scopeDetails, setScopeDetails, displayMode,
       verticalRanges, onViewChange, onVerticalChange, baseline, setBaseline } = panel ?? recordView;
     const dataset = panel && (!measurement.current || !scopeOrder.signals.length) ? null : recordView.dataset;
     const empty = panel?.error || (panel && !panel.channels.length ? '请把要查看的信号接到这台示波器的输入端。'
@@ -2019,6 +2028,10 @@ export const App: React.FC = () => {
               cursor1={cursor1}
               cursor2={cursor2}
               activeCursor={activeCursor}
+              rulers={rulers}
+              activeRulerId={activeRulerId}
+              deltaPair={deltaPair}
+              showRulerValues={showRulerValues}
               displayMode={displayMode}
               selectionMode={panel ? 'pan' : scopeSelectionMode}
               selectedWindow={panel ? null : wb.shortWindowSelection}
@@ -2030,6 +2043,8 @@ export const App: React.FC = () => {
                 if (idx === 1) setCursor1(t);
                 else setCursor2(t);
               }}
+              onRulerChange={(id, t) => moveRuler(id, t)}
+              onSelectRuler={selectRuler}
               onWindowSelect={handleWindowSelect}
               onSelectEvent={(ev) => {
                 setSelectedEvent(ev);
@@ -2047,17 +2062,40 @@ export const App: React.FC = () => {
           )}
         </div>
 
-        {(panel || showScopeControls || controlEvents) && dataset && <button type="button" className="scope-details-toggle"
+        {dataset && (
+          <ScopeRulerStrip
+            rulers={rulers}
+            activeRulerId={activeRulerId}
+            deltaPair={deltaPair}
+            deltaInfo={deltaInfo}
+            viewSpan={viewEnd - viewStart}
+            showRulerValues={showRulerValues}
+            onAddRuler={addRuler}
+            onRemoveRuler={removeRuler}
+            onSelectRuler={selectRuler}
+            onChangeDeltaSlot={changeDeltaSlot}
+            onSwapDeltaPair={swapDeltaPair}
+            onToggleRulerValues={toggleRulerValues}
+          />
+        )}
+
+        {dataset && <button type="button" className="scope-details-toggle"
           data-testid="scope-details" aria-expanded={scopeDetails} onClick={() => setScopeDetails(!scopeDetails)}>
-          <span>{scopeDetails ? '▾ 收起读数' : '▸ 游标读数与离散事件'} · {dataset.events.length} 个事件</span>
-          <span className="c1-text">C1：{cursor1 !== null ? formatSIValue(cursor1, 's') : '—'}</span>
-          <span className="c2-text">C2：{cursor2 !== null ? formatSIValue(cursor2, 's') : '—'}</span>
-          <span>Δt：{deltaT !== null ? formatSIValue(deltaT, 's') : '—'}</span>
+          <span>{scopeDetails ? '▾ 收起读数' : '▸ 标尺通道读数与离散事件'} · {rulers.length} 条标尺 · {dataset.events.length} 个事件</span>
+          {deltaInfo ? (
+            <>
+              <span style={{ color: deltaInfo.from.color }}>{deltaInfo.from.label}：{formatSIValue(deltaInfo.from.time, 's')}</span>
+              <span style={{ color: deltaInfo.to.color }}>{deltaInfo.to.label}：{formatSIValue(deltaInfo.to.time, 's')}</span>
+              <span>Δt：{deltaT !== null ? `${deltaT > 0 ? '+' : ''}${formatSIValue(deltaT, 's')}` : '—'}</span>
+            </>
+          ) : (
+            <span>Δt：—</span>
+          )}
         </button>}
-        {(panel || showScopeControls || controlEvents) && dataset && scopeDetails && <div className="bottom-panels">
+        {dataset && scopeDetails && <div className="bottom-panels">
           <div className="cursor-panel">
             <div className="panel-title-row">
-              <span className="panel-title">双游标与窗口读数</span>
+              <span className="panel-title">测量标尺与通道读数</span>
               {circuit && runMeta?.isComplete && !runMeta.hasGap && !busy &&
                 <button className="btn btn-xs" data-testid="circuit-pin-metrics"
                   disabled={!baseline && !signalMetrics.size}
@@ -2067,86 +2105,38 @@ export const App: React.FC = () => {
                     units: new Map(scopeOrder.signals.map(s => [s.descriptor.id, s.descriptor.unit])),
                   })}>{baseline ? '清除基线 ' + baseline.runId : '固定读数为基线'}</button>}
               <span className="cursor-times">
-                <span className="c1-text">
-                  C1: {cursor1 !== null ? formatSIValue(cursor1, 's') : '—'}
-                </span>
-                <span className="c2-text">
-                  C2: {cursor2 !== null ? formatSIValue(cursor2, 's') : '—'}
-                </span>
-                <span>Δt: {deltaT !== null ? formatSIValue(deltaT, 's') : '—'}</span>
+                {deltaInfo ? (
+                  <>
+                    <span style={{ color: deltaInfo.from.color }}>
+                      {deltaInfo.from.label}: {formatSIValue(deltaInfo.from.time, 's')}
+                    </span>
+                    <span style={{ color: deltaInfo.to.color }}>
+                      {deltaInfo.to.label}: {formatSIValue(deltaInfo.to.time, 's')}
+                    </span>
+                    <span>
+                      Δt: {deltaInfo.deltaT > 0 ? '+' : ''}{formatSIValue(deltaInfo.deltaT, 's')}
+                    </span>
+                  </>
+                ) : (
+                  <span>标尺数：{rulers.length}</span>
+                )}
               </span>
             </div>
 
-            {dataset && (
-              <table className="data-table">
-                <thead>
-                  <tr>
-                    <th>信号</th>
-                    <th>C1</th>
-                    <th>C2</th>
-                    <th>窗口均值</th>
-                    <th>窗口 RMS</th>
-                    {circuit && baseline && <><th>均值差</th><th>RMS 差</th></>}
-                  </tr>
-                </thead>
-                <tbody>
-                  {scopeOrder.signals
-                    .filter((s) => s.visible !== false)
-                    .map((sig) => {
-                      const envSig = envelopeSignalById.get(sig.descriptor.id);
-                      let c1Cell = '—';
-                      let c2Cell = '—';
-                      let c1Jump = false;
-                      let c2Jump = false;
-
-                      if (sig.samples.length > 0) {
-                        const p1 =
-                          cursor1 !== null
-                            ? sampleAtTime(sig.samples, cursor1, sig.descriptor.kind)
-                            : { inRange: false, time: 0, value: null, atDiscontinuity: false };
-                        const p2 =
-                          cursor2 !== null
-                            ? sampleAtTime(sig.samples, cursor2, sig.descriptor.kind)
-                            : { inRange: false, time: 0, value: null, atDiscontinuity: false };
-                        c1Cell = formatProbeCell(p1, sig.descriptor.unit);
-                        c2Cell = formatProbeCell(p2, sig.descriptor.unit);
-                        c1Jump = p1.atDiscontinuity;
-                        c2Jump = p2.atDiscontinuity;
-                      } else if (envSig) {
-                        if (cursor1 !== null) {
-                          const ep1 = sampleEnvelopeAtTime(envSig, cursor1);
-                          c1Cell = formatEnvelopeProbeCell(ep1, sig.descriptor.unit);
-                          c1Jump = ep1.atDiscontinuity;
-                        }
-                        if (cursor2 !== null) {
-                          const ep2 = sampleEnvelopeAtTime(envSig, cursor2);
-                          c2Cell = formatEnvelopeProbeCell(ep2, sig.descriptor.unit);
-                          c2Jump = ep2.atDiscontinuity;
-                        }
-                      }
-
-                      const m = signalMetrics.get(sig.descriptor.id);
-                      const prior = baseline?.metrics.get(sig.descriptor.id);
-                      const matching = prior && m && runMeta?.isComplete && !runMeta.hasGap &&
-                        baseline?.units.get(sig.descriptor.id) === sig.descriptor.unit &&
-                        prior.startTime === m.startTime && prior.endTime === m.endTime;
-                      return (
-                        <tr key={sig.descriptor.id} data-testid="scope-reading" data-signal-id={sig.descriptor.id}>
-                          <td style={{ color: sig.color }}>{sig.descriptor.id}</td>
-                          <td className={c1Jump ? 'jump-cell' : ''}>{c1Cell}</td>
-                          <td className={c2Jump ? 'jump-cell' : ''}>{c2Cell}</td>
-                          <td>{m ? formatSIValue(m.mean, sig.descriptor.unit) : '—'}</td>
-                          <td>{m ? formatSIValue(m.rms, sig.descriptor.unit) : '—'}</td>
-                          {circuit && baseline && <>
-                            <td>{matching ? formatSIValue(m.mean - prior.mean, sig.descriptor.unit) : '—'}</td>
-                            <td>{matching ? formatSIValue(m.rms - prior.rms, sig.descriptor.unit) : '—'}</td>
-                          </>}
-                        </tr>
-                      );
-                    })}
-                </tbody>
-              </table>
-            )}
+            <ScopeReadingsTable
+              signals={scopeOrder.signals}
+              envelopeSignalById={envelopeSignalById}
+              rulers={rulers}
+              activeRulerId={activeRulerId}
+              deltaInfo={deltaInfo}
+              viewSpan={viewEnd - viewStart}
+              signalMetrics={signalMetrics}
+              circuit={circuit}
+              baseline={baseline}
+              canCompareBaseline={Boolean(runMeta?.isComplete && !runMeta.hasGap)}
+              onSelectRuler={selectRuler}
+              onRemoveRuler={removeRuler}
+            />
           </div>
 
           <div className="events-panel">
@@ -2307,7 +2297,11 @@ export const App: React.FC = () => {
                 onClick={view.follow}>{view.following ? '跟随中' : '跟随最新'}</button>
               <button className="btn" data-testid="scope-reset" onClick={view.handleResetView}>重置缩放</button>
               <button className="btn" onClick={view.toggleDisplay}>{view.displayMode === 'stacked' ? '分轨' : '叠加'}</button>
-              <button className="btn" onClick={view.toggleCursor}>当前游标 C{view.activeCursor}</button>
+              <button className="btn" data-testid="scope-add-ruler-toolbar" onClick={view.addRuler}>+ 添加标尺</button>
+              <button className="btn scope-active-ruler-btn" onClick={view.toggleCursor}>
+                {view.activeRulerColor && <span className="ruler-dot" style={{ backgroundColor: view.activeRulerColor }} />}
+                当前标尺：{view.activeRulerLabel}
+              </button>
               {!docked && (['json', 'csv'] as const).map(format => <button className="btn" key={format}
                 disabled={!view.scopeOrder.signals.length} onClick={() => bridgeRef.current?.exportRaw(format,
                   { startTime: bounds.minTime, endTime: bounds.maxTime },
@@ -2316,7 +2310,7 @@ export const App: React.FC = () => {
           </div>
         </header>
         {renderScopeExperience(docked, view)}
-        {!docked && <div className="status-bar">滚轮缩放 · 纵轴调幅值，横轴调时间，绘图区同时调整 ·
+        {!docked && <div className="status-bar">拖动可横纵平移 · 滚轮缩放（纵轴幅值，横轴时间，绘图区双轴）· 拖动标尺测量 ·{' '}
           {formatSIValue(view.viewStart, 's')} – {formatSIValue(view.viewEnd, 's')}</div>}
       </div>}
     </ScopeSession>
@@ -2655,11 +2649,22 @@ export const App: React.FC = () => {
           </button>
           <button
             type="button"
-            className={`btn ${activeCursor === 1 ? 'btn-c1' : 'btn-c2'}`}
-            onClick={() => setActiveCursor((c) => (c === 1 ? 2 : 1))}
-            title="在画布左键点击放置当前游标；拖动游标手柄可移动任意游标"
+            className="btn"
+            data-testid="scope-add-ruler-toolbar"
+            disabled={!dataset}
+            onClick={addRuler}
+            title="在当前示波器视野中添加一条测量标尺"
           >
-            当前游标：C{activeCursor}
+            + 添加标尺
+          </button>
+          <button
+            type="button"
+            className="btn scope-active-ruler-btn"
+            onClick={cycleActiveRuler}
+            title="在画布左键点击放置当前标尺；拖动任意标尺可移动测量位置"
+          >
+            {activeRuler?.color && <span className="ruler-dot" style={{ backgroundColor: activeRuler.color }} />}
+            当前标尺：{activeRuler?.label ?? '无'}
           </button>
           {runMeta && (
             <button

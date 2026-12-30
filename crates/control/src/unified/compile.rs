@@ -327,7 +327,7 @@ pub(super) fn compile_inner(
             }
         }
         for name in block.inputs.keys() {
-            if matches!(block.op, Operator::Scope)
+            if (matches!(block.op, Operator::Scope) || block.kind == "Sum")
                 && list(raw, "ports")?
                     .iter()
                     .any(|p| p["portId"] == name.as_str())

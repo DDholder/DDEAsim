@@ -101,4 +101,37 @@ describe('统一电气端子和信号接线', () => {
     expect(connect(pin('Q', 'drive'), pin('B', 'in'))).toHaveProperty('error');
     expect(resolveComponentPorts({ id: 'C', type: 'Comparator' }).at(-1)?.port.kind).toBe('trigger');
   });
+
+  it('求和器按输入符号或权重自动识别多路输入端口并同步扩展高度与直通列表', () => {
+    const two = resolveComponentPorts({ id: 'S2', type: 'Sum' });
+    expect(two.filter(p => p.port.direction === 'input').map(p => [p.port.portId, p.port.name])).toEqual([
+      ['in1', '+1'], ['in2', '+2'],
+    ]);
+
+    const six = resolveComponentPorts({ id: 'S6', type: 'Sum', signs: [1, -1, 1, -1, 1, -1] });
+    const sixInputs = six.filter(p => p.port.direction === 'input');
+    expect(sixInputs.map(p => [p.port.portId, p.port.name])).toEqual([
+      ['in1', '+1'], ['in2', '−2'], ['in3', '+3'], ['in4', '−4'], ['in5', '+5'], ['in6', '−6'],
+    ]);
+    expect(six.find(p => p.port.portId === 'out')?.port.directInputs).toEqual(['in1', 'in2', 'in3', 'in4', 'in5', 'in6']);
+
+    const fiveByWeights = resolveComponentPorts({
+      id: 'S5', type: 'Sum', weights: { in1: 1, in2: -1, in3: 0.5, in4: -0.5, in5: 2 },
+    });
+    expect(fiveByWeights.filter(p => p.port.direction === 'input').map(p => p.port.portId))
+      .toEqual(['in1', 'in2', 'in3', 'in4', 'in5']);
+
+    const doc = drawing([
+      { id: 'S6', type: 'Sum', signs: [1, -1, 1, -1, 1, -1] },
+      { id: 'A', type: 'Constant' }, { id: 'B', type: 'Constant' },
+      { id: 'C', type: 'Constant' }, { id: 'D', type: 'Constant' },
+      { id: 'E', type: 'Constant' }, { id: 'F', type: 'Constant' },
+    ]);
+    const { pin, connect } = setup(doc);
+    for (const [src, dstPort] of [['A', 'in1'], ['B', 'in2'], ['C', 'in3'], ['D', 'in4'], ['E', 'in5'], ['F', 'in6']]) {
+      expect(connect(pin('S6', dstPort), pin(src, 'out'))).toEqual({
+        connection: { from: ep(src, 'out'), to: ep('S6', dstPort) },
+      });
+    }
+  });
 });

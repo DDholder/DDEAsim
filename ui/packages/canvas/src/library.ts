@@ -278,6 +278,66 @@ function scopeTemplates(count: number): ComponentPortTemplate[] {
   }));
 }
 export const scopeInputPorts = (comp: ComponentDecl): ComponentPortTemplate[] => scopeTemplates(scopeInputCount(comp));
+
+// 与示波器多端口上限一致，默认两路输入，按 signs 或 weights 自动识别两至多路输入。
+export const MAX_SUM_INPUTS = 256;
+
+function parseSumPortIndex(port: string): number | null {
+  if (!/^in[1-9]\d*$/.test(port)) return null;
+  const n = Number(port.slice(2));
+  return Number.isInteger(n) && n >= 1 && n <= MAX_SUM_INPUTS ? n : null;
+}
+
+export function sumInputCount(comp: ComponentDecl): number {
+  const weights = comp.weights && typeof comp.weights === 'object' && !Array.isArray(comp.weights)
+    ? (comp.weights as Record<string, unknown>)
+    : undefined;
+  let weightMax = 0;
+  if (weights) {
+    for (const [key, value] of Object.entries(weights)) {
+      if (value === undefined) continue;
+      const idx = parseSumPortIndex(key);
+      if (idx !== null && idx > weightMax) weightMax = idx;
+    }
+  }
+  const signsLen = Array.isArray(comp.signs) ? comp.signs.length : 0;
+  const explicit = weights ? weightMax : signsLen;
+  return Math.max(2, Math.min(MAX_SUM_INPUTS, explicit));
+}
+
+export function isSumInput(comp: ComponentDecl | undefined, port: string): boolean {
+  const idx = comp?.type === 'Sum' ? parseSumPortIndex(port) : null;
+  return idx !== null && idx <= sumInputCount(comp!);
+}
+
+export function sumInputSigns(comp: ComponentDecl): number[] {
+  const count = sumInputCount(comp);
+  const weights = comp.weights && typeof comp.weights === 'object' && !Array.isArray(comp.weights)
+    ? (comp.weights as Record<string, unknown>)
+    : undefined;
+  const signs = Array.isArray(comp.signs) ? comp.signs : [];
+  return Array.from({ length: count }, (_, i) => {
+    const raw = weights?.[`in${i + 1}`] ?? signs[i];
+    return typeof raw === 'number' && Number.isFinite(raw) ? raw : 1;
+  });
+}
+
+export function sumInputPorts(comp: ComponentDecl): ComponentPortTemplate[] {
+  const signs = sumInputSigns(comp);
+  const count = signs.length;
+  return signs.map((sign, i) => ({
+    portId: `in${i + 1}`,
+    name: `${sign < 0 ? '−' : '+'}${i + 1}`,
+    direction: 'input',
+    kind: 'signal',
+    dtype: 'double',
+    width: 1,
+    unit: '1',
+    side: 'left',
+    offsetRatio: count === 2 ? (i === 0 ? 0.32 : 0.68) : (i + 0.5) / count,
+  }));
+}
+
 export const SIGNAL_SOURCE_TYPES: readonly string[] = [
   'Constant', 'Step', 'Ramp', 'SineWave', 'PulseGenerator', 'TriangleWave', 'Sawtooth', 'Clock',
 ];
@@ -674,6 +734,10 @@ export function getComponentSize(comp: ComponentDecl): { width: number; height: 
   const desc = getComponentTypeDescriptor(comp.type);
   const baseW = desc?.width ?? 116;
   const baseH = desc?.height ?? 64;
+  if (comp.type === 'Sum' && !comp.ports?.length) {
+    const count = sumInputCount(comp);
+    return { width: baseW, height: baseH + (count > 2 ? (count - 2) * 18 : 0) };
+  }
   const portCount = comp.type === 'Scope' ? scopeInputCount(comp) : comp.type === 'CBlock' && comp.cblock
     ? (comp.cblock.inputs?.length ?? 0) + (comp.cblock.outputs?.length ?? 0)
     : comp.ports?.length || desc?.ports.length || 0;
@@ -744,6 +808,7 @@ export function resolveComponentPorts(
       ((c.from.componentId ?? c.from.instanceId) === comp.id && c.from.portId === 'gate') ||
       ((c.to.componentId ?? c.to.instanceId) === comp.id && c.to.portId === 'duty')));
     const base: ComponentPortTemplate[] = comp.type === 'Scope' ? scopeInputPorts(comp)
+      : comp.type === 'Sum' ? [...sumInputPorts(comp), ...desc.ports.filter(p => p.direction !== 'input')]
       : comp.triggerMode === 'wired' && comp.type === 'ADC' ? [
         ...desc.ports,
         { ...CONTROL_DESCRIPTORS.ISR.ports[0], name: '采样触发' },
@@ -759,7 +824,7 @@ export function resolveComponentPorts(
         p.portId === 'out' ? { ...p, name: '比较结果', kind: 'signal', dtype: 'double' } : p)
       : desc.ports;
     const templates = showMeasurements ? [...base, ...solvedOutputs(comp)] : base;
-    const height = comp.type === 'Scope' ? getComponentSize(comp).height : desc.height;
+    const height = comp.type === 'Scope' || comp.type === 'Sum' ? getComponentSize(comp).height : desc.height;
     const inputIds = templates.filter((p) => p.direction === 'input').map((p) => p.portId);
     const hasExplicitDirect = Array.isArray(comp.directInputs);
 

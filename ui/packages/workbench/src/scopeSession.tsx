@@ -4,6 +4,19 @@ import { computeWindowMetrics, type DiscreteEventRecord, type EnvelopeDataset, t
 import type { SchematicDocument } from '@ddea/canvas';
 import type { RunLoadedMetadata, ScopeEnvelopeBufferMeta, WorkbenchBridge } from './bridge.js';
 import { instrumentDiagram, scopeSignalIds, voltageProbeEnvelope } from './measurements.js';
+import {
+  addRulerToState,
+  cycleActiveRulerInState,
+  getRulerDeltaInfo,
+  initRulerState,
+  moveRulerInState,
+  removeRulerFromState,
+  selectRulerInState,
+  setDeltaPairSlotInState,
+  swapDeltaPairInState,
+  toggleRulerValuesInState,
+  type ScopeRulerState,
+} from './scopeRulers.js';
 import { localEnvelope } from './scopeWindow.js';
 import { endpointId } from './signals.js';
 
@@ -16,9 +29,7 @@ type View = {
   following: boolean;
   vertical: Map<string, VerticalRange>;
   hidden: string[];
-  cursor1?: number;
-  cursor2?: number;
-  active: 1 | 2;
+  rulerState?: ScopeRulerState;
   mode: SignalDisplayMode;
   details?: boolean;
   event?: DiscreteEventRecord;
@@ -128,7 +139,7 @@ type SessionProps = {
 
 function useSession({ id, sessions, bridge, model, dataset, runMeta, bounds, selected, page }: SessionProps) {
   const [state, set] = useState<View>(() => sessions.views.get(id) ?? {
-    following: true, vertical: new Map(), hidden: [], active: 1, mode: 'stacked',
+    following: true, vertical: new Map(), hidden: [], mode: 'stacked',
   });
   useLayoutEffect(() => { sessions.views.set(id, state); }, [id, sessions, state]);
   const update = (patch: Partial<View>) => set(prev => ({ ...prev, ...patch }));
@@ -183,27 +194,61 @@ function useSession({ id, sessions, bridge, model, dataset, runMeta, bounds, sel
     return { scopeOrder, envelopeSignalById, labels, sources, scoped: dataset && { ...dataset, signals } };
   }, [dataset, channels, envelope, state.hidden]);
 
-  const cursor1 = state.cursor1 ?? viewStart + (viewEnd - viewStart) * 0.25;
-  const cursor2 = state.cursor2 ?? viewStart + (viewEnd - viewStart) * 0.75;
-  const signalMetrics = useSignalMetrics(scoped, bounds, cursor1, cursor2, runMeta, true);
-  const activeCursor = state.active;
+  const rulerState = state.rulerState ?? initRulerState(viewStart, viewEnd);
+  const deltaInfo = getRulerDeltaInfo(rulerState);
+  const cursor1 = rulerState.rulers.find(r => r.id === 'c1')?.time ?? rulerState.rulers[0]?.time ?? null;
+  const cursor2 = rulerState.rulers.find(r => r.id === 'c2')?.time ?? rulerState.rulers[1]?.time ?? null;
+  const activeRuler = rulerState.rulers.find(r => r.id === rulerState.activeRulerId) ?? rulerState.rulers[0] ?? null;
+  const activeCursor: 1 | 2 = activeRuler?.id === 'c2' ? 2 : 1;
+  const signalMetrics = useSignalMetrics(
+    scoped,
+    bounds,
+    deltaInfo?.from.time ?? null,
+    deltaInfo?.to.time ?? null,
+    runMeta,
+    true,
+  );
+  const mutateRulers = (
+    fn: (current: ScopeRulerState) => ScopeRulerState,
+    extra?: Partial<View>,
+  ) => {
+    set(prev => ({
+      ...prev,
+      ...extra,
+      rulerState: fn(prev.rulerState ?? initRulerState(viewStart, viewEnd)),
+    }));
+  };
   const setSelectedEvent = (event: DiscreteEventRecord) => update({ event });
   const handleResetView = () => update({ span: undefined, following: true, vertical: new Map() });
-  const setCursor1 = (cursor1: number) => update({ cursor1 });
-  const setCursor2 = (cursor2: number) => update({ cursor2 });
+  const addRuler = () => mutateRulers(s => addRulerToState(s, viewStart, viewEnd), { details: true });
+  const removeRuler = (rulerId: string) => mutateRulers(s => removeRulerFromState(s, rulerId));
+  const moveRuler = (rulerId: string, time: number) => mutateRulers(s => moveRulerInState(s, rulerId, time));
+  const selectRuler = (rulerId: string) => mutateRulers(s => selectRulerInState(s, rulerId));
+  const changeDeltaSlot = (slot: 'from' | 'to', rulerId: string) =>
+    mutateRulers(s => setDeltaPairSlotInState(s, slot, rulerId));
+  const swapDeltaPair = () => mutateRulers(swapDeltaPairInState);
+  const toggleRulerValues = () => mutateRulers(toggleRulerValuesInState);
+  const setCursor1 = (time: number) => moveRuler('c1', time);
+  const setCursor2 = (time: number) => moveRuler('c2', time);
   const handleSelectEventRow = (ev: DiscreteEventRecord) => {
     setSelectedEvent(ev);
-    (activeCursor === 1 ? setCursor1 : setCursor2)(ev.key.time);
+    moveRuler(activeRuler?.id ?? 'c1', ev.key.time);
   };
   const handleToggleSignal = (key: string) => update({
     hidden: state.hidden.includes(key) ? state.hidden.filter(x => x !== key) : [...state.hidden, key],
   });
   const showSignals = (only?: string) => update({ hidden: only ? channels.map(c => c.key).filter(x => x !== only) : [] });
-  const onViewChange = (start: number, end: number) => update({ span: { start, end }, following: false, cursor1, cursor2 });
+  const onViewChange = (start: number, end: number) =>
+    set(prev => ({
+      ...prev,
+      span: { start, end },
+      following: false,
+      rulerState: prev.rulerState ?? initRulerState(viewStart, viewEnd),
+    }));
   const follow = () => update({ following: true });
   const setScopeDetails = (details: boolean) => update({ details });
   const setEventPage = (page: number) => update({ page });
-  const toggleCursor = () => update({ active: activeCursor === 1 ? 2 : 1 });
+  const toggleCursor = () => mutateRulers(s => cycleActiveRulerInState(s, viewStart, viewEnd));
   const toggleDisplay = () => update({ mode: state.mode === 'stacked' ? 'overlay' : 'stacked' });
   const onVerticalChange = (vertical: View['vertical']) => update({ vertical });
   const selectedEvent = state.event && dataset?.events.includes(state.event) ? state.event : selected;
@@ -212,7 +257,11 @@ function useSession({ id, sessions, bridge, model, dataset, runMeta, bounds, sel
     baseline: state.baseline ?? null, setBaseline: (baseline: ScopeBaseline | null) => update({ baseline }),
     id, labels, sources, channels, error: wiring.error, scopeOrder, envelopeSignalById, signalMetrics,
     handleSelectEventRow, handleToggleSignal, showSignals, onViewChange, viewStart, viewEnd, handleResetView,
-    handlePlotWidthChange: setWidth, cursor1, cursor2, deltaT: cursor2 - cursor1, setCursor1, setCursor2, activeCursor,
+    handlePlotWidthChange: setWidth, cursor1, cursor2, deltaT: deltaInfo?.deltaT ?? null, setCursor1, setCursor2, activeCursor,
+    rulers: rulerState.rulers, activeRulerId: activeRuler?.id ?? null, activeRulerLabel: activeRuler?.label ?? '无',
+    activeRulerColor: activeRuler?.color, deltaPair: rulerState.deltaPair, deltaInfo,
+    showRulerValues: rulerState.showRulerValues, addRuler, removeRuler, moveRuler, selectRuler,
+    changeDeltaSlot, swapDeltaPair, toggleRulerValues,
     eventPage, setEventPage, selectedEvent, setSelectedEvent, scopeDetails: state.details ?? runMeta?.status === 'paused',
     setScopeDetails, displayMode: state.mode, verticalRanges: state.vertical, onVerticalChange, following: state.following,
     follow, toggleCursor, toggleDisplay,

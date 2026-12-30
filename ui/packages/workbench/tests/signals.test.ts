@@ -105,6 +105,25 @@ describe('控制图本地时域仿真', () => {
     expect(data.signals.map(s => s.samples.map(p => p.value))).toEqual([
       [0.5, 0.25, -0.5], [1, 0.25, -0.5], [0, 1, 2], [0, 0.5, 1],
     ]);
+
+    // 6 输入 +-+-+- 求和器：10 - 3 + 5 - 2 + 8 - 4 = 14
+    const sum6 = { id: 'S6', type: 'Sum', signs: [1, -1, 1, -1, 1, -1], bias: 0 };
+    const doc6 = control([
+      { id: 'A', type: 'Constant', value: 10 },
+      { id: 'B', type: 'Constant', value: 3 },
+      { id: 'C', type: 'Constant', value: 5 },
+      { id: 'D', type: 'Constant', value: 2 },
+      { id: 'E', type: 'Constant', value: 8 },
+      { id: 'F', type: 'Constant', value: 4 },
+      sum6,
+    ], [
+      wire('A', 'S6', 'in1'), wire('B', 'S6', 'in2'),
+      wire('C', 'S6', 'in3'), wire('D', 'S6', 'in4'),
+      wire('E', 'S6', 'in5'), wire('F', 'S6', 'in6'),
+    ]);
+    const data6 = simulateSignals(doc6, 0.1, 0.1);
+    const s6 = data6.signals.find(s => s.descriptor.id === 'S6.out');
+    expect(s6?.samples.map(p => p.value)).toEqual([14, 14]);
   });
 
   it('单位延迟在反馈环中只读取上一拍，级联延迟同步更新，重复仿真不继承状态', () => {

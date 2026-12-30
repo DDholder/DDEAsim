@@ -364,10 +364,12 @@ fn uc09_signal_sources_preserve_unclamped_values_and_edges() {
 
 #[test]
 fn uc09_bad_weights_and_missing_external_value_do_not_advance() {
+    let too_many_signs: Vec<i32> = (0..257).map(|_| 1).collect();
     for value in [
-        json!({"weights":{"in5":1}}),
+        json!({"weights":{"in0":1}}),
+        json!({"weights":{"in257":1}}),
         json!({"weights":{"in1":"bad"}}),
-        json!({"signs":[1,2,3,4,5]}),
+        json!({"signs":too_many_signs}),
         json!({"weights":{"in1":2},"signs":["bad"]}),
     ] {
         let mut p = case("local-signals.ddea");
@@ -395,6 +397,32 @@ fn uc09_bad_weights_and_missing_external_value_do_not_advance() {
         assert_eq!(m.next_tick(), Some(0));
         assert_eq!(m.values(), initial);
     }
+}
+
+#[test]
+fn sum_supports_more_than_four_inputs_in_unified_machine() {
+    let p = project(
+        json!([
+            {"id":"c1","type":"Constant","clockId":"sample","value":10.0},
+            {"id":"c2","type":"Constant","clockId":"sample","value":3.0},
+            {"id":"c3","type":"Constant","clockId":"sample","value":5.0},
+            {"id":"c4","type":"Constant","clockId":"sample","value":2.0},
+            {"id":"c5","type":"Constant","clockId":"sample","value":8.0},
+            {"id":"c6","type":"Constant","clockId":"sample","value":4.0},
+            {"id":"sum6","type":"Sum","clockId":"sample","signs":[1,-1,1,-1,1,-1]}
+        ]),
+        json!([
+            link("c1", "sum6", "in1"),
+            link("c2", "sum6", "in2"),
+            link("c3", "sum6", "in3"),
+            link("c4", "sum6", "in4"),
+            link("c5", "sum6", "in5"),
+            link("c6", "sum6", "in6")
+        ]),
+    );
+    let mut m = machine(&p);
+    let events = fire(&mut m, 0, &[]);
+    near(&event(&events, "sum6.out")["right"], 14.0);
 }
 
 #[test]

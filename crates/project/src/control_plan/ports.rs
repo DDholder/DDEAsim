@@ -69,15 +69,36 @@ impl Scope<'_> {
             }
         }
         let native = kind == "CBlock";
-        let scope_spec;
+        let dynamic_spec;
         let spec = if kind == "Scope" && block.get("inputCount").is_some() {
             let count = block["inputCount"]
                 .as_u64()
                 .filter(|n| (1..=256).contains(n))
                 .ok_or_else(|| bad("inputCount", "数量须为 1 至 256 的整数"))?;
             let inputs: Vec<_> = (1..=count).map(|n| format!("in{n}")).collect();
-            scope_spec = json!({"inputs":[],"optionalInputs":inputs,"outputs":[]});
-            &scope_spec
+            dynamic_spec = json!({"inputs":[],"optionalInputs":inputs,"outputs":[]});
+            &dynamic_spec
+        } else if kind == "Sum" {
+            let mut count = 4usize;
+            if let Some(signs) = block.get("signs").and_then(Value::as_array) {
+                count = count.max(signs.len().min(256));
+            }
+            if let Some(weights) = block.get("weights").and_then(Value::as_object) {
+                for key in weights.keys() {
+                    if let Some(n) = key
+                        .strip_prefix("in")
+                        .filter(|s| !s.starts_with('0'))
+                        .and_then(|s| s.parse::<usize>().ok())
+                        .filter(|n| (1..=256).contains(n))
+                    {
+                        count = count.max(n);
+                    }
+                }
+            }
+            let optional: Vec<_> = (3..=count).map(|n| format!("in{n}")).collect();
+            dynamic_spec =
+                json!({"inputs":["in1","in2"],"optionalInputs":optional,"outputs":["out"]});
+            &dynamic_spec
         } else if native {
             &block["cblock"]
         } else {
