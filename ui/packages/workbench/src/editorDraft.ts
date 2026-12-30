@@ -1,4 +1,4 @@
-import { decodeEditorGraph, isLocalSignalBlock, type SchematicDocument } from '@ddea/canvas';
+import { decodeEditorGraph, isLocalSignalBlock, matchesRouteGraph, type RouteGraph, type SchematicDocument } from '@ddea/canvas';
 import { controllerId } from './controllerWiring.js';
 import { instrumentDiagram } from './measurements.js';
 
@@ -98,6 +98,17 @@ function checkWires(value: unknown) {
 
 const point = (v: unknown) => record(v) && coordinate(v.x) && coordinate(v.y);
 
+/** 草稿可以含未接完的线。这里只校验布局内部引用，恢复时再按实际端子决定是否复用。 */
+function validDraftRoute(key: string, value: unknown): boolean {
+  if (!record(value) || value.key !== key || typeof value.signature !== 'string' || !record(value.taps) ||
+      !Array.isArray(value.pins) || !value.pins.every(p => record(p) && id(p.id) && point(p.point)) ||
+      !Array.isArray(value.nodes) || !value.nodes.every(n => record(n) && point(n.point) &&
+        (n.locked === undefined || typeof n.locked === 'boolean') &&
+        (n.manualAxis === undefined || n.manualAxis === 'x' || n.manualAxis === 'y' || n.manualAxis === 'both'))) return false;
+  const graph = value as unknown as RouteGraph;
+  return matchesRouteGraph(graph, graph.signature, graph.pins);
+}
+
 function checkView(view: RecordValue, owners: Set<unknown>, controller?: string): void {
   if (view.viewport !== undefined) {
     const v = view.viewport;
@@ -120,6 +131,10 @@ function checkView(view: RecordValue, owners: Set<unknown>, controller?: string)
     requireShape(record(view.netRoutes) && Object.values(view.netRoutes).every(r => record(r) &&
       typeof r.signature === 'string' && typeof r.rail === 'boolean' && (r.ground === undefined || point(r.ground)) &&
       Array.isArray(r.branches) && r.branches.every(path => Array.isArray(path) && path.length >= 2 && path.every(point))), '母线和引线布局');
+  }
+  if (view.routeGraphs !== undefined) {
+    requireShape(record(view.routeGraphs) && Object.entries(view.routeGraphs)
+      .every(([key, graph]) => validDraftRoute(key, graph)), '路由布局和支路引用');
   }
   if (view.splitNodes !== undefined) requireShape(record(view.splitNodes) &&
     Object.values(view.splitNodes).every(id), '拆分节点');

@@ -4,13 +4,18 @@ import type { Point, PortSide, Rect } from './types.js';
 export interface RouteOptions {
   start: Point;
   startSide?: PortSide;
+  /** 起点为抽头时，优先沿指定轴离开母线，避免重叠改变实际分叉位置。 */
+  tapExitAxis?: 'x' | 'y';
   end: Point;
   endSide?: PortSide;
   obstacles?: readonly Rect[];
   obstaclePadding?: number;
+  /** 兼容旧调用。自动走线不再强制端口引出长度。 */
   stubLength?: number;
   bendPenalty?: number;
   gridSize?: number;
+  /** 兼容旧调用。引脚朝向只在合法路径等价时作为偏好。 */
+  preservePortDirections?: boolean;
 }
 
 export interface WireSegmentHandle {
@@ -26,6 +31,7 @@ export interface WireCornerHandle {
 }
 
 export interface WireSnapOptions {
+  previousGuide?: { axis: 'x' | 'y'; value: number };
   gridSize?: number;
   alignX?: readonly number[];
   alignY?: readonly number[];
@@ -97,237 +103,191 @@ export function simplifyOrthogonalPath(points: readonly Point[], eps = 1e-6): Po
   return out;
 }
 
-function segmentIntersectsRect(a: Point, b: Point, rect: Rect, eps = 1e-6): boolean {
-  const minX = Math.min(a.x, b.x);
-  const maxX = Math.max(a.x, b.x);
-  const minY = Math.min(a.y, b.y);
-  const maxY = Math.max(a.y, b.y);
+interface RouteBox { left: number; right: number; top: number; bottom: number }
 
-  const rx1 = rect.x + eps;
-  const rx2 = rect.x + rect.width - eps;
-  const ry1 = rect.y + eps;
-  const ry2 = rect.y + rect.height - eps;
-
-  if (rx2 <= rx1 || ry2 <= ry1) return false;
-  return maxX > rx1 && minX < rx2 && maxY > ry1 && minY < ry2;
+function inside(p: Point, box: RouteBox): boolean {
+  return p.x > box.left && p.x < box.right && p.y > box.top && p.y < box.bottom;
 }
 
-function segmentHitsAnyObstacle(a: Point, b: Point, paddedObstacles: readonly Rect[]): boolean {
-  for (const rect of paddedObstacles) {
-    if (segmentIntersectsRect(a, b, rect)) return true;
-  }
-  return false;
+/** 矩形开内部禁止穿越。允许沿边走线，接点坐标不受栅格或近似合并影响。 */
+function blocked(a: Point, b: Point, boxes: RouteBox[]): boolean {
+  const x = Math.min(a.x, b.x), right = Math.max(a.x, b.x);
+  const y = Math.min(a.y, b.y), bottom = Math.max(a.y, b.y);
+  return boxes.some(r => x < r.right && right > r.left && y < r.bottom && bottom > r.top);
 }
 
-function fallbackManhattan(start: Point, end: Point, startSide?: PortSide, endSide?: PortSide): Point[] {
-  if (Math.abs(start.x - end.x) <= 1e-6 || Math.abs(start.y - end.y) <= 1e-6) {
-    return simplifyOrthogonalPath([start, end]);
-  }
-  const startHoriz = startSide === 'left' || startSide === 'right' || !startSide;
-  const endHoriz = endSide === 'left' || endSide === 'right' || !endSide;
-  if (startHoriz && endHoriz) {
-    const midX = (start.x + end.x) / 2;
-    return simplifyOrthogonalPath([start, { x: midX, y: start.y }, { x: midX, y: end.y }, end]);
-  }
-  if (!startHoriz && !endHoriz) {
-    const midY = (start.y + end.y) / 2;
-    return simplifyOrthogonalPath([start, { x: start.x, y: midY }, { x: end.x, y: midY }, end]);
-  }
-  if (startHoriz) {
-    return simplifyOrthogonalPath([start, { x: end.x, y: start.y }, end]);
-  }
-  return simplifyOrthogonalPath([start, { x: start.x, y: end.y }, end]);
+/** 朝向仅在几何代价相同时作为偏好，不限制端点能否出线。 */
+export function routeSidePenalty(side: PortSide | undefined, pin: Point, adjacent: Point): number {
+  if (!side) return 0;
+  const direction = directionOffset(side, 1);
+  return Number(direction.x !== Math.sign(adjacent.x - pin.x) || direction.y !== Math.sign(adjacent.y - pin.y));
 }
 
-function uniqueSortedNumbers(values: number[]): number[] {
-  const sorted = [...values].sort((a, b) => a - b);
-  const out: number[] = [];
-  for (const v of sorted) {
-    if (out.length === 0 || Math.abs(v - out[out.length - 1]) > 1e-4) {
-      out.push(v);
+interface RouteState {
+  key: number;
+  ix: number;
+  iy: number;
+  dir: number;
+  cost: number;
+  estimate: number;
+  misses: number;
+  parent?: RouteState;
+}
+
+function earlier(a: RouteState, b: RouteState) {
+  return a.estimate < b.estimate || (a.estimate === b.estimate &&
+    (a.misses < b.misses || (a.misses === b.misses && a.cost > b.cost)));
+}
+
+function enqueue(heap: RouteState[], node: RouteState) {
+  let i = heap.length;
+  while (i) {
+    const up = (i - 1) >> 1;
+    if (!earlier(node, heap[up])) break;
+    heap[i] = heap[up];
+    i = up;
+  }
+  heap[i] = node;
+}
+
+function dequeue(heap: RouteState[]) {
+  const first = heap[0], last = heap.pop()!;
+  if (!heap.length) return first;
+  let i = 0;
+  while (i * 2 + 1 < heap.length) {
+    let child = i * 2 + 1;
+    if (child + 1 < heap.length && earlier(heap[child + 1], heap[child])) child++;
+    if (!earlier(heap[child], last)) break;
+    heap[i] = heap[child];
+    i = child;
+  }
+  heap[i] = last;
+  return first;
+}
+
+const steps = [[1, 0, 1], [-1, 0, 1], [0, 1, 2], [0, -1, 2]] as const;
+
+/** 直线、直角都被阻挡时才在端点和矩形边界的 Hanan 网格上搜索。 */
+function routeAround(start: Point, end: Point, boxes: RouteBox[], penalty: number,
+  startSide?: PortSide, endSide?: PortSide, tapExitAxis?: 'x' | 'y'): Point[] {
+  if (start.x === end.x || start.y === end.y) {
+    if ((!tapExitAxis || start[tapExitAxis] !== end[tapExitAxis]) && !blocked(start, end, boxes)) {
+      return simplifyOrthogonalPath([start, end], 0);
+    }
+  } else {
+    const elbows = [{ x: end.x, y: start.y }, { x: start.x, y: end.y }];
+    const misses = (p: Point) => routeSidePenalty(startSide, start, p) + routeSidePenalty(endSide, end, p);
+    if (misses(elbows[1]) < misses(elbows[0])) elbows.reverse();
+    for (const p of elbows) {
+      if (tapExitAxis && p[tapExitAxis] === start[tapExitAxis]) continue;
+      if (!blocked(start, p, boxes) && !blocked(p, end, boxes)) return [{ ...start }, p, { ...end }];
     }
   }
-  return out;
+
+  // 远处元件即使只投影到某一坐标轴上，也会让完整网格多出大量行列。
+  // 先在端点包围盒内求解。绕行碰到盒外障碍时扩大范围，最终回到全图。
+  let left = Math.min(start.x, end.x), right = Math.max(start.x, end.x);
+  let top = Math.min(start.y, end.y), bottom = Math.max(start.y, end.y);
+  const search = (active: RouteBox[]) => searchGrid(start, end, active, penalty, startSide, endSide, tapExitAxis);
+  for (let pass = 0; pass < 2; pass++) {
+    const active = boxes.filter(r => r.left <= right && r.right >= left && r.top <= bottom && r.bottom >= top);
+    const path = search(active);
+    if (active.length === boxes.length || !path.length ||
+        !path.some((p, i) => i > 0 && blocked(path[i - 1], p, boxes))) return path;
+    // 两侧等长的绕行可能先后受阻，同时把当前障碍的两侧纳入下一轮。
+    for (const r of active) {
+      left = Math.min(left, r.left);
+      right = Math.max(right, r.right);
+      top = Math.min(top, r.top);
+      bottom = Math.max(bottom, r.bottom);
+    }
+  }
+  return search(boxes);
 }
 
-/**
- * Computes an orthogonal Manhattan path between `start` and `end`, escaping along
- * port sides and avoiding padded obstacle rectangles using a Hanan-grid A* search.
- */
+function searchGrid(start: Point, end: Point, boxes: RouteBox[], penalty: number,
+  startSide?: PortSide, endSide?: PortSide, tapExitAxis?: 'x' | 'y'): Point[] {
+  const xAxis = new Set([start.x, end.x]), yAxis = new Set([start.y, end.y]);
+  for (const r of boxes) {
+    xAxis.add(r.left).add(r.right);
+    yAxis.add(r.top).add(r.bottom);
+  }
+  const xs = [...xAxis].sort((a, b) => a - b), ys = [...yAxis].sort((a, b) => a - b);
+  const sx = xs.indexOf(start.x), sy = ys.indexOf(start.y);
+  const ex = xs.indexOf(end.x), ey = ys.indexOf(end.y);
+  const key = (i: number, j: number, direction: number) => (j * xs.length + i) * 3 + direction;
+  // 代价按曼哈顿线长与折弯数计算。只有代价相同时才用朝向偏好决胜。
+  const initial = { key: key(sx, sy, 0), ix: sx, iy: sy, dir: 0, cost: 0, estimate: 0, misses: 0 };
+  const pending: RouteState[] = [initial];
+  const best = new Map<number, RouteState>([[initial.key, initial]]);
+  while (pending.length) {
+    const state = dequeue(pending);
+    if (best.get(state.key) !== state) continue;
+    if (state.ix === ex && state.iy === ey) {
+      const path: Point[] = [];
+      for (let s: RouteState | undefined = state; s; s = s.parent) path.push({ x: xs[s.ix], y: ys[s.iy] });
+      return simplifyOrthogonalPath(path.reverse(), 0);
+    }
+    const a = { x: xs[state.ix], y: ys[state.iy] };
+    for (const [dx, dy, dir] of steps) {
+      if (!state.dir && tapExitAxis && (tapExitAxis === 'x') !== (dir === 1)) continue;
+      const ix = state.ix + dx, iy = state.iy + dy;
+      if (ix < 0 || iy < 0 || ix >= xs.length || iy >= ys.length) continue;
+      // 避免为了满足抽头方向先迈一步，再原路退回起点。
+      if (ix === sx && iy === sy) continue;
+      const b = { x: xs[ix], y: ys[iy] };
+      const cost = state.cost + Math.abs(a.x - b.x) + Math.abs(a.y - b.y) +
+        (state.dir && state.dir !== dir ? penalty : 0);
+      const misses = state.misses + (!state.dir ? routeSidePenalty(startSide, start, b) : 0) +
+        (ix === ex && iy === ey ? routeSidePenalty(endSide, end, a) : 0);
+      const id = key(ix, iy, dir), prev = best.get(id);
+      if (prev && (prev.cost < cost || (prev.cost === cost && prev.misses <= misses))) continue;
+      if (blocked(a, b, boxes)) continue;
+      const mustTurn = dir === 1 ? iy !== ey : ix !== ex;
+      const estimate = cost + Math.abs(end.x - b.x) + Math.abs(end.y - b.y) + (mustTurn ? penalty : 0);
+      const next = { key: id, ix, iy, dir, cost, estimate, misses, parent: state };
+      best.set(id, next);
+      enqueue(pending, next);
+    }
+  }
+  return [];
+}
+
+/** 两端按固定接点处理。缓冲区可以退让，实体内部不可穿越，无合法路径时返回空数组。 */
 export function routeOrthogonalWire(options: RouteOptions): Point[] {
-  const {
-    start,
-    startSide,
-    end,
-    endSide,
-    obstacles = [],
-    obstaclePadding = 14,
-    stubLength = 20,
-    bendPenalty = 28,
-    gridSize,
-  } = options;
-
-  const paddedObstacles: Rect[] = obstacles.map((r) => ({
-    x: r.x - obstaclePadding,
-    y: r.y - obstaclePadding,
-    width: r.width + obstaclePadding * 2,
-    height: r.height + obstaclePadding * 2,
-  }));
-
-  const sOff = directionOffset(startSide, stubLength);
-  const eOff = directionOffset(endSide, stubLength);
-  const rawStubStart: Point = { x: start.x + sOff.x, y: start.y + sOff.y };
-  const rawStubEnd: Point = { x: end.x + eOff.x, y: end.y + eOff.y };
-
-  const stubStart: Point =
-    gridSize && gridSize > 0
-      ? {
-          x: startSide === 'top' || startSide === 'bottom' ? start.x : snapValueToGrid(rawStubStart.x, gridSize),
-          y: startSide === 'left' || startSide === 'right' ? start.y : snapValueToGrid(rawStubStart.y, gridSize),
-        }
-      : rawStubStart;
-  const stubEnd: Point =
-    gridSize && gridSize > 0
-      ? {
-          x: endSide === 'top' || endSide === 'bottom' ? end.x : snapValueToGrid(rawStubEnd.x, gridSize),
-          y: endSide === 'left' || endSide === 'right' ? end.y : snapValueToGrid(rawStubEnd.y, gridSize),
-        }
-      : rawStubEnd;
-
-  // Fast path if straight/L-shaped between stubs is unobstructed
-  if (paddedObstacles.length === 0) {
-    const mid = fallbackManhattan(stubStart, stubEnd, startSide, endSide);
-    return simplifyOrthogonalPath([start, ...mid, end]);
+  const { start, end, startSide, endSide, obstacles = [], obstaclePadding = 14, bendPenalty = 28 } = options;
+  if (![start.x, start.y, end.x, end.y].every(Number.isFinite)) return [];
+  const padding = Number.isFinite(obstaclePadding) ? Math.max(0, obstaclePadding) : 14;
+  const bodies: RouteBox[] = [], padded: RouteBox[] = [];
+  for (const r of obstacles) {
+    if (r.width <= 0 || r.height <= 0) continue;
+    const body = { left: r.x, right: r.x + r.width, top: r.y, bottom: r.y + r.height };
+    if (![body.left, body.right, body.top, body.bottom].every(Number.isFinite)) return [];
+    if (inside(start, body) || inside(end, body)) return [];
+    bodies.push(body);
+    const box = { left: body.left - padding, right: body.right + padding,
+      top: body.top - padding, bottom: body.bottom + padding };
+    // 引脚常在所属元件边界上。只退让挡住端点的缓冲层，保留元件本体。
+    padded.push(!padding || inside(start, box) || inside(end, box) ? body : box);
   }
-
-  // Build Hanan grid coordinates
-  const xsRaw: number[] = [stubStart.x, stubEnd.x, (stubStart.x + stubEnd.x) / 2];
-  const ysRaw: number[] = [stubStart.y, stubEnd.y, (stubStart.y + stubEnd.y) / 2];
-  for (const r of paddedObstacles) {
-    xsRaw.push(r.x, r.x + r.width);
-    ysRaw.push(r.y, r.y + r.height);
-  }
-  const xs = uniqueSortedNumbers(xsRaw);
-  const ys = uniqueSortedNumbers(ysRaw);
-
-  const sx = xs.findIndex((v) => Math.abs(v - stubStart.x) <= 1e-4);
-  const sy = ys.findIndex((v) => Math.abs(v - stubStart.y) <= 1e-4);
-  const ex = xs.findIndex((v) => Math.abs(v - stubEnd.x) <= 1e-4);
-  const ey = ys.findIndex((v) => Math.abs(v - stubEnd.y) <= 1e-4);
-
-  if (sx < 0 || sy < 0 || ex < 0 || ey < 0) {
-    return simplifyOrthogonalPath([start, ...fallbackManhattan(stubStart, stubEnd, startSide, endSide), end]);
-  }
-
-  // State space: (ix, iy, dir) where dir: 0=none, 1=horiz, 2=vert
-  const nx = xs.length;
-  const ny = ys.length;
-  const keyOf = (ix: number, iy: number, dir: number): number => (iy * nx + ix) * 3 + dir;
-
-  interface QueueNode {
-    ix: number;
-    iy: number;
-    dir: number;
-    g: number;
-    f: number;
-  }
-
-  const totalStates = nx * ny * 3;
-  const bestG = new Float64Array(totalStates);
-  bestG.fill(Infinity);
-  const parent = new Int32Array(totalStates);
-  parent.fill(-1);
-  const closed = new Uint8Array(totalStates);
-
-  const heuristic = (ix: number, iy: number): number =>
-    Math.abs(xs[ix] - stubEnd.x) + Math.abs(ys[iy] - stubEnd.y);
-
-  const initDir =
-    startSide === 'left' || startSide === 'right'
-      ? 1
-      : startSide === 'top' || startSide === 'bottom'
-        ? 2
-        : 0;
-  const startKey = keyOf(sx, sy, initDir);
-  bestG[startKey] = 0;
-
-  const open: QueueNode[] = [
-    { ix: sx, iy: sy, dir: initDir, g: 0, f: heuristic(sx, sy) },
-  ];
-
-  let foundKey = -1;
-  const dirs = [
-    { dx: 1, dy: 0, d: 1 },
-    { dx: -1, dy: 0, d: 1 },
-    { dx: 0, dy: 1, d: 2 },
-    { dx: 0, dy: -1, d: 2 },
-  ];
-
-  while (open.length > 0) {
-    let bestIdx = 0;
-    for (let i = 1; i < open.length; i += 1) {
-      if (open[i].f < open[bestIdx].f) bestIdx = i;
-    }
-    const curr = open[bestIdx];
-    open[bestIdx] = open[open.length - 1];
-    open.pop();
-
-    const cKey = keyOf(curr.ix, curr.iy, curr.dir);
-    if (closed[cKey]) continue;
-    closed[cKey] = 1;
-
-    if (curr.ix === ex && curr.iy === ey) {
-      foundKey = cKey;
-      break;
-    }
-
-    const currPt: Point = { x: xs[curr.ix], y: ys[curr.iy] };
-    for (const step of dirs) {
-      const nix = curr.ix + step.dx;
-      const niy = curr.iy + step.dy;
-      if (nix < 0 || nix >= nx || niy < 0 || niy >= ny) continue;
-
-      const nextPt: Point = { x: xs[nix], y: ys[niy] };
-      if (segmentHitsAnyObstacle(currPt, nextPt, paddedObstacles)) continue;
-
-      const segLen = Math.abs(nextPt.x - currPt.x) + Math.abs(nextPt.y - currPt.y);
-      const turnCost = curr.dir !== 0 && curr.dir !== step.d ? bendPenalty : 0;
-      const nextG = curr.g + segLen + turnCost;
-      const nKey = keyOf(nix, niy, step.d);
-      if (nextG < bestG[nKey]) {
-        bestG[nKey] = nextG;
-        parent[nKey] = cKey;
-        open.push({
-          ix: nix,
-          iy: niy,
-          dir: step.d,
-          g: nextG,
-          f: nextG + heuristic(nix, niy),
-        });
-      }
+  const penalty = Number.isFinite(bendPenalty) ? Math.max(0, bendPenalty) : 28;
+  const relax = padded.some((box, index) => box !== bodies[index]);
+  if (options.tapExitAxis) {
+    const exit = (boxes: RouteBox[]) => routeAround(start, end, boxes, penalty, startSide, endSide, options.tapExitAxis);
+    const preferred = exit(padded);
+    if (preferred.length) return preferred;
+    if (relax) {
+      const tight = exit(bodies);
+      if (tight.length) return tight;
     }
   }
-
-  if (foundKey < 0) {
-    return simplifyOrthogonalPath([
-      start,
-      ...fallbackManhattan(stubStart, stubEnd, startSide, endSide),
-      end,
-    ]);
-  }
-
-  const routedStubs: Point[] = [];
-  let trace = foundKey;
-  while (trace >= 0) {
-    const stateIdx = Math.floor(trace / 3);
-    const iy = Math.floor(stateIdx / nx);
-    const ix = stateIdx % nx;
-    routedStubs.push({ x: xs[ix], y: ys[iy] });
-    trace = parent[trace];
-  }
-  routedStubs.reverse();
-
-  return simplifyOrthogonalPath([start, ...routedStubs, end]);
+  // 普通连线从任一端起画都得到同一通道。
+  const reverse = start.x > end.x || (start.x === end.x && start.y > end.y);
+  const search = (boxes: RouteBox[]) => reverse
+    ? routeAround(end, start, boxes, penalty, endSide, startSide).reverse()
+    : routeAround(start, end, boxes, penalty, startSide, endSide);
+  const path = search(padded);
+  return path.length || !relax ? path : search(bodies);
 }
 
 /**

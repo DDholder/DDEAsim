@@ -3,7 +3,7 @@ import { getDocumentObstacleRects, nearestPath } from './geometry.js';
 import { createAddComponentCommand, createAddConnectionCommand, createBatchCommand, type CanvasCommand } from './history.js';
 import { electricalNode, getComponentSize, isScopeInput, isWiringV2, physicalBindings, powerTarget, solvedOutputs } from './library.js';
 import { resolveNodePlacement, updateNodePlacement } from './model.js';
-import { splitGraph, type WireGraph } from './wireSegments.js';
+import { electricalBranch, splitGraph, type WireGraph } from './wireSegments.js';
 import type { ComponentDecl, ConnectionEndpoint, Point, SchematicDocument } from './types.js';
 
 export type MeterType = 'MeasurementProbe' | 'Ammeter' | 'PowerMeter' | 'EnergyMeter';
@@ -69,8 +69,13 @@ export function measurementChoices(doc: SchematicDocument, pickup: ElectricalPic
   const targets = (doc.components ?? []).filter(c => powerTarget(c) && onNet.some(p => p.instanceId === c.id &&
     ['p', 'n', 'out', 'ref'].includes(p.portId)));
   const branches: Branch[] = [];
+  const listed = new Set<string>();
   if (!graph.removed.length) for (const key of keys) {
-    const { terminals, gaps } = splitGraph({ ...graph, removed: [key] });
+    if (listed.has(key)) continue;
+    const branch = electricalBranch(graph, key);
+    if (!branch) continue;
+    for (const id of branch.keys) listed.add(id);
+    const { terminals, gaps } = splitGraph({ ...graph, removed: [...branch.keys] });
     const gap = gaps[0];
     if (!gap || gap.left === gap.right) continue;
     const nearby = (group: string, at: Point) => {

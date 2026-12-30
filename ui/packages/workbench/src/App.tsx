@@ -76,6 +76,8 @@ import {
   flattenProbeTreeItems,
   getJobRunReadiness,
   isJobActive,
+  isLayoutDirty,
+  isModelDirty,
   isWorkbenchDirty,
   normalizeBatchSummary,
   prepareJobRun,
@@ -300,6 +302,8 @@ export const App: React.FC = () => {
       ? createBlankWorkspace(mode) : createInitialWorkbenchState('scope');
   });
   const workspaceTabs = useRef<Partial<Record<AppMode, WorkbenchState>>>({});
+  // 宿主按发送顺序处理 project.save。回执只能确认提交时的布局，不能抹掉后来的拖动。
+  const submittedSaves = useRef<Pick<WorkbenchState['history'], 'modelRevision' | 'present'>[]>([]);
   const navigation = useRef<Navigation>('open');
   const [navigating, setNavigating] = useState(false);
   const [choices, setChoices] = useState<InstanceDecl[]>([]);
@@ -425,7 +429,8 @@ export const App: React.FC = () => {
   }, [diagram]);
   const dockLayout = useMemo(() => resolveDockLayout(doc), [doc]);
   const showScopeControls = !!popup.target || wb.surfaceMode === 'scope' || dockLayout.centerTab === 'scope';
-  const dirty = isWorkbenchDirty(wb);
+  const dirty = isModelDirty(wb);
+  const layoutDirty = useMemo(() => isLayoutDirty(wb), [wb.savedLayout, wb.history.present.view]);
   const jobActive = isJobActive(wb.job.status);
   const deviceBusy = devicePhase !== 'idle';
   const busy = previewing || jobActive || deviceBusy || !!wb.batchSummary?.running;
@@ -551,6 +556,7 @@ export const App: React.FC = () => {
         applyLoadedDataset(loaded);
       },
       onFixtureError: (err) => {
+        if (err.source === 'project.save') submittedSaves.current.shift();
         setErrorBanner(err);
         setStatusMessage(`加载失败（${err.source ?? '夹具'}）`);
       },
@@ -709,6 +715,7 @@ export const App: React.FC = () => {
           return;
         }
         resetProjectScope();
+        submittedSaves.current.length = 0;
         setWb((prev) => navigateProject(prev, payload, action));
         closePanel();
         setSettings(prev => ({ ...defaultRun, device: { ...defaultDevice, spicePath: prev.device.spicePath } }));
@@ -725,8 +732,10 @@ export const App: React.FC = () => {
         );
       },
       onProjectSaved: (payload) => {
-        if (draftContext.current.isolated) return;
-        setWb((prev) => applyProjectSaved(prev, payload));
+        const submitted = submittedSaves.current.shift();
+        if (!submitted || draftContext.current.isolated) return;
+        setWb((prev) => prev.sourcePath === payload.sourcePath
+          ? applyProjectSaved(prev, payload, submitted) : prev);
         setStatusMessage(
           `已保存 ${payload.sourcePath}（摘要 ${payload.digest.slice(0, 8)}…）`,
         );
@@ -1303,7 +1312,9 @@ export const App: React.FC = () => {
         setErrorBanner({ source: unified ? '另存控制实验' : '另存电路', message: e instanceof Error ? e.message : String(e), diagnostics: [] });
       }).finally(() => setNavigating(false));
     } else if (hostAvailable && wb.sourcePath) {
-      bridgeRef.current?.saveProject({
+      if (!bridgeRef.current) return;
+      submittedSaves.current.push({ present: saved, modelRevision: wb.history.modelRevision });
+      bridgeRef.current.saveProject({
         path: wb.sourcePath,
         document: saved,
         viewOnly,
@@ -2360,8 +2371,9 @@ export const App: React.FC = () => {
               setWb(wb.draftOrigin!);
               setStatusMessage('已返回原工程，未覆盖原件。');
             })}>← 返回原工程</button>}
-          {!pcbActive && wb.surfaceMode !== 'scope' && <span className="current-project" data-testid="active-project" title={wb.sourcePath ?? undefined}>
-            {wb.draftOrigin ? '草稿副本 · ' : !wb.projectLoaded && '本地 · '}{doc.projectId}{dirty && ' *'}
+          {!pcbActive && wb.surfaceMode !== 'scope' && <span className="current-project" data-testid="active-project"
+            data-layout-dirty={layoutDirty} title={wb.sourcePath ?? undefined}>
+            {wb.draftOrigin ? '草稿副本 · ' : !wb.projectLoaded && '本地 · '}{doc.projectId}{(dirty || layoutDirty) && ' *'}
           </span>}
           {!hostAvailable && <span className="badge badge-browser">浏览器回退模式</span>}
           {displayedRevision !== undefined && displayedRevision !== wb.history.modelRevision &&
@@ -2393,7 +2405,7 @@ export const App: React.FC = () => {
               {(generic || unified) && wb.requiresSaveAs ? '另存副本' : '保存'}</Tool>
             {hostAvailable && generic && wb.sourcePath && !wb.draftOrigin && !wb.parentProject &&
               (canUpgrade || coupled) && doc.instances?.length === 1 && doc.resources?.length === 1 &&
-              <UpgradeCopy legacy={!!canUpgrade} sourcePath={wb.sourcePath} document={doc} dirty={dirty}
+              <UpgradeCopy legacy={!!canUpgrade} sourcePath={wb.sourcePath} document={doc} dirty={dirty || layoutDirty}
                 busy={busy || navigating}
                 request={(path, revision, token) => bridgeRef.current!.upgradeProject(path, revision, token)}
                 original={upgrade?.copy === wb.treeSummary?.entryPath ? upgrade?.original : undefined}
@@ -2885,6 +2897,7 @@ export const App: React.FC = () => {
             <button
               type="button"
               className="btn"
+              data-testid="save-view-btn"
               onClick={() => handleSaveProject(true)}
               disabled={!hostAvailable || !sourcePath}
               title="仅保存视图与停靠区布局元数据，不改变模型摘要"

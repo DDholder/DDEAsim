@@ -270,8 +270,9 @@ export function createMoveNodesCommand(
   });
   // 预览和提交共用同一组折点，历史记录只需保留布局，无需保留整张渲染场景。
   const plan = (doc: SchematicDocument, context?: MoveWiring) => {
-    const { wires, netRoutes } = moveWiring(doc, place(doc), context).view!;
-    return { wires, netRoutes };
+    const result = moveWiring(doc, place(doc), context);
+    return { wires: result.view!.wires, netRoutes: result.view!.netRoutes, routeGraphs: result.view!.routeGraphs,
+      placements: result.view, rejected: result === doc };
   };
   const layout = wiring && plan(wiring.document, wiring);
   let before: SchematicDocument | undefined;
@@ -281,10 +282,17 @@ export function createMoveNodesCommand(
     mergeKey,
     apply(doc) {
       before = doc;
+      if (prepared?.rejected) return doc;
       const next = place(doc);
       if (!prepared) return moveWiring(doc, next);
       next.view!.wires = prepared.wires;
       if (prepared.netRoutes) next.view!.netRoutes = prepared.netRoutes;
+      if (prepared.routeGraphs) next.view!.routeGraphs = prepared.routeGraphs;
+      for (const m of moves) {
+        const group = m.kind === 'component' ? next.view!.components : m.kind === 'instance' ? next.view!.instances : next.view!.ports;
+        const source = m.kind === 'component' ? prepared.placements?.components : m.kind === 'instance' ? prepared.placements?.instances : prepared.placements?.ports;
+        if (source?.[m.id]) group[m.id] = { ...source[m.id] };
+      }
       return next;
     },
     revert: doc => before ?? place(doc, true),

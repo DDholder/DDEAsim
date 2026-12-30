@@ -3,11 +3,13 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SchematicCanvas, type SchematicCanvasProps } from '../src/SchematicCanvas.js';
 import { createEmptyDocument, DEFAULT_VIEWPORT, ensureDocumentView } from '../src/model.js';
-import { getDocumentObstacleRects, hitTestDocument, resolveAllWorldPorts, screenToWorld, worldToScreen } from '../src/geometry.js';
+import { getDocumentObstacleRects, hitTestDocument, pointInRect, resolveAllWorldPorts, screenToWorld, worldToScreen } from '../src/geometry.js';
 import { resizeHandles, resizePlacement } from '../src/nodeResize.js';
 import { validateCircuitDomain } from '../src/circuitValidation.js';
 import { CommandHistory, type CanvasCommand } from '../src/history.js';
 import { COMPONENT_DRAG_TYPE } from '../src/library.js';
+import { routeClear } from '../src/routeGeometry.js';
+import type { ConnectionEndpoint, Point } from '../src/types.js';
 
 // 画布包仅依赖 React，无浏览器环境。单次渲染后绑定真实 JSX 事件，用记录器代替像素缓冲区。
 const effects: (() => void)[] = [];
@@ -92,6 +94,32 @@ function setup(options: Partial<SchematicCanvasProps> = {}, dataset: Record<stri
   };
   return { doubleClick, clickTool, key, onExecuteCommand, doc: props.document, viewport, labels, dots, drop, click, dataset,
     remove, reconnect, resetWire, pointer, handlers, surface, lookup };
+}
+
+type DrawnWire = { from: ConnectionEndpoint; to: ConnectionEndpoint; path: Point[] };
+
+/** 检查两条引线没有共线覆盖，再优先点击元件间并排引线的可见竖段。 */
+function separateLeadPoints(view: ReturnType<typeof setup>, first: DrawnWire, second: DrawnWire) {
+  const obstacles = getDocumentObstacleRects(view.doc);
+  const segments = ({ path }: DrawnWire) => path.slice(1).map((b, i) => {
+    const a = path[i], horizontal = a.y === b.y;
+    const along = horizontal ? 'x' : 'y';
+    const min = Math.min(a[along], b[along]), max = Math.max(a[along], b[along]);
+    const middle = screenToWorld({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, view.viewport());
+    return { horizontal, at: horizontal ? a.y : a.x, min, max, length: max - min, middle };
+  });
+  const pair = [segments(first), segments(second)];
+  for (const a of pair[0]) for (const b of pair[1]) {
+    if (a.horizontal === b.horizontal && a.at === b.at) {
+      expect(Math.min(a.max, b.max) - Math.max(a.min, b.min)).toBeLessThanOrEqual(0);
+    }
+  }
+  return pair.map(parts => {
+    const target = parts.sort((a, b) => Number(a.horizontal) - Number(b.horizontal) || b.length - a.length)
+      .find(s => !obstacles.some(rect => pointInRect(s.middle, rect, 10)));
+    expect(target).toBeDefined();
+    return target!.middle;
+  });
 }
 
 describe('原理图画布交互', () => {
@@ -493,11 +521,13 @@ describe('原理图画布交互', () => {
     const document = explicitController();
     document.connections!.find(w => w.id === 'minus')!.from.instanceId = 'load';
     const onSelectionChange = vi.fn();
-    const canvas = setup({ document, onSelectionChange, selectedIds: [] });
+    const canvas = setup({ document, onSelectionChange, selectedIds: [] }, { inspectWires: '1' });
     expect(validateCircuitDomain(document).diagnostics).toEqual([]);
-    const pinX = resolveAllWorldPorts(document).find(p => p.resolved.ownerId === 'VM' && p.resolved.port.portId === 'p')!.position.x;
-    for (const [id, x] of [['plus', pinX + 28], ['minus', pinX + 12]] as const) {
-      canvas.handlers.onPointerDown!(canvas.pointer(x, 352));
+    const wires: DrawnWire[] = JSON.parse(canvas.dataset.wires);
+    const lead = (portId: string) => wires.find(w => w.to.instanceId === 'VM' && w.to.portId === portId)!;
+    const [plus, minus] = separateLeadPoints(canvas, lead('p'), lead('n'));
+    for (const [id, point] of [['plus', plus], ['minus', minus]] as const) {
+      canvas.handlers.onPointerDown!(canvas.pointer(point.x, point.y, { button: 0 }));
       expect(onSelectionChange).toHaveBeenLastCalledWith([id]);
     }
   });
@@ -535,15 +565,18 @@ describe('原理图画布交互', () => {
     expect(move.category).toBe('view');
     expect(move.apply(document).view!.components.P).toMatchObject({ x: 340, y: 280 });
     const select = setup({ document, onSelectionChange, selectedIds: [] }, { inspectWires: '1' });
-    const wires = JSON.parse(select.dataset.wires);
+    const wires: DrawnWire[] = JSON.parse(select.dataset.wires);
     expect(wires).toHaveLength(6);
-    const ref = wires.find((w: { from: { portId: string } }) => w.from.portId === 'ref');
+    const lead = (portId: string) => wires.find(w => w.from.instanceId === 'P' && w.from.portId === portId)!;
+    const ref = lead('ref');
     expect(ref.to).toEqual({ instanceId: 'Q1', portId: 'n' });
-    expect(ref.path).toContainEqual(worldToScreen({ x: 236.5, y: 324 }, select.viewport()));
-    select.handlers.onPointerDown!(select.pointer(200, 220));
+    const pin = resolveAllWorldPorts(document).find(p => p.resolved.ownerId === 'P' && p.resolved.port.portId === 'ref')!;
+    expect(ref.path).toContainEqual(worldToScreen(pin.position, select.viewport()));
+    const [gate, referencePoint] = separateLeadPoints(select, lead('out'), ref);
+    select.handlers.onPointerDown!(select.pointer(gate.x, gate.y, { button: 0 }));
     expect(select.surface.focus).toHaveBeenCalledOnce();
     expect(onSelectionChange).toHaveBeenLastCalledWith(['gate']);
-    select.handlers.onPointerDown!(select.pointer(236.5, 220));
+    select.handlers.onPointerDown!(select.pointer(referencePoint.x, referencePoint.y, { button: 0 }));
     expect(onSelectionChange).toHaveBeenLastCalledWith(['ref']);
     const reference = setup({ document, selectedIds: ['ref'] });
     (reference.remove.props as { onClick(): void }).onClick();
@@ -697,13 +730,9 @@ describe('原理图画布交互', () => {
     const dragCmd = selected.onExecuteCommand.mock.calls[0][0];
     expect(dragCmd.category).toBe('view');
     const draggedDoc = dragCmd.apply(doc);
-    const layoutKey = 'net:0:320,260|520,260';
-    expect(draggedDoc.view!.wires[layoutKey]?.waypoints).toEqual([
-      { x: 320, y: 260 },
-      { x: 320, y: 295 },
-      { x: 520, y: 295 },
-      { x: 520, y: 260 },
-    ]);
+    const routePath = (d: typeof doc) => d.view!.routeGraphs!['electrical:0'].edges.find(e => e.id === key)!.path;
+    // 两个自由接点随母线一起移动，不再在原接点上留下 U 型补丁。
+    expect(routePath(draggedDoc)).toEqual([{ x: 320, y: 295 }, { x: 520, y: 295 }]);
 
     // 2. Shift 精细微调（1 单位）
     const fineSel = setup({ document: doc, selectedIds: [key] });
@@ -711,15 +740,7 @@ describe('原理图画布交互', () => {
     fineSel.handlers.onPointerMove!(fineSel.pointer(420, 293, { shiftKey: true }));
     fineSel.handlers.onPointerUp!(fineSel.pointer(420, 293));
     const fineDoc = fineSel.onExecuteCommand.mock.calls[0][0].apply(doc);
-    expect(fineDoc.view!.wires[layoutKey]?.waypoints[1].y).toBe(293);
-
-    // 3. 拖动内部 90° 拐角手柄（2D）
-    const cornerSel = setup({ document: draggedDoc, selectedIds: [key] });
-    cornerSel.handlers.onPointerDown!(cornerSel.pointer(320, 295));
-    cornerSel.handlers.onPointerMove!(cornerSel.pointer(342, 312));
-    cornerSel.handlers.onPointerUp!(cornerSel.pointer(342, 312));
-    const cornerDoc = cornerSel.onExecuteCommand.mock.calls[0][0].apply(draggedDoc);
-    expect(cornerDoc.view!.wires[layoutKey]?.waypoints).toContainEqual({ x: 340, y: 310 });
+    expect(routePath(fineDoc)[0].y).toBe(293);
 
     // 4. Ctrl + 拖动创建 Z 型折弯（靠近同网 GND 引脚 y=284 时自动磁吸对齐）
     const splitSel = setup({ document: doc, selectedIds: [key] });
@@ -727,13 +748,28 @@ describe('原理图画布交互', () => {
     splitSel.handlers.onPointerMove!(splitSel.pointer(370, 285));
     splitSel.handlers.onPointerUp!(splitSel.pointer(370, 285));
     const splitDoc = splitSel.onExecuteCommand.mock.calls[0][0].apply(doc);
-    expect(splitDoc.view!.wires[layoutKey]?.waypoints).toEqual([
+    expect(routePath(splitDoc)).toEqual([
       { x: 320, y: 260 },
-      { x: 320, y: 284 },
-      { x: 370, y: 284 },
-      { x: 370, y: 260 },
+      { x: 330, y: 260 },
+      { x: 330, y: 284 },
+      { x: 410, y: 284 },
+      { x: 410, y: 260 },
       { x: 520, y: 260 },
     ]);
+
+    // 接地引线仍只有一份，不把局部折弯叠到已有的竖线上。
+    const overlap = splitDoc.view!.routeGraphs!['electrical:0'].edges.flatMap(e =>
+      e.path.slice(1).filter((p, i) => p.x === 320 && e.path[i].x === 320 &&
+        Math.min(p.y, e.path[i].y) <= 272 && Math.max(p.y, e.path[i].y) >= 272));
+    expect(overlap).toHaveLength(1);
+
+    // 3. Ctrl 折弯后的内部拐角仍支持 2D 拖动。
+    const cornerSel = setup({ document: splitDoc, selectedIds: [key] });
+    cornerSel.handlers.onPointerDown!(cornerSel.pointer(330, 284));
+    cornerSel.handlers.onPointerMove!(cornerSel.pointer(342, 312));
+    cornerSel.handlers.onPointerUp!(cornerSel.pointer(342, 312));
+    const cornerDoc = cornerSel.onExecuteCommand.mock.calls[0][0].apply(splitDoc);
+    expect(routePath(cornerDoc)).toContainEqual({ x: 340, y: 310 });
 
     // 5. 方向键微调（默认 5，Shift+方向键 1）
     const arrowSel = setup({ document: draggedDoc, selectedIds: [key] });
@@ -748,18 +784,18 @@ describe('原理图画布交互', () => {
           currentTarget: { ownerDocument: { querySelector: () => null } },
         } as unknown as React.KeyboardEvent<HTMLDivElement>);
     arrowEvent('ArrowDown', false);
-    expect(arrowSel.onExecuteCommand.mock.calls[0][0].apply(draggedDoc).view!.wires[layoutKey]?.waypoints[1].y).toBe(300);
+    expect(routePath(arrowSel.onExecuteCommand.mock.calls[0][0].apply(draggedDoc))[0].y).toBe(300);
     arrowEvent('ArrowUp', true);
-    expect(arrowSel.onExecuteCommand.mock.calls[1][0].apply(draggedDoc).view!.wires[layoutKey]?.waypoints[1].y).toBe(294);
+    expect(routePath(arrowSel.onExecuteCommand.mock.calls[1][0].apply(draggedDoc))[0].y).toBe(294);
 
     // 6. 重置走线按钮与撤销/重做
-    const withCustom = setup({ document: draggedDoc, selectedIds: [key] });
+    const withCustom = setup({ document: splitDoc, selectedIds: [key] });
     expect(withCustom.resetWire?.props).toMatchObject({ 'data-testid': 'canvas-reset-wire' });
     (withCustom.resetWire.props as { onClick(): void }).onClick();
     const resetCmd = withCustom.onExecuteCommand.mock.calls[0][0];
-    const resetDoc = resetCmd.apply(draggedDoc);
-    expect(resetDoc.view!.wires[layoutKey]).toBeUndefined();
-    expect(resetCmd.revert(resetDoc).view!.wires[layoutKey]).toEqual(draggedDoc.view!.wires[layoutKey]);
+    const resetDoc = resetCmd.apply(splitDoc);
+    expect(routePath(resetDoc)).toEqual([{ x: 320, y: 260 }, { x: 520, y: 260 }]);
+    expect(resetCmd.revert(resetDoc)).toEqual(splitDoc);
   });
 
   it.each([0, 1e-10])('重开手动走线后，竖直重合段只在实际三通处画点，坐标误差 %s', offset => {
@@ -825,5 +861,222 @@ describe('原理图画布交互', () => {
     (withCustom.resetWire.props as { onClick(): void }).onClick();
     const resetDoc = withCustom.onExecuteCommand.mock.calls[0][0].apply(slidDoc);
     expect(resetDoc.view!.wires.tap_r2).toEqual({ waypoints: [], tap: { x: 580, y: 100 } });
+  });
+
+  it('放大后把两个三通间下沉 3 单位的横线对齐左臂，消除短折角且不误报固定端', async () => {
+    const pin = (instanceId: string, portId = 'n') => ({ instanceId, portId });
+    const doc = ensureDocumentView({ ...createEmptyDocument('circuit'),
+      components: ['L', 'R', 'A', 'B'].map(id => ({ id, type: 'R', value: 10 })),
+      connections: [
+        { id: 'bus', from: pin('L'), to: pin('R', 'p') },
+        { id: 'left', from: pin('L'), to: pin('A') },
+        { id: 'right', from: pin('L'), to: pin('B') },
+      ],
+    });
+    doc.view!.viewport = { zoom: 4, panX: -200, panY: -100 };
+    doc.view!.components = {
+      L: { x: -10, y: 100 }, R: { x: 310, y: 95 },
+      A: { x: 100, y: 0, rotation: 90 }, B: { x: 200, y: 0, rotation: 90 },
+    };
+    const ports = resolveAllWorldPorts(doc);
+    const end = (id: string) => ports.find(p => p.resolved.ownerId === id && p.resolved.port.portId === (id === 'R' ? 'p' : 'n'))!.position;
+    const a = { x: 100, y: 100 }, b = { x: 200, y: 95 };
+    const low = [{ x: 100, y: 103 }, { x: 200, y: 103 }];
+    doc.view!.wires = {
+      bus: { waypoints: [end('L'), a, ...low, b, end('R')] },
+      left: { tap: a, waypoints: [a, end('A')] }, right: { tap: b, waypoints: [b, end('B')] },
+    };
+    const onSelectionChange = vi.fn();
+    const initial = setup({ document: doc, selectedIds: [], onSelectionChange });
+    expect(initial.dots).toEqual(expect.arrayContaining([a, b]));
+    initial.handlers.onPointerDown!(initial.pointer(150, 103));
+    const selectedIds = onSelectionChange.mock.calls[0][0];
+    const state = vi.spyOn(await import('react'), 'useState');
+    try {
+      const view = setup({ document: doc, selectedIds });
+      view.handlers.onPointerDown!(view.pointer(150, 103));
+      view.handlers.onPointerMove!(view.pointer(150, 100));
+      expect(view.onExecuteCommand).not.toHaveBeenCalled();
+      view.handlers.onPointerUp!(view.pointer(150, 100));
+      // 单次渲染夹具不会自动重绘提示，按初始值收集所有文本状态的更新，不依赖 Hook 顺序。
+      const hints = state.mock.results.flatMap(({ value }) => {
+        const [initial, update] = value;
+        return initial === '' && vi.isMockFunction(update) ? update.mock.calls.map(([text]) => text) : [];
+      });
+      expect(hints).toContain('');
+      expect(hints.filter(Boolean)).toEqual([]);
+      expect(view.onExecuteCommand).toHaveBeenCalledTimes(1);
+      const history = new CommandHistory(doc);
+      history.pushCommand(view.onExecuteCommand.mock.calls[0][0]);
+      const moved = history.getDocument();
+      expect(history.getState().undoStack).toHaveLength(1);
+      expect(moved.connections).toEqual(doc.connections);
+      expect(moved.view!.wires.bus.waypoints).toEqual([end('L'), a, { x: b.x, y: a.y }, b, end('R')]);
+      expect(moved.view!.wires.left.tap).toEqual(a);
+      expect(moved.view!.wires.right.tap).toEqual(b);
+      expect(setup({ document: moved, selectedIds: [] }).dots).toEqual(expect.arrayContaining([a, b]));
+      history.undo();
+      expect(history.getDocument()).toEqual(doc);
+    } finally {
+      state.mockRestore();
+    }
+  });
+
+  it.each([4, 1])('两端都是三通的直线向下拖 2 单位，与右侧水平线对齐（缩放 %s 倍）', zoom => {
+    const pin = (instanceId: string, portId: string) => ({ instanceId, portId });
+    const doc = ensureDocumentView({ ...createEmptyDocument('circuit'),
+      components: ['A', 'B', 'C', 'R'].map(id => ({ id, type: 'R', value: 10 })),
+      connections: [
+        { id: 'bus', from: pin('A', 'n'), to: pin('R', 'p') },
+        { id: 'left', from: pin('A', 'n'), to: pin('C', 'p') },
+        { id: 'right', from: pin('A', 'n'), to: pin('B', 'n') },
+      ],
+    });
+    doc.view!.viewport = { zoom, panX: 400 - 150 * zoom, panY: 300 - 100 * zoom };
+    doc.view!.components = {
+      A: { x: 100, y: 0, rotation: 90 }, B: { x: 200, y: 0, rotation: 90 },
+      C: { x: 100, y: 200, rotation: 90 }, R: { x: 310, y: 102 },
+    };
+    const ports = resolveAllWorldPorts(doc);
+    const end = (id: string) => ports.find(p => p.resolved.ownerId === id &&
+      p.resolved.port.portId === (id === 'A' || id === 'B' ? 'n' : 'p'))!.position;
+    const a = { x: 100, y: 100 }, b = { x: 200, y: 100 };
+    const left = { x: 100, y: 102 }, right = { x: 200, y: 102 };
+    doc.view!.wires = {
+      bus: { waypoints: [end('A'), a, b, right, end('R')] },
+      left: { tap: a, waypoints: [a, end('C')] }, right: { tap: b, waypoints: [b, end('B')] },
+    };
+    const onSelectionChange = vi.fn();
+    const initial = setup({ document: doc, selectedIds: [], onSelectionChange }, { inspectWires: '1' });
+    expect(initial.dots).toEqual(expect.arrayContaining([a, b]));
+    // 在直线本体上拖动，避开中点手柄，覆盖小位移的真实起拖判定。
+    const x = 130;
+    initial.handlers.onPointerDown!(initial.pointer(x, 100, { button: 0 }));
+    const selectedIds = onSelectionChange.mock.calls[0][0];
+    const graphs: { edges: { id: string; path: typeof a[] }[] }[] = JSON.parse(initial.dataset.routeGraphs);
+    expect(graphs.flatMap(g => g.edges).find(e => e.id === selectedIds[0])?.path).toEqual([a, b]);
+    const view = setup({ document: doc, selectedIds });
+    expect(view.viewport().zoom).toBe(zoom);
+    view.handlers.onPointerDown!(view.pointer(x, 100, { button: 0, buttons: 1 }));
+    view.handlers.onPointerMove!(view.pointer(x, 101, { buttons: 1 }));
+    view.handlers.onPointerMove!(view.pointer(x, 102, { buttons: 1 }));
+    expect(view.onExecuteCommand).not.toHaveBeenCalled();
+    view.handlers.onPointerUp!(view.pointer(x, 102, { button: 0 }));
+    expect(view.onExecuteCommand).toHaveBeenCalledTimes(1);
+    const command = view.onExecuteCommand.mock.calls[0][0];
+    const moved = command.apply(doc);
+    expect(moved.connections).toEqual(doc.connections);
+    expect(moved.view!.wires.bus.waypoints).toEqual([end('A'), left, right, end('R')]);
+    expect(moved.view!.wires.left.tap).toEqual(left);
+    expect(moved.view!.wires.right.tap).toEqual(right);
+    expect(setup({ document: moved, selectedIds: [] }).dots).toEqual(expect.arrayContaining([left, right]));
+    expect(command.revert(moved)).toEqual(doc);
+  });
+
+  async function dragCapacitorInput(targetY: number, crossing = false) {
+    const pin = (instanceId: string, portId = 'p') => ({ instanceId, portId });
+    const doc = ensureDocumentView({ ...createEmptyDocument('circuit'),
+      components: [
+        { id: 'J1', type: 'Voltage', value: 24 }, { id: 'C1', type: 'C', value: 1e-6 },
+        { id: 'R1', type: 'R', value: 10 },
+      ],
+      connections: [
+        { id: 'input', from: pin('J1'), to: pin('C1') },
+        { id: 'up', from: pin('C1'), to: pin('R1', 'n') },
+      ],
+    });
+    doc.view!.viewport = { zoom: 2, panX: -100, panY: 100 };
+    doc.view!.components = {
+      J1: { x: 100, y: 154 }, C1: { x: 400, y: 134 }, R1: { x: 400, y: -44, rotation: 90 },
+    };
+    const start = { x: 100, y: 119 }, cap = { x: 400, y: 100 }, top = { x: 400, y: 0 };
+    const ports = resolveAllWorldPorts(doc);
+    expect(ports.filter(p => p.side === 'top').map(p => p.position)).toEqual(expect.arrayContaining([start, cap]));
+    doc.view!.wires = {
+      input: { waypoints: [start, { x: start.x, y: cap.y }, cap] },
+      up: { waypoints: [cap, top] },
+    };
+    const tap = { x: cap.x, y: 40 };
+    if (crossing) {
+      // 同网支路只在上方的 tap 接入，向下穿过本次平移的横线。
+      doc.components!.push({ id: 'R2', type: 'R', value: 20 });
+      doc.view!.components.R2 = { x: 210, y: 260, rotation: 90 };
+      doc.connections!.push({ id: 'cross', from: pin('C1'), to: pin('R2') });
+      const end = resolveAllWorldPorts(doc).find(p => p.resolved.ownerId === 'R2' && p.resolved.port.portId === 'p')!.position;
+      doc.view!.wires.cross = { tap, waypoints: [tap, { x: end.x, y: tap.y }, end] };
+    }
+    const onSelectionChange = vi.fn();
+    const initial = setup({ document: doc, selectedIds: [], onSelectionChange });
+    expect(initial.dots).not.toContainEqual(cap);
+    if (crossing) {
+      expect(initial.dots).toContainEqual(tap);
+      expect(initial.dots).not.toContainEqual({ x: 210, y: cap.y });
+    }
+    initial.handlers.onPointerDown!(initial.pointer(230, 100, { button: 0 }));
+    expect(onSelectionChange).toHaveBeenCalledWith(['input']);
+    const state = vi.spyOn(await import('react'), 'useState');
+    try {
+      const view = setup({ document: doc, selectedIds: ['input'] });
+      view.handlers.onPointerDown!(view.pointer(230, 100, { button: 0, buttons: 1 }));
+      view.handlers.onPointerMove!(view.pointer(230, targetY, { buttons: 1 }));
+      expect(view.onExecuteCommand).not.toHaveBeenCalled();
+      view.handlers.onPointerUp!(view.pointer(230, targetY, { button: 0 }));
+      const hints = state.mock.results.flatMap(({ value: [initial, update] }) =>
+        initial === '' && vi.isMockFunction(update) ? update.mock.calls.map(([text]) => text) : []);
+      expect(hints.filter(Boolean)).toEqual([]);
+      expect(view.onExecuteCommand).toHaveBeenCalledTimes(1);
+      const command = view.onExecuteCommand.mock.calls[0][0];
+      expect(command.category).toBe('view');
+      const history = new CommandHistory(doc);
+      history.pushCommand(command);
+      const moved = history.getDocument();
+      expect(moved.connections).toEqual(doc.connections);
+      expect(moved.view!.components).toEqual(doc.view!.components);
+      const saved = setup({ document: JSON.parse(JSON.stringify(moved)), selectedIds: [] });
+      history.undo();
+      expect(history.getDocument()).toEqual(doc);
+      return { doc, moved, saved, start, cap, top, tap };
+    } finally {
+      state.mockRestore();
+    }
+  }
+
+  it('旧布局横线直接抵达电容顶端，上拖后与原竖线共用引脚到新三通的导体', async () => {
+    const { moved, saved, start, cap, top } = await dragCapacitorInput(80);
+    const tee = { x: 400, y: 80 };
+    expect(moved.view!.wires.input.waypoints).toEqual([start, { x: start.x, y: tee.y }, tee, cap]);
+    expect(moved.view!.wires.up.waypoints).toEqual([cap, tee, top]);
+    const edges = Object.values(moved.view!.routeGraphs!).flatMap(g => g.edges);
+    const shared = edges.filter(e => e.path.some(p => p.x === cap.x && p.y === cap.y));
+    expect(shared).toHaveLength(1);
+    expect(shared[0].wireIds).toEqual(expect.arrayContaining(['input', 'up']));
+    expect(saved.dots.filter(p => p.x === cap.x)).toEqual([tee]);
+  });
+
+  it.each([110, 140])('从电容顶部下拉横线到 y=%s，绕过元件本体，跨越同网支路仍不接入', async y => {
+    const { doc, moved, saved, start, cap, top, tap } = await dragCapacitorInput(y, true);
+    const { input, up, cross } = moved.view!.wires;
+    expect(input.waypoints[0]).toEqual(start);
+    expect(input.waypoints.at(-1)).toEqual(cap);
+    expect(routeClear(input.waypoints, getDocumentObstacleRects(moved))).toBe(true);
+    // y=110 只需绕过电容。y=140 已低于电源顶边，左右两端都必须避开实体。
+    const leg = input.waypoints.slice(1).findIndex((b, i) => {
+      const a = input.waypoints[i];
+      return a.y === y && b.y === y && a.x < 210 && b.x > 230;
+    });
+    expect(leg).toBeGreaterThanOrEqual(0);
+    const [body] = getDocumentObstacleRects(moved, new Set(['J1', 'R1', 'R2']));
+    expect(input.waypoints[leg + 1].x).toBeLessThanOrEqual(body.x);
+    expect(up.waypoints[0]).toEqual(cap);
+    expect(up.waypoints.at(-1)).toEqual(top);
+    expect(cross).toEqual(doc.view!.wires.cross);
+    expect(saved.dots).toContainEqual(tap);
+    expect(saved.dots).not.toContainEqual({ x: 210, y });
+    const edges = Object.values(moved.view!.routeGraphs!).flatMap(g => g.edges);
+    const nodes = (id: string) => edges.filter(e => e.wireIds?.includes(id)).flatMap(e => [e.from, e.to]);
+    const inputNodes = nodes('input'), crossNodes = nodes('cross');
+    expect(inputNodes.length).toBeGreaterThan(0);
+    expect(crossNodes.length).toBeGreaterThan(0);
+    expect(inputNodes.some(node => crossNodes.includes(node))).toBe(false);
   });
 });

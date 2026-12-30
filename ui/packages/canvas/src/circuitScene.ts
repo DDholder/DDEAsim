@@ -5,8 +5,9 @@ import {
 import { getConnectionId } from './model.js';
 import { isPwmTerminal } from './portRules.js';
 import { isWiringV2 } from './library.js';
-import { routeOrthogonalWire } from './routing.js';
-import { graphLayout, splitGraph, validWireGraph, wireGraph, type WireGraph } from './wireSegments.js';
+import { routeOrthogonalWire, type RouteOptions } from './routing.js';
+import { buildRouteGraph, electricalRouteKey, electricalRouteSignature, readRouteGraph, routeGraphJunctions, routeGraphWirePaths, type RouteGraph } from './routeGraph.js';
+import { graphLayout, segmentWireIds, splitGraph, validWireGraph, wireGraph, type WireGraph } from './wireSegments.js';
 import type { CircuitValidationResult, ConnectionDecl, ElectricalNet, NetRouteLayout, Point, Rect, SchematicDocument, ViewportState } from './types.js';
 
 export interface NetDrawing {
@@ -50,6 +51,14 @@ function samePoint(a: Point, b: Point, eps = 1e-4): boolean {
   return Math.abs(a.x - b.x) <= eps && Math.abs(a.y - b.y) <= eps;
 }
 
+export type TapHit = { tap: Point; horizontal: boolean; target: { path: readonly Point[] } };
+
+/** 只有从已有线段内部引出时才优先垂直离开，避免实际分叉沿宿主导线漂移。 */
+export function tapExitAxis({ tap, horizontal, target }: TapHit) {
+  if (samePoint(tap, target.path[0]) || samePoint(tap, target.path.at(-1)!)) return;
+  return horizontal ? 'y' : 'x';
+}
+
 /** 读取并校验自定义折线：起止点必须与当前基准路径匹配（允许正反方向）。 */
 export function resolveCustomPath(
   doc: SchematicDocument,
@@ -59,13 +68,13 @@ export function resolveCustomPath(
   const custom = doc.view?.wires[key]?.waypoints;
   if (!custom || custom.length < 2 || basePath.length < 2) return undefined;
   const start = basePath[0], end = basePath[basePath.length - 1];
-  if (samePoint(custom[0], start) && samePoint(custom[custom.length - 1], end)) {
-    return custom.map(p => ({ x: p.x, y: p.y }));
-  }
-  if (samePoint(custom[0], end) && samePoint(custom[custom.length - 1], start)) {
-    return [...custom].reverse().map(p => ({ x: p.x, y: p.y }));
-  }
-  return undefined;
+  const direct = samePoint(custom[0], start) && samePoint(custom.at(-1)!, end);
+  if (!direct && !(samePoint(custom[0], end) && samePoint(custom.at(-1)!, start))) return;
+  const path = (direct ? custom : [...custom].reverse()).map(p => ({ x: p.x, y: p.y }));
+  // 旧端点的微小尾差仅在已确定附着身份后吸收到端子或抽头，禁止生成伪分叉。
+  path[0] = { ...start };
+  path[path.length - 1] = { ...end };
+  return path;
 }
 
 // 只在同一网络上判断支路汇合。交叉的两个独立网络永远不产生结点。
@@ -73,7 +82,13 @@ function junctions(paths: Point[][]): Point[] {
   // 投影和手动折线的端点可能有浮点尾差，判断走向与判断点在线段上使用相同容差。
   const eps = 1e-6;
   const direction = (delta: number) => Math.abs(delta) <= eps ? 0 : Math.sign(delta);
-  const points = new Map(paths.flat().map(p => [`${p.x},${p.y}`, p]));
+  // 旧布局的同轴中间点只是采样点，不能把两条线的内部交叉提升为四通。
+  const points = new Map(paths.flatMap(path => path.filter((p, i) => {
+    if (!i || i === path.length - 1) return true;
+    const a = path[i - 1], b = path[i + 1];
+    return !(Math.abs(a.x - p.x) <= eps && Math.abs(b.x - p.x) <= eps ||
+      Math.abs(a.y - p.y) <= eps && Math.abs(b.y - p.y) <= eps);
+  })).map(p => [`${p.x},${p.y}`, p]));
   return [...points.values()].filter(p => {
     const directions = new Set<string>();
     for (const path of paths) {
@@ -95,10 +110,12 @@ function obstructed(a: Point, b: Point, obstacles: Rect[]): boolean {
     Math.min(a.y, b.y) < r.y + r.height && Math.max(a.y, b.y) > r.y);
 }
 
+// 零宽矩形没有内部。避让量只用于第一次搜索，不能把相邻导线或引脚当成不可穿过的实体。
 function lineObstacles(points: Point[]): Rect[] {
   return points.slice(1).map((b, i) => {
     const a = points[i];
-    return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
+    return { x: Math.min(a.x, b.x) - 0.5, y: Math.min(a.y, b.y) - 0.5,
+      width: Math.abs(a.x - b.x) + 1, height: Math.abs(a.y - b.y) + 1 };
   });
 }
 
@@ -117,8 +134,12 @@ function trimLead(path: Point[], rail: Point[][]): void {
   }
 }
 
-// 同排横向端子用一条母线，纵向端子接分支。移位、转向或有障碍时退回普通布线。
+// 尝试既有母线排布，失败时仍按普通接点布线。两端已对齐时允许直接沿符号边界连接。
 function bus(pins: WorldPortInfo[], obstacles: Rect[]): Point[][] | undefined {
+  if (pins.length === 2) {
+    const [a, b] = pins.map(p => p.position);
+    if (a.y === b.y && a.x !== b.x && !obstructed(a, b, obstacles)) return [[a, b]];
+  }
   const bottom = pins.filter(p => p.side === 'bottom');
   const top = pins.filter(p => p.side === 'top');
   const horizontal = pins.filter(p => p.side === 'left' || p.side === 'right');
@@ -149,13 +170,16 @@ function bridgeGroups(pins: WorldPortInfo[], edges: [WorldPortInfo, WorldPortInf
   }
   for (const [a, b] of edges) join(a, b);
   const result: Point[][] = [];
-  if (pins.length < 2) return result;
-  const tree = groups.get(pins[0])!;
-  const remaining = new Map(pins.map(p => [p, { from: pins[0], distance: Infinity }]));
-  let frontier = [...tree];
-  while (tree.size < pins.length) {
+  // 旧工程可能把一个端子盖在别的元件内部。它仍属于原网，但不能让它成为其余端子的唯一起点。
+  const visible = pins.filter(p => !obstructed(p.position, p.position, obstacles));
+  if (visible.length < 2) return result;
+  const tree = groups.get(visible[0])!;
+  const remaining = new Map(visible.map(p => [p, { from: visible[0], distance: Infinity }]));
+  const usable = new Set(visible);
+  let frontier = [...tree].filter(p => usable.has(p));
+  while (remaining.size) {
     for (const p of frontier) remaining.delete(p);
-    let distance = Infinity, start = pins[0], end = pins[0];
+    let distance = Infinity, start = visible[0], end = visible[0];
     for (const [p, best] of remaining) {
       for (const from of frontier) {
         const d = Math.abs(from.position.x - p.position.x) + Math.abs(from.position.y - p.position.y);
@@ -168,12 +192,33 @@ function bridgeGroups(pins: WorldPortInfo[], edges: [WorldPortInfo, WorldPortInf
       }
     }
     if (!Number.isFinite(distance)) break;
-    result.push(routeOrthogonalWire({ start: start.position, startSide: start.side,
-      end: end.position, endSide: end.side, obstacles, obstaclePadding: 8 }));
-    frontier = [...groups.get(end)!];
+    const path = routeOrthogonalWire({ start: start.position, startSide: start.side,
+      end: end.position, endSide: end.side, obstacles, obstaclePadding: 8 });
+    if (path.length >= 2) result.push(path);
+    else if (!samePoint(start.position, end.position)) {
+      // 叠放元件可能遮住某个端点。跳过无法到达的候选，不把空路径当作组间连接。
+      remaining.delete(end);
+      frontier = [];
+      continue;
+    }
+    frontier = [...groups.get(end)!].filter(p => usable.has(p));
     join(start, end);
   }
   return result;
+}
+
+/** 冻结实际导体及其来源和端点身份。断开后，即使导线移动到相同坐标，也不能增加连接。 */
+export function frozenWireGraph(netId: string, graph: RouteGraph): WireGraph {
+  const pins = new Map(graph.nodes.flatMap(n => n.pins.map(pin => [pin, n] as const)));
+  const ground = graph.ground && { x: graph.ground.x, y: graph.ground.y + 24 };
+  const groundNode = ground && graph.nodes.find(n => samePoint(n.point, ground));
+  return {
+    netId, removed: [],
+    pins: graph.pins.map(p => ({ key: p.id, point: pins.get(p.id)?.point ?? p.point, nodeId: pins.get(p.id)?.id })),
+    segments: graph.edges.map(e => ({ key: e.id, from: e.from, to: e.to, path: e.path,
+      wireId: e.wireId, ...(e.wireIds?.length && { wireIds: [...e.wireIds] }) })),
+    ...(groundNode && { ground: groundNode.point, groundNodeId: groundNode.id }),
+  };
 }
 
 export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValidationResult,
@@ -194,11 +239,22 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
   const connected = new Set<WorldPortInfo>();
   const projectedPaths = new Map<string, Point[]>();
   const fullLeads = new Map<string, Point[]>();
+  const routeGraphs = new Map<string, RouteGraph>();
   // 仅复用仍匹配端点的折线。移动时端点和布局由同一条命令更新。
   function setPath(id: string, path: Point[]) {
     const route = resolveCustomPath(doc, id, path) ?? path;
     projectedPaths.set(id, route);
     return route;
+  }
+  const positivePaths = new Map<string, Point[]>();
+  function voltagePath(supplyId: string, returning: boolean, options: RouteOptions) {
+    // 正极若贴着符号边界走线，也不能优先穿过负极端子。回线再尽量避开正极线。
+    const positive = returning && positivePaths.get(supplyId);
+    const avoid = positive ? lineObstacles(positive) : ports.filter(p => p.resolved.ownerId === supplyId &&
+      !samePoint(p.position, options.start) && !samePoint(p.position, options.end)).map(({ position: p }) =>
+        ({ x: p.x - 0.5, y: p.y - 0.5, width: 1, height: 1 }));
+    const path = routeOrthogonalWire({ ...options, obstacles: [...obstacles, ...avoid], obstaclePadding: positive ? 10 : 6 });
+    return path.length || !avoid.length ? path : routeOrthogonalWire({ ...options, obstacles, obstaclePadding: 6 });
   }
   let driveCount = 0, refCount = 0, sampleCount = 0;
   const v2 = isWiringV2(doc);
@@ -206,7 +262,6 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
   const instances = new Set(doc.instances?.map(i => i.instanceId));
   if (explicit.size) {
     // 先走正极，再把已布的正极线作为负极线的障碍，避免拖动或更换电源后两极重叠。
-    const positivePaths = new Map<string, Point[]>();
     const isMeter = (ep: ConnectionDecl['from']) =>
       types.get(ep.componentId ?? ep.instanceId) === 'MeasurementProbe' && ['p', 'n'].includes(ep.portId);
     const isReturn = (c: ConnectionDecl) => [c.from, c.to].some(p => p.portId === 'ref' || (p.portId === 'n' && isMeter(p)));
@@ -229,15 +284,11 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
       // 表笔和脉冲电压源的两极应分开布线，避免共用同一段折线。
       const supplyId = reverse ? target : source;
       const returning = supply.portId === (meter ? 'n' : 'ref');
-      const positive = voltage && returning && positivePaths.get(supplyId);
-      const blockers = positive ? [...obstacles, ...lineObstacles(positive)] : obstacles;
-      const aligned = voltage && start.position.x === end.position.x && !obstructed(start.position, end.position, blockers);
-      const path = aligned ? [start.position, end.position] : routeOrthogonalWire({
-        start: start.position, startSide: start.side, end: end.position, endSide: end.side,
-        obstacles: blockers, obstaclePadding: positive ? 10 : 6,
-        stubLength: meter && !returning ? 28 : positive ? 12 : 10 });
-      const route = setPath(id, path);
-      if (voltage && !returning) positivePaths.set(supplyId, route);
+      const options = { start: start.position, startSide: start.side, end: end.position, endSide: end.side };
+      const route = resolveCustomPath(doc, id, [start.position, end.position]) ??
+        (voltage ? voltagePath(supplyId, returning, options) : routeOrthogonalWire({ ...options, obstacles, obstaclePadding: 6 }));
+      projectedPaths.set(id, route);
+      if (voltage && !returning && route.length >= 2) positivePaths.set(supplyId, route);
     }
   }
   // 断线期间按保留下来的图边绘制，不对断开的两侧各自重新生成母线。
@@ -247,17 +298,17 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     const split = splitGraph(graph);
     const fallback = graph.pins.map(p => physical.get(p.key)).find(p => !!p);
     if (!fallback) continue;
-    for (const segment of graph.segments) if (segment.wireId) hiddenWires.add(segment.wireId);
+    for (const segment of graph.segments) for (const id of segmentWireIds(segment)) hiddenWires.add(id);
     for (const [pin, node] of split.terminals) {
       openPins.add(pin);
       pinNets.set(pin, node);
     }
     const { position, layout } = graphLayout(graph, physical);
-    for (const gap of split.gaps) gaps.push({ key: gap.key, a: position(gap.a), b: position(gap.b), graph });
+    for (const gap of split.gaps) gaps.push({ key: gap.key, a: position(gap.a, gap.from), b: position(gap.b, gap.to), graph });
     const groups = new Map<string, Point[][]>();
     if (graph.ground) groups.set('0', []);
     for (const segment of split.remaining) {
-      const node = split.group(segment.path[0]);
+      const node = split.group(segment.path[0], segment.from);
       const source = graph.pins.find(p => split.terminals.get(p.key) === node);
       const paths = groups.get(node) ?? [];
       const rawPath = layout(segment);
@@ -265,7 +316,7 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
       const layoutKey = isUnsplitExplicit
         ? segment.wireId!
         : derivedWireKey(graph.netId, rawPath[0], rawPath[rawPath.length - 1]);
-      const path = resolveCustomPath(doc, layoutKey, rawPath) ?? rawPath;
+      const path = segment.from ? rawPath : resolveCustomPath(doc, layoutKey, rawPath) ?? rawPath;
       paths.push(path);
       groups.set(node, paths);
       conductors.push({ key: segment.key, layoutKey, graph, netId: node, path, id: segment.wireId,
@@ -273,7 +324,20 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     }
     for (const [node, branches] of groups) {
       const ground = node === '0' && graph.ground ? { x: graph.ground.x, y: graph.ground.y - 24 } : undefined;
-      networks.push({ netId: node, branches, junctions: junctions(branches), ground, separateGroundLead: true });
+      const vertices = new Map<string, { point: Point; arms: Set<string> }>();
+      let index = 0;
+      for (const s of split.remaining) {
+        if (split.group(s.path[0], s.from) !== node) continue;
+        const path = branches[index++];
+        for (const [id, p, q] of [[s.from, path[0], path[1]], [s.to, path.at(-1)!, path.at(-2)!]] as const) {
+          if (!id) continue;
+          const at = vertices.get(id) ?? { point: p, arms: new Set<string>() };
+          at.arms.add(`${Math.sign(q.x - p.x)},${Math.sign(q.y - p.y)}`);
+          vertices.set(id, at);
+        }
+      }
+      const dots = vertices.size ? [...vertices.values()].filter(v => v.arms.size >= 3).map(v => v.point) : junctions(branches);
+      networks.push({ netId: node, branches, junctions: dots, ground, separateGroundLead: true });
       for (const pin of graph.pins) {
         const p = physical.get(pin.key);
         if (p && split.terminals.get(pin.key) === node && branches.length) connected.add(p);
@@ -286,6 +350,33 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
     if (!pins.length) return;
     net.terminals.forEach(t => pinNets.set(t.nodeId, net.netId));
     if (pins.length > 1 || net.isGround) pins.forEach(p => connected.add(p));
+    const routeKey = electricalRouteKey(net.netId);
+    const routePins = pins.map(p => ({ id: `term:${p.resolved.ownerId}.${p.resolved.port.portId}`, point: p.position, side: p.side }));
+    const savedGraph = readRouteGraph(doc.view?.routeGraphs?.[routeKey], electricalRouteSignature(net), routePins, routeKey);
+    // 端子被其它元件遮盖时可能没有可用路径。移开遮挡后应重新补连，不能永久沿用当时的孤立点。
+    const incident = new Set(savedGraph?.edges.flatMap(e => [e.from, e.to]));
+    const exposed = savedGraph?.nodes.some(n => n.pins.length > 0 && n.pins.length < pins.length &&
+      !incident.has(n.id) && !obstructed(n.point, n.point, obstacles));
+    if (savedGraph && !exposed) {
+      routeGraphs.set(routeKey, savedGraph);
+      const source = pins.find(p => ['p', 'n'].includes(p.resolved.port.portId) && types.get(p.resolved.ownerId) !== 'MeasurementProbe') ?? pins[0];
+      const graph = frozenWireGraph(net.netId, savedGraph);
+      for (const e of savedGraph.edges) {
+        conductors.push({ key: e.id, layoutKey: e.id === e.wireId ? e.id : derivedWireKey(net.netId, e.path[0], e.path.at(-1)!), graph, path: e.path, id: e.wireId, netId: net.netId, source });
+        for (const id of segmentWireIds(e)) hiddenWires.add(id);
+      }
+      for (const [id, path] of routeGraphWirePaths(savedGraph)) projectedPaths.set(id, path);
+      for (const [id, nodeId] of Object.entries(savedGraph.taps)) {
+        const point = savedGraph.nodes.find(n => n.id === nodeId)!.point;
+        electricalTaps.set(id, point);
+        spurParents.set(id, { paths: savedGraph.edges.filter(e => !segmentWireIds(e).includes(id) || segmentWireIds(e).length > 1)
+          .map(e => e.path), reversed: false, netId: net.netId });
+      }
+      networks.push({ netId: net.netId, branches: savedGraph.edges.map(e => e.path), junctions: routeGraphJunctions(savedGraph),
+        ground: savedGraph.ground, separateGroundLead: true });
+      routeBases.set(net.netId, { pins, edges: [], branches: savedGraph.edges.map(e => e.path), rail: false, ground: savedGraph.ground });
+      return;
+    }
     const segments: { id?: string; path: Point[] }[] = [];
     const spurs: { id: string; at: Point; pin: WorldPortInfo; reversed: boolean }[] = [];
     const edges: [WorldPortInfo, WorldPortInfo][] = [];
@@ -302,7 +393,7 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
           spurs.push({ id, at, pin: reversed ? a : b, reversed });
         } else {
           const path = projectedPaths.get(id) ?? wirePaths.get(id);
-          if (path) segments.push({ id, path });
+          if (path && path.length >= 2) segments.push({ id, path });
         }
       }
     }
@@ -390,16 +481,22 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
       spurParents.set(id, { paths: parentPaths, reversed, netId: net.netId });
       const hit = nearestPath(activeSegments, at);
       if (hit) {
-        const { tap, horizontal } = hit;
-        const path = routeOrthogonalWire({ start: tap, end: pin.position, endSide: pin.side,
-          startSide: horizontal ? (pin.position.y < tap.y ? 'top' : 'bottom') : (pin.position.x < tap.x ? 'left' : 'right'),
-          obstacles, stubLength: 10, obstaclePadding: 6 });
+        const { tap } = hit;
+        const options: RouteOptions = { start: tap, end: pin.position, endSide: pin.side, tapExitAxis: tapExitAxis(hit) };
+        const owner = pin.resolved.ownerId, port = pin.resolved.port.portId;
+        const meter = types.get(owner) === 'MeasurementProbe';
+        const paired = meter || isPwmTerminal(types.get(owner), port);
+        const returning = port === (meter ? 'n' : 'ref');
+        const custom = resolveCustomPath(doc, id, [tap, pin.position]);
+        const path = custom ?? (paired ? voltagePath(owner, returning, options)
+          : routeOrthogonalWire({ ...options, obstacles, obstaclePadding: 6 }));
         const candidate = reversed ? path.reverse() : path;
-        setPath(id, candidate);
-        electricalTaps.set(id, tap);
+        projectedPaths.set(id, candidate);
+        if (paired && !returning && candidate.length >= 2) positivePaths.set(owner, candidate);
+        if (candidate.length >= 2) electricalTaps.set(id, tap);
       }
       const path = projectedPaths.get(id) ?? wirePaths.get(id);
-      if (path) {
+      if (path && path.length >= 2) {
         segments.push({ id, path });
         if (preChanged) activeSegments.push({ id, path });
       }
@@ -442,7 +539,54 @@ export function buildCircuitScene(doc: SchematicDocument, circuit: CircuitValida
   };
   circuit.nets.forEach(netDrawing);
 
-  return { networks, routeBases, connected, projectedPaths, fullLeads, driveCount, refCount, sampleCount, conductors, electricalTaps, pinNets, hiddenWires, gaps, spurParents };
+  for (const net of circuit.nets) {
+    const key = electricalRouteKey(net.netId);
+    if (routeGraphs.has(key) || net.terminals.some(t => openPins.has(t.nodeId))) continue;
+    const pins = net.terminals.map(t => physical.get(t.nodeId)).filter((p): p is WorldPortInfo => !!p)
+      .map(p => ({ id: `term:${p.resolved.ownerId}.${p.resolved.port.portId}`, point: p.position, side: p.side }));
+    const drawn = conductors.filter(c => c.netId === net.netId);
+    const paths = drawn.map(c => ({ id: c.key, path: c.path, wireId: c.id,
+      manual: !!doc.view?.wires[c.layoutKey]?.waypoints?.length }));
+    if (!paths.length) continue;
+    const taps = new Map([...electricalTaps].filter(([id]) => net.connectionIds.includes(id)));
+    const drawing = networks.find(n => n.netId === net.netId);
+    const route = buildRouteGraph(key, electricalRouteSignature(net), pins, paths, taps, drawing?.ground);
+    routeGraphs.set(key, route);
+    // 无独立 Ground 元件时，旧地线符号的引线可能恰好贴合手调回流线。
+    // 仅符号引线贴合时保留原布局键，其他任何真实重合仍使用唯一导体。
+    const ground = drawing?.ground;
+    if (ground && paths.some(p => p.manual)) {
+      const marker = paths.find(p => !p.wireId && p.path.length === 2 && samePoint(p.path[0], ground) &&
+        samePoint(p.path[1], { x: ground.x, y: ground.y + 24 }));
+      const shared = route.edges.filter(e => (e.owners?.length ?? 0) > 1);
+      if (marker && shared.length && shared.every(e => e.owners!.length === 2 && e.owners!.some(o => o.id === marker.id))) continue;
+    }
+    const frozen = frozenWireGraph(net.netId, route);
+    const originals = new Map(drawn.map(c => [c.key, c]));
+    if (route.edges.length === drawn.length && route.edges.every(e => originals.has(e.id) && segmentWireIds(e).length <= 1)) {
+      for (const c of drawn) c.graph = frozen;
+    } else {
+      // 老布局的重合支路在首次显示时也只有一份命中和断线几何。
+      const first = conductors.indexOf(drawn[0]);
+      const unique = route.edges.map(e => ({
+        key: e.id, path: e.path, netId: net.netId, graph: frozen, id: e.wireId,
+        source: originals.get(e.id)?.source ?? drawn[0].source,
+        layoutKey: e.id === e.wireId ? e.id : derivedWireKey(net.netId, e.path[0], e.path.at(-1)!),
+      }));
+      conductors.splice(first, drawn.length, ...unique);
+      const shared = new Set(route.edges.flatMap(e => segmentWireIds(e).length > 1 ? segmentWireIds(e) : []));
+      for (const id of shared) hiddenWires.add(id);
+      if (drawing) {
+        drawing.branches = route.edges.filter(e => !e.wireId || hiddenWires.has(e.wireId)).map(e => e.path);
+        drawing.junctions = routeGraphJunctions(route);
+        drawing.separateGroundLead = true;
+      }
+    }
+  }
+
+  const blockedPins = [...connected].filter(p => obstructed(p.position, p.position, obstacles))
+    .map(p => `${p.resolved.ownerId}.${p.resolved.port.portId}`);
+  return { networks, routeBases, routeGraphs, connected, blockedPins, projectedPaths, fullLeads, driveCount, refCount, sampleCount, conductors, electricalTaps, pinNets, hiddenWires, gaps, spurParents };
 }
 
 export function fitDiagram(rects: Rect[], width: number, height: number): ViewportState {

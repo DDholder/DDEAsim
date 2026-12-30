@@ -1,3 +1,43 @@
+.schematic-route-review {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  justify-content: flex-end;
+  align-items: flex-end;
+  padding: 12px;
+}
+
+.schematic-route-review section {
+  display: grid;
+  gap: 10px;
+  width: min(292px, 100%);
+  max-height: 90%;
+  overflow: auto;
+  padding: 14px;
+  color: #1e334e;
+  border: 1px solid #c4d5e9;
+  border-radius: 8px;
+  background: white;
+  box-shadow: 0 6px 18px #15325520;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.schematic-route-review label,
+.schematic-route-review footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.schematic-route-review select { flex: 1; padding: 4px; }
+.schematic-route-review p { margin: 2px 0; color: #485e75; }
+.schematic-route-review [role="status"] { background: #edf5ff; padding: 8px; border-radius: 4px; }
+.schematic-view-tools.schematic-route-tools { bottom: 56px; }
+
 .schematic-view-tools {
   position: absolute;
   right: 12px;

@@ -1,3 +1,5 @@
+export { validTopology } from './routeTopology.js';
+export { matchesRouteGraph, type RouteGraph } from './routeGraph.js';
 export * from './types.js';
 export * from './tagKind.js';
 export * from './editorGraph.js';

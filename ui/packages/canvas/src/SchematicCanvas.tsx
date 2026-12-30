@@ -5,8 +5,10 @@ import type { ElectricalPickup } from './autoMeasurement.js';
 import { isBoundaryTag, isNetworkTag } from './tagKind.js';
 import { copySelection, planPaste, type CanvasSelection } from './selection.js';
 import { resizeHandles, resizePlacement, type ResizeHandle } from './nodeResize.js';
-import { buildCircuitScene, fitDiagram, resolveCustomPath } from './circuitScene.js';
-import type { MoveWiring } from './wireMove.js';
+import { buildCircuitScene, fitDiagram } from './circuitScene.js';
+import { buildBasePaths, type MoveWiring } from './wireMove.js';
+import { planRouteAction, type RouteAction, type RoutePreview, type RouteScope } from './routeOptimize.js';
+import { alignRoutedMove, type RouteGuide, planRouteDrag, planRouteReset, type RouteEditContext } from './routeEdit.js';
 import { drawNetLayer, drawPartLabel, engineeringValue, hasCircuitGlyph } from './electricalSymbols.js';
 import {
   distancePointToSegment,
@@ -68,6 +70,8 @@ import {
 } from './routing.js';
 import { validateSchematic } from './tuningCompiler.js';
 import { buildScopeWiring, endpoint } from './scopeWiring.js';
+import { removeSignalConnections } from './signalSegments.js';
+import { electricalBranch } from './wireSegments.js';
 import type {
   CanvasDiagnostic,
   ClockBadgeInfo,
@@ -767,7 +771,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   onDoubleClickComponent,
 }) => {
   const [preview, setPreview] = useState<{ base: SchematicDocument; next: SchematicDocument } | null>(null);
-  const document = preview?.base === committed ? preview.next : committed;
+  const [review, setReview] = useState<{
+    context: RouteEditContext; selected?: string; scope: RouteScope; action: RouteAction;
+    plan: RoutePreview; next: SchematicDocument;
+  } | null>(null);
+  const active = review && !readOnly && review.context.document === committed ? review : null;
+  const document = active?.next ?? (preview?.base === committed ? preview.next : committed);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -828,7 +837,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   };
   const [alignGuide, setAlignGuide] = useState<{ axis: 'x' | 'y'; value: number } | null>(null);
   const activeSegmentRef = useRef<{ key: string; segmentIndex: number } | null>(null);
-  type DragTransaction = { base: SchematicDocument; pending?: CanvasCommand };
+  type DragTransaction = { base: SchematicDocument; pending?: CanvasCommand; guides?: RouteGuide[] };
 
   const dragRef = useRef<
     | { mode: 'none' }
@@ -844,6 +853,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
     | DragTransaction & {
         mode: 'dragWireHandle';
+        routing: RouteEditContext;
         wire: EditableWireInfo;
         segmentIndex: number;
         basePath: Point[];
@@ -857,6 +867,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
     | DragTransaction & {
         mode: 'dragWireCorner';
+        routing: RouteEditContext;
         wire: EditableWireInfo;
         vertexIndex: number;
         basePath: Point[];
@@ -867,49 +878,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
   >({ mode: 'none' });
 
   const worldPorts = useMemo(() => resolveAllWorldPorts(document), [document]);
-  // Compute routed paths for all connections
-  const basePaths = useMemo(() => {
-    const map = new Map<string, Point[]>();
-    const conns = document.connections ?? [];
-    const gridSize = document.view?.gridSize ?? DEFAULT_GRID_SIZE;
-    const snap = document.view?.snapToGrid !== false;
-
-    conns.forEach((conn, index) => {
-      const connId = getConnectionId(conn, index);
-      const fromWp = findWorldPortForEndpoint(worldPorts, conn.from);
-      const toWp = findWorldPortForEndpoint(worldPorts, conn.to);
-      if (!fromWp || !toWp) return;
-      // 缩放后的拖动会产生浮点尾差，显式线与母线使用相同的端点匹配规则。
-      const custom = resolveCustomPath(document, connId, [fromWp.position, toWp.position]);
-      if (custom) {
-        map.set(connId, custom);
-        return;
-      }
-
-      const exclude = new Set<string>([
-        fromWp.resolved.ownerKind === 'projectPort'
-          ? `port:${fromWp.resolved.port.portId}`
-          : fromWp.resolved.ownerId,
-        toWp.resolved.ownerKind === 'projectPort'
-          ? `port:${toWp.resolved.port.portId}`
-          : toWp.resolved.ownerId,
-      ]);
-      // 电气引线必须从端子外侧进出；排除自身会让折线回穿电阻，画成两端短接。
-      const physical = fromWp.resolved.role === 'terminal' && toWp.resolved.role === 'terminal';
-      const obstacles = getDocumentObstacleRects(document, physical ? undefined : exclude);
-      const routed = routeOrthogonalWire({
-        start: fromWp.position,
-        startSide: fromWp.side,
-        end: toWp.position,
-        endSide: toWp.side,
-        obstacles,
-        gridSize: snap && !physical ? gridSize : undefined,
-        ...(physical ? { stubLength: 10, obstaclePadding: 3 } : {}),
-      });
-      map.set(connId, routed);
-    });
-    return map;
-  }, [document, worldPorts]);
+  const basePaths = useMemo(() => buildBasePaths(document, worldPorts), [document, worldPorts]);
 
   const scene = useMemo(() => validation.circuit
     ? buildCircuitScene(document, validation.circuit, worldPorts, basePaths)
@@ -929,6 +898,12 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         tap: stored?.tap,
         tapSlide: wiring.tapParents.get(conductor.layoutKey),
       };
+    }
+    const signal = wiring.signalSegments.get(selId);
+    if (signal) {
+      const layoutKey = signal.edge.wireId ?? signal.wireIds[0] ?? selId;
+      return { key: selId, layoutKey, path: signal.path,
+        tap: document.view?.wires[layoutKey]?.tap, tapSlide: wiring.tapParents.get(layoutKey) };
     }
     const pts = wirePaths.get(selId);
     if (!pts || pts.length < 2) return undefined;
@@ -1039,7 +1014,11 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           from: address(conn.from), to: address(conn.to), path: path.map(p => worldToScreen(p, viewport)),
         }] : [];
       }));
-    } else if (canvas.dataset.wires) delete canvas.dataset.wires;
+      canvas.dataset.routeGraphs = JSON.stringify([...(currentScene?.routeGraphs.values() ?? []), ...currentWiring.routeGraphs.values()]);
+    } else {
+      delete canvas.dataset.wires;
+      delete canvas.dataset.routeGraphs;
+    }
     setZoomPercent(Math.round(viewport.zoom * 100));
     const gridSize = doc.view?.gridSize ?? DEFAULT_GRID_SIZE;
     const selectedSet = new Set(selIds);
@@ -1083,17 +1062,23 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
 
     const conns = doc.connections ?? [];
+    const byWire = new Map(conns.map((c, i) => [getConnectionId(c, i), c]));
+    const affected = new Set(selIds.flatMap(id => currentWiring.signalSegments.get(id)?.wireIds ?? []));
+    const targetPins = new Set([...affected].flatMap(id => {
+      const c = byWire.get(id);
+      const port = c && findWorldPortForEndpoint(pins, c.to);
+      return port ? [port] : [];
+    }));
+    canvas.dataset.selectedSignalConnections = JSON.stringify([...affected]);
 
     // 3. Wires
-    conns.forEach((conn, index) => {
-      const connId = getConnectionId(conn, index);
-      const pts = wPaths.get(connId);
-      if (!pts || pts.length < 2) return;
+    const drawWire = (connId: string, pts: Point[], isSelected: boolean, arrowhead: boolean) => {
+      const conn = byWire.get(connId);
+      if (!conn || pts.length < 2) return;
 
       const fromWp = findWorldPortForEndpoint(pins, conn.from);
       const measurement = currentWiring.measurements.has(connId);
       const role = measurement ? 'measurement' : fromWp?.resolved.role ?? 'signal';
-      const isSelected = selectedSet.has(connId);
       const isError = errorConnSet.has(connId);
       const isLoop = loopEdgeSet.has(connId);
 
@@ -1134,7 +1119,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       ctx.restore();
 
       // Arrowhead for directed signal/trigger connections
-      if (role !== 'terminal' && pts.length >= 2) {
+      if (arrowhead && role !== 'terminal' && pts.length >= 2) {
         const pEnd = pts[pts.length - 1];
         const pPrev = pts[pts.length - 2];
         const angle = Math.atan2(pEnd.y - pPrev.y, pEnd.x - pPrev.x);
@@ -1154,11 +1139,29 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         ctx.fill();
         ctx.restore();
       }
-    });
-
+    };
+    // 共享信号段仅画一次，在实际到达接收端的末段画箭头。
+    const rendered = new Set<string>();
+    for (const [id, segment] of currentWiring.signalSegments) {
+      const { wireIds, targets, path, traversals } = segment;
+      const key = targets[0] ?? wireIds.find(w => !currentWiring.measurements.has(w)) ?? wireIds[0];
+      if (!key) continue;
+      for (const wireId of wireIds) rendered.add(wireId);
+      const selected = selectedSet.has(id) || wireIds.some(w => affected.has(w) || selectedSet.has(w));
+      const reverse = targets.length && traversals.get(key)?.at(-1)?.reverse;
+      drawWire(key, reverse ? [...path].reverse() : path, selected, !!targets.length);
+    }
+    for (const [id, path] of wPaths) if (!rendered.has(id)) drawWire(id, path, selectedSet.has(id), true);
     if (currentScene) drawNetLayer(ctx, currentScene, netSet, COLORS);
+    const selectedConductors = new Set<string>();
+    for (const id of selIds) {
+      const conductor = currentScene?.conductors.find(c => c.key === id);
+      if (conductor) {
+        for (const key of electricalBranch(conductor.graph, id)?.keys ?? [id]) selectedConductors.add(key);
+      }
+    }
     for (const edge of currentScene?.conductors ?? []) {
-      if (!selectedSet.has(edge.key)) continue;
+      if (!selectedConductors.has(edge.key)) continue;
       ctx.save();
       ctx.lineJoin = 'round';
       ctx.lineCap = 'round';
@@ -1172,7 +1175,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     if (!readOnly) {
       for (const selId of selIds) {
         const edge = currentScene?.conductors.find((c) => c.key === selId);
-        const pts = edge?.path ?? wPaths.get(selId);
+        const pts = edge?.path ?? currentWiring.signalSegments.get(selId)?.path ?? wPaths.get(selId);
         if (pts && pts.length >= 2) drawWireHandles(ctx, selId, pts, hoveredHandle);
       }
     }
@@ -1208,10 +1211,9 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       }
       ctx.restore();
     }
-    for (const [id, tap] of currentWiring.junctions) {
-      // 电气接点已由 drawNetLayer 按实际汇合的走线绘制。保存的抽头可能位于重合的直线段上。
-      if (currentScene?.electricalTaps.has(id)) continue;
-      ctx.fillStyle = selectedSet.has(id) ? COLORS.selected : currentWiring.measurements.has(id) ? COLORS.measurement
+    for (const { point: tap, wireIds } of currentWiring.signalJunctions) {
+      ctx.fillStyle = wireIds.some(id => affected.has(id) || selectedSet.has(id)) ? COLORS.selected
+        : wireIds.every(id => currentWiring.measurements.has(id)) ? COLORS.measurement
         : COLORS.wireSignal;
       ctx.beginPath();
       ctx.arc(tap.x, tap.y, 4, 0, Math.PI * 2);
@@ -1233,6 +1235,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         start: origin ?? wireStart.position,
         startSide: origin ? undefined : wireStart.side,
         end: snap ?? (candidate && hovered ? hovered.position : hoverWorld),
+        endSide: !snap && candidate && hovered ? hovered.side : undefined,
         obstacles: getDocumentObstacleRects(doc),
         gridSize,
       });
@@ -1391,7 +1394,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         wireStart &&
         wireStart.resolved.ownerId === wp.resolved.ownerId &&
         wireStart.resolved.port.portId === wp.resolved.port.portId;
-      const active = isStart || wp === hovered;
+      const active = isStart || wp === hovered || targetPins.has(wp);
       const selected = selectedSet.has(wp.resolved.ownerId);
       if (!active && currentScene?.connected.has(wp) && !selected && !switches.has(wp.resolved.ownerId) &&
           !voltageSources.has(wp.resolved.ownerId)) continue;
@@ -1400,6 +1403,13 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const r = active ? 5 : role === 'terminal' ? 3.3 : 4;
       ctx.save();
       ctx.translate(wp.position.x, wp.position.y);
+      if (targetPins.has(wp)) {
+        ctx.strokeStyle = COLORS.selected;
+        ctx.lineWidth = 2 / viewport.zoom;
+        ctx.beginPath();
+        ctx.arc(0, 0, r + 4 / viewport.zoom, 0, Math.PI * 2);
+        ctx.stroke();
+      }
       ctx.fillStyle = active || wp.resolved.port.direction === 'output' ? color : COLORS.bg;
       ctx.strokeStyle = color;
       ctx.lineWidth = 1.6;
@@ -1674,6 +1684,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       if (kind === 'corner') {
         dragRef.current = {
           mode: 'dragWireCorner',
+          routing: { document, ports: worldPorts, scene, paths: wirePaths },
           wire,
           vertexIndex: index,
           basePath: wire.path.map((pt) => ({ ...pt })),
@@ -1686,6 +1697,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         activeSegmentRef.current = { key: wire.key, segmentIndex: index };
         dragRef.current = {
           mode: 'dragWireHandle',
+          routing: { document, ports: worldPorts, scene, paths: wirePaths },
           wire,
           segmentIndex: index,
           basePath: wire.path.map((pt) => ({ ...pt })),
@@ -1779,7 +1791,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
     if (hit.kind === 'wire') {
-      onSelectionChange?.([hit.connectionId]);
+      const selected = nearestPath(wiring.signalSegments.values(), worldPt, tolerance);
+      onSelectionChange?.([selected?.target.edge.id ?? hit.connectionId]);
       return;
     }
 
@@ -1842,8 +1855,16 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     }
     if (drag.base !== committed || (readOnly && drag.mode !== 'pan')) return;
     const previewCommand = (command?: CanvasCommand) => {
+      const next = command?.apply(committed);
+      if (command && next === committed && (drag.mode === 'moveNode' || drag.mode === 'resize')) {
+        drag.pending = undefined;
+        setPreview(null);
+        setWireError('该位置的走线无法避开元件，请调整移动位置。');
+        return;
+      }
+      if (drag.mode === 'moveNode' || drag.mode === 'resize') setWireError('');
       drag.pending = command;
-      setPreview(command ? { base: committed, next: command.apply(committed) } : null);
+      setPreview(next ? { base: committed, next } : null);
     };
     if (drag.mode === 'pan') {
       const dx = screenPt.x - drag.startScreen.x;
@@ -1879,8 +1900,13 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       const dx = worldPt.x - drag.startWorld.x;
       const dy = worldPt.y - drag.startWorld.y;
       const rawPos = { x: drag.origPlacement.x + dx, y: drag.origPlacement.y + dy };
-      const finalPos = snap ? snapPointToGrid(rawPos, gridSize) : rawPos;
-      const shiftX = finalPos.x - drag.origPlacement.x, shiftY = finalPos.y - drag.origPlacement.y;
+      const finalPos = snap && !e.shiftKey ? snapPointToGrid(rawPos, gridSize) : rawPos;
+      const grid = { x: finalPos.x - drag.origPlacement.x, y: finalPos.y - drag.origPlacement.y };
+      const { shift, guides } = e.shiftKey ? { shift: grid, guides: [] } : alignRoutedMove(
+        drag.wiring, new Set(drag.nodes.map(n => n.id)), { x: dx, y: dy }, grid, Math.min(8, 6 / viewport.zoom), drag.guides);
+      const { x: shiftX, y: shiftY } = shift;
+      drag.guides = guides;
+      setAlignGuide(guides[0] ?? null);
       if ((!shiftX && !shiftY) || (!dx && !dy)) return previewCommand();
       previewCommand(createMoveNodesCommand(drag.nodes.map(({ kind, id, placement }) => ({
         kind, id, placement, next: { ...placement, x: placement.x + shiftX, y: placement.y + shiftY },
@@ -1891,16 +1917,34 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     const fineGrid = Math.max(1, Math.min(gridSize, WIRE_FINE_GRID));
     const snapOptions: WireSnapOptions = {
       gridSize: snap ? fineGrid : undefined,
-      alignTolerance: Math.min(8, 6 / viewport.zoom),
+      previousGuide: drag.guides?.[0],
+      alignTolerance: e.shiftKey ? 0 : Math.min(8, 6 / viewport.zoom),
       disableGridSnap: e.shiftKey || !snap,
     };
 
     if (drag.mode === 'dragWireHandle') {
-      if (!drag.moved && Math.hypot(screenPt.x - drag.startScreen.x, screenPt.y - drag.startScreen.y) < 3) {
-        return;
+      const small = !drag.moved && Math.hypot(screenPt.x - drag.startScreen.x, screenPt.y - drag.startScreen.y) < 3;
+      if (small && (drag.splitMode || e.shiftKey)) return;
+      const opts: WireSnapOptions = { ...snapOptions, alignX: drag.alignX, alignY: drag.alignY };
+      const planned = planRouteDrag(drag.routing, drag.wire.key, drag.basePath,
+        { kind: 'segment', index: drag.segmentIndex, target: worldPt, split: drag.splitMode, grab: drag.grabWorld }, opts);
+      if (small) {
+        // 保留点击防抖，只在沿法向确实拖到另一条参考线时允许小于 3 像素的对齐。
+        const guide = planned?.alignGuide;
+        if (!planned?.command || !guide) return;
+        const { axis, value } = guide;
+        const delta = screenPt[axis] - drag.startScreen[axis];
+        if (Math.abs(delta) < 2 || delta * (value - drag.basePath[drag.segmentIndex][axis]) <= 0 ||
+            Math.abs(worldPt[axis] - value) * viewport.zoom > 0.5) return;
       }
       drag.moved = true;
-      const opts: WireSnapOptions = { ...snapOptions, alignX: drag.alignX, alignY: drag.alignY };
+      if (planned) {
+        setWireError(planned.error ?? '');
+        drag.guides = planned.alignGuide ? [planned.alignGuide] : [];
+        setAlignGuide(planned.alignGuide ?? null);
+        previewCommand(planned.command);
+        return;
+      }
       let nextPath: Point[];
       let nextTap: Point | undefined = drag.prevLayout?.tap;
       let guide: { axis: 'x' | 'y'; value: number } | null = null;
@@ -1935,6 +1979,14 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
 
     if (drag.mode === 'dragWireCorner') {
       const opts: WireSnapOptions = { ...snapOptions, alignX: drag.alignX, alignY: drag.alignY };
+      const planned = planRouteDrag(drag.routing, drag.wire.key, drag.basePath,
+        { kind: 'corner', index: drag.vertexIndex, target: worldPt }, opts);
+      if (planned) {
+        setWireError(planned.error ?? '');
+        setAlignGuide(planned.alignGuide ?? null);
+        previewCommand(planned.command);
+        return;
+      }
       const res = dragWireCornerHandle(drag.basePath, drag.vertexIndex, worldPt, opts);
       setAlignGuide(res.alignGuide ?? null);
       previewCommand(
@@ -2042,14 +2094,20 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
       return;
     }
     const parts: string[] = [], lines: string[] = [];
+    const signals = new Set<string>();
     const commands: CanvasCommand[] = [];
     for (const id of new Set(selectedIds)) {
       const edge = scene?.conductors.find(c => c.key === id);
+      const signal = wiring.signalSegments.get(id);
+      // 独立且完整的显式线仍直接删除原连接，分段或共享的导体按实际支路断开。
       if (edge && !wirePaths.has(id)) commands.push(editCanvasSegment(edge.graph, id));
+      else if (signal) for (const wireId of signal.wireIds) signals.add(wireId);
       else if (wirePaths.has(id)) lines.push(id);
       else if (document.components?.some(c => c.id === id) || document.instances?.some(i => i.instanceId === id)) parts.push(id);
       else if (selectedIds.length > 1) return setWireError(`选区中的 ${id} 无法删除，请重新选择。`);
     }
+    if (signals.size && !parts.length && !lines.length) commands.push(removeSignalConnections(wiring.signalSegments, [...signals]));
+    else lines.push(...signals);
     if (parts.length || lines.length) commands.push(parts.length === 0 && lines.length === 1
       ? createRemoveConnectionCommand(lines[0]) : createRemoveSelectionCommand(parts, lines));
     if (!commands.length) return;
@@ -2057,7 +2115,27 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
     if (accepted !== false) onSelectionChange?.([]);
   };
 
+  const previewRoutes = (action: RouteAction, scope: RouteScope, selected?: string) => {
+    if (readOnly || dragRef.current.mode !== 'none' || pendingWireStart) return;
+    const context = active?.context ?? { document: committed, ports: worldPorts, scene, paths: wirePaths };
+    const plan = planRouteAction(context, action, scope, selected);
+    setReview({ context, selected, scope, action, plan, next: plan.command?.apply(committed) ?? committed });
+  };
+  const closeReview = (apply: boolean) => {
+    if (apply && active?.plan.command && onExecuteCommand(active.plan.command) !== false) onSelectionChange?.([]);
+    setReview(null);
+    containerRef.current?.focus();
+  };
+  useEffect(() => {
+    if (review && !active) setReview(null);
+  }, [review, active]);
+
   const handleKeyDown: React.KeyboardEventHandler<HTMLDivElement> = (e) => {
+    if (active) {
+      e.stopPropagation();
+      if (e.key === 'Escape') { e.preventDefault(); closeReview(false); }
+      return;
+    }
     if (shortcutsDisabled || e.defaultPrevented || e.currentTarget.ownerDocument.querySelector('dialog[open], [aria-modal="true"]')) return;
     if (dragRef.current.mode !== 'none') {
       if (e.key === 'Escape') {
@@ -2143,6 +2221,13 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           }
         : undefined;
       const opts: WireSnapOptions = { disableGridSnap: true, alignTolerance: 0 };
+      const planned = planRouteDrag({ document, ports: worldPorts, scene, paths: wirePaths }, wire.key, wire.path,
+        { kind: 'segment', index: chosen.segmentIndex, target: targetPos, grab: chosen.midpoint }, opts);
+      if (planned) {
+        setWireError(planned.error ?? '');
+        if (planned.command) onExecuteCommand(planned.command);
+        return;
+      }
       const slid = wire.tapSlide
         ? computeTapSlideMove(wire.path, chosen.segmentIndex, targetPos, wire.tapSlide, opts)
         : null;
@@ -2196,7 +2281,7 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         ref={canvasRef}
         data-testid="schematic-canvas"
         aria-label={document.kind === 'circuit' ? '电路原理图' : '控制框图'}
-        title="单选后拖动四角调整大小，按住 Shift 等比缩放。拖动空白处平移，滚轮缩放画布。按住 Shift 点击对象切换选中，拖动空白处框选。按住 Ctrl + Shift 拖动追加框选，按 Esc 取消。"
+        title="选中导线后拖动可平移整条直线，按住 Ctrl 只调整局部，按住 Shift 微调。移动元件时按住 Shift 可解除吸附。单选后拖动四角调整大小，按住 Shift 等比缩放。拖动空白处平移，滚轮缩放画布。按住 Shift 点击对象切换选中，拖动空白处框选。按住 Ctrl + Shift 拖动追加框选，按 Esc 取消。"
         data-selection-count={selectedIds.length}
         data-net-count={scene?.networks.length}
         data-selected-net={selectedEdge?.netId}
@@ -2224,7 +2309,8 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
         onPointerCancel={handlePointerUp}
         onLostPointerCapture={e => {
           const drag = dragRef.current;
-          if ((drag.mode === 'select' || drag.mode === 'resize') && drag.pointerId === e.pointerId) {
+          if (drag.mode !== 'none' && (!('pointerId' in drag) || drag.pointerId === e.pointerId)) {
+            setAlignGuide(null);
             dragRef.current = { mode: 'none' };
             setSelectionBox(null);
             setResizeCursor('');
@@ -2268,22 +2354,24 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
           <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 7V3h4m6 0h4v4m0 6v4h-4m-6 0H3v-4" /><rect x="6.5" y="7.5" width="7" height="5" /></svg>
         </button>
       </div>
-      {!readOnly && !pendingWireStart && !wireError && selectedIds.length === 1 && (selectedEdge || wirePaths.has(selectedIds[0])) &&
+      {!readOnly && !pendingWireStart && !wireError && selectedIds.length === 1 && selectedEditableWire &&
         <button type="button" className="schematic-delete-wire" data-testid="canvas-delete-wire"
           onClick={() => removeSelection()} title="删除选中连线（Delete 或 Backspace）">删除连线</button>}
       {!readOnly && lastGap && !pendingWireStart && !wireError &&
         <button type="button" className="schematic-delete-wire" data-testid="canvas-reconnect-wire"
-          style={{ left: selectedEdge || wirePaths.has(selectedIds[0]) ? 118 : 12, color: COLORS.selected, borderColor: COLORS.selected }}
+          style={{ left: selectedEditableWire ? 118 : 12, color: COLORS.selected, borderColor: COLORS.selected }}
           onClick={() => { onExecuteCommand(editCanvasSegment(lastGap.graph, lastGap.key, true)); onSelectionChange?.([]); }}
           title="接回最近断开的电气线段">接回线段</button>}
       {!readOnly && !pendingWireStart && !wireError && selectedEditableWire && selectedHasCustomWaypoints &&
         <button type="button" className="schematic-delete-wire" data-testid="canvas-reset-wire"
           style={{
-            left: 12 + (selectedEdge || wirePaths.has(selectedIds[0]) ? 106 : 0) + (lastGap ? 106 : 0),
+            left: 118 + (lastGap ? 106 : 0),
             color: COLORS.selected,
             borderColor: COLORS.selected,
           }}
           onClick={() => {
+            const routed = planRouteReset({ document, ports: worldPorts, scene, paths: wirePaths }, selectedEditableWire.key, selectedEditableWire.layoutKey);
+            if (routed) { onExecuteCommand(routed); return; }
             const stored = document.view?.wires[selectedEditableWire.layoutKey];
             if (!stored) return;
             const prevLayout: WireViewLayout = {
@@ -2294,9 +2382,45 @@ export const SchematicCanvas: React.FC<SchematicCanvasProps> = ({
             onExecuteCommand(createSetWireLayoutCommand(selectedEditableWire.layoutKey, prevLayout, nextLayout, undefined, '重置连线走线'));
           }}
           title="恢复自动布线">重置走线</button>}
+      {!active && !readOnly && !pendingWireStart && !wireError && !preview && !activePlacementType &&
+        <div className="schematic-view-tools schematic-route-tools" role="group" aria-label="走线操作">
+          <button type="button" data-testid="canvas-tidy-routes" title="清理多余折点，保留手调通道和分叉"
+            onClick={() => previewRoutes('tidy', selectedEditableWire ? 'wire' : 'sheet', selectedEditableWire?.key)}>整理走线</button>
+          <button type="button" data-testid="canvas-reroute" title="预览新路径，整网操作可调整分叉和共用主干"
+            onClick={() => previewRoutes('reroute', selectedEditableWire ? 'network' : 'sheet', selectedEditableWire?.key)}>重新布线</button>
+        </div>}
+      {active && <div className="schematic-route-review" onWheel={e => e.stopPropagation()}>
+        <section role="dialog" aria-label="走线预览" data-testid="canvas-route-preview">
+          <strong>{active.action === 'tidy' ? '整理走线' : '重新布线'}预览</strong>
+          <label>范围
+            <select autoFocus data-testid="canvas-route-scope" value={active.scope}
+              onChange={e => previewRoutes(active.action, e.target.value as RouteScope, active.selected)}>
+              <option value="wire" disabled={!active.selected}>选中导线</option>
+              <option value="network" disabled={!active.selected}>选中网络</option>
+              <option value="sheet">整个原理图</option>
+            </select>
+          </label>
+          <p>{active.action === 'tidy' ? '保留手调通道和分叉。' : active.scope === 'wire'
+            ? '只重算选中导线，固定两端。' : '可更换手调路径、调整分叉和共用主干。'}</p>
+          <div role="status" data-testid="canvas-route-summary">
+            {active.plan.changed.length ? '调整 ' + active.plan.changed.join('、') : '当前范围内没有更合适的路径。'}
+            {active.plan.branches.map(line => <p key={line}>{line}</p>)}
+            {active.plan.preserved.length > 0 && <p>保留原状　{active.plan.preserved.join('、')}</p>}
+          </div>
+          <footer>
+            <button type="button" className="btn" data-testid="canvas-route-cancel" onClick={() => closeReview(false)}>取消</button>
+            <button type="button" className="btn btn-primary" disabled={!active.plan.command}
+              data-testid="canvas-route-apply" onClick={() => closeReview(true)}>应用</button>
+          </footer>
+        </section>
+      </div>}
       {(wireError || pendingWireStart) && <div className="schematic-wire-hint" data-testid="canvas-wire-hint" role="status">
         {wireError || (pendingWireStart && `${portHint(pendingWireStart)}。点击目标完成连线，按 Esc 取消。`)}
       </div>}
+      {!wireError && !pendingWireStart && !preview && !active && !!scene?.blockedPins.length &&
+        <div className="schematic-wire-hint" data-testid="canvas-blocked-pins" role="status">
+          引脚 {scene.blockedPins.join('、')} 被元件遮挡。电气连接已保留，移开重叠元件即可重新布线。
+        </div>}
       {selectionBox && <div data-testid="canvas-selection-box" aria-hidden="true" style={{
         position: 'absolute', pointerEvents: 'none', boxSizing: 'border-box', zIndex: 4,
         left: selectionBox.x, top: selectionBox.y, width: selectionBox.width, height: selectionBox.height,

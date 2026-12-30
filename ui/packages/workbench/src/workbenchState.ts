@@ -105,6 +105,8 @@ export interface WorkbenchState {
   editConflict?: boolean;
   savedRevision: number;
   savedDigest: string;
+  /** 已确认写入的布局。与模型修订号分开，撤销到已保存几何后可清除提示。 */
+  savedLayout: SchematicDocument['view'];
   knownDigests: Record<string, string>;
   treeSummary: CompositeTreeSummary | null;
   probeTree: ProbeTreeNode | null;
@@ -279,6 +281,7 @@ export function createInitialWorkbenchState(
     history,
     savedRevision: history.modelRevision,
     savedDigest: digest,
+    savedLayout: doc.view,
     knownDigests: {},
     treeSummary: null,
     probeTree: buildFallbackProbeTree(doc),
@@ -328,8 +331,27 @@ export function createInitialWorkbenchState(
   };
 }
 
-export function isWorkbenchDirty(state: WorkbenchState): boolean {
+export function isModelDirty(state: WorkbenchState): boolean {
   return state.history.modelRevision !== state.savedRevision;
+}
+
+/** 视口、缩放和面板开关不属于工程布线。只比较已提交的布局，不接触预览。 */
+export function isLayoutDirty(state: WorkbenchState): boolean {
+  const saved = state.savedLayout, current = state.history.present.view;
+  if (current === saved) return false;
+  for (const key of ['components', 'instances', 'ports', 'wires', 'netRoutes', 'routeGraphs'] as const) {
+    const a = saved?.[key], b = current?.[key];
+    if (a === b) continue;
+    // 视口命令会浅拷贝位置和折点字典，无需重新序列化整张图。
+    const before = Object.keys(a ?? {});
+    if (before.length !== Object.keys(b ?? {}).length) return true;
+    if (before.some(id => a?.[id] !== b?.[id] && canonicalJson(a?.[id]) !== canonicalJson(b?.[id]))) return true;
+  }
+  return false;
+}
+
+export function isWorkbenchDirty(state: WorkbenchState): boolean {
+  return isModelDirty(state) || isLayoutDirty(state);
 }
 
 export function createBlankWorkspace(kind: 'control' | 'circuit'): WorkbenchState {
@@ -349,7 +371,8 @@ export function navigateProject(state: WorkbenchState, payload: ProjectLoadedPay
   next.parentProject = parent.parentProject;
   // 重新读取并校验父工程；不得让历史快照覆盖外部修订或恢复过期的原生信任。
   if (!isWorkbenchDirty(parent) && parent.sourcePath === next.sourcePath &&
-      computeModelDigest(parent.history.present) === next.savedDigest) {
+      computeModelDigest(parent.history.present) === next.savedDigest &&
+      !isLayoutDirty({ ...next, history: parent.history })) {
     next.history = parent.history;
     next.savedRevision = parent.savedRevision;
     next.selectedIds = parent.selectedIds;
@@ -513,6 +536,7 @@ export function applyProjectLoaded(
     history,
     savedRevision: history.modelRevision,
     savedDigest: digest,
+    savedLayout: doc.view,
     knownDigests: { ...(payload.knownDigests ?? {}) },
     treeSummary: payload.tree,
     probeTree,
@@ -664,6 +688,7 @@ export function applyDraftRestore(state: WorkbenchState, document: SchematicDocu
     parentProject: state.parentProject, draftOrigin: state.draftOrigin, projectLoaded: state.projectLoaded, sourcePath: state.sourcePath,
     requiresSaveAs: state.requiresSaveAs,
     entryProjectId: state.entryProjectId, savedRevision: state.savedRevision, savedDigest: state.savedDigest,
+    savedLayout: state.savedLayout,
     knownDigests: state.knownDigests, treeSummary: state.treeSummary,
     projectDiagnostics: state.projectDiagnostics, externalDiff: state.externalDiff, externalDiffOpen: state.externalDiffOpen,
   };
@@ -757,6 +782,7 @@ export function applyPiTuning(state: WorkbenchState, pi: L1PiParameters): Workbe
 export function applyProjectSaved(
   state: WorkbenchState,
   payload: ProjectSavedPayload,
+  submitted: Pick<HistoryState, 'present' | 'modelRevision'> = state.history,
 ): WorkbenchState {
   // 迟到的原件回执和浏览器下载文件名都不能成为副本的原生保存路径。
   if (state.draftOrigin) return state;
@@ -769,7 +795,8 @@ export function applyProjectSaved(
   return {
     ...state,
     sourcePath: payload.sourcePath || state.sourcePath,
-    savedRevision: payload.viewOnly ? state.savedRevision : state.history.modelRevision,
+    savedRevision: payload.viewOnly ? state.savedRevision : submitted.modelRevision,
+    savedLayout: submitted.present.view,
     savedDigest: payload.digest || state.savedDigest,
     knownDigests: nextKnown,
   };

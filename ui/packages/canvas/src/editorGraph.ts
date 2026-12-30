@@ -7,7 +7,7 @@ import { isPowerSwitch, isPwmTerminal, portMismatch } from './portRules.js';
 import type {
   CanvasDiagnostic, ConnectionDecl, ConnectionEndpoint, Point, ResolvedPortInstance, SchematicDocument,
 } from './types.js';
-import { editSegment, findSegmentGap, splitGraph, validWireGraph, type WireGraph } from './wireSegments.js';
+import { editSegment, findSegmentGap, segmentWireIds, splitGraph, validWireGraph, type WireGraph } from './wireSegments.js';
 
 /** 键只在编辑会话内使用，不把归属信息和临时边编号写入旧工程。 */
 export interface EditorTerminal {
@@ -105,7 +105,7 @@ function analyze(document: SchematicDocument, instancePath: readonly string[] = 
       }
       cuts.set(pin, group);
     }
-    for (const segment of graph.segments) if (segment.wireId) suspended.add(segment.wireId);
+    for (const segment of graph.segments) for (const id of segmentWireIds(segment)) suspended.add(id);
   }
 
   const edges: EditorEdge[] = [], signals: EditorEdge[] = [];

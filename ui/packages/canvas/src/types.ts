@@ -1,3 +1,5 @@
+import type { RouteGraph } from './routeGraph.js';
+
 export type ProjectKind = 'circuit' | 'control';
 
 export type PortDirection = 'input' | 'output' | 'inout';
@@ -249,6 +251,8 @@ export interface CanvasViewState {
   ports: Record<string, NodePlacement>;
   wires: Record<string, WireViewLayout>;
   netRoutes?: Record<string, NetRouteLayout>;
+  /** 统一路由布局，按模型签名复用；不参与电气并网和模型摘要。 */
+  routeGraphs?: Record<string, RouteGraph>;
   gridSize?: number;
   snapToGrid?: boolean;
   dockLayout?: unknown;

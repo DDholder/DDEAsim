@@ -9,19 +9,30 @@ export interface WireSegment {
   key: string;
   path: Point[];
   wireId?: string;
+  /** 一个导体可以被多条显式连接共用。 */
+  wireIds?: string[];
+  from?: string;
+  to?: string;
 }
 
 /** 只在断线编辑期间保留原接点，防止自动布线把刚断开的两侧又连起来。 */
 export interface WireGraph {
   netId: string;
-  pins: { key: string; point: Point }[];
+  pins: { key: string; point: Point; nodeId?: string }[];
   ground?: Point;
+  groundNodeId?: string;
   segments: WireSegment[];
   removed: string[];
 }
 
 export const pointKey = (p: Point) => `${p.x},${p.y}`;
 const ends = (s: WireSegment) => [s.path[0], s.path[s.path.length - 1]];
+export const segmentWireIds = (s: Pick<WireSegment, 'wireId' | 'wireIds'>) =>
+  s.wireIds?.length ? s.wireIds : s.wireId ? [s.wireId] : [];
+
+// 新断口按路由顶点区分同坐标跨线。仅旧冻结表按点寻址，重开时不重编旧断口。
+const vertex = (p: Point, id?: string) => id === undefined ? pointKey(p) : 'v:' + id;
+const vertices = (s: WireSegment) => [vertex(s.path[0], s.from), vertex(s.path.at(-1)!, s.to)];
 
 /** 验证旧线段表的引用完整性，缺失断口不能被自动解释为原线已接通。 */
 export function validWireGraph(graph: WireGraph): boolean {
@@ -29,11 +40,24 @@ export function validWireGraph(graph: WireGraph): boolean {
       !Array.isArray(graph.removed) || !Array.isArray(graph.pins) || !graph.pins.length) return false;
   const point = (p: Point) => Number.isFinite(p?.x) && Number.isFinite(p?.y);
   const keys = new Set(graph.segments.map(s => s?.key));
+  const identified = graph.segments.some(s => s?.from !== undefined || s?.to !== undefined) ||
+    graph.pins.some(p => p?.nodeId !== undefined) || graph.groundNodeId !== undefined;
+  const ids = new Map<string, string>();
+  const validNode = (id: string | undefined, p: Point) => {
+    if (!identified) return true;
+    if (!id || typeof id !== 'string') return false;
+    if (ids.has(id)) return ids.get(id) === pointKey(p);
+    ids.set(id, pointKey(p));
+    return true;
+  };
   return keys.size === graph.segments.length && graph.segments.every(s =>
-    typeof s?.key === 'string' && s.key && Array.isArray(s.path) && s.path.length >= 2 && s.path.every(point)) &&
+    typeof s?.key === 'string' && s.key && Array.isArray(s.path) && s.path.length >= 2 && s.path.every(point) &&
+    validNode(s.from, s.path[0]) && validNode(s.to, s.path.at(-1)!) &&
+    (s.wireIds === undefined || Array.isArray(s.wireIds) && s.wireIds.every(id => typeof id === 'string' && id))) &&
     graph.removed.every(k => keys.has(k)) && new Set(graph.removed).size === graph.removed.length &&
-    graph.pins.every(p => typeof p?.key === 'string' && p.key && point(p.point)) &&
-    new Set(graph.pins.map(p => p.key)).size === graph.pins.length && (!graph.ground || point(graph.ground));
+    graph.pins.every(p => typeof p?.key === 'string' && p.key && point(p.point) && validNode(p.nodeId, p.point)) &&
+    new Set(graph.pins.map(p => p.key)).size === graph.pins.length &&
+    (!graph.ground || point(graph.ground) && validNode(graph.groundNodeId, graph.ground));
 }
 
 // 同一条派生线不能因枚举顺序或平移而变成另一条。端点按端子、地、相邻端子及显式线标识命名。
@@ -126,35 +150,64 @@ export function graphLayout(graph: WireGraph, ports: Map<string, WorldPortInfo>)
   const moved = new Map<string, WorldPortInfo>();
   for (const pin of graph.pins) {
     const port = ports.get(pin.key);
-    if (port && pointKey(pin.point) !== pointKey(port.position)) moved.set(pointKey(pin.point), port);
+    if (port && pointKey(pin.point) !== pointKey(port.position)) moved.set(vertex(pin.point, pin.nodeId), port);
   }
-  const position = (point: Point) => moved.get(pointKey(point))?.position ?? point;
+  const position = (point: Point, id?: string) => moved.get(vertex(point, id))?.position ?? point;
   const layout = (segment: WireSegment) => {
     const [a, b] = ends(segment);
-    const start = moved.get(pointKey(a)), end = moved.get(pointKey(b));
+    const start = moved.get(vertex(a, segment.from)), end = moved.get(vertex(b, segment.to));
     if (!start && !end) return segment.path;
-    return routeOrthogonalWire({ start: position(a), end: position(b), startSide: start?.side, endSide: end?.side });
+    return routeOrthogonalWire({ start: position(a, segment.from), end: position(b, segment.to), startSide: start?.side, endSide: end?.side });
   };
   return { position, layout };
+}
+
+/** 来源边界和普通折点不截断电气支路。按真实接点、引脚和接地端划定断线与串表的共同范围。 */
+export function electricalBranch(graph: WireGraph, key: string) {
+  const edge = graph.segments.find(s => s.key === key);
+  if (!edge) return;
+  const keys = new Set([key]);
+  const fixed = new Set(graph.pins.map(p => p.nodeId));
+  if (graph.groundNodeId) fixed.add(graph.groundNodeId);
+  const adjacent = new Map<string, WireSegment[]>();
+  for (const s of graph.segments) for (const id of [s.from, s.to]) {
+    if (!id) continue;
+    if (!adjacent.has(id)) adjacent.set(id, []);
+    adjacent.get(id)!.push(s);
+  }
+  const extend = (node: string | undefined, point: Point) => {
+    while (node && !fixed.has(node)) {
+      const links = adjacent.get(node);
+      if (links?.length !== 2) break;
+      const next = links.find(s => !keys.has(s.key));
+      if (!next) break;
+      keys.add(next.key);
+      const forward = node === next.from;
+      node = forward ? next.to : next.from;
+      point = forward ? next.path.at(-1)! : next.path[0];
+    }
+    return { node, point };
+  };
+  const left = extend(edge.from, edge.path[0]), right = extend(edge.to, edge.path.at(-1)!);
+  return { keys, a: left.point, b: right.point, from: left.node, to: right.node };
 }
 
 /** 从剩余线段计算实际的连通分量；接地符号只属于仍与它相连的那一侧。 */
 export function splitGraph(graph: WireGraph) {
   const adjacent = new Map<string, Set<string>>();
-  const at = (p: Point) => {
-    const k = pointKey(p);
+  const at = (k: string) => {
     if (!adjacent.has(k)) adjacent.set(k, new Set());
     return adjacent.get(k)!;
   };
   const remaining = graph.segments.filter(s => !graph.removed.includes(s.key));
   for (const s of graph.segments) {
-    const [a, b] = ends(s);
+    const [a, b] = vertices(s);
     const left = at(a), right = at(b);
     if (graph.removed.includes(s.key)) continue;
-    left.add(pointKey(b));
-    right.add(pointKey(a));
+    left.add(b);
+    right.add(a);
   }
-  for (const p of graph.pins) at(p.point);
+  for (const p of graph.pins) at(vertex(p.point, p.nodeId));
   const groups = new Map<string, string>();
   let n = 0;
   const visit = (key: string, name: string) => {
@@ -164,19 +217,22 @@ export function splitGraph(graph: WireGraph) {
       for (const next of adjacent.get(k) ?? []) queue.add(next);
     }
   };
-  if (graph.ground) visit(pointKey(graph.ground), '0');
+  if (graph.ground) visit(vertex(graph.ground, graph.groundNodeId), '0');
   else if (graph.netId === '0') {
     const ground = graph.pins.find(p => p.key.endsWith('.gnd'));
-    if (ground) visit(pointKey(ground.point), '0');
+    if (ground) visit(vertex(ground.point, ground.nodeId), '0');
   }
   for (const key of adjacent.keys()) {
     if (!groups.has(key)) visit(key, groups.size ? `断开:${graph.netId}:${++n}` : graph.netId);
   }
-  const group = (p: Point) => groups.get(pointKey(p))!;
-  const terminals = new Map(graph.pins.map(p => [p.key, group(p.point)]));
-  const gaps = graph.removed.map(key => graph.segments.find(s => s.key === key)!).map(s => {
-    const [a, b] = ends(s);
-    return { key: s.key, a, b, left: group(a), right: group(b) };
+  const group = (p: Point, id?: string) => groups.get(vertex(p, id))!;
+  const terminals = new Map(graph.pins.map(p => [p.key, group(p.point, p.nodeId)]));
+  const seen = new Set<string>();
+  const gaps = graph.removed.flatMap(key => {
+    if (seen.has(key)) return [];
+    const { keys, a, b, from, to } = electricalBranch(graph, key)!;
+    for (const id of keys) seen.add(id);
+    return [{ key, a, b, from, to, left: group(a, from), right: group(b, to) }];
   });
   return { remaining, group, terminals, gaps };
 }
@@ -191,7 +247,10 @@ export function editSegment(graph: WireGraph, key: string, reconnect = false): C
       const others = (view.openNets ?? []).filter(g => g.netId !== graph.netId);
       const current = view.openNets?.find(g => g.netId === graph.netId) ?? graph;
       if (current.removed.includes(key) !== reconnect) return doc;
-      const removed = reconnect ? current.removed.filter(k => k !== key) : [...current.removed, key];
+      const branch = electricalBranch(current, key);
+      if (!branch) return doc;
+      const removed = reconnect ? current.removed.filter(k => !branch.keys.has(k))
+        : [...new Set([...current.removed, ...branch.keys])];
       if (removed.length) others.push({ ...graph, removed });
       if (others.length) view.openNets = others;
       else delete view.openNets;
@@ -343,11 +402,11 @@ export function rewireOpenNets(doc: SchematicDocument, wire: ConnectionDecl): Sc
       // 表笔引线与母线重合的部分可能在绘图时被裁掉。直接接在端子上的表笔始终跟随
       // 该端子，不能因串表后显示线段的另一端落在母线上而删除反馈或测量接线。
       const id = getConnectionId(c, index);
-      if (!view.wires[id]?.tap && !graph.segments.some(s => s.wireId === id && graph.removed.includes(s.key)) &&
+      if (!view.wires[id]?.tap && !graph.segments.some(s => segmentWireIds(s).includes(id) && graph.removed.includes(s.key)) &&
           [c.from, c.to].some(ep => doc.components?.some(part =>
             part.id === (ep.componentId ?? ep.instanceId) && part.type === 'MeasurementProbe'))) continue;
       // T 接线保存的是母线的代表端子。若该端被切走，支路仍须接在保留的那半边。
-      const anchor = view.wires[id]?.tap && remaining.some(s => s.wireId === id) && anchors.get(b);
+      const anchor = view.wires[id]?.tap && remaining.some(s => segmentWireIds(s).includes(id)) && anchors.get(b);
       if (anchor && pinKey(anchor) !== pinKey(c.to)) rerouted.set(c, { ...c, from: anchor });
       else removed.add(c);
     }

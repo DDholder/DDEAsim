@@ -8,6 +8,8 @@ import {
 import { buildCircuitScene, derivedWireKey, fitDiagram } from '../src/circuitScene.js';
 import { createMoveNodesCommand } from '../src/history.js';
 import { buildScopeWiring } from '../src/scopeWiring.js';
+import { buildBasePaths } from '../src/wireMove.js';
+import { routeClear } from '../src/routeGeometry.js';
 import { editSegment, wireGraph } from '../src/wireSegments.js';
 import { engineeringLabel } from '../src/electricalSymbols.js';
 
@@ -16,7 +18,50 @@ function scene(doc: SchematicDocument, paths = new Map<string, Point[]>()) {
 }
 
 describe('电路图显式接线与电网布局', () => {
-  it('单移支路时保留母线抽头，连同整个输出网一起移动时抽头和折线整体平移', () => {
+  it('两个同向端子已经对齐时沿元件边界直接相连，不追加引出线', () => {
+    const doc = fixture();
+    doc.components = [{ id: 'A', type: 'R', p: 'a', n: '0', value: 1 },
+      { id: 'B', type: 'R', p: 'b', n: '0', value: 2 }];
+    doc.view!.components = { A: { x: 120, y: 100, rotation: 90 }, B: { x: 200, y: 100, rotation: 90 } };
+    const ends = resolveAllWorldPorts(doc).filter(p => p.resolved.port.portId === 'n');
+    expect(ends.map(p => p.side)).toEqual(['bottom', 'bottom']);
+    const path = ends.map(p => p.position);
+    expect(scene(doc).routeBases.get('0')?.branches).toEqual([path]);
+    expect(routeClear(path, getDocumentObstacleRects(doc))).toBe(true);
+  });
+
+  it('首个地端被遮挡不影响其它接地支路，搬开遮挡后不沿用孤立点', () => {
+    const doc = fixture(), view = doc.view!;
+    doc.components!.push({ id: 'block', type: 'Constant', value: 1 });
+    view.components.block = { x: 80, y: 215 };
+    const original = computeModelDigest(doc);
+    const isolated = () => {
+      const graph = scene(doc).routeGraphs.get('electrical:0')!;
+      return graph.nodes.filter(n => !graph.edges.some(e => e.from === n.id || e.to === n.id)).flatMap(n => n.pins);
+    };
+    expect(isolated()).toEqual(['term:Vin.n']);
+    expect(scene(doc).blockedPins).toContain('Vin.n');
+    view.routeGraphs = { 'electrical:0': scene(doc).routeGraphs.get('electrical:0')! };
+    view.components.block = { x: 1100, y: 215 };
+    expect(isolated()).toEqual([]);
+    expect(scene(doc).blockedPins).not.toContain('Vin.n');
+    expect(computeModelDigest(doc)).toBe(original);
+  });
+
+  it('自动信号线可沿接收器边缘进入且避开本体，手调通道按端点身份优先复用', () => {
+    const doc = explicitController(), ports = resolveAllWorldPorts(doc);
+    const path = buildBasePaths(doc, ports).get('input')!;
+    expect(routeClear(path, getDocumentObstacleRects(doc))).toBe(true);
+    expect(path).toHaveLength(3);
+    const start = path[0], end = path.at(-1)!;
+    const manual = [start, { x: start.x, y: 472 }, { x: end.x, y: 472 }, end];
+    doc.view!.wires.input = { waypoints: manual };
+    expect(buildBasePaths(doc, ports).get('input')).toEqual(manual);
+    doc.view!.wires.input.waypoints = [{ ...start, x: start.x + 1 }, ...manual.slice(1)];
+    expect(buildBasePaths(doc, ports).get('input')).toEqual(path);
+  });
+
+  it('单移支路时自由抽头沿母线滑动，连同整个输出网一起移动时抽头和折线整体平移', () => {
     const doc = fixture();
     doc.components!.push({ id: 'R2', type: 'R', p: '0', n: 'out', value: 12 });
     doc.view!.components.R2 = { x: 600, y: 0, rotation: 90 };
@@ -31,14 +76,14 @@ describe('电路图显式接线与电网布局', () => {
       kind: 'component', id, placement: doc.view!.components[id], next: offset(doc.view!.components[id]),
     }))).apply(doc);
     const part = move(['R2']);
-    expect(scene(part).electricalTaps.get('spur')).toEqual(tap);
-    expect(scene(part).projectedPaths.get('spur')).toEqual([tap, path[1], { x: end.x + 40, y: 70 }, offset(end)]);
+    expect(scene(part).electricalTaps.get('spur')).toEqual({ x: 620, y: 100 });
+    expect(scene(part).projectedPaths.get('spur')).toEqual([{ x: 620, y: 100 }, { x: 620, y: 70 }, { x: end.x + 40, y: 70 }, offset(end)]);
     const all = move(['L1', 'C1', 'load', 'R2']);
     expect(scene(all).electricalTaps.get('spur')).toEqual(offset(tap));
     expect(scene(all).projectedPaths.get('spur')).toEqual(path.map(offset));
   });
 
-  it('移动电容只延伸两端引线，手调的回流线、输出母线及另一支路原地保留', () => {
+  it('移动电容允许自由接点滑动，远处手调回流段、另一负载及模型保持不变', () => {
     const doc = fixture();
     const key = derivedWireKey('0', { x: 320, y: 260 }, { x: 520, y: 260 });
     const path = [{ x: 320, y: 260 }, { x: 320, y: 295 }, { x: 520, y: 295 }, { x: 520, y: 260 }];
@@ -49,15 +94,18 @@ describe('电路图显式接线与电网布局', () => {
     expect(computeModelDigest(moved)).toEqual(computeModelDigest(doc));
     const reopened = JSON.parse(JSON.stringify(moved));
     const drawing = scene(reopened);
-    expect(drawing.conductors.find(s => s.layoutKey === key)?.path).toEqual(path);
+    const points = drawing.networks.find(n => n.netId === '0')!.branches.flat();
+    expect(points).toContainEqual(path[1]);
+    expect(points).toContainEqual({ x: 560, y: path[2].y });
     for (const net of ['out', '0']) {
-      const before = previous.routeBases.get(net)!, after = drawing.routeBases.get(net)!;
-      expect(after.branches[0]).toEqual(before.branches[0]);
-      expect(after.branches.at(-1)).toEqual(before.branches.at(-1));
+      const before = previous.routeGraphs.get(`electrical:${net}`)!, after = drawing.routeGraphs.get(`electrical:${net}`)!;
+      const loadPin = findWorldPortForEndpoint(resolveAllWorldPorts(doc), { instanceId: 'load', portId: net === 'out' ? 'p' : 'n' })!.position;
+      const load = before.edges.find(e => e.path.some(p => p.x === loadPin.x && p.y === loadPin.y))!;
+      expect(after.edges.find(e => e.id === load.id)?.path.slice(-2)).toEqual(load.path.slice(-2));
       expect(after.ground).toEqual(before.ground);
       const pin = findWorldPortForEndpoint(resolveAllWorldPorts(reopened), { instanceId: 'C1', portId: net === 'out' ? 'p' : 'n' })!;
-      const lead = after.branches.find(p => p[0].x === pin.position.x && p[0].y === pin.position.y)!;
-      expect(lead.at(-1)).toEqual({ x: 520, y: net === 'out' ? 100 : 260 });
+      const lead = after.edges.map(e => e.path).find(p => p[0].x === pin.position.x && p[0].y === pin.position.y)!;
+      expect(lead.at(-1)).toEqual({ x: 560, y: net === 'out' ? 100 : 260 });
       expect(isOrthogonalPath(lead)).toBe(true);
     }
     expect(move.revert(moved)).toEqual(doc);
@@ -65,7 +113,7 @@ describe('电路图显式接线与电网布局', () => {
     expect(scene(removed).routeBases.get('out')!.branches.flat().some(p => p.x === 660)).toBe(false);
   });
 
-  it('手动引线的端点键随引脚更新，远端的拐角固定，反复移动不增加折点', () => {
+  it('手动引线用稳定身份追踪，移动时清理无约束回折，反复移动不增加折点', () => {
     let doc = fixture();
     const tap = { x: 520, y: 100 };
     const key = derivedWireKey('out', { x: 520, y: 146 }, tap);
@@ -73,11 +121,9 @@ describe('电路图显式接线与电网布局', () => {
       { x: 490, y: 134 }, { x: 490, y: 112 }, { x: 520, y: 112 }, tap] };
     for (const x of [540, 560, 540]) {
       doc = createMoveNodeCommand('component', 'C1', doc.view!.components.C1, { x, y: 180 }).apply(doc);
-      const next = derivedWireKey('out', { x, y: 146 }, tap);
       expect(doc.view!.wires[key]).toBeUndefined();
-      expect(scene(doc).conductors.find(s => s.layoutKey === next)?.path).toEqual([
-        { x, y: 146 }, { x, y: 134 }, { x: 490, y: 134 }, { x: 490, y: 112 }, { x: 520, y: 112 }, tap,
-      ]);
+      const lead = scene(doc).conductors.find(s => s.path[0].x === x && s.path[0].y === 146)!;
+      expect(lead.path).toEqual([{ x, y: 146 }, { x, y: 100 }]);
     }
   });
 
