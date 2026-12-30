@@ -8,6 +8,11 @@
 # Cargo artifacts; keep Cargo.lock for reproducible application builds
 /target/
 
+# 当前发布包与从旧包保留的本机数据
+/Release/
+/.release-stage-*
+/本地数据/
+
 # Frontend workspace
 node_modules/
 **/node_modules/

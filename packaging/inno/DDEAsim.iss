@@ -1,5 +1,5 @@
 ﻿#ifndef BundleDir
-  #define BundleDir "..\..\target\packages\DDEAsim-win-x64"
+  #define BundleDir "..\..\Release\DDEAsim-win-x64"
 #endif
 
 [Setup]
@@ -10,7 +10,7 @@ AppPublisher=DDEAsim
 DefaultDirName={autopf}\DDEAsim
 DefaultGroupName=DDEAsim
 AllowNoIcons=yes
-OutputDir=..\..\target\packages\installers
+OutputDir=..\..\Release\installers
 OutputBaseFilename=DDEAsim-win-x64-setup
 Compression=lzma2/max
 SolidCompression=yes

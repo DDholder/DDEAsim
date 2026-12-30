@@ -7,17 +7,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-if ([string]::IsNullOrWhiteSpace($OutDir)) {
-    $OutDir = Join-Path $RepoRoot 'target\packages'
-}
-$OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
-$Name = 'DDEAsim-win-x64'
-$Bundle = Join-Path $OutDir $Name
-$Archive = Join-Path $OutDir "$Name.zip"
-# 不清空输出目录；保留历史包及用户可能在解压目录中保存的工程。
-if ((Test-Path -LiteralPath $Bundle) -or (Test-Path -LiteralPath $Archive)) {
-    throw "目标已存在：$Bundle 或 $Archive。请用 -OutDir 指定新的输出目录。"
-}
 
 function Invoke-Checked([string]$FilePath, [string[]]$Arguments) {
     Push-Location -LiteralPath $RepoRoot
@@ -34,6 +23,52 @@ function Invoke-Checked([string]$FilePath, [string[]]$Arguments) {
 function Write-Manifest([string]$Path, $Value) {
     $json = ($Value | ConvertTo-Json -Depth 5) + "`n"
     [System.IO.File]::WriteAllText($Path, $json, [System.Text.UTF8Encoding]::new($false))
+}
+
+$Latest = Join-Path $RepoRoot 'Release'
+if ([string]::IsNullOrWhiteSpace($OutDir)) {
+    $OutDir = $Latest
+}
+$OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
+if ($OutDir.TrimEnd('\', '/') -eq $Latest) {
+    # 在同一卷的全新目录中完成打包和解压检查。失败时保留正在使用的发布版。
+    $Stage = Join-Path $RepoRoot ('.release-stage-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Path $Stage | Out-Null
+    $Lock = $null
+    try {
+        # 同一工作树只允许一个发布者，句柄关闭或进程退出时由系统清除锁文件。
+        try {
+            $Lock = [IO.FileStream]::new((Join-Path $RepoRoot '.release-stage-lock'), [IO.FileMode]::CreateNew,
+                [IO.FileAccess]::Write, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
+        } catch [IO.IOException] {
+            throw '无法取得发布锁，请检查是否已有发布任务正在运行。'
+        }
+        & $PSCommandPath -OutDir $Stage -SkipBuild:$SkipBuild -LlvmMingwDir $LlvmMingwDir
+        Invoke-Checked 'python' @('-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'verify_bundles.py'),
+            '--output-dir', $Stage, 'VerifyBundle.test_layout')
+        Invoke-Checked 'python' @('-B', '-X', 'utf8', (Join-Path $PSScriptRoot 'publish_release.py'), $Stage)
+    } finally {
+        if ($Lock) { $Lock.Dispose() }
+        if (Test-Path -LiteralPath $Stage) {
+            $item = Get-Item -LiteralPath $Stage -Force
+            if ($item.Parent.FullName -eq $RepoRoot -and $item.FullName -eq $Stage -and
+                -not ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                Remove-Item -LiteralPath $Stage -Recurse -Force
+            }
+        }
+    }
+    return
+}
+
+# 显式指定的验收目录只允许首次写入，防止改动冻结候选或在正式包内嵌套打包。
+if ($OutDir.StartsWith($Latest + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw '独立验收目录不能位于 Release 内。'
+}
+$Bundle = Join-Path $OutDir 'DDEAsim-win-x64'
+$Archive = Join-Path $OutDir 'DDEAsim-win-x64.zip'
+$Checksum = Join-Path $OutDir 'SHA256SUMS.txt'
+if ((Test-Path -LiteralPath $Bundle) -or (Test-Path -LiteralPath $Archive) -or (Test-Path -LiteralPath $Checksum)) {
+    throw "验收目录已存在便携包，请指定空目录或省略 -OutDir 以更新 Release。"
 }
 
 if (-not $SkipBuild) {
@@ -211,4 +246,6 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 [System.IO.Compression.ZipFile]::CreateFromDirectory(
     $Bundle, $Archive, [System.IO.Compression.CompressionLevel]::Optimal, $true, [System.Text.Encoding]::UTF8
 )
+$Hash = (Get-FileHash -LiteralPath $Archive -Algorithm SHA256).Hash.ToLowerInvariant()
+[IO.File]::WriteAllText($Checksum, "$Hash  DDEAsim-win-x64.zip`n", [Text.UTF8Encoding]::new($false))
 Write-Host "[打包] 已生成 $Archive"

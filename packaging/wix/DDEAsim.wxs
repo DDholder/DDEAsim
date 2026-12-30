@@ -2,7 +2,7 @@
 <!-- 需要支持 Files 的 WiX 5 或更高版本；从仓库根目录构建，指定 -arch x64。 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <?ifndef BundleDir?>
-  <?define BundleDir = "target\packages\DDEAsim-win-x64"?>
+  <?define BundleDir = "Release\DDEAsim-win-x64"?>
   <?endif?>
   <Package Name="DDEAsim" Manufacturer="DDEAsim" Version="0.1.0.0"
            UpgradeCode="B4A1E9D2-5C3F-4A88-9F11-2D7A0B1C4E03"

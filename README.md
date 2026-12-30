@@ -64,7 +64,19 @@ cargo build --release --workspace --locked
 
 只运行仿真、不构建桌面与分析工具：`cargo build --release --locked -p ddea-cli`。请一起保留同目录的 `ddea.exe`、`ddea_worker.exe`、`ddea_spice.exe` 和 `ddea_g1_firmware.dll`。器件求解另需[核验并授权外部库](docs/P4-dependencies.md)。只执行 `cargo run --bin ddea` 不会替你构建工作进程。若部署文件丢失，重新执行构建命令即可，不要混用不同构建的固件与工作进程。
 
-生成统一便携包：完成上述构建后执行 `./packaging/build_bundles.ps1 -SkipBuild`，然后用 `python -B -X utf8 packaging/verify_bundles.py -v` 检查从压缩包解压的实际文件。默认输出目录为 `target/packages/`。
+## 发布 Windows 便携包
+
+在仓库根目录执行 `./packaging/build_bundles.ps1` 即可构建并更新 [Release](Release/) 中的唯一一份正式便携包。如果刚刚完成上述前端和原生构建，可加 `-SkipBuild` 直接打包现有程序。
+
+| 文件 | 用途 |
+| --- | --- |
+| [Release/DDEAsim-win-x64/DDEAsim.exe](Release/DDEAsim-win-x64/DDEAsim.exe) | 直接启动最新版 |
+| [Release/DDEAsim-win-x64.zip](Release/DDEAsim-win-x64.zip) | 分发完整便携包 |
+| [Release/SHA256SUMS.txt](Release/SHA256SUMS.txt) | 核对 ZIP 的 SHA-256 |
+
+每次发布先在临时目录打包、解压检查，再逐文件核对并替换 `Release`。校验失败时保留上一版。替换时只清理可与旧包核对的文件，另存的工程、修改过的示例和仿真记录会移至 `本地数据/发布前-时间戳/`。请把日常工程保存在发布目录以外，更新前退出运行中的工作台。
+
+执行 `python -B -X utf8 packaging/verify_bundles.py -v` 可从最新 ZIP 解压验证。冻结候选或做隔离验收时，分别用 `-OutDir` 和 `--output-dir` 指定同一独立目录。该模式不替换正式包，也不覆盖已有验收包。
 
 ## 试用组合工程与 LLC
 

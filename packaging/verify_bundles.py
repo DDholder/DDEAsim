@@ -19,7 +19,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
-PACKAGES_DIR = ROOT / 'target/packages'
+PACKAGES_DIR = ROOT / 'Release'
 NAME = 'DDEAsim-win-x64'
 HOST = 'DDEAsim.exe'
 BUCK = Path('fixtures/a3/v06_buck_coupled')
@@ -186,6 +186,11 @@ class VerifyBundle(unittest.TestCase):
         archive = PACKAGES_DIR / (NAME + '.zip')
         if not archive.is_file():
             raise AssertionError(f'找不到 {archive}，请先运行 packaging/build_bundles.ps1。')
+        checksum = PACKAGES_DIR / 'SHA256SUMS.txt'
+        if PACKAGES_DIR == ROOT / 'Release' or checksum.exists():
+            expected = hashlib.sha256(archive.read_bytes()).hexdigest() + '  ' + archive.name
+            if checksum.read_text(encoding='utf-8').strip() != expected:
+                raise AssertionError('便携包与 SHA256SUMS.txt 的校验值不一致。')
         temp = tempfile.TemporaryDirectory(prefix='DDEAsim 解压验证 ')
         cls.addClassCleanup(temp.cleanup)
         cls.work = Path(temp.name)
@@ -648,7 +653,7 @@ class VerifyBundle(unittest.TestCase):
         inno = ROOT / 'packaging/inno/DDEAsim.iss'
         for path in (wix, inno):
             text = path.read_text(encoding='utf-8-sig')
-            self.assertIn(NAME, text)
+            self.assertIn('Release\\' + NAME, text)
             self.assertIn(HOST, text)
             self.assertNotIn('--peer-unavailable', text)
             self.assertNotIn('desktop_host.exe', text)

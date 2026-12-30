@@ -1,0 +1,535 @@
+{
+  "schemaVersion": "1.0",
+  "interfaceVersion": "1.0",
+  "projectId": "buck-coupled-wired",
+  "kind": "circuit",
+  "clocks": [
+    {
+      "clockId": "sample",
+      "period": 0.00001
+    }
+  ],
+  "ports": [],
+  "parameters": [],
+  "components": [
+    {
+      "id": "Vin",
+      "internalResistance": 1,
+      "modelLevel": "engineering",
+      "n": "0",
+      "p": "in",
+      "type": "Voltage",
+      "value": 24
+    },
+    {
+      "esr": 0.1,
+      "id": "C_10",
+      "initialVoltage": 24,
+      "modelLevel": "engineering",
+      "n": "0",
+      "p": "in",
+      "type": "C",
+      "value": 0.00022
+    },
+    {
+      "id": "Q1",
+      "model": "buck-model.json",
+      "n": "sw",
+      "p": "in",
+      "thresholdVoltage": 5,
+      "type": "IGBT",
+      "gate": "gate"
+    },
+    {
+      "id": "D1",
+      "model": "buck-model.json",
+      "n": "sw",
+      "p": "0",
+      "type": "Diode"
+    },
+    {
+      "dcr": 0.1,
+      "id": "L1",
+      "initialCurrent": 0,
+      "modelLevel": "engineering",
+      "n": "out",
+      "p": "sw",
+      "type": "L",
+      "value": 0.0005
+    },
+    {
+      "esr": 0.1,
+      "id": "C1",
+      "initialVoltage": 0,
+      "modelLevel": "engineering",
+      "n": "0",
+      "p": "out",
+      "type": "C",
+      "value": 0.00003
+    },
+    {
+      "id": "Rload",
+      "type": "VariableResistor",
+      "p": "out",
+      "n": "0",
+      "signalControl": "Step_11"
+    },
+    {
+      "id": "GND",
+      "type": "Ground"
+    },
+    {
+      "id": "PWM_1",
+      "type": "Voltage",
+      "p": "gate",
+      "n": "sw",
+      "pwmDrive": "PWM_1",
+      "value": 15,
+      "lowVoltage": 0
+    }
+  ],
+  "instances": [],
+  "pathOverrides": [],
+  "connections": [],
+  "probes": [],
+  "resources": [
+    {
+      "relativePath": "buck-model.json"
+    }
+  ],
+  "view": {
+    "viewport": {
+      "panX": 20,
+      "panY": 36,
+      "zoom": 0.86
+    },
+    "components": {
+      "Vin": {
+        "x": 80,
+        "y": 265,
+        "rotation": 0
+      },
+      "C_10": {
+        "x": 210,
+        "y": 265,
+        "rotation": 0
+      },
+      "Q1": {
+        "x": 345,
+        "y": 180,
+        "rotation": 0
+      },
+      "D1": {
+        "x": 475,
+        "y": 265,
+        "rotation": 270
+      },
+      "L1": {
+        "x": 585,
+        "y": 180,
+        "rotation": 0
+      },
+      "C1": {
+        "x": 715,
+        "y": 265,
+        "rotation": 0
+      },
+      "Rload": {
+        "x": 975,
+        "y": 265,
+        "rotation": 90
+      },
+      "GND": {
+        "x": 475,
+        "y": 380,
+        "rotation": 0
+      },
+      "Step_11": {
+        "x": 1135,
+        "y": 265,
+        "rotation": 180
+      },
+      "Uin": {
+        "x": 270,
+        "y": 54,
+        "rotation": 0
+      },
+      "Uout": {
+        "x": 844,
+        "y": 110,
+        "rotation": 0
+      },
+      "Scope_9": {
+        "x": 1123,
+        "y": 90,
+        "rotation": 0
+      },
+      "Ref": {
+        "x": 965,
+        "y": 580,
+        "rotation": 180
+      },
+      "Error": {
+        "x": 790,
+        "y": 530,
+        "rotation": 180
+      },
+      "PI1": {
+        "x": 635,
+        "y": 530,
+        "rotation": 180
+      },
+      "Latch": {
+        "x": 480,
+        "y": 530,
+        "rotation": 180
+      },
+      "PWM_1": {
+        "x": 361.5,
+        "y": 445,
+        "rotation": 270
+      }
+    },
+    "instances": {},
+    "ports": {},
+    "wires": {
+      "feedback": {
+        "waypoints": [
+          {
+            "x": 870,
+            "y": 110
+          },
+          {
+            "x": 890,
+            "y": 110
+          },
+          {
+            "x": 890,
+            "y": 517.04
+          },
+          {
+            "x": 826,
+            "y": 517.04
+          }
+        ]
+      }
+    },
+    "gridSize": 20,
+    "snapToGrid": true,
+    "zoom": 0.86
+  },
+  "experiment": {
+    "wiringVersion": 2,
+    "workload": {
+      "kind": "circuit-l1"
+    },
+    "toolchain": "DDEAsim",
+    "endTime": 0.1,
+    "maxStep": 0.000001,
+    "samplePeriod": 0.00001,
+    "seed": 1,
+    "controls": [
+      {
+        "id": "Step_11",
+        "type": "Source",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [],
+        "source": {
+          "id": "Step_11",
+          "type": "Step",
+          "stepTime": 0.05,
+          "initialValue": 240,
+          "finalValue": 10
+        },
+        "unit": "Ω"
+      },
+      {
+        "id": "Ref",
+        "type": "Constant",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [],
+        "value": 12,
+        "unit": "V"
+      },
+      {
+        "id": "Error",
+        "type": "Sum",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [
+          "Ref",
+          "V[\"out\",\"0\"]"
+        ],
+        "weights": [
+          1,
+          -1
+        ],
+        "bias": 0,
+        "unit": "V"
+      },
+      {
+        "id": "PI1",
+        "type": "PI",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [
+          "Error"
+        ],
+        "kp": 0.01,
+        "ki": 10,
+        "initial": 0,
+        "bias": 0.5,
+        "min": 0.05,
+        "max": 0.95,
+        "unit": "1"
+      },
+      {
+        "id": "Latch",
+        "type": "UnitDelay",
+        "period": 0.00001,
+        "phase": 0,
+        "inputs": [
+          "PI1"
+        ],
+        "initial": 0.5,
+        "unit": "1"
+      }
+    ],
+    "drives": [
+      {
+        "id": "PWM_1",
+        "control": "Latch",
+        "frequency": 100000,
+        "phase": 0,
+        "deadTime": 0,
+        "inverted": false,
+        "tickPeriod": 1e-7
+      }
+    ],
+    "observations": {
+      "version": 1,
+      "pairs": [
+        {
+          "p": "in",
+          "n": "0"
+        },
+        {
+          "p": "out",
+          "n": "0"
+        }
+      ]
+    },
+    "wiring": {
+      "components": [
+        {
+          "id": "Rload",
+          "type": "VariableResistor"
+        },
+        {
+          "id": "PWM_1",
+          "type": "PWM",
+          "switchFrequency": 100000,
+          "gateVoltage": 15,
+          "lowVoltage": 0,
+          "tickPeriod": 1e-7
+        },
+        {
+          "finalValue": 10,
+          "id": "Step_11",
+          "initialValue": 240,
+          "stepTime": 0.05,
+          "type": "Step",
+          "unit": "Ω"
+        },
+        {
+          "id": "Uin",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "Uout",
+          "type": "MeasurementProbe"
+        },
+        {
+          "id": "Scope_9",
+          "type": "Scope",
+          "inputCount": 4
+        },
+        {
+          "id": "Ref",
+          "type": "Constant",
+          "value": 12,
+          "unit": "V"
+        },
+        {
+          "id": "Error",
+          "type": "Sum",
+          "signs": [
+            1,
+            -1
+          ]
+        },
+        {
+          "id": "PI1",
+          "type": "PI",
+          "ki": 10,
+          "kp": 0.01,
+          "bias": 0.5,
+          "initial": 0,
+          "min": 0.05,
+          "max": 0.95,
+          "samplePeriod": 0.00001
+        },
+        {
+          "id": "Latch",
+          "type": "UnitDelay",
+          "initialValue": 0.5,
+          "samplePeriod": 0.00001
+        }
+      ],
+      "connections": [
+        {
+          "id": "loadCommand",
+          "from": {
+            "instanceId": "Step_11",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Rload",
+            "portId": "resistance"
+          }
+        },
+        {
+          "id": "vinP",
+          "from": {
+            "instanceId": "Vin",
+            "portId": "p"
+          },
+          "to": {
+            "instanceId": "Uin",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "vinN",
+          "from": {
+            "instanceId": "Vin",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "Uin",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "voutP",
+          "from": {
+            "instanceId": "L1",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "Uout",
+            "portId": "p"
+          }
+        },
+        {
+          "id": "voutN",
+          "from": {
+            "instanceId": "C1",
+            "portId": "n"
+          },
+          "to": {
+            "instanceId": "Uout",
+            "portId": "n"
+          }
+        },
+        {
+          "id": "scopeVin",
+          "from": {
+            "instanceId": "Uin",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Scope_9",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "scopeVout",
+          "from": {
+            "instanceId": "Uout",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Scope_9",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "setpoint",
+          "from": {
+            "instanceId": "Ref",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Error",
+            "portId": "in1"
+          }
+        },
+        {
+          "id": "feedback",
+          "from": {
+            "instanceId": "Uout",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Error",
+            "portId": "in2"
+          }
+        },
+        {
+          "id": "error",
+          "from": {
+            "instanceId": "Error",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "PI1",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "duty",
+          "from": {
+            "instanceId": "PI1",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "Latch",
+            "portId": "in"
+          }
+        },
+        {
+          "id": "loadDuty",
+          "from": {
+            "instanceId": "Latch",
+            "portId": "out"
+          },
+          "to": {
+            "instanceId": "PWM_1",
+            "portId": "in"
+          }
+        }
+      ]
+    },
+    "measurementPlan": {
+      "version": 1,
+      "channels": [
+        "V[\"in\",\"0\"]",
+        "V[\"out\",\"0\"]"
+      ],
+      "analysis": false
+    }
+  }
+}
