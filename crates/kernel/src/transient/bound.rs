@@ -1,4 +1,5 @@
 //! 常激励、固定器件模式下的区间变化上界。无法证明整个区间无根时仍走完整搜索。
+use super::monitor::Projection;
 use crate::{
     CircuitPlan, Indicator, Matrix, Mode, Network, Resolved, State,
     solver::{Lu, dot, norm},
@@ -59,10 +60,14 @@ pub(super) struct ExcursionBound {
     rhs: Vec<f64>,
     constraints: Matrix,
     targets: Vec<f64>,
-    gain: f64,
     constraint_gain: f64,
-    device_gains: Vec<f64>,
+    row_gains: Vec<f64>,
+    gain: f64,
     g_norm: f64,
+    devices: Vec<Projection>,
+    // 仅保存非零系数，逐段建立。每项为（输出行，输入列，绝对值）。
+    p_abs: Vec<(usize, usize, f64)>,
+    g_abs: Vec<(usize, usize, f64)>,
     defect: f64,
     source_error: f64,
     constraint_error: f64,
@@ -75,7 +80,7 @@ impl ExcursionBound {
         indicators: &[Indicator<'_>],
     ) -> Option<Self> {
         let p = &point.plan;
-        if indicators.is_empty() || p.elements().iter().any(|e| e.signal.is_some()) {
+        if p.elements().iter().any(|e| e.signal.is_some()) {
             return None;
         }
         let n = p.rows().len();
@@ -103,8 +108,26 @@ impl ExcursionBound {
             return None;
         }
         let left = lu.left_inverse();
-        let condition = left.norm() * a.norm();
-        if !left.valid() || !condition.is_finite() || condition >= 1e8 {
+        // 等价于把 A 每个非零行按自身绝对和归一化，对应的左逆列反向缩放。
+        // 这同时给出 |L|·|A| 的行和上界，避免把电容微分行的增益乘上无关大电导。
+        // LU 和下方 L·A 的实际残差仍用原矩阵计算。
+        let row_norms: Vec<f64> = (0..a.nr)
+            .map(|i| a.row(i).iter().map(|v| v.abs()).sum())
+            .collect();
+        let condition = (0..n)
+            .map(|i| {
+                left.row(i)
+                    .iter()
+                    .zip(&row_norms)
+                    .map(|(l, r)| l.abs() * r)
+                    .sum::<f64>()
+            })
+            .fold(0., f64::max);
+        if !left.valid()
+            || !crate::solver::finite(&row_norms)
+            || !condition.is_finite()
+            || condition >= 1e8
+        {
             return None;
         }
         let mut check = left.mul(&a);
@@ -124,27 +147,43 @@ impl ExcursionBound {
             return None;
         }
 
-        // L = [P U]。导通时检查支路电流，关断或阻断时检查两端电压差。
-        // 各行取绝对值和，地节点无增量。与 devices::observe 的模式选择一致。
-        let row_gain = |i: usize| left.row(i)[..n].iter().map(|v| v.abs()).sum::<f64>();
-        let voltage = |s: &str| Some(p.node(s).ok()?.map_or(0., row_gain));
-        let mut device_gains = Vec::with_capacity(indicators.len());
+        // 与 devices::observe 一致，导通监测支路电流，关断监测两端电压差。
+        let mut devices = Vec::with_capacity(indicators.len());
         for item in indicators {
             let i = net.devices.iter().position(|dev| dev.id == item.id)?;
             let dev = &net.devices[i];
-            device_gains.push(match point.modes[i] {
-                Mode::Off | Mode::Blocking => voltage(&dev.p)? + voltage(&dev.n)?,
-                Mode::Diode | Mode::Channel => row_gain(p.branch(&dev.id).ok()?),
+            devices.push(match point.modes[i] {
+                Mode::Off | Mode::Blocking => {
+                    Projection::Difference(p.node(&dev.p).ok()?, p.node(&dev.n).ok()?, 1.)
+                }
+                Mode::Diode | Mode::Channel => Projection::Branch(p.branch(&dev.id).ok()?, 1.),
             });
         }
+        let coefficients = |m: &Matrix| {
+            let mut entries = Vec::new();
+            for i in 0..n {
+                for (j, &v) in m.row(i)[..n].iter().enumerate() {
+                    if v != 0. {
+                        entries.push((i, j, v.abs()));
+                    }
+                }
+            }
+            entries
+        };
+        let row_gains: Vec<f64> = (0..n)
+            .map(|i| left.row(i)[..n].iter().map(|x| x.abs()).sum())
+            .collect();
         Some(Self {
             rhs,
             constraints: c,
             targets: d,
-            gain: (0..n).map(row_gain).fold(0., f64::max),
             constraint_gain,
-            device_gains,
+            gain: norm(&row_gains),
+            row_gains,
             g_norm,
+            devices,
+            p_abs: coefficients(&left),
+            g_abs: coefficients(p.g()),
             defect,
             source_error,
             constraint_error: q_norm * source_error,
@@ -159,39 +198,84 @@ impl ExcursionBound {
         indicators: &[Indicator<'_>],
         watch: Option<&super::monitor::Watch>,
     ) -> bool {
-        // 对整个区间的增量 y = x(t) - x0，有
-        // y = P ∫(b - Gx) dt + U(d - Cx0) + (I - LA)y。
-        // 先用收缩界限制 ||y||∞，再逐器件估计监视量，不能拿电容的
-        // 最大电压变化代替开关电流变化。计入起点约束漂移及浮点舍入。
-        let rho = self.defect + h * self.gain * self.g_norm;
-        if !rho.is_finite() || rho >= 0.25 || indicators.len() != self.device_gains.len() {
+        if indicators.len() != self.devices.len() {
             return false;
         }
         let x = &start.x;
         let scale = 1. + norm(x);
-        let r = residual(p.g(), &self.rhs, x) + scale * self.source_error;
         let drift = self.constraint_gain
             * (residual(&self.constraints, &self.targets, x) + scale * self.constraint_error)
             + 1e-10 * scale;
-        let excursion = (h * self.gain * r + drift) / (1. - rho);
-        // 复用同一段的 MNA 全局增量界。所有比较器都能独立排除穿越，才可继续走快速路径。
-        if watch.is_some_and(|w| !w.excludes(start, excursion)) {
+        let clear = |delta: &[f64]| {
+            watch.is_none_or(|w| w.excludes(start, delta))
+                && indicators
+                    .iter()
+                    .zip(&self.devices)
+                    .all(|(item, projection)| {
+                        let limit = 1.5 * projection.excursion(delta);
+                        let margin = (item.value)(start);
+                        margin.is_finite()
+                            && limit.is_finite()
+                            && margin < -limit - item.value_tolerance
+                    })
+        };
+        let n = x.len();
+        let mut work = vec![0.; 4 * n];
+        let (forcing, work) = work.split_at_mut(n);
+        let (v, work) = work.split_at_mut(n);
+        let (rates, next) = work.split_at_mut(n);
+        for (i, value) in forcing.iter_mut().enumerate() {
+            *value = (self.rhs[i] - dot(p.g().row(i), x)).abs() + scale * self.source_error;
+        }
+        if !crate::solver::finite(forcing) || !drift.is_finite() {
             return false;
         }
-        let integrated = h * (r + self.g_norm * excursion);
-        let slack = drift + self.defect * excursion;
-        if !integrated.is_finite() || !slack.is_finite() {
-            return false;
+        // 小步先沿用便宜的全局收缩界，再代入各行增益。界过宽时才逐分量验证。
+        let rho = self.defect + h * self.gain * self.g_norm;
+        if rho < 0.25 {
+            let r = norm(forcing);
+            let excursion = (h * self.gain * r + drift) / (1. - rho);
+            let integrated = h * (r + self.g_norm * excursion);
+            let slack = drift + self.defect * excursion;
+            for (d, gain) in next.iter_mut().zip(&self.row_gains) {
+                *d = gain * integrated + slack;
+            }
+            if crate::solver::finite(next) && clear(next) {
+                return true;
+            }
         }
-        indicators
-            .iter()
-            .zip(&self.device_gains)
-            .all(|(item, &gain)| {
-                // 端电压差最多叠加两行的约束误差，再保留额外的数值裕量。
-                let limit = 1.5 * (gain * integrated + 2. * slack);
-                let margin = (item.value)(start);
-                margin.is_finite() && margin < -limit - item.value_tolerance
-            })
+        // L = [P U]，y = x(t) - x0。在首次触及分量界 v 前，有
+        // |y| ≤ h |P| (|b-Gx0| + |G|v) + 漂移 + ||I-LA||∞ ||v||∞。
+        // 只有右侧逐行严格小于 v，才能反证整个区间内不可能触边。
+        // 迭代只负责提出候选界，不以“变化很小”或迭代次数作为通过条件。
+        for _ in 0..12 {
+            rates.copy_from_slice(forcing);
+            for &(i, j, g) in &self.g_abs {
+                rates[i] += g * v[j];
+            }
+            if !crate::solver::finite(rates) {
+                return false;
+            }
+            next.fill(drift + self.defect * norm(v));
+            for &(i, j, gain) in &self.p_abs {
+                next[i] += h * (gain * rates[j]);
+            }
+            let mut enclosed = true;
+            for (limit, &value) in v.iter_mut().zip(next.iter()) {
+                if !value.is_finite() || !limit.is_finite() {
+                    return false;
+                }
+                if value * (1. + 1e-10) >= *limit {
+                    *limit = 1.5 * value;
+                    enclosed = false;
+                }
+            }
+            if enclosed {
+                // 已证整个区间位于 v 内，上式右侧 next 本身是更紧的增量界。
+                return clear(next);
+            }
+        }
+        false
     }
 }
 

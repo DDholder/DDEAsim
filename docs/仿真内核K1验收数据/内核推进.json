@@ -1,0 +1,419 @@
+{
+  "ok": true,
+  "rounds": 3,
+  "skipMeter": false,
+  "meterOnly": true,
+  "binaries": {
+    "before": {
+      "ddea.exe": "8dbc284123231f3aef0ab204347df10965809248d711447c97d200377d4fd79b",
+      "ddea_worker.exe": "6097c53db1a552aff1760a61fb9ea50f01a6239aaa344438cbaadf32a2c04d90",
+      "kernel_study.exe": "691079c78bc401b7e43156099d97c5ba1b76d2f139d5277908c90b89a1a27546"
+    },
+    "after": {
+      "ddea.exe": "86dd09b5e031e1f3f694e7c5af8e66eac93d51d868dcb96fea63b5bcd3168a8d",
+      "ddea_worker.exe": "b07ba09c9e656a356f9a06ed58862f85fd8559403ed14cbe68efc0802653f649",
+      "kernel_study.exe": "916a750faf6c2e6599710e4c7babcbd3459f9b3a46650f621814fb3a1dad9992"
+    }
+  },
+  "cases": {
+    "buck": {
+      "planDigest": "bd1a85fc737c5f28443bef0541ab3b2021939802cd071c60d03b92e0a4492428",
+      "frames": 5001,
+      "meterSha256": "015dd1c0a2f3709c6778a1aa33a8c631be33b3a498dea017bf8996f89f2c47ec",
+      "advance": {
+        "beforeMs": 55.9552,
+        "afterMs": 62.298399999999994,
+        "reductionPct": -11.336211826604137,
+        "speedup": 0.8981803706034185,
+        "pairedDeltaMs": 1.7973999999999961,
+        "fasterPairs": 0,
+        "p95Ms": {
+          "before": 60.6837,
+          "after": 62.4811
+        }
+      },
+      "counts": {
+        "before": {
+          "steps": 5231,
+          "roots": 11,
+          "edges": 199,
+          "retries": 0,
+          "hits": 38772,
+          "requests": 43402,
+          "factorizations": 4630
+        },
+        "after": {
+          "steps": 5231,
+          "roots": 11,
+          "edges": 199,
+          "retries": 0,
+          "hits": 38772,
+          "requests": 43402,
+          "factorizations": 4630
+        }
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 54.0072,
+          "afterMs": 54.1578
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 60.6837,
+          "afterMs": 62.4811
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 55.9552,
+          "afterMs": 62.298399999999994
+        }
+      ]
+    },
+    "gate_rc": {
+      "planDigest": "732460a1a7458c842513b7adf1f8768a4a116e87023f7f28da64ff0739148694",
+      "frames": 1001,
+      "meterSha256": "23422326c858b0bf7d418d07afe0bd2f4386805f36a8ac6512da7c7804040774",
+      "advance": {
+        "beforeMs": 231.1762,
+        "afterMs": 7.7299999999999995,
+        "reductionPct": 96.65623018286485,
+        "speedup": 29.90636481241915,
+        "pairedDeltaMs": -223.4462,
+        "fasterPairs": 3,
+        "p95Ms": {
+          "before": 233.37030000000001,
+          "after": 8.4884
+        }
+      },
+      "counts": {
+        "before": {
+          "steps": 1001,
+          "roots": 0,
+          "edges": 1,
+          "retries": 0,
+          "hits": 171893,
+          "requests": 228852,
+          "factorizations": 56959
+        },
+        "after": {
+          "steps": 1001,
+          "roots": 0,
+          "edges": 1,
+          "retries": 0,
+          "hits": 6286,
+          "requests": 6418,
+          "factorizations": 132
+        }
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 231.1762,
+          "afterMs": 7.7299999999999995
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 220.26170000000002,
+          "afterMs": 7.6398
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 233.37030000000001,
+          "afterMs": 8.4884
+        }
+      ]
+    },
+    "phase-4": {
+      "planDigest": "7df7d66537adb40b1eccc9bf968d0b6b565a6a112e174c2a0ac66051fe0e0242",
+      "frames": 81,
+      "meterSha256": "57af88cd2f87438526ba549e178c2c41abab46d83e728891f169beb829f902bd",
+      "advance": {
+        "beforeMs": 626.3974,
+        "afterMs": 16.6469,
+        "reductionPct": 97.34243788368215,
+        "speedup": 37.628471367041314,
+        "pairedDeltaMs": -609.7505,
+        "fasterPairs": 3,
+        "p95Ms": {
+          "before": 639.3663,
+          "after": 16.6555
+        }
+      },
+      "counts": {
+        "before": {
+          "steps": 160,
+          "roots": 0,
+          "edges": 28,
+          "retries": 0,
+          "hits": 27665,
+          "requests": 37040,
+          "factorizations": 9375
+        },
+        "after": {
+          "steps": 160,
+          "roots": 0,
+          "edges": 28,
+          "retries": 0,
+          "hits": 908,
+          "requests": 960,
+          "factorizations": 52
+        }
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 614.7281999999999,
+          "afterMs": 16.6555
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 626.3974,
+          "afterMs": 16.6469
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 639.3663,
+          "afterMs": 16.4329
+        }
+      ]
+    },
+    "eka-buck-2phase": {
+      "planDigest": "2c5e716e18ba778dbd4053975d0d78606f4f0c25fa9d85592bd81e2b4062788d",
+      "frames": 801,
+      "meterSha256": "c332ecd3c9dc0dfb6fc08693e50c92a9435909aad44540e0ce98d42c3fcf626d",
+      "advance": {
+        "beforeMs": 2148.1209,
+        "afterMs": 41.1048,
+        "reductionPct": 98.08647641759828,
+        "speedup": 52.25961201611491,
+        "pairedDeltaMs": -2106.757,
+        "fasterPairs": 3,
+        "p95Ms": {
+          "before": 2178.7968,
+          "after": 41.3639
+        }
+      },
+      "counts": {
+        "before": {
+          "steps": 1600,
+          "roots": 0,
+          "edges": 156,
+          "retries": 0,
+          "hits": 319218,
+          "requests": 427400,
+          "factorizations": 108182
+        },
+        "after": {
+          "steps": 1600,
+          "roots": 0,
+          "edges": 156,
+          "retries": 0,
+          "hits": 9346,
+          "requests": 9600,
+          "factorizations": 254
+        }
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 2098.8781,
+          "afterMs": 38.2187
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 2148.1209,
+          "afterMs": 41.3639
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 2178.7968,
+          "afterMs": 41.1048
+        }
+      ]
+    },
+    "phase-8": {
+      "planDigest": "aa2a1743d4c8e551246e84921fbe39201cc6976720cf01552bbeb84a8425ae5c",
+      "frames": 81,
+      "meterSha256": "0c71e8947b8ee89861a8b33e053015021859c708b78e90b91fcda8782b37adc7",
+      "advance": {
+        "beforeMs": 2986.6319,
+        "afterMs": 107.821,
+        "reductionPct": 96.38987985094514,
+        "speedup": 27.699909108615206,
+        "pairedDeltaMs": -2876.4712,
+        "fasterPairs": 3,
+        "p95Ms": {
+          "before": 3063.3743999999997,
+          "after": 124.5782
+        }
+      },
+      "counts": {
+        "before": {
+          "steps": 160,
+          "roots": 0,
+          "edges": 60,
+          "retries": 0,
+          "hits": 28094,
+          "requests": 37640,
+          "factorizations": 9546
+        },
+        "after": {
+          "steps": 160,
+          "roots": 0,
+          "edges": 60,
+          "retries": 0,
+          "hits": 870,
+          "requests": 960,
+          "factorizations": 90
+        }
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 3063.3743999999997,
+          "afterMs": 107.821
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 2986.6319,
+          "afterMs": 124.5782
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 2983.7999,
+          "afterMs": 107.3287
+        }
+      ]
+    },
+    "real": {
+      "planDigest": "6efcbc4ea7968f6b3c1e056cc9379ddecfcfba46e085081c5dc681f181258f09",
+      "frames": 10001,
+      "meterSha256": "bc05cc807623b5a6031901e5b1f3b29cf9204071595bf66faaa0a643621e1238",
+      "advance": {
+        "beforeMs": 14139.797,
+        "afterMs": 7648.8777,
+        "reductionPct": 45.905321695919675,
+        "speedup": 1.8486106791849999,
+        "pairedDeltaMs": -6487.8558,
+        "fasterPairs": 3,
+        "p95Ms": {
+          "before": 14158.5502,
+          "after": 7656.211
+        }
+      },
+      "counts": {
+        "before": {
+          "steps": 113981,
+          "roots": 4969,
+          "edges": 19999,
+          "retries": 0,
+          "hits": 8206615,
+          "requests": 9517478,
+          "factorizations": 1310863
+        },
+        "after": {
+          "steps": 113981,
+          "roots": 4969,
+          "edges": 19999,
+          "retries": 0,
+          "hits": 3124039,
+          "requests": 3931304,
+          "factorizations": 807265
+        }
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 14139.797,
+          "afterMs": 7656.211
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 14158.5502,
+          "afterMs": 7648.387299999999
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 14136.7335,
+          "afterMs": 7648.8777
+        }
+      ]
+    },
+    "overcurrent_protection": {
+      "planDigest": "a292c8684efb1db472db233c5dd127ed3023361857c7820a041da2d4fc05177a",
+      "frames": 1001,
+      "meterSha256": "2277347fb2f80aa029945c52fc2f33fef810f08b5a5b6d4c12560c22ef3494f0",
+      "advance": {
+        "beforeMs": 303.92400000000004,
+        "afterMs": 13.7859,
+        "reductionPct": 95.46403048130455,
+        "speedup": 22.046003525341114,
+        "pairedDeltaMs": -290.1381,
+        "fasterPairs": 3,
+        "p95Ms": {
+          "before": 309.7974,
+          "after": 13.8955
+        }
+      },
+      "counts": {
+        "before": {
+          "steps": 2011,
+          "roots": 0,
+          "edges": 2,
+          "retries": 2,
+          "hits": 243507,
+          "requests": 324460,
+          "factorizations": 80953
+        },
+        "after": {
+          "steps": 2011,
+          "roots": 0,
+          "edges": 2,
+          "retries": 2,
+          "hits": 12794,
+          "requests": 13140,
+          "factorizations": 346
+        }
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 300.5301,
+          "afterMs": 13.8955
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 303.92400000000004,
+          "afterMs": 13.7859
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 309.7974,
+          "afterMs": 12.6477
+        }
+      ]
+    }
+  }
+}

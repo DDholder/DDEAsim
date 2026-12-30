@@ -23,7 +23,7 @@ pub use topology::TransientProfile;
 struct Segment {
     point: Resolved,
     indicators: Vec<Indicator<'static>>,
-    bound: Option<ExcursionBound>,
+    bound: std::sync::OnceLock<Option<ExcursionBound>>,
     derivative: std::sync::OnceLock<Lu>,
 }
 impl Segment {
@@ -49,11 +49,10 @@ impl Segment {
             resolve(net, storage, time, gates, seed, o.modes)?
         };
         let indicators = monitors(net, &point, o.modes);
-        let bound = ExcursionBound::new(net, &point, &indicators);
         Ok(Self {
             point,
             indicators,
-            bound,
+            bound: std::sync::OnceLock::new(),
             derivative: std::sync::OnceLock::new(),
         })
     }
@@ -550,7 +549,14 @@ impl Transient {
                     .map_or(&segment.indicators, |w| &w.indicators),
                 o,
                 |h| {
-                    segment.bound.as_ref().is_some_and(|bound| {
+                    if segment.indicators.is_empty() && watch.is_none() {
+                        return false;
+                    }
+                    // 纯门极或保护比较器也可使用区间界。只在首次实际推进时建立。
+                    let bound = segment.bound.get_or_init(|| {
+                        ExcursionBound::new(&self.net, &segment.point, &segment.indicators)
+                    });
+                    bound.as_ref().is_some_and(|bound| {
                         bound.excludes(
                             &segment.point.plan,
                             &state,

@@ -37,7 +37,7 @@ pub struct AdvanceStop {
 }
 
 #[derive(Clone)]
-enum Projection {
+pub(super) enum Projection {
     Branch(usize, f64),
     Difference(Option<usize>, Option<usize>, f64),
     Variable(
@@ -60,16 +60,14 @@ impl Projection {
         }
     }
 
-    // 已知所有 MNA 未知量的最大变化，按测点自身的线性系数换算到 V 或 A。
+    // 已知各 MNA 未知量的变化界，按测点自身的线性系数换算到 V 或 A。
     // 对很小的 R 不可直接用节点电压变化界代替支路电流变化界。
-    fn excursion(&self, delta: f64) -> f64 {
+    pub(super) fn excursion(&self, delta: &[f64]) -> f64 {
+        let change = |i: Option<usize>| i.map_or(0., |i| delta[i]);
         match *self {
-            Self::Branch(_, _) => delta,
+            Self::Branch(i, sign) => delta[i] * sign.abs(),
             Self::Variable(..) => f64::INFINITY,
-            Self::Difference(p, n, divisor) => {
-                let nodes = u8::from(p.is_some()) + u8::from(n.is_some());
-                f64::from(nodes) * delta / divisor.abs()
-            }
+            Self::Difference(p, n, divisor) => (change(p) + change(n)) / divisor.abs(),
         }
     }
 }
@@ -144,7 +142,7 @@ impl Watch {
         &self.indicators[self.indicators.len() - self.bindings.len()..]
     }
 
-    pub fn excludes(&self, start: &State, excursion: f64) -> bool {
+    pub fn excludes(&self, start: &State, excursion: &[f64]) -> bool {
         self.bindings
             .iter()
             .zip(self.limits())

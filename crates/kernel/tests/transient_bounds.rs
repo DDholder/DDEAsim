@@ -179,3 +179,166 @@ fn varying_source_finds_both_interior_crossings() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn parallel_esr_banks_match_full_search_during_freewheel() -> Result<()> {
+    let options = SwitchOptions {
+        tick_seconds: 50e-9,
+        max_step: 50e-9,
+        ..Default::default()
+    };
+    // 同一母线上的快慢支路。保持关断，轻电流在窗内归零，大电流持续续流。
+    for (current, roots) in [(0.1, 1), (1.2, 0)] {
+        let mut net = buck(10., current);
+        net.linear.extend([
+            Element::new(R, "ESR2", "out", "b", 0.003),
+            Element::new(C, "C2", "b", "0", 66e-6),
+            Element::new(R, "ESR3", "out", "d", 0.01),
+            Element::new(C, "C3", "d", "0", 100e-6),
+        ]);
+        net.initial.extend([("C2".into(), 12.), ("C3".into(), 12.)]);
+        let mut trace = Vec::new();
+        let full = run_switching(&net, vec![], 200, |f| trace.push(f.clone()), options)?;
+        assert_eq!(full.roots, roots);
+        let mut sim = Transient::new(net, options)?;
+        assert_eq!(sim.sample().modes[1], Mode::Diode);
+        sim.advance(200. * options.tick_seconds, &Gates::new())?;
+        assert_eq!(sim.roots().len(), roots);
+        assert_eq!(sim.sample(), trace.last().unwrap().right);
+        if roots == 0 {
+            assert!(sim.stats().solver.requests < full.solver.requests);
+        }
+        if roots == 1 {
+            let off = trace.iter().find(|f| !f.roots.is_empty()).unwrap();
+            let root = &sim.roots()[0];
+            assert_eq!(off.roots, ["D1"]);
+            assert_eq!(root.id, "D1");
+            assert_eq!((root.before, root.after), (Mode::Diode, Mode::Off));
+            assert_eq!(root.time, off.time);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn comparator_only_rebinds_after_a_clear_segment() -> Result<()> {
+    use ddea_kernel::{Direction, Monitor, Threshold};
+
+    // 没有功率开关，只有 RC 节点的动态比较器。换阈值后不能沿用上段的排除结论。
+    let net = Network {
+        linear: vec![
+            Element::new(Voltage, "V", "s", "0", 1.),
+            Element::new(R, "R", "s", "a", 100.),
+            Element::new(C, "C", "a", "0", 1e-6),
+        ],
+        initial: Storage::from([("C".into(), 0.)]),
+        ..Default::default()
+    };
+    let mut sim = Transient::new(
+        net,
+        SwitchOptions {
+            max_step: 1e-7,
+            ..Default::default()
+        },
+    )?;
+    let monitor = |threshold| Threshold {
+        id: "trip".into(),
+        quantity: Monitor::Voltage {
+            p: "a".into(),
+            n: "0".into(),
+        },
+        direction: Direction::Rising,
+        threshold,
+    };
+    let clear = sim.advance_until(1e-7, &Gates::new(), &[monitor(0.9)])?;
+    assert!(clear.hits.is_empty());
+    assert_eq!(sim.stats().solver.requests, 6);
+    let trip = sim.advance_until(80e-6, &Gates::new(), &[monitor(0.5)])?;
+    assert_eq!(trip.hits.len(), 1);
+    assert_eq!(trip.hits[0].id, "trip");
+    assert!((trip.time - 1e-4 * 2_f64.ln()).abs() < 2e-12);
+    Ok(())
+}
+
+#[test]
+fn lc_peak_crossings_are_not_hidden_by_equal_endpoint_voltages() -> Result<()> {
+    use ddea_kernel::{Direction, Monitor, Threshold};
+
+    // 初始电感电流激发自由振荡，v(t) = sin(t / 10 µs) V。
+    // 一整周期两端都在阈值以下，只有峰顶附近约 0.28 µs 高于阈值。
+    let net = Network {
+        linear: vec![
+            Element::new(L, "L", "0", "a", 100e-6),
+            Element::new(C, "C", "a", "0", 1e-6),
+        ],
+        initial: Storage::from([("L".into(), 0.1), ("C".into(), 0.)]),
+        ..Default::default()
+    };
+    let mut sim = Transient::new(
+        net,
+        SwitchOptions {
+            max_step: 10e-9,
+            ..Default::default()
+        },
+    )?;
+    let period = std::f64::consts::TAU * 10e-6;
+    let limit = Threshold {
+        id: "peak".into(),
+        quantity: Monitor::Voltage {
+            p: "a".into(),
+            n: "0".into(),
+        },
+        threshold: 0.9999,
+        direction: Direction::Rising,
+    };
+    let rise = limit.threshold.asin() * 10e-6;
+    let first = sim.advance_until(period, &Gates::new(), std::slice::from_ref(&limit))?;
+    assert_eq!(first.hits.len(), 1);
+    assert!((first.time - rise).abs() < 2e-12);
+    sim.advance(period / 4., &Gates::new())?;
+    let falling = Threshold {
+        direction: Direction::Falling,
+        ..limit
+    };
+    let second = sim.advance_until(period, &Gates::new(), &[falling])?;
+    assert_eq!(second.hits.len(), 1);
+    assert!((second.time - (period / 2. - rise)).abs() < 2e-12);
+    Ok(())
+}
+
+#[test]
+fn small_shunt_current_threshold_is_not_a_voltage_threshold() -> Result<()> {
+    use ddea_kernel::{Direction, Monitor, Threshold};
+
+    // 10 mV 经 10 mΩ 放电。电压仅变化 5 mV 时就应触发 0.5 A 保护。
+    let net = Network {
+        linear: vec![
+            Element::new(R, "shunt", "a", "0", 0.01),
+            Element::new(C, "C", "a", "0", 100e-6),
+        ],
+        devices: vec![Device::new(DeviceKind::Diode, "D", "0", "a", "")],
+        initial: Storage::from([("C".into(), 0.01)]),
+    };
+    let mut sim = Transient::new(
+        net,
+        SwitchOptions {
+            max_step: 10e-9,
+            ..Default::default()
+        },
+    )?;
+    let limit = Threshold {
+        id: "release".into(),
+        quantity: Monitor::Current {
+            component: "shunt".into(),
+            sign: 1.,
+        },
+        threshold: 0.5,
+        direction: Direction::Falling,
+    };
+    let stop = sim.advance_until(1e-6, &Gates::new(), &[limit])?;
+    assert_eq!(stop.hits.len(), 1);
+    assert_eq!(stop.hits[0].id, "release");
+    assert!((stop.time - 1e-6 * 2_f64.ln()).abs() < 2e-12);
+    assert!(sim.roots().is_empty());
+    Ok(())
+}

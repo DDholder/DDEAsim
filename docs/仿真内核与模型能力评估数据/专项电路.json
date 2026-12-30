@@ -1,0 +1,608 @@
+{
+  "checks": {
+    "UC25": "通过",
+    "UC26": "通过"
+  },
+  "boundsNs": [
+    [
+      143.0,
+      144.0
+    ],
+    [
+      145.1,
+      145.2
+    ],
+    [
+      155.0,
+      156.0
+    ]
+  ],
+  "frames": {
+    "llc-100-10-1430": {
+      "count": 65,
+      "sha256": "11860dd1237ad175428c9a30dee8ef27322a340623c8987879645f77c84b0efa"
+    },
+    "llc-100-10-1440": {
+      "count": 65,
+      "sha256": "2cf07622970af98c116ebaa93731fe0014517f172d2c6723eb6cb0e25a832c3e"
+    },
+    "llc-100-10-1451": {
+      "count": 65,
+      "sha256": "da226c2b41c878fa82609cddd785aa791213e227bf9536a77c80e937390556c4"
+    },
+    "llc-100-10-1452": {
+      "count": 65,
+      "sha256": "0c677c019cde1e37b15cdf405d5726f63b5ecafed5913cb78082791971e244ed"
+    },
+    "llc-100-10-1500": {
+      "count": 65,
+      "sha256": "092072c9169843d8eca58874b8038eee0259ddcc4cfe31b519e54c302933bcd6"
+    },
+    "llc-100-10-1550": {
+      "count": 65,
+      "sha256": "22dd742f5848c570bce8315954cbbbf1a8020e11510289ecc394e31323ee472b"
+    },
+    "llc-100-10-1560": {
+      "count": 65,
+      "sha256": "c02a1803bc13a00a436e047b79c9f704182bfcba4e78a04d5b9ed8f27011fea5"
+    },
+    "llc-100-10-2000": {
+      "count": 65,
+      "sha256": "0f8115a06bece3128451fda5242bb6436cd5a6f4461569fead36e34cf37b67a3"
+    },
+    "llc-100-10-500": {
+      "count": 65,
+      "sha256": "58f403682c0acdb93da21ea0e412e93cfd438380c88ba6cd904de03d65ec40a3"
+    },
+    "llc-100-20-2000": {
+      "count": 65,
+      "sha256": "20992dc5d0a9371436e54ac7665956f5aa42dc71e16bec24345858cae622ca2f"
+    },
+    "llc-100-5-2000": {
+      "count": 65,
+      "sha256": "c44df38bdb2a349038cc4fb0f8ffdf25f1e7bf5cd0511150f884fc551e2dadc4"
+    },
+    "llc-120-10-2000": {
+      "count": 65,
+      "sha256": "734b3798605cd391ff162b9b652d0a8cafe5a221f82be3c31e5ba1fa924d8c01"
+    },
+    "llc-120-20-2000": {
+      "count": 65,
+      "sha256": "99a929ecc97aebb0866c1b78be3b69fc2da06b16846b90f08d632acfaf61f6b3"
+    },
+    "llc-120-5-2000": {
+      "count": 65,
+      "sha256": "264b51994a09042fee68e51dfdce0a4accca7d0734c44dd1a98be47b7c10e2de"
+    },
+    "llc-90-10-2000": {
+      "count": 65,
+      "sha256": "4e14da6ff1a865224386c648b0b9121273f818c9e38d9f82104c4f53d4729565"
+    },
+    "llc-90-20-2000": {
+      "count": 65,
+      "sha256": "40c3ba0bfe206bce2020b867e662e838e87e7cb13bec220e97e38e34adaff7b6"
+    },
+    "llc-90-5-2000": {
+      "count": 65,
+      "sha256": "3813081afa1027ba73f0a743f21181d423c6377286d4077891773152d45097b2"
+    },
+    "llc-90-5-5000": {
+      "count": 65,
+      "sha256": "62e272a52e24ca93d5823a71120f476ae8c9010f61f8fd81ac0813b3ace9a3be"
+    },
+    "pfc-cold-144": {
+      "count": 10000,
+      "sha256": "0b84228a22d0d210ab1cc46e2365e8f935a006ff8c7bc4f233565c7470d80f58"
+    },
+    "pfc-cold-160": {
+      "count": 10000,
+      "sha256": "67dccfef154fe0d6966b55e0cc9630dddfd241a2570e3572f28193231f60b70f"
+    },
+    "pfc-cold-176": {
+      "count": 10000,
+      "sha256": "10c5d31b4645c2faf75e905bb681505c7e54dcfe9970adb964d4f324e3aad546"
+    },
+    "pfc-fault-144": {
+      "count": 10000,
+      "sha256": "256af0f13167d12ef5e8e9384aff4a99a011ca45eff74b042ef82a8975bbeab5"
+    },
+    "pfc-fault-160": {
+      "count": 10000,
+      "sha256": "77c4566339055f5cbf1da3141c424d6a3e93ee689ef613c9ec3d8da37d0c236e"
+    },
+    "pfc-fault-176": {
+      "count": 10000,
+      "sha256": "c6ac312c8678cd560b1da8ec648628a33983cb8df975c61f089ddc936d542dae"
+    },
+    "pfc-warm-144": {
+      "count": 10000,
+      "sha256": "a9ea8be3ba9a1a558f3e792a8ad0c6d12e1aaea1a4258e15be292305a5ee72d5"
+    },
+    "pfc-warm-160": {
+      "count": 10000,
+      "sha256": "f674c4b21df04cd105f8f70048bd7b5320ce691ed7ac591b638433bbfcf5ccf9"
+    },
+    "pfc-warm-176": {
+      "count": 10000,
+      "sha256": "a1029b36cf77799fd66db76b7ab8571c4b68130258eae4d38d3375ac07fbdc3d"
+    },
+    "llc-feedback": {
+      "count": 65,
+      "sha256": "ecd5fd60a4eb54d704ec5ae781eb8ad1c36600e9d9233221219dd8de22c66ec6"
+    },
+    "pfc-previous-mean": {
+      "count": 10000,
+      "sha256": "b5d92d6f9ae2f4b7822c1a52dbe7af59576aa608fd30d458f667de3aca75bd9a"
+    },
+    "pfc-timed": {
+      "count": 10000,
+      "sha256": "f1f70e57760b4c8bc824f6d6cc0ea540802fe6e9f9371b90e51fa40f2b5b609a"
+    },
+    "pfc-gain": {
+      "count": 10000,
+      "sha256": "e0c96d21dadbc94dc4a8be95ed34e35792a35ba30c8251c6dfc2888ac303c467"
+    }
+  },
+  "llc": {
+    "points": 18,
+    "waveform": 2809,
+    "edges": 29,
+    "max_errors": {
+      "step_error": {
+        "gain": 1.2242602748235853e-05,
+        "phase_deg": 0.0006091665662047996,
+        "vds_v": 0.0011862926564953913,
+        "clamp_ns": 0.00348986659314221,
+        "margin_ns": 0.0034898665931493156,
+        "available_nc": 0.0051377843047646365,
+        "required_nc": 5.727487288709199e-05,
+        "current_a": 3.7149486818433e-05
+      },
+      "reference_error": {
+        "gain": 4.068214555674743e-06,
+        "phase_deg": 0.0005779648556831773,
+        "vds_v": 0.004713445150784423,
+        "clamp_ns": 0.0021745618122750443,
+        "margin_ns": 0.0021745618122750443,
+        "available_nc": 0.024611239601171064,
+        "required_nc": 3.8230764175750664e-05,
+        "current_a": 5.911440678929569e-05
+      },
+      "coarse_reference_error": {
+        "gain": 1.6161723313867782e-05,
+        "phase_deg": 0.0007180693069148703,
+        "vds_v": 0.004849938814899701,
+        "clamp_ns": 0.0056636245517012185,
+        "margin_ns": 0.0056636245517012185,
+        "available_nc": 0.027628914363276635,
+        "required_nc": 7.870018151834302e-05,
+        "current_a": 6.073035790687964e-05
+      }
+    }
+  },
+  "pfc": {
+    "pfc-cold-144": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 366.3789090309698,
+      "peakAbsCurrentA": 103.45428916122071,
+      "thdPercent": null,
+      "fundamentalPeakA": null,
+      "maxPeakErrorA": null,
+      "warmupNs": 0,
+      "blockedPeriods": 3895,
+      "lockedPeriods": 6105,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 145,
+      "energy": {
+        "imbalance_j": 2.666808995854808e-10,
+        "input_j": 255.23901547836695,
+        "loss_j": 9.15193478149894,
+        "output_j": 190.69931715166618,
+        "stored_delta_j": 55.387763544935154
+      },
+      "reference": {
+        "method": "segmented_rk4",
+        "firstDifferentGate": null,
+        "differentGatePeriods": 0,
+        "meanBusDeltaV": -2.8421709430404007e-13,
+        "thdDeltaPoints": null,
+        "peakDeltaA": -5.684341886080802e-14,
+        "warmupDeltaNs": 0,
+        "maxCurrentDeltaA": 3.5837999234900053e-13,
+        "maxBusDeltaV": 4.547473508864641e-13,
+        "energyDeltaJ": {
+          "imbalance_j": 2.1316282072803006e-13,
+          "input_j": 2.2737367544323206e-13,
+          "loss_j": 2.362554596402333e-13,
+          "output_j": -1.1368683772161603e-13,
+          "stored_delta_j": -1.0658141036401503e-13
+        }
+      }
+    },
+    "pfc-cold-160": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 368.3315457595091,
+      "peakAbsCurrentA": 103.40012217527834,
+      "thdPercent": null,
+      "fundamentalPeakA": null,
+      "maxPeakErrorA": null,
+      "warmupNs": 0,
+      "blockedPeriods": 3895,
+      "lockedPeriods": 6105,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 145,
+      "energy": {
+        "imbalance_j": 2.290718725816987e-10,
+        "input_j": 238.02161465661365,
+        "loss_j": 8.852684881507717,
+        "output_j": 173.52635102273925,
+        "stored_delta_j": 55.64257875213762
+      },
+      "reference": {
+        "method": "segmented_rk4",
+        "firstDifferentGate": null,
+        "differentGatePeriods": 0,
+        "meanBusDeltaV": -7.958078640513122e-13,
+        "thdDeltaPoints": null,
+        "peakDeltaA": -5.684341886080802e-14,
+        "warmupDeltaNs": 0,
+        "maxCurrentDeltaA": 3.7214675785435247e-13,
+        "maxBusDeltaV": 5.115907697472721e-13,
+        "energyDeltaJ": {
+          "imbalance_j": 2.2737367544323206e-13,
+          "input_j": 3.410605131648481e-13,
+          "loss_j": 2.504663143554353e-13,
+          "output_j": -8.526512829121202e-14,
+          "stored_delta_j": -4.973799150320701e-14
+        }
+      }
+    },
+    "pfc-cold-176": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 369.9864200633162,
+      "peakAbsCurrentA": 103.35584259593362,
+      "thdPercent": null,
+      "fundamentalPeakA": null,
+      "maxPeakErrorA": null,
+      "warmupNs": 0,
+      "blockedPeriods": 3895,
+      "lockedPeriods": 6105,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 146,
+      "energy": {
+        "imbalance_j": 1.8552270830696216e-11,
+        "input_j": 223.69098553744067,
+        "loss_j": 8.631081080233946,
+        "output_j": 159.22077099044162,
+        "stored_delta_j": 55.839133466746546
+      },
+      "reference": {
+        "method": "segmented_rk4",
+        "firstDifferentGate": null,
+        "differentGatePeriods": 0,
+        "meanBusDeltaV": -7.389644451905042e-13,
+        "thdDeltaPoints": null,
+        "peakDeltaA": -8.526512829121202e-14,
+        "warmupDeltaNs": 0,
+        "maxCurrentDeltaA": 4.156675004196586e-13,
+        "maxBusDeltaV": 5.115907697472721e-13,
+        "energyDeltaJ": {
+          "imbalance_j": 7.176481631177012e-13,
+          "input_j": 8.810729923425242e-13,
+          "loss_j": 2.575717417130363e-13,
+          "output_j": -2.842170943040401e-14,
+          "stored_delta_j": -7.105427357601002e-14
+        }
+      }
+    },
+    "pfc-fault-144": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 399.9972047216677,
+      "peakAbsCurrentA": 7.459541779614244,
+      "thdPercent": null,
+      "fundamentalPeakA": null,
+      "maxPeakErrorA": null,
+      "warmupNs": 480000000,
+      "blockedPeriods": 6,
+      "lockedPeriods": 10000,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 234,
+      "energy": {
+        "imbalance_j": -4.781508522455624e-12,
+        "input_j": 223.9108237052558,
+        "loss_j": 1.6808895093795182,
+        "output_j": 222.23325101068454,
+        "stored_delta_j": -0.003316814803469015
+      },
+      "reference": {
+        "method": "segmented_rk4",
+        "firstDifferentGate": null,
+        "differentGatePeriods": 0,
+        "meanBusDeltaV": 1.3642420526593924e-12,
+        "thdDeltaPoints": null,
+        "peakDeltaA": 2.149391775674303e-13,
+        "warmupDeltaNs": 0,
+        "maxCurrentDeltaA": 4.53859172466764e-13,
+        "maxBusDeltaV": 5.115907697472721e-13,
+        "energyDeltaJ": {
+          "imbalance_j": -8.104628079763643e-14,
+          "input_j": 3.410605131648481e-13,
+          "loss_j": 4.007905118896815e-13,
+          "output_j": 2.842170943040401e-14,
+          "stored_delta_j": -7.105427357601002e-15
+        }
+      }
+    },
+    "pfc-fault-160": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 399.9972021029748,
+      "peakAbsCurrentA": 6.7498657211981925,
+      "thdPercent": null,
+      "fundamentalPeakA": null,
+      "maxPeakErrorA": null,
+      "warmupNs": 480000000,
+      "blockedPeriods": 6,
+      "lockedPeriods": 10000,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 234,
+      "energy": {
+        "imbalance_j": 3.5695890687748033e-12,
+        "input_j": 201.3666358310927,
+        "loss_j": 1.3631361298774936,
+        "output_j": 200.00625600286256,
+        "stored_delta_j": -0.0027563016509120075
+      },
+      "reference": {
+        "method": "segmented_rk4",
+        "firstDifferentGate": null,
+        "differentGatePeriods": 0,
+        "meanBusDeltaV": -2.1600499167107046e-12,
+        "thdDeltaPoints": null,
+        "peakDeltaA": 1.6431300764452317e-13,
+        "warmupDeltaNs": 0,
+        "maxCurrentDeltaA": 3.7214675785435247e-13,
+        "maxBusDeltaV": 4.547473508864641e-13,
+        "energyDeltaJ": {
+          "imbalance_j": 7.52065076881081e-13,
+          "input_j": 1.0800249583553523e-12,
+          "loss_j": 4.0611958240788226e-13,
+          "output_j": -5.684341886080802e-14,
+          "stored_delta_j": -2.1316282072803006e-14
+        }
+      }
+    },
+    "pfc-fault-176": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 399.9981092761444,
+      "peakAbsCurrentA": 6.170796870677339,
+      "thdPercent": null,
+      "fundamentalPeakA": null,
+      "maxPeakErrorA": null,
+      "warmupNs": 460000000,
+      "blockedPeriods": 6,
+      "lockedPeriods": 10000,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 234,
+      "energy": {
+        "imbalance_j": 7.405187574249794e-13,
+        "input_j": 182.94738345401672,
+        "loss_j": 1.128573758944347,
+        "output_j": 181.82233684918424,
+        "stored_delta_j": -0.003527154112610731
+      },
+      "reference": {
+        "method": "segmented_rk4",
+        "firstDifferentGate": null,
+        "differentGatePeriods": 0,
+        "meanBusDeltaV": -1.7053025658242404e-13,
+        "thdDeltaPoints": null,
+        "peakDeltaA": 2.957634137601417e-13,
+        "warmupDeltaNs": 0,
+        "maxCurrentDeltaA": 4.600764214046649e-13,
+        "maxBusDeltaV": 5.684341886080801e-13,
+        "energyDeltaJ": {
+          "imbalance_j": 8.586464872450961e-13,
+          "input_j": 1.0516032489249483e-12,
+          "loss_j": 3.9901415505028126e-13,
+          "output_j": -1.1368683772161603e-13,
+          "stored_delta_j": -9.237055564881302e-14
+        }
+      }
+    },
+    "pfc-warm-144": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 399.99935268226403,
+      "peakAbsCurrentA": 7.459003561288597,
+      "thdPercent": 6.307625420099937,
+      "fundamentalPeakA": 6.886600676847677,
+      "maxPeakErrorA": 3.752640559406828e-14,
+      "warmupNs": 480000000,
+      "blockedPeriods": 0,
+      "lockedPeriods": 10000,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 240,
+      "energy": {
+        "imbalance_j": -3.6060043839825084e-12,
+        "input_j": 223.91347928113143,
+        "loss_j": 1.6809356652278176,
+        "output_j": 222.2356342560496,
+        "stored_delta_j": -0.003090640142374923
+      },
+      "reference": {
+        "method": "segmented_rk4",
+        "firstDifferentGate": null,
+        "differentGatePeriods": 0,
+        "meanBusDeltaV": 1.2505552149377763e-12,
+        "thdDeltaPoints": -4.796163466380676e-13,
+        "peakDeltaA": 1.2612133559741778e-13,
+        "warmupDeltaNs": 0,
+        "maxCurrentDeltaA": 3.6060043839825084e-13,
+        "maxBusDeltaV": 5.684341886080801e-13,
+        "energyDeltaJ": {
+          "imbalance_j": 3.1752378504279477e-13,
+          "input_j": 5.684341886080801e-13,
+          "loss_j": 4.072298054325074e-13,
+          "output_j": -1.7053025658242404e-13,
+          "stored_delta_j": 1.4210854715202004e-14
+        }
+      }
+    },
+    "pfc-warm-160": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 399.99912640422264,
+      "peakAbsCurrentA": 6.749831259114455,
+      "thdPercent": 6.804652714102015,
+      "fundamentalPeakA": 6.193383717471304,
+      "maxPeakErrorA": 3.4784675140286936e-14,
+      "warmupNs": 480000000,
+      "blockedPeriods": 0,
+      "lockedPeriods": 10000,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 240,
+      "energy": {
+        "imbalance_j": -1.80810921790453e-12,
+        "input_j": 201.36877176410223,
+        "loss_j": 1.3631718498226808,
+        "output_j": 200.0081779569511,
+        "stored_delta_j": -0.0025780426697394887
+      },
+      "reference": {
+        "method": "segmented_rk4",
+        "firstDifferentGate": null,
+        "differentGatePeriods": 0,
+        "meanBusDeltaV": -3.979039320256561e-13,
+        "thdDeltaPoints": -9.299228054260311e-13,
+        "peakDeltaA": 2.398081733190338e-14,
+        "warmupDeltaNs": 0,
+        "maxCurrentDeltaA": 3.6415315207705135e-13,
+        "maxBusDeltaV": 5.684341886080801e-13,
+        "energyDeltaJ": {
+          "imbalance_j": 1.156186257844638e-12,
+          "input_j": 1.4210854715202004e-12,
+          "loss_j": 4.070077608275824e-13,
+          "output_j": -1.1368683772161603e-13,
+          "stored_delta_j": -2.842170943040401e-14
+        }
+      }
+    },
+    "pfc-warm-176": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 399.99987113058495,
+      "peakAbsCurrentA": 6.170345207957829,
+      "thdPercent": 7.348605820982685,
+      "fundamentalPeakA": 5.627003048865746,
+      "maxPeakErrorA": 3.269086390478293e-14,
+      "warmupNs": 460000000,
+      "blockedPeriods": 0,
+      "lockedPeriods": 10000,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 240,
+      "energy": {
+        "imbalance_j": -2.4000801346346634e-12,
+        "input_j": 182.94916022997134,
+        "loss_j": 1.1286022956976238,
+        "output_j": 181.82393686623615,
+        "stored_delta_j": -0.0033789319600359136
+      },
+      "reference": {
+        "method": "segmented_rk4",
+        "firstDifferentGate": null,
+        "differentGatePeriods": 0,
+        "meanBusDeltaV": 1.1368683772161603e-13,
+        "thdDeltaPoints": -1.0951239914902544e-12,
+        "peakDeltaA": 1.4654943925052066e-13,
+        "warmupDeltaNs": 0,
+        "maxCurrentDeltaA": 3.526068326209497e-13,
+        "maxBusDeltaV": 5.684341886080801e-13,
+        "energyDeltaJ": {
+          "imbalance_j": 7.134293156241256e-13,
+          "input_j": 9.947598300641403e-13,
+          "loss_j": 4.092282068768327e-13,
+          "output_j": -8.526512829121202e-14,
+          "stored_delta_j": -4.263256414560601e-14
+        }
+      }
+    },
+    "pfc-previous-mean": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 399.9996000304458,
+      "peakAbsCurrentA": 7.070087672214448,
+      "thdPercent": 4.698240503244958,
+      "fundamentalPeakA": 6.19557445481542,
+      "maxPeakErrorA": 3.413502119853362e-14,
+      "warmupNs": 480000000,
+      "blockedPeriods": 0,
+      "lockedPeriods": 10000,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 240,
+      "energy": {
+        "imbalance_j": -2.8204105717577477e-12,
+        "input_j": 201.3695071733532,
+        "loss_j": 1.3608849763542419,
+        "output_j": 200.01187199397495,
+        "stored_delta_j": -0.00324979697315797
+      },
+      "reference": null
+    },
+    "pfc-timed": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 399.9999161398741,
+      "peakAbsCurrentA": 7.466208699300624,
+      "thdPercent": 9.757274902437292,
+      "fundamentalPeakA": 6.197452345122047,
+      "maxPeakErrorA": 3.5833315481514916e-14,
+      "warmupNs": 480000000,
+      "blockedPeriods": 0,
+      "lockedPeriods": 10000,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 240,
+      "energy": {
+        "imbalance_j": 8.317790900491673e-13,
+        "input_j": 201.3831680556929,
+        "loss_j": 1.3715450737204047,
+        "output_j": 200.015325133756,
+        "stored_delta_j": -0.0037021517843385254
+      },
+      "reference": null
+    },
+    "pfc-gain": {
+      "periods": 10000,
+      "solver": "segmented_gauss_legendre4",
+      "meanBusV": 399.99657480055646,
+      "peakAbsCurrentA": 6.65944391100131,
+      "thdPercent": 6.395088206764826,
+      "fundamentalPeakA": 6.192026378336759,
+      "maxPeakErrorA": 5.240252676230739e-14,
+      "warmupNs": 400000000,
+      "blockedPeriods": 0,
+      "lockedPeriods": 10000,
+      "voltageLimitedPeriods": 0,
+      "currentLimitedPeriods": 240,
+      "energy": {
+        "imbalance_j": -2.036149027162537e-12,
+        "input_j": 201.36894826198576,
+        "loss_j": 1.3618465450356436,
+        "output_j": 200.0054983059233,
+        "stored_delta_j": 0.0016034110288458692
+      },
+      "reference": null
+    }
+  },
+  "warm160Ms": [
+    301.22510000364855,
+    300.3744000016013,
+    301.3082000106806
+  ],
+  "llcBinary": "add5ee040f30e0212b6775ac9ba61caefaf04a5ed936317f50cbb2f2473f9585"
+}

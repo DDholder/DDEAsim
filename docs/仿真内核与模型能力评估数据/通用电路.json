@@ -1,0 +1,2560 @@
+{
+  "system": "Windows-11-10.0.26300-SP0",
+  "cpu": "AMD64 Family 25 Model 116 Stepping 1, AuthenticAMD",
+  "logicalProcessors": 16,
+  "binaries": {
+    "ddea.exe": "8dbc284123231f3aef0ab204347df10965809248d711447c97d200377d4fd79b",
+    "ddea_worker.exe": "6097c53db1a552aff1760a61fb9ea50f01a6239aaa344438cbaadf32a2c04d90",
+    "kernel_study.exe": "691079c78bc401b7e43156099d97c5ba1b76d2f139d5277908c90b89a1a27546"
+  },
+  "accuracy": {
+    "rc-h1000": {
+      "peak": 4.465163391920157e-06,
+      "rms": 2.7076068342745214e-06
+    },
+    "rc-h250": {
+      "peak": 2.789766062605281e-07,
+      "rms": 1.691662757973112e-07
+    },
+    "rc-h50": {
+      "peak": 1.1159198010091131e-08,
+      "rms": 6.763899361880638e-09
+    },
+    "rlc-h1000": {
+      "peak": 0.006417295022597358,
+      "rms": 0.003689526087003291
+    },
+    "rlc-h250": {
+      "peak": 0.0005579433157638647,
+      "rms": 0.000317724963499835
+    },
+    "rlc-h50": {
+      "peak": 2.2313657256134434e-05,
+      "rms": 1.2641292470256887e-05
+    },
+    "ccm": {
+      "voltage": {
+        "peak": 1.6548682424399885e-09,
+        "rms": 9.417373773787132e-10
+      },
+      "current": {
+        "peak": 2.754182659714388e-09,
+        "rms": 1.4791834737230068e-09
+      }
+    },
+    "ccm-fine": {
+      "voltage": {
+        "peak": 1.3274714660838072e-11,
+        "rms": 5.4801289965203244e-12
+      },
+      "current": {
+        "peak": 2.7491342535768126e-11,
+        "rms": 1.5097694876298053e-11
+      }
+    },
+    "boost": {
+      "voltage": {
+        "peak": 1.2634387758225785e-08,
+        "rms": 4.442480567663342e-09
+      },
+      "current": {
+        "peak": 1.1099987684559665e-07,
+        "rms": 6.314587133704089e-08
+      }
+    },
+    "boost-fine": {
+      "voltage": {
+        "peak": 1.4769341305509442e-10,
+        "rms": 5.48024779146826e-11
+      },
+      "current": {
+        "peak": 1.1030376612097825e-09,
+        "rms": 6.27723152966981e-10
+      }
+    },
+    "clamp": {
+      "expected": 6.931471805599453e-05,
+      "observed": 6.931464823341883e-05,
+      "error": -6.98225756997229e-11,
+      "voltage": {
+        "peak": 8.401325262308301e-06,
+        "rms": 4.892277489006029e-06
+      }
+    },
+    "clamp-fine": {
+      "expected": 6.931471805599453e-05,
+      "observed": 6.931471735534062e-05,
+      "error": -7.006539039277129e-13,
+      "voltage": {
+        "peak": 8.397798450382465e-08,
+        "rms": 4.890219453802322e-08
+      }
+    },
+    "gate_rc": {
+      "expected": 4.0546510810816434e-08,
+      "observed": 4.054647018719621e-08,
+      "error": -4.062362022481674e-14
+    },
+    "series-510": {
+      "peak": 3.701899897734506e-15,
+      "rms": 3.05840948712923e-15
+    },
+    "parallel-1023": {
+      "peak": 0.0,
+      "rms": 0.0
+    },
+    "phase-1": {
+      "minV": 11.998405886563836,
+      "maxV": 12.001590473656545
+    },
+    "phase-2": {
+      "minV": 11.999926616613946,
+      "maxV": 12.0
+    },
+    "phase-4": {
+      "minV": 11.999858317154722,
+      "maxV": 12.000000000000002
+    },
+    "phase-8": {
+      "minV": 11.999721709353107,
+      "maxV": 12.0
+    },
+    "tight-buck": {
+      "samples": 5001,
+      "maxDiff": {
+        "D[\"PWM1\"]": 2.176225866179493e-11,
+        "G[\"Q1\"]": 0.0,
+        "I[\"L1\"]": 5.436255001711743e-09,
+        "V[\"g\",\"sw\"]": 0.0,
+        "V[\"out\",\"0\"]": 2.4356161532068654e-09,
+        "Y[\"PWM1\"]": 2.176225866179493e-11
+      },
+      "ordered": true,
+      "events": [
+        412,
+        412
+      ],
+      "maxTimeDiff": 4.934637767850525e-15
+    },
+    "tight-sparse": {
+      "samples": 1001,
+      "maxDiff": {
+        "D[\"PWM1\"]": 2.0043400272840017e-10,
+        "G[\"Q1\"]": 0.0,
+        "I[\"L1\"]": 3.263468961733906e-08,
+        "V[\"g\",\"sw\"]": 3.552713678800501e-15,
+        "V[\"out\",\"0\"]": 1.8571144622114844e-08,
+        "Y[\"PWM1\"]": 2.0043400272840017e-10
+      },
+      "ordered": true,
+      "events": [
+        412,
+        412
+      ],
+      "maxTimeDiff": 1.2780412578933253e-13
+    },
+    "tight-period": {
+      "samples": 101,
+      "maxDiff": {
+        "D[\"PWM1\"]": 1.693438722583096e-10,
+        "G[\"Q1\"]": 0.0,
+        "I[\"L1\"]": 3.865689546245221e-08,
+        "V[\"g\",\"sw\"]": 0.0,
+        "V[\"out\",\"0\"]": 1.8951743285811062e-08,
+        "Y[\"PWM1\"]": 1.693438722583096e-10
+      },
+      "ordered": true,
+      "events": [
+        412,
+        412
+      ],
+      "maxTimeDiff": 3.477233691956405e-13
+    },
+    "dense-buck": {
+      "samples": 5001,
+      "maxDiff": {
+        "D[\"PWM1\"]": 2.1769919200664845e-11,
+        "G[\"Q1\"]": 0.0,
+        "I[\"L1\"]": 5.4363862300732535e-09,
+        "V[\"g\",\"sw\"]": 0.0,
+        "V[\"out\",\"0\"]": 2.4361312966902915e-09,
+        "Y[\"PWM1\"]": 2.1769919200664845e-11
+      },
+      "ordered": true,
+      "events": [
+        412,
+        412
+      ],
+      "maxTimeDiff": 4.932848834265924e-15
+    },
+    "device-2": {
+      "samples": 81,
+      "maxDiff": {
+        "V[\"OUT\",\"0\"]": 0.0
+      },
+      "ordered": true,
+      "events": [
+        28,
+        28
+      ],
+      "maxTimeDiff": 0.0
+    },
+    "device-4": {
+      "samples": 81,
+      "maxDiff": {
+        "V[\"OUT\",\"0\"]": 0.0
+      },
+      "ordered": true,
+      "events": [
+        64,
+        64
+      ],
+      "maxTimeDiff": 0.0
+    },
+    "buck": {
+      "sampledTransitions": 199,
+      "gateEvents": 200
+    },
+    "dense": {
+      "sampledTransitions": 199,
+      "gateEvents": 200
+    },
+    "sparse": {
+      "sampledTransitions": 199,
+      "gateEvents": 200
+    },
+    "period": {
+      "sampledTransitions": 1,
+      "gateEvents": 200
+    },
+    "startup-aliased": {
+      "samples": 101,
+      "maxDiff": {
+        "V[\"in\",\"0\"]": 9.97254964829608e-07,
+        "V[\"out\",\"0\"]": 1.456916066189251e-05
+      },
+      "ordered": true,
+      "events": [
+        566,
+        566
+      ],
+      "maxTimeDiff": 1.2595783140459393e-10
+    },
+    "real": {
+      "peak": [
+        22.59972205089325,
+        0.00034
+      ],
+      "last": [
+        12.010240258626608,
+        0.1
+      ],
+      "dip": [
+        8.075039483623168,
+        0.05018
+      ],
+      "within2pctSince": 0.059210000000000006
+    },
+    "startup": {
+      "peak": [
+        22.606455410547333,
+        0.00034399999999999996
+      ],
+      "last": [
+        20.699313615892102,
+        0.001
+      ],
+      "last10PeriodsPp": 0.2743605241038125
+    },
+    "aliased": {
+      "peak": [
+        22.59972205089325,
+        0.00034
+      ],
+      "last": [
+        20.69931254458549,
+        0.001
+      ],
+      "last10PeriodsPp": 0.2743604899811096
+    }
+  },
+  "cases": [
+    {
+      "name": "rlc-1",
+      "planDigest": "13ddd4e3616a3d9215d671bfec2885bc5a3b992ae7e73ea82873258dc9053fc8",
+      "compileMs": 62.43039999390021,
+      "parts": 4,
+      "budget": 7,
+      "period": 5e-07,
+      "maxStep": 1e-07,
+      "end": 1e-06,
+      "channels": 1,
+      "waveSha256": "81dbe8b84621f61b940ea995f5c742d06580edc286e5eb113feba999c3c7ab36",
+      "frames": 3,
+      "events": 0,
+      "bytes": 3097,
+      "runMs": [
+        107.15510000591166
+      ],
+      "medianMs": 107.15510000591166,
+      "modes": {
+        "normal": {
+          "rows": 5,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 58,
+          "factorizations": 2,
+          "advanceMs": [
+            0.0635,
+            0.0607,
+            0.0502
+          ],
+          "medianMs": 0.0607,
+          "initMs": [
+            0.7146,
+            0.6184,
+            0.5061
+          ]
+        }
+      },
+      "meterSha256": "3fcdb5eaf9489c938d4519f27776ecb80b11a3e0f79051b85aaa08dcce0ce885"
+    },
+    {
+      "name": "rlc-10",
+      "planDigest": "d69167ca73bc205494b71c94c6fb715f9020f38bfb082694608cf229e75bb7e4",
+      "compileMs": 62.67159999697469,
+      "parts": 31,
+      "budget": 43,
+      "period": 5e-07,
+      "maxStep": 1e-07,
+      "end": 1e-06,
+      "channels": 1,
+      "waveSha256": "e4ef38c285cd55b5699ebe30a201eb9f02ef56ce73bf4e0ba1a92fb0d509763b",
+      "frames": 3,
+      "events": 0,
+      "bytes": 4898,
+      "runMs": [
+        106.23189999023452
+      ],
+      "medianMs": 106.23189999023452,
+      "modes": {
+        "normal": {
+          "rows": 32,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 58,
+          "factorizations": 2,
+          "advanceMs": [
+            0.3056,
+            0.3056,
+            0.36019999999999996
+          ],
+          "medianMs": 0.3056,
+          "initMs": [
+            1.194,
+            1.1993,
+            1.4249
+          ]
+        },
+        "lu": {
+          "rows": 32,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 58,
+          "factorizations": 2,
+          "advanceMs": [
+            0.27690000000000003,
+            0.3338,
+            0.2881
+          ],
+          "medianMs": 0.2881,
+          "initMs": [
+            1.0726,
+            1.1859,
+            1.1042999999999998
+          ],
+          "profileMedian": {
+            "assemblies": 1,
+            "gateIterations": 1,
+            "integrationMs": 0.2688,
+            "jointMs": 0.0009,
+            "observationsMs": 0.0017000000000000001,
+            "probesMs": 0.0,
+            "settleMs": 0.1119,
+            "topologyHits": 0
+          }
+        },
+        "both": {
+          "rows": 32,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 58,
+          "factorizations": 2,
+          "advanceMs": [
+            0.2786,
+            0.3147,
+            0.27559999999999996
+          ],
+          "medianMs": 0.2786,
+          "initMs": [
+            1.0566,
+            1.1438,
+            1.3186
+          ],
+          "profileMedian": {
+            "assemblies": 1,
+            "gateIterations": 1,
+            "integrationMs": 0.2614,
+            "jointMs": 0.001,
+            "observationsMs": 0.0015,
+            "probesMs": 0.0,
+            "settleMs": 0.1046,
+            "topologyHits": 0
+          }
+        },
+        "off": {
+          "rows": 32,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 0,
+          "factorizations": 60,
+          "advanceMs": [
+            1.5742,
+            1.5734,
+            1.572
+          ],
+          "medianMs": 1.5734,
+          "initMs": [
+            1.5141,
+            1.5527,
+            1.3477000000000001
+          ],
+          "profileMedian": {
+            "assemblies": 1,
+            "gateIterations": 1,
+            "integrationMs": 1.5502999999999998,
+            "jointMs": 0.0007999999999999999,
+            "observationsMs": 0.0026,
+            "probesMs": 0.0,
+            "settleMs": 0.1154,
+            "topologyHits": 0
+          }
+        }
+      },
+      "meterSha256": "7e8662eccfb2ecd29dc2ac561a6a8ba3f7bbae7b146981e203cce448b85305ee"
+    },
+    {
+      "name": "rlc-25",
+      "planDigest": "a288a2cf9cd9a453b88e3e72ce6f859732452cfbb4c6559c5ca73dba503a882b",
+      "compileMs": 55.276600003708154,
+      "parts": 76,
+      "budget": 103,
+      "period": 5e-07,
+      "maxStep": 1e-07,
+      "end": 1e-06,
+      "channels": 1,
+      "waveSha256": "3e47943e0685a6e786d72343c73416df210d4791fc388d40c4175d65ee54b1da",
+      "frames": 3,
+      "events": 0,
+      "bytes": 8003,
+      "runMs": [
+        109.70820000511594
+      ],
+      "medianMs": 109.70820000511594,
+      "modes": {
+        "normal": {
+          "rows": 77,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 58,
+          "factorizations": 2,
+          "advanceMs": [
+            1.7202000000000002,
+            1.792,
+            1.7559
+          ],
+          "medianMs": 1.7559,
+          "initMs": [
+            2.8678000000000003,
+            2.4996,
+            2.4183999999999997
+          ]
+        }
+      },
+      "meterSha256": "7e8662eccfb2ecd29dc2ac561a6a8ba3f7bbae7b146981e203cce448b85305ee"
+    },
+    {
+      "name": "rlc-50",
+      "planDigest": "3abc4faec472cd70471623b42f535f6c0a4cd94efc60c61029d6bb17ca11abb8",
+      "compileMs": 60.649700011708774,
+      "parts": 151,
+      "budget": 203,
+      "period": 5e-07,
+      "maxStep": 1e-07,
+      "end": 1e-06,
+      "channels": 1,
+      "waveSha256": "f693bb5298e83419e0ce9cb7ff03c9204704c9f87955c3cdebf1ad3898012e6b",
+      "frames": 3,
+      "events": 0,
+      "bytes": 13178,
+      "runMs": [
+        135.32119999581482
+      ],
+      "medianMs": 135.32119999581482,
+      "modes": {
+        "normal": {
+          "rows": 152,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 58,
+          "factorizations": 2,
+          "advanceMs": [
+            9.1168,
+            9.167200000000001,
+            9.9598
+          ],
+          "medianMs": 9.167200000000001,
+          "initMs": [
+            7.4308000000000005,
+            7.4751,
+            10.839599999999999
+          ]
+        }
+      },
+      "meterSha256": "7e8662eccfb2ecd29dc2ac561a6a8ba3f7bbae7b146981e203cce448b85305ee"
+    },
+    {
+      "name": "rlc-100",
+      "planDigest": "a9b3c632f4f8f93b32ad87879aa053d448de91bef7391457a7d17b7dac3393ba",
+      "compileMs": 92.22659999795724,
+      "parts": 301,
+      "budget": 403,
+      "period": 5e-07,
+      "maxStep": 1e-07,
+      "end": 1e-06,
+      "channels": 1,
+      "waveSha256": "c097069cefb0ceda82312c367df9853cfa45355e6c2c07c6320124c31d1850f9",
+      "frames": 3,
+      "events": 0,
+      "bytes": 23535,
+      "runMs": [
+        269.7382999904221
+      ],
+      "medianMs": 269.7382999904221,
+      "modes": {
+        "normal": {
+          "rows": 302,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 58,
+          "factorizations": 2,
+          "advanceMs": [
+            60.5148,
+            60.158,
+            61.721
+          ],
+          "medianMs": 60.5148,
+          "initMs": [
+            42.6162,
+            38.7778,
+            38.1801
+          ]
+        }
+      },
+      "meterSha256": "7e8662eccfb2ecd29dc2ac561a6a8ba3f7bbae7b146981e203cce448b85305ee"
+    },
+    {
+      "name": "rlc-127",
+      "planDigest": "2bc45a8d431f40047b17de8addda899f4c1f55f5b132d4317fc4a64cf7beec71",
+      "compileMs": 136.3782000116771,
+      "parts": 382,
+      "budget": 511,
+      "period": 5e-07,
+      "maxStep": 1e-07,
+      "end": 1e-06,
+      "channels": 1,
+      "waveSha256": "ac49e176569a14372f9cce8692debde9dda7fe5630892b97fdfe943d968a56fe",
+      "frames": 3,
+      "events": 0,
+      "bytes": 29341,
+      "runMs": [
+        378.1396999984281
+      ],
+      "medianMs": 378.1396999984281,
+      "modes": {
+        "normal": {
+          "rows": 383,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 58,
+          "factorizations": 2,
+          "advanceMs": [
+            134.89399999999998,
+            120.1024,
+            125.4844
+          ],
+          "medianMs": 125.4844,
+          "initMs": [
+            74.0501,
+            73.01989999999999,
+            73.54520000000001
+          ]
+        }
+      },
+      "meterSha256": "7e8662eccfb2ecd29dc2ac561a6a8ba3f7bbae7b146981e203cce448b85305ee"
+    },
+    {
+      "name": "rlc-128",
+      "rejected": "电路超过稠密求解或记录预算，预计 515 行，工作区约 50923200 B，1 通道，3 帧。"
+    },
+    {
+      "name": "rlc-1000",
+      "rejected": "电路超过稠密求解或记录预算，预计 4003 行，工作区约 3076609728 B，1 通道，3 帧。"
+    },
+    {
+      "name": "series-510",
+      "planDigest": "fdecfd88fcbe1751fbec181bec89a70ffc0d850120b9b9069704eaed55b8bf0b",
+      "compileMs": 437.1668999956455,
+      "parts": 511,
+      "budget": 512,
+      "period": 5e-07,
+      "maxStep": 1e-07,
+      "end": 1e-06,
+      "channels": 1,
+      "waveSha256": "e9ed81be5a8d45845a2dfbba893432151a10dab3b6a5cbf058a3169658d23548",
+      "frames": 3,
+      "events": 0,
+      "bytes": 33215,
+      "runMs": [
+        1140.083999998751
+      ],
+      "medianMs": 1140.083999998751,
+      "modes": {
+        "normal": {
+          "rows": 511,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 58,
+          "factorizations": 2,
+          "advanceMs": [
+            277.0518,
+            273.77889999999996,
+            273.7618
+          ],
+          "medianMs": 273.77889999999996,
+          "initMs": [
+            377.3399,
+            383.5013,
+            378.0548
+          ]
+        }
+      },
+      "meterSha256": "d5f2ff222e8ea815e7e073a208b5e2692e127f2408891fb78454c744c06369ce"
+    },
+    {
+      "name": "series-511",
+      "rejected": "电路超过稠密求解或记录预算，预计 513 行，工作区约 50528448 B，1 通道，3 帧。"
+    },
+    {
+      "name": "parallel-1023",
+      "planDigest": "1c73ae6db57aa89f9c8d43b4ab079aa4a2574f1935ccb838b0d6810f4e245e9e",
+      "compileMs": 71.72500000160653,
+      "parts": 1024,
+      "budget": 3,
+      "period": 5e-07,
+      "maxStep": 1e-07,
+      "end": 1e-06,
+      "channels": 1,
+      "waveSha256": "6682ad473f9f92a191d45907c1da26d9b953586c0c2d98f8b6b5db4cb53d69b3",
+      "frames": 3,
+      "events": 0,
+      "bytes": 58031,
+      "runMs": [
+        152.36770000774413
+      ],
+      "medianMs": 152.36770000774413,
+      "modes": {
+        "normal": {
+          "rows": 2,
+          "steps": 10,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 60,
+          "hits": 58,
+          "factorizations": 2,
+          "advanceMs": [
+            0.11270000000000001,
+            0.1033,
+            0.1044
+          ],
+          "medianMs": 0.1044,
+          "initMs": [
+            15.734100000000002,
+            14.3798,
+            15.0242
+          ]
+        }
+      },
+      "meterSha256": "30b496edc8243d2ef7833afb2463e9416be1947e2cbef157b01a21ccfe8bf1b6"
+    },
+    {
+      "name": "parallel-1024",
+      "rejected": "电路超过稠密求解或记录预算，预计 3 行，工作区约 1728 B，1 通道，3 帧。"
+    },
+    {
+      "name": "phase-1",
+      "planDigest": "cfd650c57bd703425c2ea6ae47073b1d9afe8ac3ac3e7f1890d8d1594e4216e6",
+      "compileMs": 56.09879999246914,
+      "parts": 13,
+      "budget": 23,
+      "period": 1e-07,
+      "maxStep": 5e-08,
+      "end": 8e-06,
+      "channels": 1,
+      "waveSha256": "d9ed12175bb34473ccba3b097a787c22f606e1e5e34104daf3221071263dbd30",
+      "frames": 81,
+      "events": 14,
+      "bytes": 18241,
+      "runMs": [
+        181.46940000588074,
+        182.04279999190476,
+        186.4209000050323
+      ],
+      "medianMs": 182.04279999190476,
+      "modes": {
+        "normal": {
+          "rows": 16,
+          "steps": 160,
+          "roots": 0,
+          "edges": 6,
+          "retries": 0,
+          "requests": 29180,
+          "hits": 21874,
+          "factorizations": 7306,
+          "advanceMs": [
+            64.1783,
+            66.3228,
+            63.686099999999996
+          ],
+          "medianMs": 64.1783,
+          "initMs": [
+            0.893,
+            0.8972,
+            0.9744
+          ]
+        }
+      },
+      "meterSha256": "bb1617ac477aead21a0727c192b50c655d43d16299fdbe91c4f9ff1d593b6996"
+    },
+    {
+      "name": "phase-2",
+      "planDigest": "d9d282165f397797a9b5f704fa3e078e618ae9bfb108ec99c410619875df31eb",
+      "compileMs": 53.52770000172313,
+      "parts": 19,
+      "budget": 37,
+      "period": 1e-07,
+      "maxStep": 5e-08,
+      "end": 8e-06,
+      "channels": 1,
+      "waveSha256": "2ee0ba8653e37286a97ae83932c075f26bd27b8ed85e095dd191681770103935",
+      "frames": 81,
+      "events": 28,
+      "bytes": 21849,
+      "runMs": [
+        319.6917999885045,
+        317.6772000006167,
+        302.0173999975668
+      ],
+      "medianMs": 317.6772000006167,
+      "modes": {
+        "normal": {
+          "rows": 24,
+          "steps": 160,
+          "roots": 0,
+          "edges": 12,
+          "retries": 0,
+          "requests": 35300,
+          "hits": 26380,
+          "factorizations": 8920,
+          "advanceMs": [
+            185.839,
+            172.403,
+            181.3681
+          ],
+          "medianMs": 181.3681,
+          "initMs": [
+            1.3768,
+            1.1595,
+            1.1068
+          ]
+        }
+      },
+      "meterSha256": "f800367b92be78a9912373f7b21907626570a4f24335939c042726cd85ef0d2d"
+    },
+    {
+      "name": "phase-4",
+      "planDigest": "7df7d66537adb40b1eccc9bf968d0b6b565a6a112e174c2a0ac66051fe0e0242",
+      "compileMs": 55.41770000127144,
+      "parts": 31,
+      "budget": 65,
+      "period": 1e-07,
+      "maxStep": 5e-08,
+      "end": 8e-06,
+      "channels": 1,
+      "waveSha256": "0097d6c083af86225bf426fc3729325a182ace79204654baf7a42798dec52a3f",
+      "frames": 81,
+      "events": 64,
+      "bytes": 30914,
+      "runMs": [
+        755.6023999932222,
+        738.4080000047106,
+        738.8271000090754
+      ],
+      "medianMs": 738.8271000090754,
+      "modes": {
+        "normal": {
+          "rows": 40,
+          "steps": 160,
+          "roots": 0,
+          "edges": 28,
+          "retries": 0,
+          "requests": 37040,
+          "hits": 27665,
+          "factorizations": 9375,
+          "advanceMs": [
+            647.5178999999999,
+            626.6594,
+            627.7292
+          ],
+          "medianMs": 627.7292,
+          "initMs": [
+            1.7247000000000001,
+            1.716,
+            2.0273000000000003
+          ]
+        },
+        "lu": {
+          "rows": 40,
+          "steps": 160,
+          "roots": 0,
+          "edges": 28,
+          "retries": 0,
+          "requests": 37040,
+          "hits": 27665,
+          "factorizations": 9375,
+          "advanceMs": [
+            628.9496999999999,
+            643.0792,
+            623.6218
+          ],
+          "medianMs": 628.9496999999999,
+          "initMs": [
+            1.7386000000000001,
+            1.867,
+            1.7512
+          ],
+          "profileMedian": {
+            "assemblies": 15,
+            "gateIterations": 8,
+            "integrationMs": 38.2344,
+            "jointMs": 0.0028,
+            "observationsMs": 0.0844,
+            "probesMs": 584.2258999999999,
+            "settleMs": 2.3655,
+            "topologyHits": 0
+          }
+        },
+        "both": {
+          "rows": 40,
+          "steps": 160,
+          "roots": 0,
+          "edges": 28,
+          "retries": 0,
+          "requests": 37040,
+          "hits": 27665,
+          "factorizations": 9375,
+          "advanceMs": [
+            631.4216,
+            648.1749,
+            634.0422
+          ],
+          "medianMs": 634.0422,
+          "initMs": [
+            1.7249999999999999,
+            1.8074000000000001,
+            1.7059
+          ],
+          "profileMedian": {
+            "assemblies": 15,
+            "gateIterations": 8,
+            "integrationMs": 37.7624,
+            "jointMs": 0.0027,
+            "observationsMs": 0.0996,
+            "probesMs": 589.136,
+            "settleMs": 2.3546,
+            "topologyHits": 0
+          }
+        }
+      },
+      "meterSha256": "57af88cd2f87438526ba549e178c2c41abab46d83e728891f169beb829f902bd"
+    },
+    {
+      "name": "phase-8",
+      "planDigest": "aa2a1743d4c8e551246e84921fbe39201cc6976720cf01552bbeb84a8425ae5c",
+      "compileMs": 62.5142000062624,
+      "parts": 55,
+      "budget": 121,
+      "period": 1e-07,
+      "maxStep": 5e-08,
+      "end": 8e-06,
+      "channels": 1,
+      "waveSha256": "bea9ce031de5665f577f14d6bd113aa97c38be683111756a35860da21ca13fbc",
+      "frames": 81,
+      "events": 136,
+      "bytes": 49298,
+      "runMs": [
+        3108.6378000036348,
+        3150.8657000085805,
+        3175.082600006135
+      ],
+      "medianMs": 3150.8657000085805,
+      "modes": {
+        "normal": {
+          "rows": 72,
+          "steps": 160,
+          "roots": 0,
+          "edges": 60,
+          "retries": 0,
+          "requests": 37640,
+          "hits": 28094,
+          "factorizations": 9546,
+          "advanceMs": [
+            2999.9651,
+            3041.8993,
+            2998.5236
+          ],
+          "medianMs": 2999.9651,
+          "initMs": [
+            4.0406,
+            4.2053,
+            4.1691
+          ]
+        }
+      },
+      "meterSha256": "0c71e8947b8ee89861a8b33e053015021859c708b78e90b91fcda8782b37adc7"
+    },
+    {
+      "name": "switch-2",
+      "planDigest": "2ea0e133970dd6315365282a862be107e700087ae5d8b7f30a231fec7b3e1395",
+      "compileMs": 60.4524000082165,
+      "parts": 19,
+      "budget": 37,
+      "period": 1e-07,
+      "maxStep": 5e-08,
+      "end": 8e-06,
+      "channels": 1,
+      "waveSha256": "3d83d1aff43f884bed3ccf5dce9bb3b5dceb674dc9aaa32b62a899da80ae2fe4",
+      "frames": 81,
+      "events": 28,
+      "bytes": 21851,
+      "runMs": [
+        241.71129999740515
+      ],
+      "medianMs": 241.71129999740515,
+      "modes": {
+        "normal": {
+          "rows": 24,
+          "steps": 160,
+          "roots": 0,
+          "edges": 12,
+          "retries": 0,
+          "requests": 24680,
+          "hits": 18597,
+          "factorizations": 6083,
+          "advanceMs": [
+            126.15419999999999,
+            118.5805,
+            120.4582
+          ],
+          "medianMs": 120.4582,
+          "initMs": [
+            1.0698999999999999,
+            1.1174,
+            1.0346000000000002
+          ]
+        }
+      },
+      "meterSha256": "f800367b92be78a9912373f7b21907626570a4f24335939c042726cd85ef0d2d"
+    },
+    {
+      "name": "switch-4",
+      "planDigest": "363050f6d63b012588b0af67d7f34b3fae4d397b4e18735227afe4aeee28fe96",
+      "compileMs": 54.25950000062585,
+      "parts": 31,
+      "budget": 65,
+      "period": 1e-07,
+      "maxStep": 5e-08,
+      "end": 8e-06,
+      "channels": 1,
+      "waveSha256": "3063e0ae66a29d305661053a1b75cc758012bc8833e91a94823a08e392d16e16",
+      "frames": 81,
+      "events": 64,
+      "bytes": 30915,
+      "runMs": [
+        553.1399000028614
+      ],
+      "medianMs": 553.1399000028614,
+      "modes": {
+        "normal": {
+          "rows": 40,
+          "steps": 160,
+          "roots": 0,
+          "edges": 28,
+          "retries": 0,
+          "requests": 25160,
+          "hits": 18963,
+          "factorizations": 6197,
+          "advanceMs": [
+            408.53119999999996,
+            405.2501,
+            414.4782
+          ],
+          "medianMs": 408.53119999999996,
+          "initMs": [
+            1.6364,
+            1.6322,
+            1.4859
+          ]
+        },
+        "lu": {
+          "rows": 40,
+          "steps": 160,
+          "roots": 0,
+          "edges": 28,
+          "retries": 0,
+          "requests": 25160,
+          "hits": 18963,
+          "factorizations": 6197,
+          "advanceMs": [
+            408.18510000000003,
+            408.8954,
+            413.1783
+          ],
+          "medianMs": 408.8954,
+          "initMs": [
+            1.4874,
+            1.6222,
+            1.5099
+          ],
+          "profileMedian": {
+            "assemblies": 15,
+            "gateIterations": 8,
+            "integrationMs": 30.939,
+            "jointMs": 0.0021,
+            "observationsMs": 0.052500000000000005,
+            "probesMs": 374.2499,
+            "settleMs": 2.2294,
+            "topologyHits": 0
+          }
+        },
+        "both": {
+          "rows": 40,
+          "steps": 160,
+          "roots": 0,
+          "edges": 28,
+          "retries": 0,
+          "requests": 25160,
+          "hits": 18963,
+          "factorizations": 6197,
+          "advanceMs": [
+            424.7865,
+            405.9542,
+            412.5158
+          ],
+          "medianMs": 412.5158,
+          "initMs": [
+            1.5322,
+            1.8308,
+            1.5054
+          ],
+          "profileMedian": {
+            "assemblies": 15,
+            "gateIterations": 8,
+            "integrationMs": 30.8065,
+            "jointMs": 0.0019,
+            "observationsMs": 0.0453,
+            "probesMs": 378.09900000000005,
+            "settleMs": 2.1961,
+            "topologyHits": 0
+          }
+        }
+      },
+      "meterSha256": "57af88cd2f87438526ba549e178c2c41abab46d83e728891f169beb829f902bd"
+    },
+    {
+      "name": "line-10",
+      "planDigest": "679037a0724aab791068224d47455bbf892f9d58e9ee97d3349063ac54a02938",
+      "compileMs": 67.10119999479502,
+      "parts": 31,
+      "budget": 43,
+      "period": 1e-06,
+      "maxStep": 1e-07,
+      "end": 0.0001,
+      "channels": 1,
+      "waveSha256": "e3caba0567ead9939cfa4a36be6bcf63efa60a92b83020322a068d9c8fa5d720",
+      "frames": 101,
+      "events": 0,
+      "bytes": 18279,
+      "runMs": [
+        141.28110000456218
+      ],
+      "medianMs": 141.28110000456218,
+      "modes": {
+        "normal": {
+          "rows": 32,
+          "steps": 1000,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 6000,
+          "hits": 5974,
+          "factorizations": 26,
+          "advanceMs": [
+            20.049,
+            19.9085,
+            22.3308
+          ],
+          "medianMs": 20.049,
+          "initMs": [
+            1.0593,
+            1.0493,
+            1.0511
+          ]
+        }
+      },
+      "meterSha256": "de5eb710301a77845a7b213cee8c49024a7afc7bce11488441c308a8d7965098"
+    },
+    {
+      "name": "line-25",
+      "planDigest": "7b1f4dc1db9b7ef559576e48e9db306307fa6fd21001e8e4726b939aa64ce922",
+      "compileMs": 56.0265999956755,
+      "parts": 76,
+      "budget": 103,
+      "period": 1e-06,
+      "maxStep": 1e-07,
+      "end": 0.0001,
+      "channels": 1,
+      "waveSha256": "60089702711be0d469497568afd963b108f4dc1d373cc25df50a21b00540acca",
+      "frames": 101,
+      "events": 0,
+      "bytes": 21384,
+      "runMs": [
+        247.82189998950344
+      ],
+      "medianMs": 247.82189998950344,
+      "modes": {
+        "normal": {
+          "rows": 77,
+          "steps": 1000,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 6000,
+          "hits": 5974,
+          "factorizations": 26,
+          "advanceMs": [
+            118.8043,
+            128.4467,
+            116.1721
+          ],
+          "medianMs": 118.8043,
+          "initMs": [
+            2.5814000000000004,
+            2.4041,
+            2.5699
+          ]
+        }
+      },
+      "meterSha256": "4a7156306fc0fc3d85af3b6b433dbfb230b60dae7c338cfc6356006035f4ae81"
+    },
+    {
+      "name": "line-50",
+      "planDigest": "086d3828b1a0fb213f8233730ee328c6b5b5c239483f570e1a3dd88c23b3fc9f",
+      "compileMs": 64.48420000378974,
+      "parts": 151,
+      "budget": 203,
+      "period": 1e-06,
+      "maxStep": 1e-07,
+      "end": 0.0001,
+      "channels": 1,
+      "waveSha256": "112c89c3e2a2dcad4f75d377e7fac8482afb269fef6ab7cb2057ddb3942eb4b3",
+      "frames": 101,
+      "events": 0,
+      "bytes": 26560,
+      "runMs": [
+        720.4285999905551
+      ],
+      "medianMs": 720.4285999905551,
+      "modes": {
+        "normal": {
+          "rows": 152,
+          "steps": 1000,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 6000,
+          "hits": 5974,
+          "factorizations": 26,
+          "advanceMs": [
+            512.0344,
+            515.9261,
+            517.8836
+          ],
+          "medianMs": 515.9261,
+          "initMs": [
+            7.3311,
+            8.3631,
+            7.3995
+          ]
+        }
+      },
+      "meterSha256": "4a7156306fc0fc3d85af3b6b433dbfb230b60dae7c338cfc6356006035f4ae81"
+    },
+    {
+      "name": "line-100",
+      "planDigest": "7cb0f7383cfa6294adea031e44706a6fc7ae8c6dee3f0aa43b50988ac67a2801",
+      "compileMs": 100.95490000094287,
+      "parts": 301,
+      "budget": 403,
+      "period": 1e-06,
+      "maxStep": 1e-07,
+      "end": 0.0001,
+      "channels": 1,
+      "waveSha256": "7110cf86ec32295a1757aa1c1ad842af3e61cc7271692a327e3edf6f7aef373b",
+      "frames": 101,
+      "events": 0,
+      "bytes": 36917,
+      "runMs": [
+        2805.8531999995466
+      ],
+      "medianMs": 2805.8531999995466,
+      "modes": {
+        "normal": {
+          "rows": 302,
+          "steps": 1000,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 6000,
+          "hits": 5974,
+          "factorizations": 26,
+          "advanceMs": [
+            2551.8467,
+            2669.3056,
+            2576.9908
+          ],
+          "medianMs": 2576.9908,
+          "initMs": [
+            37.6533,
+            38.6182,
+            39.0572
+          ]
+        }
+      },
+      "meterSha256": "4a7156306fc0fc3d85af3b6b433dbfb230b60dae7c338cfc6356006035f4ae81"
+    },
+    {
+      "name": "ccm",
+      "planDigest": "e947ccf5ac3b37311b94d13626a40ead99e25ff02e439844d68e3736d4a5aa67",
+      "compileMs": 54.066500000772066,
+      "parts": 7,
+      "budget": 14,
+      "period": 5e-07,
+      "maxStep": 5e-07,
+      "end": 0.0002,
+      "channels": 6,
+      "waveSha256": "2b0eb6ca9530e2587b6aefe84d8bbc7a206710816b5b87eac9b150c6a7237469",
+      "frames": 401,
+      "events": 80,
+      "bytes": 158037,
+      "runMs": [
+        137.5384999992093
+      ],
+      "medianMs": 137.5384999992093,
+      "modes": {
+        "normal": {
+          "rows": 8,
+          "steps": 400,
+          "roots": 0,
+          "edges": 39,
+          "retries": 0,
+          "requests": 2400,
+          "hits": 2224,
+          "factorizations": 176,
+          "advanceMs": [
+            4.6521,
+            4.7718,
+            4.600199999999999
+          ],
+          "medianMs": 4.6521,
+          "initMs": [
+            1.1344,
+            1.0328,
+            0.8645
+          ]
+        }
+      },
+      "meterSha256": "f157c8dd0bdc746d567c14e094fa330e857f177aa7553ef8b2e971c0d21547a6"
+    },
+    {
+      "name": "boost",
+      "planDigest": "de87a585f0fadb8b0ccad645ba86cc4c72e3a9213e16bb37f95e25e2908494d4",
+      "compileMs": 59.89600000611972,
+      "parts": 7,
+      "budget": 14,
+      "period": 5e-07,
+      "maxStep": 5e-07,
+      "end": 0.0002,
+      "channels": 6,
+      "waveSha256": "24bf60cdf3408afebee3ada390eea20bc26a5750dbcac702c3ad84f28d5db283",
+      "frames": 401,
+      "events": 80,
+      "bytes": 157476,
+      "runMs": [
+        137.84290000330657
+      ],
+      "medianMs": 137.84290000330657,
+      "modes": {
+        "normal": {
+          "rows": 8,
+          "steps": 400,
+          "roots": 0,
+          "edges": 39,
+          "retries": 0,
+          "requests": 2400,
+          "hits": 2224,
+          "factorizations": 176,
+          "advanceMs": [
+            4.7174000000000005,
+            4.7775,
+            5.111
+          ],
+          "medianMs": 4.7775,
+          "initMs": [
+            0.9486,
+            0.959,
+            0.9566
+          ]
+        }
+      },
+      "meterSha256": "e1d38d792cadcc87cef5a50a6c98243ff14c5fe2c18cc8c1424acabf5062f2d7"
+    },
+    {
+      "name": "ccm-fine",
+      "planDigest": "a4de632a9eb4cd2aef2c2b8209bb12289c801bfc034344c789ea3adc269e3fe3",
+      "compileMs": 53.36469999747351,
+      "parts": 7,
+      "budget": 14,
+      "period": 5e-07,
+      "maxStep": 5e-08,
+      "end": 0.0002,
+      "channels": 6,
+      "waveSha256": "f26c02b56619c45d082c3ea7d2ffab3f3097a27c9dd8cc79ee87a0d5abe68192",
+      "frames": 401,
+      "events": 80,
+      "bytes": 158024,
+      "runMs": [
+        142.09700000355951
+      ],
+      "medianMs": 142.09700000355951,
+      "modes": {
+        "normal": {
+          "rows": 8,
+          "steps": 4000,
+          "roots": 0,
+          "edges": 39,
+          "retries": 0,
+          "requests": 24000,
+          "hits": 23740,
+          "factorizations": 260,
+          "advanceMs": [
+            16.246,
+            16.2587,
+            17.739
+          ],
+          "medianMs": 16.2587,
+          "initMs": [
+            1.1389,
+            0.8786,
+            0.9914
+          ]
+        }
+      },
+      "meterSha256": "e5750bdd04079e793bc74353e550aa46a2013afd9e960ca23e9f4eb25fcbbc66"
+    },
+    {
+      "name": "boost-fine",
+      "planDigest": "d5a6b77a6d9d612eb2edc58e215e39aa623c74d00c1e6c68123ee45998b7b211",
+      "compileMs": 53.50429999816697,
+      "parts": 7,
+      "budget": 14,
+      "period": 5e-07,
+      "maxStep": 5e-08,
+      "end": 0.0002,
+      "channels": 6,
+      "waveSha256": "075aa76a543b685e41933abad86513f2cb365b4eb52fa8e1581b2f972e2c7c2f",
+      "frames": 401,
+      "events": 80,
+      "bytes": 157583,
+      "runMs": [
+        155.61040000466164
+      ],
+      "medianMs": 155.61040000466164,
+      "modes": {
+        "normal": {
+          "rows": 8,
+          "steps": 4000,
+          "roots": 0,
+          "edges": 39,
+          "retries": 0,
+          "requests": 24000,
+          "hits": 23740,
+          "factorizations": 260,
+          "advanceMs": [
+            16.8454,
+            17.1188,
+            17.9431
+          ],
+          "medianMs": 17.1188,
+          "initMs": [
+            0.9778,
+            1.1112,
+            1.0613000000000001
+          ]
+        }
+      },
+      "meterSha256": "b3f4106e6c0b4fdea9abaa3fa64769858436d17e5ea2f6cb50bf6e64f1763c71"
+    },
+    {
+      "name": "clamp",
+      "planDigest": "02ab6e5d83396330735105e5a78f119c465c265f4478494454f4e6cbdd91d285",
+      "compileMs": 58.40670000179671,
+      "parts": 4,
+      "budget": 6,
+      "period": 1e-06,
+      "maxStep": 1e-06,
+      "end": 0.0001,
+      "channels": 1,
+      "waveSha256": "ef8eca2293185517e0a0f78c70345926579dd91d7fbdb2ea81cb8bd6e8922c71",
+      "frames": 101,
+      "events": 1,
+      "bytes": 16277,
+      "runMs": [
+        112.5437000009697
+      ],
+      "medianMs": 112.5437000009697,
+      "modes": {
+        "normal": {
+          "rows": 3,
+          "steps": 101,
+          "roots": 1,
+          "edges": 0,
+          "retries": 0,
+          "requests": 4978,
+          "hits": 4145,
+          "factorizations": 833,
+          "advanceMs": [
+            2.4099,
+            2.0616,
+            2.0771
+          ],
+          "medianMs": 2.0771,
+          "initMs": [
+            0.6983999999999999,
+            0.5085,
+            0.4679
+          ]
+        }
+      },
+      "meterSha256": "432d97d97abfb85e008717e8219ff82141689c3f3ef246c97d24cd4ff907d39e"
+    },
+    {
+      "name": "clamp-fine",
+      "planDigest": "965778429a91098a8c589fe7a13af28a40fdc427c78c265e7fb326cce2865279",
+      "compileMs": 52.58610000601038,
+      "parts": 4,
+      "budget": 6,
+      "period": 1e-06,
+      "maxStep": 1e-07,
+      "end": 0.0001,
+      "channels": 1,
+      "waveSha256": "3fce872301e2073e35145d773413f20b016c362a0e6d4861620c4de989a4b5b4",
+      "frames": 101,
+      "events": 1,
+      "bytes": 16292,
+      "runMs": [
+        112.39260000002105
+      ],
+      "medianMs": 112.39260000002105,
+      "modes": {
+        "normal": {
+          "rows": 3,
+          "steps": 1003,
+          "roots": 1,
+          "edges": 0,
+          "retries": 0,
+          "requests": 6198,
+          "hits": 6115,
+          "factorizations": 83,
+          "advanceMs": [
+            2.2079999999999997,
+            2.0604,
+            2.0542999999999996
+          ],
+          "medianMs": 2.0604,
+          "initMs": [
+            0.7251,
+            0.46099999999999997,
+            0.4773
+          ]
+        }
+      },
+      "meterSha256": "a7178b5e008b9e92f25a006076f34ac1b48f4a72969e6ec19bebb45a0896886e"
+    },
+    {
+      "name": "rc-h1000",
+      "planDigest": "c747e38db43c0c977356096803a55946fa50831e1d076d58a43afada48766bb4",
+      "compileMs": 57.616000005509704,
+      "parts": 3,
+      "budget": 4,
+      "period": 1e-06,
+      "maxStep": 1e-06,
+      "end": 0.0005,
+      "channels": 1,
+      "waveSha256": "b3a652c54e8b7df852e5b1f680b0ff26edc0d6a2cd56842090698c3edd3b9608",
+      "frames": 501,
+      "events": 0,
+      "bytes": 72488,
+      "runMs": [
+        132.96940000145696
+      ],
+      "medianMs": 132.96940000145696,
+      "modes": {
+        "normal": {
+          "rows": 3,
+          "steps": 500,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 3000,
+          "hits": 2976,
+          "factorizations": 24,
+          "advanceMs": [
+            1.9900999999999998,
+            1.6720000000000002,
+            1.6573
+          ],
+          "medianMs": 1.6720000000000002,
+          "initMs": [
+            0.6935,
+            0.4641,
+            0.4727
+          ]
+        }
+      },
+      "meterSha256": "2586f0e147bad7f978dd086b5755420e097201a6f23b021cb1c739c6e5b00053"
+    },
+    {
+      "name": "rc-h250",
+      "planDigest": "36ecaa309623ba787ff477003200ed318e6b0a00279bc7e6cb24f0da603a5f1e",
+      "compileMs": 54.45670000335667,
+      "parts": 3,
+      "budget": 4,
+      "period": 1e-06,
+      "maxStep": 2.5e-07,
+      "end": 0.0005,
+      "channels": 1,
+      "waveSha256": "6bfd7499f039e3b050f66529463a229756cea7775f53fd3b5c6c0a0e0beb44e5",
+      "frames": 501,
+      "events": 0,
+      "bytes": 72477,
+      "runMs": [
+        132.575600000564
+      ],
+      "medianMs": 132.575600000564,
+      "modes": {
+        "normal": {
+          "rows": 3,
+          "steps": 2000,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 12000,
+          "hits": 11972,
+          "factorizations": 28,
+          "advanceMs": [
+            4.138,
+            3.8583,
+            3.6302000000000003
+          ],
+          "medianMs": 3.8583,
+          "initMs": [
+            0.4887,
+            0.6501,
+            0.4214
+          ]
+        }
+      },
+      "meterSha256": "15c02e7c837841e862656ae94cd0d4631777d461a98af98561426e5ca525c376"
+    },
+    {
+      "name": "rc-h50",
+      "planDigest": "bf7788e798faa993529bfdb010aacec27ceecf298f6194c91ef471a06e59bd57",
+      "compileMs": 51.95639999874402,
+      "parts": 3,
+      "budget": 4,
+      "period": 1e-06,
+      "maxStep": 5e-08,
+      "end": 0.0005,
+      "channels": 1,
+      "waveSha256": "6f408427add9476e4ca07982d538b7e16d2769590ed04deb8fa0729eae154ba4",
+      "frames": 501,
+      "events": 0,
+      "bytes": 72476,
+      "runMs": [
+        136.07469999988098
+      ],
+      "medianMs": 136.07469999988098,
+      "modes": {
+        "normal": {
+          "rows": 3,
+          "steps": 10245,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 61470,
+          "hits": 61421,
+          "factorizations": 49,
+          "advanceMs": [
+            16.018,
+            16.207900000000002,
+            15.978800000000001
+          ],
+          "medianMs": 16.018,
+          "initMs": [
+            0.45830000000000004,
+            0.5287999999999999,
+            0.4276
+          ]
+        }
+      },
+      "meterSha256": "e4697b29de15624e2578ddaa8b5286200ebe9d1ed3e634065c72468ef43280cd"
+    },
+    {
+      "name": "rlc-h1000",
+      "planDigest": "365241e99c24ad7e5172af207a2d9b5bd5662d48f64944dcb2d8d79e384c5664",
+      "compileMs": 56.13249998714309,
+      "parts": 4,
+      "budget": 7,
+      "period": 1e-06,
+      "maxStep": 1e-06,
+      "end": 0.0005,
+      "channels": 1,
+      "waveSha256": "19265bc591ea495bb3f0ccbc7eb17172908080afd9d4aa58b632e40b702c4539",
+      "frames": 501,
+      "events": 0,
+      "bytes": 72576,
+      "runMs": [
+        141.10280000022613
+      ],
+      "medianMs": 141.10280000022613,
+      "modes": {
+        "normal": {
+          "rows": 5,
+          "steps": 719,
+          "roots": 0,
+          "edges": 0,
+          "retries": 1,
+          "requests": 4320,
+          "hits": 3448,
+          "factorizations": 872,
+          "advanceMs": [
+            3.4142,
+            3.2544,
+            2.9764
+          ],
+          "medianMs": 3.2544,
+          "initMs": [
+            0.5042,
+            0.4996999999999999,
+            0.4836
+          ]
+        }
+      },
+      "meterSha256": "bfdd038b7afdfa94329dc7a1e4535c9b719ed20af241b54ca8ae665839e374be"
+    },
+    {
+      "name": "rlc-h250",
+      "planDigest": "62e42317226dfd5878b207210aec15ab0fce31174d5bf84e1d27eedd8487ba37",
+      "compileMs": 55.67049999081064,
+      "parts": 4,
+      "budget": 7,
+      "period": 1e-06,
+      "maxStep": 2.5e-07,
+      "end": 0.0005,
+      "channels": 1,
+      "waveSha256": "fa788569b52fcb66db8cd20c96cd27389b4368b451c9ceeb3767346774a87edb",
+      "frames": 501,
+      "events": 0,
+      "bytes": 72600,
+      "runMs": [
+        126.93240000226069
+      ],
+      "medianMs": 126.93240000226069,
+      "modes": {
+        "normal": {
+          "rows": 5,
+          "steps": 2000,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 12000,
+          "hits": 11972,
+          "factorizations": 28,
+          "advanceMs": [
+            5.0257000000000005,
+            5.009,
+            5.0061
+          ],
+          "medianMs": 5.009,
+          "initMs": [
+            0.4617,
+            0.5003,
+            0.4622
+          ]
+        }
+      },
+      "meterSha256": "162bc08ddd3c18ead3f207b38861e6ea0352ab09a8aa23e6f164668ebd2c7b9a"
+    },
+    {
+      "name": "rlc-h50",
+      "planDigest": "7a00b234d68e68757fb05fc9f97109216ef208824cf2f439d2dc1f4eb89de6c6",
+      "compileMs": 52.45810000633355,
+      "parts": 4,
+      "budget": 7,
+      "period": 1e-06,
+      "maxStep": 5e-08,
+      "end": 0.0005,
+      "channels": 1,
+      "waveSha256": "887486e97ea2ba479941303dbc019c98267236a8e0f0b9c7be49ce4e113e3bbc",
+      "frames": 501,
+      "events": 0,
+      "bytes": 72589,
+      "runMs": [
+        144.0102000051411
+      ],
+      "medianMs": 144.0102000051411,
+      "modes": {
+        "normal": {
+          "rows": 5,
+          "steps": 10245,
+          "roots": 0,
+          "edges": 0,
+          "retries": 0,
+          "requests": 61470,
+          "hits": 61421,
+          "factorizations": 49,
+          "advanceMs": [
+            21.848699999999997,
+            22.2128,
+            21.413899999999998
+          ],
+          "medianMs": 21.848699999999997,
+          "initMs": [
+            0.6673,
+            0.4628,
+            0.481
+          ]
+        }
+      },
+      "meterSha256": "1209a822c0ed628eb319174123d64209e5d16bc1a43dc146bbd137069f90f20c"
+    },
+    {
+      "name": "buck",
+      "planDigest": "bd1a85fc737c5f28443bef0541ab3b2021939802cd071c60d03b92e0a4492428",
+      "compileMs": 54.14929999096785,
+      "parts": 7,
+      "budget": 14,
+      "period": 2e-07,
+      "maxStep": 5e-07,
+      "end": 0.001,
+      "channels": 6,
+      "waveSha256": "c9d159079c7e501efbfa381daabf5ad0e7818b253bcdc50def32e2dc701a7908",
+      "frames": 5001,
+      "events": 412,
+      "bytes": 1952066,
+      "runMs": [
+        434.78670000331476,
+        436.3995000021532,
+        454.1729999909876
+      ],
+      "medianMs": 436.3995000021532,
+      "modes": {
+        "normal": {
+          "rows": 8,
+          "steps": 5231,
+          "roots": 11,
+          "edges": 199,
+          "retries": 0,
+          "requests": 43402,
+          "hits": 38772,
+          "factorizations": 4630,
+          "advanceMs": [
+            56.693,
+            59.8172,
+            54.5402
+          ],
+          "medianMs": 56.693,
+          "initMs": [
+            1.1392,
+            1.009,
+            1.0097
+          ]
+        },
+        "lu": {
+          "rows": 8,
+          "steps": 5231,
+          "roots": 11,
+          "edges": 199,
+          "retries": 0,
+          "requests": 43402,
+          "hits": 38772,
+          "factorizations": 4630,
+          "advanceMs": [
+            65.1607,
+            55.0572,
+            54.977199999999996
+          ],
+          "medianMs": 55.0572,
+          "initMs": [
+            1.4847000000000001,
+            1.0026,
+            1.014
+          ],
+          "profileMedian": {
+            "assemblies": 700,
+            "gateIterations": 211,
+            "integrationMs": 20.006,
+            "jointMs": 0.0062,
+            "observationsMs": 3.6162,
+            "probesMs": 9.712800000000001,
+            "settleMs": 5.2458,
+            "topologyHits": 0
+          }
+        },
+        "both": {
+          "rows": 8,
+          "steps": 5231,
+          "roots": 11,
+          "edges": 199,
+          "retries": 0,
+          "requests": 43402,
+          "hits": 38772,
+          "factorizations": 4630,
+          "advanceMs": [
+            61.923100000000005,
+            55.230599999999995,
+            55.8596
+          ],
+          "medianMs": 55.8596,
+          "initMs": [
+            1.0322,
+            1.0441,
+            1.3092
+          ],
+          "profileMedian": {
+            "assemblies": 689,
+            "gateIterations": 211,
+            "integrationMs": 19.9674,
+            "jointMs": 0.0069,
+            "observationsMs": 3.6342000000000003,
+            "probesMs": 9.7932,
+            "settleMs": 5.1319,
+            "topologyHits": 11
+          }
+        },
+        "off": {
+          "rows": 8,
+          "steps": 5231,
+          "roots": 11,
+          "edges": 199,
+          "retries": 0,
+          "requests": 43402,
+          "hits": 0,
+          "factorizations": 43402,
+          "advanceMs": [
+            97.65469999999999,
+            103.362,
+            105.43230000000001
+          ],
+          "medianMs": 103.362,
+          "initMs": [
+            1.0142,
+            1.1341,
+            1.0478
+          ],
+          "profileMedian": {
+            "assemblies": 700,
+            "gateIterations": 211,
+            "integrationMs": 55.828,
+            "jointMs": 0.007,
+            "observationsMs": 3.8484000000000003,
+            "probesMs": 20.1631,
+            "settleMs": 5.6707,
+            "topologyHits": 0
+          }
+        }
+      },
+      "meterSha256": "015dd1c0a2f3709c6778a1aa33a8c631be33b3a498dea017bf8996f89f2c47ec"
+    },
+    {
+      "name": "sparse",
+      "planDigest": "780a04f7a403acebc7d575370c672d3545a387d43f1075297035d7d9b9ba91ee",
+      "compileMs": 54.48710000200663,
+      "parts": 7,
+      "budget": 14,
+      "period": 1e-06,
+      "maxStep": 5e-07,
+      "end": 0.001,
+      "channels": 6,
+      "waveSha256": "a1a6613374b3c87e2e0b71b65f49498a6b29552d9f8dac3f0913e60aeae6b48b",
+      "frames": 1001,
+      "events": 412,
+      "bytes": 463564,
+      "runMs": [
+        210.48100000189152,
+        202.98560000082944,
+        223.2092000049306
+      ],
+      "medianMs": 210.48100000189152,
+      "modes": {
+        "normal": {
+          "rows": 8,
+          "steps": 2280,
+          "roots": 11,
+          "edges": 199,
+          "retries": 0,
+          "requests": 21122,
+          "hits": 17231,
+          "factorizations": 3891,
+          "advanceMs": [
+            30.2536,
+            32.8996,
+            30.8353
+          ],
+          "medianMs": 30.8353,
+          "initMs": [
+            1.2729,
+            1.0563,
+            1.3465
+          ]
+        }
+      },
+      "meterSha256": "17b7ffd15be943f03dbd17817127db66278b1e4addeff6e68ac4d20b8e59ce7f"
+    },
+    {
+      "name": "dense",
+      "planDigest": "dab7aacd6be5ee5c7201bef434e2cdf642472abaab2d5e636bd39b9ba84539ec",
+      "compileMs": 59.198799994192086,
+      "parts": 7,
+      "budget": 14,
+      "period": 5e-08,
+      "maxStep": 5e-07,
+      "end": 0.001,
+      "channels": 6,
+      "waveSha256": "face2a17170396f856949b0bd97339314a7624422e83119ce23d6a8088445f33",
+      "frames": 20001,
+      "events": 412,
+      "bytes": 7551058,
+      "runMs": [
+        2787.5670999928843,
+        1471.5652000013506,
+        1308.3191999903647
+      ],
+      "medianMs": 1471.5652000013506,
+      "modes": {
+        "normal": {
+          "rows": 8,
+          "steps": 20203,
+          "roots": 11,
+          "edges": 199,
+          "retries": 0,
+          "requests": 130862,
+          "hits": 126860,
+          "factorizations": 4002,
+          "advanceMs": [
+            170.2275,
+            151.0704,
+            167.6576
+          ],
+          "medianMs": 167.6576,
+          "initMs": [
+            1.2442,
+            1.034,
+            1.0038
+          ]
+        }
+      },
+      "meterSha256": "aeb2e2b3dce00ec91bd6a9919c9d6bc251e08ae53f3b65fc35f727ef0903f03a"
+    },
+    {
+      "name": "tight",
+      "planDigest": "26a89330b6d3d3de7e1d93a99f4bbf2c3a3d34e2fbc9c1d6826b5a8f00315a2c",
+      "compileMs": 56.432900004438125,
+      "parts": 7,
+      "budget": 14,
+      "period": 2e-07,
+      "maxStep": 5e-08,
+      "end": 0.001,
+      "channels": 6,
+      "waveSha256": "4f4fbfeb071be01d0a8ee9e53384726a1d814f7598ecd8983d678b16b08e7157",
+      "frames": 5001,
+      "events": 412,
+      "bytes": 1951587,
+      "runMs": [
+        517.7111999946646,
+        495.3589000069769,
+        511.3732000027085
+      ],
+      "medianMs": 511.3732000027085,
+      "modes": {
+        "normal": {
+          "rows": 8,
+          "steps": 20203,
+          "roots": 11,
+          "edges": 199,
+          "retries": 0,
+          "requests": 127854,
+          "hits": 124264,
+          "factorizations": 3590,
+          "advanceMs": [
+            106.4648,
+            102.4764,
+            105.5488
+          ],
+          "medianMs": 105.5488,
+          "initMs": [
+            1.3227,
+            1.0842,
+            1.3409
+          ]
+        }
+      },
+      "meterSha256": "3d0c5f2dd6e0b12be996297c90027287d28f11ae2cdec8bc682e163bcbe9797f"
+    },
+    {
+      "name": "period",
+      "planDigest": "04e42c754af677ab143806064b5371ec2b3a2776c4bffd6c24eca35cddab59a8",
+      "compileMs": 59.012099998653866,
+      "parts": 7,
+      "budget": 14,
+      "period": 9.999999999999999e-06,
+      "maxStep": 5e-07,
+      "end": 0.001,
+      "channels": 6,
+      "waveSha256": "176515d0799585a9fe6fafe9775e8587d438ad743c192057f5f7e7aec83e3acd",
+      "frames": 101,
+      "events": 412,
+      "bytes": 133045,
+      "runMs": [
+        175.14369999116752,
+        149.50400000088848,
+        145.77339999959804
+      ],
+      "medianMs": 149.50400000088848,
+      "modes": {
+        "normal": {
+          "rows": 8,
+          "steps": 2222,
+          "roots": 11,
+          "edges": 199,
+          "retries": 0,
+          "requests": 21220,
+          "hits": 18255,
+          "factorizations": 2965,
+          "advanceMs": [
+            27.8506,
+            26.790100000000002,
+            24.6186
+          ],
+          "medianMs": 26.790100000000002,
+          "initMs": [
+            1.1976,
+            1.1341999999999999,
+            1.0
+          ]
+        }
+      },
+      "meterSha256": "ae3f075fe80fe8f86545c2f8b480c814f7be4eba7dd85d0f04b932b280c33010"
+    },
+    {
+      "name": "eka-buck-2phase",
+      "planDigest": "2c5e716e18ba778dbd4053975d0d78606f4f0c25fa9d85592bd81e2b4062788d",
+      "compileMs": 59.21700000180863,
+      "parts": 19,
+      "budget": 37,
+      "period": 1e-07,
+      "maxStep": 5e-08,
+      "end": 8e-05,
+      "channels": 7,
+      "waveSha256": "2fb7d7c001ae44c288e3f9c499ea0f81b3da36be00c86af0af27882e7eb8224a",
+      "frames": 801,
+      "events": 316,
+      "bytes": 379909,
+      "runMs": [
+        2555.1445999881253,
+        2551.1387000005925,
+        2480.291500003659
+      ],
+      "medianMs": 2551.1387000005925,
+      "modes": {
+        "normal": {
+          "rows": 24,
+          "steps": 1600,
+          "roots": 0,
+          "edges": 156,
+          "retries": 0,
+          "requests": 427400,
+          "hits": 319218,
+          "factorizations": 108182,
+          "advanceMs": [
+            2097.928,
+            2117.4076,
+            2107.4649
+          ],
+          "medianMs": 2107.4649,
+          "initMs": [
+            1.1869,
+            1.21,
+            1.3051
+          ]
+        },
+        "lu": {
+          "rows": 24,
+          "steps": 1600,
+          "roots": 0,
+          "edges": 156,
+          "retries": 0,
+          "requests": 427400,
+          "hits": 319218,
+          "factorizations": 108182,
+          "advanceMs": [
+            2118.7106999999996,
+            2154.9718000000003,
+            2156.6117
+          ],
+          "medianMs": 2154.9718000000003,
+          "initMs": [
+            1.1985999999999999,
+            1.3425,
+            1.3106
+          ],
+          "profileMedian": {
+            "assemblies": 79,
+            "gateIterations": 40,
+            "integrationMs": 113.37780000000001,
+            "jointMs": 0.0094,
+            "observationsMs": 1.4625000000000001,
+            "probesMs": 2020.9823000000001,
+            "settleMs": 4.1306,
+            "topologyHits": 0
+          }
+        },
+        "both": {
+          "rows": 24,
+          "steps": 1600,
+          "roots": 0,
+          "edges": 156,
+          "retries": 0,
+          "requests": 427400,
+          "hits": 319218,
+          "factorizations": 108182,
+          "advanceMs": [
+            2117.8025,
+            2115.3170999999998,
+            2103.3938000000003
+          ],
+          "medianMs": 2115.3170999999998,
+          "initMs": [
+            1.4852,
+            1.2249999999999999,
+            1.4139000000000002
+          ],
+          "profileMedian": {
+            "assemblies": 79,
+            "gateIterations": 40,
+            "integrationMs": 112.1305,
+            "jointMs": 0.008,
+            "observationsMs": 1.227,
+            "probesMs": 1985.9694000000002,
+            "settleMs": 3.9725,
+            "topologyHits": 0
+          }
+        }
+      },
+      "meterSha256": "c332ecd3c9dc0dfb6fc08693e50c92a9435909aad44540e0ce98d42c3fcf626d"
+    },
+    {
+      "name": "gate_rc",
+      "planDigest": "732460a1a7458c842513b7adf1f8768a4a116e87023f7f28da64ff0739148694",
+      "compileMs": 54.18869999994058,
+      "parts": 7,
+      "budget": 13,
+      "period": 1e-09,
+      "maxStep": 5e-09,
+      "end": 1e-06,
+      "channels": 6,
+      "waveSha256": "29e32bd6e00e844ebcfbea2a727d4ec25df272183820d535e39e42d09f2a05e4",
+      "frames": 1001,
+      "events": 3,
+      "bytes": 353277,
+      "runMs": [
+        405.9978999866871
+      ],
+      "medianMs": 405.9978999866871,
+      "modes": {
+        "normal": {
+          "rows": 8,
+          "steps": 1001,
+          "roots": 0,
+          "edges": 1,
+          "retries": 0,
+          "requests": 228852,
+          "hits": 171893,
+          "factorizations": 56959,
+          "advanceMs": [
+            230.1036,
+            225.5509,
+            246.2637
+          ],
+          "medianMs": 230.1036,
+          "initMs": [
+            0.9779000000000001,
+            0.8388,
+            0.8383
+          ]
+        },
+        "lu": {
+          "rows": 8,
+          "steps": 1001,
+          "roots": 0,
+          "edges": 1,
+          "retries": 0,
+          "requests": 228852,
+          "hits": 171893,
+          "factorizations": 56959,
+          "advanceMs": [
+            219.5021,
+            231.8807,
+            223.2921
+          ],
+          "medianMs": 223.2921,
+          "initMs": [
+            0.8261,
+            1.0448,
+            0.8401
+          ],
+          "profileMedian": {
+            "assemblies": 3,
+            "gateIterations": 2,
+            "integrationMs": 12.675600000000001,
+            "jointMs": 0.001,
+            "observationsMs": 0.8772,
+            "probesMs": 206.6915,
+            "settleMs": 0.0673,
+            "topologyHits": 0
+          }
+        },
+        "both": {
+          "rows": 8,
+          "steps": 1001,
+          "roots": 0,
+          "edges": 1,
+          "retries": 0,
+          "requests": 228852,
+          "hits": 171893,
+          "factorizations": 56959,
+          "advanceMs": [
+            232.4877,
+            218.1928,
+            234.9582
+          ],
+          "medianMs": 232.4877,
+          "initMs": [
+            0.8506,
+            1.045,
+            1.0181
+          ],
+          "profileMedian": {
+            "assemblies": 3,
+            "gateIterations": 2,
+            "integrationMs": 13.1448,
+            "jointMs": 0.0012,
+            "observationsMs": 0.865,
+            "probesMs": 215.4049,
+            "settleMs": 0.0781,
+            "topologyHits": 0
+          }
+        }
+      },
+      "meterSha256": "23422326c858b0bf7d418d07afe0bd2f4386805f36a8ac6512da7c7804040774"
+    },
+    {
+      "name": "real",
+      "planDigest": "6efcbc4ea7968f6b3c1e056cc9379ddecfcfba46e085081c5dc681f181258f09",
+      "compileMs": 59.80380000255536,
+      "parts": 8,
+      "budget": 18,
+      "period": 1e-05,
+      "maxStep": 1e-06,
+      "end": 0.1,
+      "channels": 2,
+      "waveSha256": "2e3464db49cca50fc1480bcca92737c65333ac2eb3ff447e737a9ac88ecfa70e",
+      "frames": 10001,
+      "events": 54970,
+      "bytes": 14400661,
+      "runMs": [
+        16537.082399998326,
+        16718.273999998928,
+        16963.989600000787
+      ],
+      "medianMs": 16718.273999998928,
+      "modes": {
+        "normal": {
+          "rows": 12,
+          "steps": 113981,
+          "roots": 4969,
+          "edges": 19999,
+          "retries": 0,
+          "requests": 9517478,
+          "hits": 8206615,
+          "factorizations": 1310863,
+          "advanceMs": [
+            14402.7504
+          ],
+          "medianMs": 14402.7504,
+          "initMs": [
+            1.3834
+          ]
+        },
+        "lu": {
+          "rows": 12,
+          "steps": 113981,
+          "roots": 4969,
+          "edges": 19999,
+          "retries": 0,
+          "requests": 9517478,
+          "hits": 8206615,
+          "factorizations": 1310863,
+          "advanceMs": [
+            14576.8282
+          ],
+          "medianMs": 14576.8282,
+          "initMs": [
+            1.822
+          ],
+          "profileMedian": {
+            "assemblies": 69998,
+            "gateIterations": 24969,
+            "integrationMs": 1612.7522999999999,
+            "jointMs": 0.7305,
+            "observationsMs": 5.464799999999999,
+            "probesMs": 10786.767100000001,
+            "settleMs": 1157.1035000000002,
+            "topologyHits": 0
+          }
+        }
+      },
+      "meterSha256": "bc05cc807623b5a6031901e5b1f3b29cf9204071595bf66faaa0a643621e1238"
+    },
+    {
+      "name": "startup",
+      "planDigest": "7256687f2033148dfa8aa345d07fd1da0447209eb093682dac6097f76e1f1552",
+      "compileMs": 53.994699992472306,
+      "parts": 8,
+      "budget": 18,
+      "period": 1e-07,
+      "maxStep": 1e-06,
+      "end": 0.001,
+      "channels": 2,
+      "waveSha256": "97b3d24e6e48e931540486f0dbac08804c9b85e09b7bb5f47774ad754f5ff7fa",
+      "frames": 10001,
+      "events": 566,
+      "bytes": 2164861,
+      "runMs": [
+        1113.6339999939082
+      ],
+      "medianMs": 1113.6339999939082,
+      "modes": {
+        "normal": {
+          "rows": 12,
+          "steps": 10107,
+          "roots": 66,
+          "edges": 199,
+          "retries": 0,
+          "requests": 352574,
+          "hits": 286104,
+          "factorizations": 66470,
+          "advanceMs": [
+            483.1802,
+            480.9932,
+            478.99809999999997
+          ],
+          "medianMs": 480.9932,
+          "initMs": [
+            1.2775,
+            1.5418,
+            1.5543
+          ]
+        }
+      },
+      "meterSha256": "1c02b8ca0bc2a60e7d65f7b2cacf34747246730f9ffaae256ef415950389cd4c"
+    },
+    {
+      "name": "aliased",
+      "planDigest": "b7b4a650c7765fbfb2871b861b0794a7371f4268646c4568a379d163b1f68f76",
+      "compileMs": 65.19649999972899,
+      "parts": 8,
+      "budget": 18,
+      "period": 1e-05,
+      "maxStep": 1e-06,
+      "end": 0.001,
+      "channels": 2,
+      "waveSha256": "4b0740953e19a2fa8c7486bec6118fb136b918d45fa9e99758f6acf792ceb544",
+      "frames": 101,
+      "events": 566,
+      "bytes": 155284,
+      "runMs": [
+        290.8506999956444
+      ],
+      "medianMs": 290.8506999956444,
+      "modes": {
+        "normal": {
+          "rows": 12,
+          "steps": 1112,
+          "roots": 66,
+          "edges": 199,
+          "retries": 0,
+          "requests": 98864,
+          "hits": 83829,
+          "factorizations": 15035,
+          "advanceMs": [
+            143.94299999999998,
+            147.76059999999998,
+            142.8915
+          ],
+          "medianMs": 143.94299999999998,
+          "initMs": [
+            1.2822,
+            1.2898,
+            1.6555
+          ]
+        },
+        "lu": {
+          "rows": 12,
+          "steps": 1112,
+          "roots": 66,
+          "edges": 199,
+          "retries": 0,
+          "requests": 98864,
+          "hits": 83829,
+          "factorizations": 15035,
+          "advanceMs": [
+            150.3609,
+            150.79039999999998,
+            150.99779999999998
+          ],
+          "medianMs": 150.79039999999998,
+          "initMs": [
+            1.2535999999999998,
+            1.5766,
+            1.2677
+          ],
+          "profileMedian": {
+            "assemblies": 699,
+            "gateIterations": 266,
+            "integrationMs": 15.7459,
+            "jointMs": 0.009300000000000001,
+            "observationsMs": 0.0536,
+            "probesMs": 112.2225,
+            "settleMs": 12.4256,
+            "topologyHits": 0
+          }
+        },
+        "both": {
+          "rows": 12,
+          "steps": 1112,
+          "roots": 66,
+          "edges": 199,
+          "retries": 0,
+          "requests": 98864,
+          "hits": 83829,
+          "factorizations": 15035,
+          "advanceMs": [
+            148.33669999999998,
+            142.6121,
+            150.5368
+          ],
+          "medianMs": 148.33669999999998,
+          "initMs": [
+            1.288,
+            1.4099,
+            1.5306
+          ],
+          "profileMedian": {
+            "assemblies": 633,
+            "gateIterations": 266,
+            "integrationMs": 15.3255,
+            "jointMs": 0.0081,
+            "observationsMs": 0.056100000000000004,
+            "probesMs": 110.8449,
+            "settleMs": 11.4344,
+            "topologyHits": 66
+          }
+        }
+      },
+      "meterSha256": "5690fe7e43fca6e7148daa3afe4362c9aeebde7306b067d8c9c91cf0edb1706f"
+    }
+  ]
+}
