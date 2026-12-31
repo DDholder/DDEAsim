@@ -2,7 +2,7 @@
 use crate::{
     CircuitPlan, FactorKey, LinearSolver, Method, Quantity, StageSolver, State, Storage,
     from_storage, positive,
-    solver::{Lu, dot},
+    solver::{Lu, dot, finite},
 };
 use anyhow::{Result, ensure};
 
@@ -114,17 +114,32 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
     // a large algebraic residual in E + gamma*h/2 G.
     fn check(&self, state: &State, b: &[f64], g: &crate::Matrix) -> Result<()> {
         let q = &self.plan.constraints().q;
+        let rows = self.plan.static_rows().filter(|_| finite(&state.x));
         for i in 0..q.nr {
             let (mut residual, mut scale) = (0., 0.);
-            for (j, &weight) in q.row(i).iter().enumerate() {
-                if weight != 0. {
-                    residual += dot(g.row(j), &state.x) - b[j];
+            if let Some(rows) = rows {
+                for &j in rows.q.entries(i) {
+                    residual += rows.g.dot(g, j, &state.x) - b[j];
+                    let row = g.row(j);
                     scale += b[j].abs()
-                        + g.row(j)
+                        + rows
+                            .g
+                            .entries(j)
                             .iter()
-                            .zip(&state.x)
-                            .map(|(a, x)| a.abs() * x.abs())
+                            .map(|&c| row[c].abs() * state.x[c].abs())
                             .sum::<f64>();
+                }
+            } else {
+                for (j, &weight) in q.row(i).iter().enumerate() {
+                    if weight != 0. {
+                        residual += dot(g.row(j), &state.x) - b[j];
+                        scale += b[j].abs()
+                            + g.row(j)
+                                .iter()
+                                .zip(&state.x)
+                                .map(|(a, x)| a.abs() * x.abs())
+                                .sum::<f64>();
+                    }
                 }
             }
             let err = residual.abs() / (1. + scale);
@@ -161,10 +176,20 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
         let gg = p.g_at(t)?;
         let matrix = p.e().add_scaled(&gg, ah);
         let bg = p.rhs(t)?;
-        let mut tr = p.e().mv(&start.x);
-        for (i, v) in tr.iter_mut().enumerate() {
-            *v += ah * (b0[i] - dot(g0.row(i), &start.x) + bg[i]);
-        }
+        let tr: Vec<_> = if let Some(rows) = p.static_rows().filter(|_| finite(&start.x)) {
+            (0..b0.len())
+                .map(|i| {
+                    rows.e.dot(p.e(), i, &start.x)
+                        + ah * (b0[i] - rows.g.dot(&g0, i, &start.x) + bg[i])
+                })
+                .collect()
+        } else {
+            let mut tr = p.e().mv(&start.x);
+            for (i, v) in tr.iter_mut().enumerate() {
+                *v += ah * (b0[i] - dot(g0.row(i), &start.x) + bg[i]);
+            }
+            tr
+        };
         let stage = State {
             time: t,
             x: self.solver.solve_stage(&matrix, &tr, key)?,
@@ -187,7 +212,11 @@ impl<'a, S: StageSolver> Stepper<'a, S> {
             .zip(&start.x)
             .map(|(a, b)| a + (BETA - 1.) * (a - b))
             .collect();
-        let mut bdf = p.e().mv(&mix);
+        let mut bdf = if let Some(rows) = p.static_rows().filter(|_| finite(&mix)) {
+            (0..mix.len()).map(|i| rows.e.dot(p.e(), i, &mix)).collect()
+        } else {
+            p.e().mv(&mix)
+        };
         for (v, b) in bdf.iter_mut().zip(&b1) {
             *v += ah * b;
         }

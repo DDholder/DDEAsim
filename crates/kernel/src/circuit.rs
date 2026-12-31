@@ -1,5 +1,8 @@
 //! Compile the modified nodal equations E x' + G x = rhs(t).
-use crate::{Matrix, solver::finite};
+use crate::{
+    Matrix,
+    solver::{SparseRows, finite},
+};
 use anyhow::{Result, anyhow, ensure};
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -144,6 +147,22 @@ struct Compiled {
     nodes: BTreeMap<String, usize>,
     branches: BTreeMap<String, usize>,
     constraints: Constraints,
+    static_rows: Option<Box<StaticRows>>,
+}
+/// 仅用于固定系数计划，生命周期与本次拓扑编译结果相同。
+pub(crate) struct StaticRows {
+    pub e: SparseRows,
+    pub g: SparseRows,
+    pub q: SparseRows,
+}
+impl StaticRows {
+    fn new(e: &Matrix, g: &Matrix, q: &Matrix) -> Option<Box<Self>> {
+        Some(Box::new(Self {
+            e: SparseRows::new(e)?,
+            g: SparseRows::new(g)?,
+            q: SparseRows::new(q)?,
+        }))
+    }
 }
 pub(crate) struct Constraints {
     pub q: Matrix,
@@ -268,6 +287,11 @@ impl CircuitPlan {
         }
         crate::magnetics::stamp_mutual(&mutual, &branches, &mut rows, &mut e)?;
         let constraints = Constraints::new(&elements, size, &nodes, &branches);
+        let static_rows = if resistors.is_empty() {
+            StaticRows::new(&e, &g, &constraints.q)
+        } else {
+            None
+        };
         Ok(Self(Arc::new(Compiled {
             e,
             g,
@@ -278,6 +302,7 @@ impl CircuitPlan {
             nodes,
             branches,
             constraints,
+            static_rows,
         })))
     }
     pub fn e(&self) -> &Matrix {
@@ -309,6 +334,9 @@ impl CircuitPlan {
     }
     pub(crate) fn constraints(&self) -> &Constraints {
         &self.0.constraints
+    }
+    pub(crate) fn static_rows(&self) -> Option<&StaticRows> {
+        self.0.static_rows.as_deref()
     }
     pub(crate) fn same(&self, other: &Self) -> bool {
         Arc::ptr_eq(&self.0, &other.0)

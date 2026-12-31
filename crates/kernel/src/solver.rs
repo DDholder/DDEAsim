@@ -1,8 +1,11 @@
-//! Small dense systems. Use equilibrated partial pivoting for the integration
-//! matrix; complete pivoting for rectangular and rank-deficient constraints.
+//! 积分矩阵采用均衡缩放与部分主元，矩形和秩亏约束采用全主元。
 use anyhow::{Result, ensure};
 use std::ops::{Index, IndexMut};
 use std::time::{Duration, Instant};
+
+mod large;
+pub(crate) use large::SparseRows;
+use large::{LARGE, Substitution};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Matrix {
@@ -31,7 +34,7 @@ impl Matrix {
             self.nr > 0 && self.nr == self.nc && self.nr == b.len() && self.nc == x.len(),
             "LU: residual requires a nonempty square matrix and matching RHS and solution"
         );
-        check_residual(self, self.norm(), b, x)
+        check_residual(self, self.norm(), b, x, None)
     }
     pub(crate) fn valid(&self) -> bool {
         finite(&self.data)
@@ -45,6 +48,9 @@ impl Matrix {
         (0..self.nr).map(|i| dot(self.row(i), x)).collect()
     }
     pub(crate) fn mul(&self, b: &Matrix) -> Matrix {
+        if self.nc >= LARGE && b.nc >= LARGE && b.valid() {
+            return self.mul_rows(b);
+        }
         let mut c = Matrix::zeros(self.nr, b.nc);
         for i in 0..self.nr {
             for j in 0..b.nc {
@@ -109,7 +115,14 @@ impl Lu {
     pub fn full(a: Matrix) -> Self {
         Self::factor(a, true)
     }
-    fn factor(mut a: Matrix, full: bool) -> Self {
+    fn factor(a: Matrix, full: bool) -> Self {
+        let (m, n) = a.shape();
+        if m.min(n) >= LARGE {
+            return Self::factor_large(a, full);
+        }
+        Self::factor_scalar(a, full)
+    }
+    fn factor_scalar(mut a: Matrix, full: bool) -> Self {
         let (m, n) = a.shape();
         let mut rows: Vec<_> = (0..m).collect();
         let mut cols: Vec<_> = (0..n).collect();
@@ -185,6 +198,11 @@ impl Lu {
         }
     }
     pub fn left_inverse(&self) -> Matrix {
+        if self.rank >= LARGE
+            && let Some(inverse) = self.inverse_rows()
+        {
+            return inverse;
+        }
         let mut result = Matrix::zeros(self.lu.nc, self.lu.nr);
         let mut b = vec![0.; self.lu.nr];
         let mut column = vec![0.; self.lu.nc];
@@ -262,6 +280,7 @@ struct Factor {
     min_pivot: f64,
     rcond: f64,
     matrix_norm: f64,
+    substitution: Option<Box<Substitution>>,
 }
 impl Factor {
     fn compute<const TIMED: bool>(
@@ -281,15 +300,19 @@ impl Factor {
                 cols[j] = cols[j].max(scaled[(i, j)].abs());
             }
         }
-        for j in 0..n {
-            cols[j] = cols[j].recip();
-            for i in 0..n {
-                scaled[(i, j)] *= cols[j];
+        for scale in &mut cols {
+            *scale = scale.recip();
+        }
+        for row in scaled.data.chunks_exact_mut(n) {
+            for (v, scale) in row.iter_mut().zip(&cols) {
+                *v *= scale;
             }
         }
-        // An exact matrix 1-norm condition number is inexpensive on the small
-        // MNA blocks used here. Only compute it on a cache miss.
+        // 仍按原始行序累加每一列的绝对值，不使用近似条件数。
         let one_norm = |m: &Matrix| {
+            if n >= LARGE {
+                return m.one_norm_rows();
+            }
             (0..n)
                 .map(|j| (0..n).map(|i| m[(i, j)].abs()).sum::<f64>())
                 .fold(0., f64::max)
@@ -316,6 +339,7 @@ impl Factor {
             rcond.is_finite() && rcond > 16. * roundoff,
             "LU: equation row {row}: ill-conditioned scaled matrix, rcond = {rcond}"
         );
+        let substitution = Substitution::new(&lu.lu, a);
         if TIMED {
             let nnz = |m: &Matrix| m.data.iter().filter(|&&v| v != 0.).count();
             metrics.input_nnz += nnz(a);
@@ -323,7 +347,8 @@ impl Factor {
             // Resident factor payload, not temporary workspace or process RSS.
             let bytes = size_of::<Self>()
                 + (2 * n * n + 2 * n) * size_of::<f64>()
-                + 2 * n * size_of::<usize>();
+                + 2 * n * size_of::<usize>()
+                + substitution.as_deref().map_or(0, Substitution::bytes);
             metrics.peak_factor_bytes = metrics.peak_factor_bytes.max(bytes);
         }
         Ok(Self {
@@ -335,6 +360,7 @@ impl Factor {
             min_pivot,
             rcond,
             matrix_norm: a.norm(),
+            substitution,
         })
     }
     fn solve<const TIMED: bool>(
@@ -348,11 +374,18 @@ impl Factor {
             *v = b[i] * self.rows[i];
             ensure!(v.is_finite(), "LU: equation row {i}: nonfinite scaled RHS");
         }
-        let mut x = measure::<TIMED, _>(&mut metrics.solve, || self.lu.solve(rhs));
+        let mut x = measure::<TIMED, _>(&mut metrics.solve, || match &self.substitution {
+            Some(plan) => plan.solve(&self.lu, rhs),
+            None => self.lu.solve(rhs),
+        });
         for (v, s) in x.iter_mut().zip(&self.cols) {
             *v *= s;
         }
-        let backward_error = check_residual(&self.original, self.matrix_norm, b, &x)?;
+        let pattern = self
+            .substitution
+            .as_ref()
+            .and_then(|plan| plan.original.as_ref());
+        let backward_error = check_residual(&self.original, self.matrix_norm, b, &x, pattern)?;
         Ok((x, backward_error))
     }
 
@@ -368,10 +401,21 @@ impl Factor {
     }
 }
 
-fn check_residual(a: &Matrix, matrix_norm: f64, b: &[f64], x: &[f64]) -> Result<f64> {
+fn check_residual(
+    a: &Matrix,
+    matrix_norm: f64,
+    b: &[f64],
+    x: &[f64],
+    pattern: Option<&SparseRows>,
+) -> Result<f64> {
     let (mut worst, mut err) = (0, 0.);
+    let pattern = pattern.filter(|_| finite(x));
     for (i, v) in b.iter().enumerate() {
-        let r = (dot(a.row(i), x) - v).abs();
+        let value = match pattern {
+            Some(rows) => rows.dot(a, i, x),
+            None => dot(a.row(i), x),
+        };
+        let r = (value - v).abs();
         ensure!(r.is_finite(), "LU: equation row {i}: nonfinite residual");
         if r > err {
             worst = i;
@@ -437,8 +481,12 @@ impl LinearSolver {
             a.nr > 0 && a.nr == a.nc && a.nr == b.len(),
             "LU requires a nonempty square matrix and matching RHS"
         );
+        // 只有与已核验的缓存矩阵逐项相等，才能省去第二遍有限性扫描。
+        // 这里只读缓存，非法输入不会影响淘汰次序或统计。
+        let candidate = self.cache.iter().rposition(|f| f.key == key);
+        let matched = candidate.is_some_and(|i| self.cache[i].original.same_coefficients(a));
         ensure!(
-            a.valid() && finite(b),
+            (matched || a.valid()) && finite(b),
             "LU requires finite coefficients and RHS"
         );
         ensure!(
@@ -448,6 +496,7 @@ impl LinearSolver {
             "LU: invalid integration step"
         );
         self.stats.requests += 1;
+        let mut retry = true;
         if self
             .cache
             .last()
@@ -455,10 +504,8 @@ impl LinearSolver {
         {
             self.stats.invalidations += self.cache.len();
             self.cache.clear();
-        }
-        let mut retry = true;
-        if let Some(i) = self.cache.iter().rposition(|f| f.key == key) {
-            if self.cache[i].original == *a {
+        } else if let Some(i) = candidate {
+            if matched {
                 self.stats.hits += 1;
                 if let Ok((x, error)) =
                     self.cache[i].solve::<TIMED>(b, &mut self.scaled_rhs, metrics)

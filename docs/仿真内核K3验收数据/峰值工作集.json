@@ -1,0 +1,591 @@
+{
+  "ok": true,
+  "metric": "PeakWorkingSetSize",
+  "unit": "B",
+  "mode": "normal",
+  "rounds": 3,
+  "binaries": {
+    "before": {
+      "kernel_study.exe": "916a750faf6c2e6599710e4c7babcbd3459f9b3a46650f621814fb3a1dad9992"
+    },
+    "after": {
+      "kernel_study.exe": "6b75e971cfa4ee5d08df618ec95af64a692800260d21660de0ec8c4efd3e9b70"
+    }
+  },
+  "cases": {
+    "rlc-10": {
+      "planDigest": "d69167ca73bc205494b71c94c6fb715f9020f38bfb082694608cf229e75bb7e4",
+      "framesSha256": "7e8662eccfb2ecd29dc2ac561a6a8ba3f7bbae7b146981e203cce448b85305ee",
+      "frames": 3,
+      "rows": 32,
+      "steps": 10,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 60,
+      "hits": 58,
+      "factorizations": 2,
+      "medianBytes": {
+        "before": 7335936,
+        "after": 7262208
+      },
+      "maxBytes": {
+        "before": 7344128,
+        "after": 7266304
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 7344128,
+          "after": 7245824
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 7262208,
+          "before": 7335936
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 7258112,
+          "after": 7266304
+        }
+      ]
+    },
+    "rlc-25": {
+      "planDigest": "a288a2cf9cd9a453b88e3e72ce6f859732452cfbb4c6559c5ca73dba503a882b",
+      "framesSha256": "7e8662eccfb2ecd29dc2ac561a6a8ba3f7bbae7b146981e203cce448b85305ee",
+      "frames": 3,
+      "rows": 77,
+      "steps": 10,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 60,
+      "hits": 58,
+      "factorizations": 2,
+      "medianBytes": {
+        "before": 7634944,
+        "after": 7729152
+      },
+      "maxBytes": {
+        "before": 7708672,
+        "after": 7729152
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 7634944,
+          "after": 7729152
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 7729152,
+          "before": 7708672
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 7626752,
+          "after": 7729152
+        }
+      ]
+    },
+    "rlc-50": {
+      "planDigest": "3abc4faec472cd70471623b42f535f6c0a4cd94efc60c61029d6bb17ca11abb8",
+      "framesSha256": "7e8662eccfb2ecd29dc2ac561a6a8ba3f7bbae7b146981e203cce448b85305ee",
+      "frames": 3,
+      "rows": 152,
+      "steps": 10,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 60,
+      "hits": 58,
+      "factorizations": 2,
+      "medianBytes": {
+        "before": 9388032,
+        "after": 9564160
+      },
+      "maxBytes": {
+        "before": 9388032,
+        "after": 9568256
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 9072640,
+          "after": 9564160
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 9568256,
+          "before": 9388032
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 9388032,
+          "after": 9564160
+        }
+      ]
+    },
+    "rlc-100": {
+      "planDigest": "a9b3c632f4f8f93b32ad87879aa053d448de91bef7391457a7d17b7dac3393ba",
+      "framesSha256": "7e8662eccfb2ecd29dc2ac561a6a8ba3f7bbae7b146981e203cce448b85305ee",
+      "frames": 3,
+      "rows": 302,
+      "steps": 10,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 60,
+      "hits": 58,
+      "factorizations": 2,
+      "medianBytes": {
+        "before": 14794752,
+        "after": 14757888
+      },
+      "maxBytes": {
+        "before": 14798848,
+        "after": 14778368
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 14786560,
+          "after": 14778368
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 14757888,
+          "before": 14794752
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 14798848,
+          "after": 14757888
+        }
+      ]
+    },
+    "rlc-127": {
+      "planDigest": "2bc45a8d431f40047b17de8addda899f4c1f55f5b132d4317fc4a64cf7beec71",
+      "framesSha256": "7e8662eccfb2ecd29dc2ac561a6a8ba3f7bbae7b146981e203cce448b85305ee",
+      "frames": 3,
+      "rows": 383,
+      "steps": 10,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 60,
+      "hits": 58,
+      "factorizations": 2,
+      "medianBytes": {
+        "before": 19091456,
+        "after": 18833408
+      },
+      "maxBytes": {
+        "before": 19103744,
+        "after": 18837504
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 19091456,
+          "after": 18833408
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 18833408,
+          "before": 19091456
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 19103744,
+          "after": 18837504
+        }
+      ]
+    },
+    "series-510": {
+      "planDigest": "fdecfd88fcbe1751fbec181bec89a70ffc0d850120b9b9069704eaed55b8bf0b",
+      "framesSha256": "d5f2ff222e8ea815e7e073a208b5e2692e127f2408891fb78454c744c06369ce",
+      "frames": 3,
+      "rows": 511,
+      "steps": 10,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 60,
+      "hits": 58,
+      "factorizations": 2,
+      "medianBytes": {
+        "before": 27021312,
+        "after": 27049984
+      },
+      "maxBytes": {
+        "before": 27025408,
+        "after": 27054080
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 27025408,
+          "after": 27054080
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 27037696,
+          "before": 27021312
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 27021312,
+          "after": 27049984
+        }
+      ]
+    },
+    "parallel-1023": {
+      "planDigest": "1c73ae6db57aa89f9c8d43b4ab079aa4a2574f1935ccb838b0d6810f4e245e9e",
+      "framesSha256": "30b496edc8243d2ef7833afb2463e9416be1947e2cbef157b01a21ccfe8bf1b6",
+      "frames": 3,
+      "rows": 2,
+      "steps": 10,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 60,
+      "hits": 58,
+      "factorizations": 2,
+      "medianBytes": {
+        "before": 12832768,
+        "after": 12611584
+      },
+      "maxBytes": {
+        "before": 12832768,
+        "after": 12775424
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 12832768,
+          "after": 12603392
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 12611584,
+          "before": 12832768
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 12832768,
+          "after": 12775424
+        }
+      ]
+    },
+    "phase-4": {
+      "planDigest": "7df7d66537adb40b1eccc9bf968d0b6b565a6a112e174c2a0ac66051fe0e0242",
+      "framesSha256": "57af88cd2f87438526ba549e178c2c41abab46d83e728891f169beb829f902bd",
+      "frames": 81,
+      "rows": 40,
+      "steps": 160,
+      "roots": 0,
+      "edges": 28,
+      "retries": 0,
+      "requests": 960,
+      "hits": 908,
+      "factorizations": 52,
+      "medianBytes": {
+        "before": 8290304,
+        "after": 8503296
+      },
+      "maxBytes": {
+        "before": 8290304,
+        "after": 8511488
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 8290304,
+          "after": 8511488
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 8499200,
+          "before": 8286208
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 8290304,
+          "after": 8503296
+        }
+      ]
+    },
+    "phase-8": {
+      "planDigest": "aa2a1743d4c8e551246e84921fbe39201cc6976720cf01552bbeb84a8425ae5c",
+      "framesSha256": "0c71e8947b8ee89861a8b33e053015021859c708b78e90b91fcda8782b37adc7",
+      "frames": 81,
+      "rows": 72,
+      "steps": 160,
+      "roots": 0,
+      "edges": 60,
+      "retries": 0,
+      "requests": 960,
+      "hits": 870,
+      "factorizations": 90,
+      "medianBytes": {
+        "before": 9936896,
+        "after": 10043392
+      },
+      "maxBytes": {
+        "before": 9940992,
+        "after": 10067968
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 9936896,
+          "after": 10067968
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 10043392,
+          "before": 9924608
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 9940992,
+          "after": 10039296
+        }
+      ]
+    },
+    "buck": {
+      "planDigest": "bd1a85fc737c5f28443bef0541ab3b2021939802cd071c60d03b92e0a4492428",
+      "framesSha256": "015dd1c0a2f3709c6778a1aa33a8c631be33b3a498dea017bf8996f89f2c47ec",
+      "frames": 5001,
+      "rows": 8,
+      "steps": 5231,
+      "roots": 11,
+      "edges": 199,
+      "retries": 0,
+      "requests": 43402,
+      "hits": 38772,
+      "factorizations": 4630,
+      "medianBytes": {
+        "before": 14127104,
+        "after": 14467072
+      },
+      "maxBytes": {
+        "before": 14131200,
+        "after": 14471168
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 14131200,
+          "after": 14467072
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 14454784,
+          "before": 14110720
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 14127104,
+          "after": 14471168
+        }
+      ]
+    },
+    "line-10": {
+      "planDigest": "679037a0724aab791068224d47455bbf892f9d58e9ee97d3349063ac54a02938",
+      "framesSha256": "de5eb710301a77845a7b213cee8c49024a7afc7bce11488441c308a8d7965098",
+      "frames": 101,
+      "rows": 32,
+      "steps": 1000,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 6000,
+      "hits": 5974,
+      "factorizations": 26,
+      "medianBytes": {
+        "before": 7725056,
+        "after": 7700480
+      },
+      "maxBytes": {
+        "before": 7729152,
+        "after": 7704576
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 7725056,
+          "after": 7704576
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 7700480,
+          "before": 7720960
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 7729152,
+          "after": 7696384
+        }
+      ]
+    },
+    "line-25": {
+      "planDigest": "7b1f4dc1db9b7ef559576e48e9db306307fa6fd21001e8e4726b939aa64ce922",
+      "framesSha256": "4a7156306fc0fc3d85af3b6b433dbfb230b60dae7c338cfc6356006035f4ae81",
+      "frames": 101,
+      "rows": 77,
+      "steps": 1000,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 6000,
+      "hits": 5974,
+      "factorizations": 26,
+      "medianBytes": {
+        "before": 9134080,
+        "after": 9453568
+      },
+      "maxBytes": {
+        "before": 9138176,
+        "after": 9457664
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 9134080,
+          "after": 9457664
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 9453568,
+          "before": 9129984
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 9138176,
+          "after": 9453568
+        }
+      ]
+    },
+    "line-50": {
+      "planDigest": "086d3828b1a0fb213f8233730ee328c6b5b5c239483f570e1a3dd88c23b3fc9f",
+      "framesSha256": "4a7156306fc0fc3d85af3b6b433dbfb230b60dae7c338cfc6356006035f4ae81",
+      "frames": 101,
+      "rows": 152,
+      "steps": 1000,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 6000,
+      "hits": 5974,
+      "factorizations": 26,
+      "medianBytes": {
+        "before": 14983168,
+        "after": 15511552
+      },
+      "maxBytes": {
+        "before": 15032320,
+        "after": 15540224
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 14843904,
+          "after": 15511552
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 15540224,
+          "before": 14983168
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 15032320,
+          "after": 15400960
+        }
+      ]
+    },
+    "line-100": {
+      "planDigest": "7cb0f7383cfa6294adea031e44706a6fc7ae8c6dee3f0aa43b50988ac67a2801",
+      "framesSha256": "4a7156306fc0fc3d85af3b6b433dbfb230b60dae7c338cfc6356006035f4ae81",
+      "frames": 101,
+      "rows": 302,
+      "steps": 1000,
+      "roots": 0,
+      "edges": 0,
+      "retries": 0,
+      "requests": 6000,
+      "hits": 5974,
+      "factorizations": 26,
+      "medianBytes": {
+        "before": 36798464,
+        "after": 37785600
+      },
+      "maxBytes": {
+        "before": 36892672,
+        "after": 37797888
+      },
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "before": 36798464,
+          "after": 37777408
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "after": 37785600,
+          "before": 36798464
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "before": 36892672,
+          "after": 37797888
+        }
+      ]
+    }
+  }
+}
