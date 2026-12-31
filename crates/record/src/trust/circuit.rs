@@ -90,6 +90,7 @@ fn document(doc: &Value, root: bool) -> Result<()> {
                 "initialCurrent",
                 "modelLevel",
                 "dcr",
+                "temperatureC",
             ],
             Some("VariableResistor") => &[
                 "id",
@@ -113,8 +114,9 @@ fn document(doc: &Value, root: bool) -> Result<()> {
                 "modelLevel",
                 "saturationVoltage",
                 "onResistance",
+                "temperatureC",
             ],
-            Some("Switch" | "Mosfet" | "MOSFET") => &[
+            Some("Switch") => &[
                 "id",
                 "type",
                 "p",
@@ -123,8 +125,39 @@ fn document(doc: &Value, root: bool) -> Result<()> {
                 "drive",
                 "gate",
                 "thresholdVoltage",
+                "modelLevel",
+                "onResistance",
+                "offConductance",
+                "temperatureC",
             ],
-            Some("Diode") => &["id", "type", "p", "n", "model"],
+            Some("Mosfet" | "MOSFET") => &[
+                "id",
+                "type",
+                "p",
+                "n",
+                "model",
+                "drive",
+                "gate",
+                "thresholdVoltage",
+                "modelLevel",
+                "onResistance",
+                "offConductance",
+                "forwardVoltage",
+                "bodyResistance",
+                "temperatureC",
+            ],
+            Some("Diode") => &[
+                "id",
+                "type",
+                "p",
+                "n",
+                "model",
+                "modelLevel",
+                "onResistance",
+                "offConductance",
+                "forwardVoltage",
+                "temperatureC",
+            ],
             Some("StateSpace") => &[
                 "id", "type", "p", "n", "controlP", "controlN", "a", "b", "c", "d", "initial",
             ],
@@ -146,7 +179,41 @@ fn document(doc: &Value, root: bool) -> Result<()> {
                 ));
             }
         };
-        fields(part, &path, allowed, &[])?;
+        if allowed.contains(&"temperatureC") && part.get("temperatureCurve").is_some() {
+            fields(part, &path, allowed, &["temperatureCurve"])?;
+            let rows = array(part, "temperatureCurve", &path)?;
+            if !(2..=64).contains(&rows.len()) {
+                return Err(deny(
+                    format!("{path}/temperatureCurve"),
+                    "温度表须包含 2 至 64 个点。",
+                ));
+            }
+            for (j, row) in rows.iter().enumerate() {
+                let at = format!("{path}/temperatureCurve/{j}");
+                let Some(entries) = row.as_object() else {
+                    return Err(deny(at, "温度表每行必须是数值参数对象。"));
+                };
+                for (key, value) in entries {
+                    if !allowed.contains(&key.as_str())
+                        || !matches!(
+                            key.as_str(),
+                            "temperatureC"
+                                | "onResistance"
+                                | "saturationVoltage"
+                                | "offConductance"
+                                | "forwardVoltage"
+                                | "bodyResistance"
+                                | "dcr"
+                        )
+                        || !value.is_number()
+                    {
+                        return Err(deny(at, "温度表仅允许本器件的内置数值参数。"));
+                    }
+                }
+            }
+        } else {
+            fields(part, &path, allowed, &[])?;
+        }
     }
     Ok(())
 }

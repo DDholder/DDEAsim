@@ -28,7 +28,7 @@ def run(command, cwd, **kwargs):
     return p.stdout
 
 
-def characterize(args, work, deck):
+def single_device_bench(args, work, deck):
     # 截取与器件仿真完全相同的已验证子电路，不另拟合模型参数。
     pre, marker, _ = deck.partition('\nXfree ')
     check(marker and pre.lower().rstrip().endswith('.ends csd18543q3a'), '缺少器件子电路')
@@ -46,6 +46,11 @@ def characterize(args, work, deck):
                  'SPICE_LIB_DIR': '.', 'OMP_NUM_THREADS': '1'})
             return read(path / 'raw.json')
 
+    return bench
+
+
+def characterize(args, work, deck):
+    bench = single_device_bench(args, work, deck)
     out = {}
     for v, upper in [(4.5, 15.6), (10, 9.9)]:
         w = bench(f'Vgate vgs 0 {v}\nItest 0 n 12\nVsense n vds 0')

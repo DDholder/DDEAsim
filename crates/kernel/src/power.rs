@@ -1,5 +1,5 @@
 //! 按求解器接受的子步积分。开关、源阶跃和换流两侧分别取值，不跨越跳变插值。
-use crate::{Kind, Network, Resolved, State, observe};
+use crate::{DeviceKind, Kind, Mode, Network, Resolved, State, observe};
 use anyhow::{Result, ensure};
 use std::collections::BTreeMap;
 
@@ -16,7 +16,30 @@ pub struct MeasurementWork {
 #[derive(Clone, Default)]
 pub(crate) struct TerminalEnergy {
     pub ports: BTreeMap<String, (String, String, String)>,
-    pub joules: crate::Storage,
+    pub joules: BTreeMap<String, Joules>,
+}
+
+/// 按接受步累积带符号的能量。Neumaier 补偿也覆盖回馈电能大于当前净值的情况。
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Joules {
+    sum: f64,
+    correction: f64,
+}
+
+impl Joules {
+    pub(crate) fn add(&mut self, delta: f64) {
+        let next = self.sum + delta;
+        self.correction += if self.sum.abs() >= delta.abs() {
+            (self.sum - next) + delta
+        } else {
+            (delta - next) + self.sum
+        };
+        self.sum = next;
+    }
+
+    pub(crate) fn total(&self) -> f64 {
+        self.sum + self.correction
+    }
 }
 
 #[derive(Default, Debug, Clone, Copy)]
@@ -36,13 +59,13 @@ pub struct ComponentPower {
 #[derive(Clone)]
 pub(crate) struct Meter {
     // 拓扑不变，调阻与驱动切换均不改变原始支路的排列。
-    joules: Vec<f64>,
+    joules: Vec<Joules>,
 }
 
 impl Meter {
     pub fn new(net: &Network) -> Self {
         Self {
-            joules: vec![0.; net.linear.len() + net.devices.len()],
+            joules: vec![Joules::default(); net.linear.len() + net.devices.len()],
         }
     }
 
@@ -57,11 +80,11 @@ impl Meter {
         let h = (end.time - start.time) / 6.;
         for (state, weight) in [(start, h), (mid, 4. * h), (end, h)] {
             visit(net, point, state, |i, _, _, watts| {
-                self.joules[i] += weight * watts;
+                self.joules[i].add(weight * watts);
             })?;
         }
         ensure!(
-            self.joules.iter().all(|x| x.is_finite()),
+            self.joules.iter().all(|x| x.total().is_finite()),
             "支路累计能量超出数值范围。"
         );
         Ok(())
@@ -86,7 +109,7 @@ impl Meter {
                 &mut part.dissipated
             };
             value.watts += watts;
-            value.joules += self.joules[i];
+            value.joules += self.joules[i].total();
         })?;
         Ok(result)
     }
@@ -131,8 +154,22 @@ fn visit(
         emit(i, &e.id, supply, watts);
     }
     for (i, d) in net.devices.iter().enumerate() {
-        let amps = observe(plan, state, d, point.modes[i])?.current;
-        let watts = (v(&d.p)? - v(&d.n)?) * amps;
+        let mode = point.modes[i];
+        let amps = observe(plan, state, d, mode)?.current;
+        // 导通电流是独立未知量。按盖章方程计算器件压降，避免大共模下两端电位相减丢失小压降。
+        // 外接功率表仍使用实际接线两端的电压，可跨越多个元件。
+        let drop = match mode {
+            Mode::Off | Mode::Blocking => v(&d.p)? - v(&d.n)?,
+            Mode::Diode if d.kind == DeviceKind::Mosfet => {
+                d.body_resistance * amps - d.forward_voltage
+            }
+            Mode::Diode => d.on_resistance * amps + d.forward_voltage,
+            Mode::Channel if d.kind == DeviceKind::Igbt => {
+                d.on_resistance * amps + d.forward_voltage
+            }
+            Mode::Channel => d.on_resistance * amps,
+        };
+        let watts = drop * amps;
         ensure!(watts.is_finite(), "{} 的损耗超出数值范围。", d.id);
         emit(net.linear.len() + i, &d.id, false, watts.max(0.));
     }

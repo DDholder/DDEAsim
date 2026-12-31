@@ -1,0 +1,715 @@
+{
+  "binaries": {
+    "before": {
+      "ddea.exe": "67bf9cd65be86a52bbc6fa9ca4b80c4b1fac8aecce5cdc31d675f5f06d2b9553",
+      "ddea_worker.exe": "2fc86375fa4cb31e0237b2ce40f7567543c221bc85fb7e67fdd64eb73ac76d2d"
+    },
+    "after": {
+      "ddea.exe": "1fce2be69e208799100249eb35f6471e7999e8a74ddfd2c0d418324e3d26ce1f",
+      "ddea_worker.exe": "6af93f3d711077eda1188b46da19ed30ddce9a1dfd945a82534354b5ea1ab045"
+    }
+  },
+  "reference": {
+    "modelSha256": "fa4ef72177bc7691b956ef047985e6fc0a490ae1e12d41295c787e6e51dba170",
+    "dllSha256": "e5ef5b70cfd08a63cdfdb40fa2b610735921f624c53848363f33b20d05169576",
+    "spiceSha256": "4c9d9edc9ce5193f706758054becbb3a5d5b6f23ecc086a3b4b9e30b0a6d91e4",
+    "temperatureC": 25,
+    "samples": {
+      "channel-1": {
+        "amps": 1,
+        "gateV": 10,
+        "vdsV": 0.008310749523795707,
+        "deltaV": -1.2871648191747909e-15
+      },
+      "channel-3": {
+        "amps": 3,
+        "gateV": 10,
+        "vdsV": 0.024940038908178197,
+        "deltaV": 9.506284648352903e-16
+      },
+      "channel-6": {
+        "amps": 6,
+        "gateV": 10,
+        "vdsV": 0.04990359126138047,
+        "deltaV": 2.0816681711721685e-16
+      },
+      "channel-9": {
+        "amps": 9,
+        "gateV": 10,
+        "vdsV": 0.07489091625508482,
+        "deltaV": -6.38378239159465e-16
+      },
+      "channel-12": {
+        "amps": 12,
+        "gateV": 10,
+        "vdsV": 0.09990227737446913,
+        "deltaV": -4.996003610813204e-16
+      },
+      "body-1": {
+        "amps": -1,
+        "gateV": 0,
+        "vdsV": -0.7353643547098627,
+        "deltaV": -3.3306690738754696e-16
+      },
+      "body-3": {
+        "amps": -3,
+        "gateV": 0,
+        "vdsV": -0.7688117661167813,
+        "deltaV": -3.3306690738754696e-16
+      },
+      "body-6": {
+        "amps": -6,
+        "gateV": 0,
+        "vdsV": -0.7939611863794852,
+        "deltaV": 1.2212453270876722e-15
+      },
+      "body-9": {
+        "amps": -9,
+        "gateV": 0,
+        "vdsV": -0.8115713770739459,
+        "deltaV": -2.220446049250313e-16
+      },
+      "body-12": {
+        "amps": -12,
+        "gateV": 0,
+        "vdsV": -0.8260948602828485,
+        "deltaV": 5.551115123125783e-16
+      }
+    }
+  },
+  "semiconductor": {
+    "fit": {
+      "onResistance": 0.008325189781205762,
+      "bodyResistance": 0.008248227779362344,
+      "forwardVoltage": 0.7271161269305004,
+      "offConductance": 0
+    },
+    "holdout": {
+      "channel": {
+        "samples": [
+          {
+            "currentA": 3,
+            "referenceV": 0.024940038908178197,
+            "supplyV": 6.024940038908178,
+            "idealK3": {
+              "voltageV": 0.0,
+              "absErrorV": 0.024940038908178197,
+              "currentA": 3.012470019454089
+            },
+            "idealK4": {
+              "voltageV": 0.0,
+              "absErrorV": 0.024940038908178197,
+              "currentA": 3.012470019454089
+            },
+            "cardK3": {
+              "voltageV": 0.02497542205789904,
+              "absErrorV": 3.5383149720843304e-05,
+              "currentA": 2.9999823084251394
+            },
+            "engineeringK4": {
+              "voltageV": 0.02497542205789904,
+              "absErrorV": 3.5383149720843304e-05,
+              "currentA": 2.9999823084251394
+            }
+          },
+          {
+            "currentA": 6,
+            "referenceV": 0.04990359126138047,
+            "supplyV": 12.04990359126138,
+            "idealK3": {
+              "voltageV": 0.0,
+              "absErrorV": 0.04990359126138047,
+              "currentA": 6.02495179563069
+            },
+            "idealK4": {
+              "voltageV": 0.0,
+              "absErrorV": 0.04990359126138047,
+              "currentA": 6.02495179563069
+            },
+            "cardK3": {
+              "voltageV": 0.049950941587011036,
+              "absErrorV": 4.735032563056574e-05,
+              "currentA": 5.999976324837184
+            },
+            "engineeringK4": {
+              "voltageV": 0.049950941587011036,
+              "absErrorV": 4.735032563056574e-05,
+              "currentA": 5.999976324837184
+            }
+          },
+          {
+            "currentA": 9,
+            "referenceV": 0.07489091625508482,
+            "supplyV": 18.074890916255086,
+            "idealK3": {
+              "voltageV": 0.0,
+              "absErrorV": 0.07489091625508482,
+              "currentA": 9.037445458127543
+            },
+            "idealK4": {
+              "voltageV": 0.0,
+              "absErrorV": 0.07489091625508482,
+              "currentA": 9.037445458127543
+            },
+            "cardK3": {
+              "voltageV": 0.07492655966178924,
+              "absErrorV": 3.564340670442201e-05,
+              "currentA": 8.999982178296648
+            },
+            "engineeringK4": {
+              "voltageV": 0.07492655966178924,
+              "absErrorV": 3.564340670442201e-05,
+              "currentA": 8.999982178296648
+            }
+          }
+        ],
+        "maxAbsErrorV": {
+          "idealK3": 0.07489091625508482,
+          "idealK4": 0.07489091625508482,
+          "cardK3": 4.735032563056574e-05,
+          "engineeringK4": 4.735032563056574e-05
+        }
+      },
+      "body": {
+        "samples": [
+          {
+            "currentA": -3,
+            "referenceV": -0.7688117661167813,
+            "supplyV": -6.768811766116781,
+            "idealK3": {
+              "voltageV": 0.0,
+              "absErrorV": 0.7688117661167813,
+              "currentA": -3.3844058830583905
+            },
+            "idealK4": {
+              "voltageV": 0.0,
+              "absErrorV": 0.7688117661167813,
+              "currentA": -3.3844058830583905
+            },
+            "cardK3": {
+              "voltageV": -0.7519304308179696,
+              "absErrorV": 0.01688133529881164,
+              "currentA": -3.0084406676494058
+            },
+            "engineeringK4": {
+              "voltageV": -0.7519304308179696,
+              "absErrorV": 0.01688133529881164,
+              "currentA": -3.0084406676494058
+            }
+          },
+          {
+            "currentA": -6,
+            "referenceV": -0.7939611863794852,
+            "supplyV": -12.793961186379486,
+            "idealK3": {
+              "voltageV": 0.0,
+              "absErrorV": 0.7939611863794852,
+              "currentA": -6.396980593189743
+            },
+            "idealK4": {
+              "voltageV": 0.0,
+              "absErrorV": 0.7939611863794852,
+              "currentA": -6.396980593189743
+            },
+            "cardK3": {
+              "voltageV": -0.7766767764816093,
+              "absErrorV": 0.01728440989787594,
+              "currentA": -6.008642204948938
+            },
+            "engineeringK4": {
+              "voltageV": -0.7766767764816093,
+              "absErrorV": 0.01728440989787594,
+              "currentA": -6.008642204948938
+            }
+          },
+          {
+            "currentA": -9,
+            "referenceV": -0.8115713770739459,
+            "supplyV": -18.811571377073946,
+            "idealK3": {
+              "voltageV": 0.0,
+              "absErrorV": 0.8115713770739459,
+              "currentA": -9.405785688536973
+            },
+            "idealK4": {
+              "voltageV": 0.0,
+              "absErrorV": 0.8115713770739459,
+              "currentA": -9.405785688536973
+            },
+            "cardK3": {
+              "voltageV": -0.8013921572068017,
+              "absErrorV": 0.010179219867144207,
+              "currentA": -9.005089609933572
+            },
+            "engineeringK4": {
+              "voltageV": -0.8013921572068017,
+              "absErrorV": 0.010179219867144207,
+              "currentA": -9.005089609933572
+            }
+          }
+        ],
+        "maxAbsErrorV": {
+          "idealK3": 0.8115713770739459,
+          "idealK4": 0.8115713770739459,
+          "cardK3": 0.01728440989787594,
+          "engineeringK4": 0.01728440989787594
+        }
+      }
+    }
+  },
+  "thermal": {
+    "IGBT": {
+      "temperatureC": 75,
+      "curve": [
+        {
+          "temperatureC": 25,
+          "saturationVoltage": 1.5,
+          "onResistance": 0.02
+        },
+        {
+          "temperatureC": 125,
+          "saturationVoltage": 1.1,
+          "onResistance": 0.04
+        }
+      ],
+      "expected": {
+        "saturationVoltage": 1.3,
+        "onResistance": 0.03
+      },
+      "frames": 3,
+      "maxAbsErrorV": {
+        "nominalK3": 0.14583231722187096,
+        "nominalK4": 0.14583231722187096,
+        "manualK3": 8.881784197001252e-16,
+        "curveK4": 8.881784197001252e-16
+      }
+    },
+    "L": {
+      "temperatureC": 75,
+      "curve": [
+        {
+          "temperatureC": 25,
+          "dcr": 0.1
+        },
+        {
+          "temperatureC": 125,
+          "dcr": 0.18
+        }
+      ],
+      "expected": {
+        "dcr": 0.14
+      },
+      "frames": 201,
+      "maxAbsErrorV": {
+        "nominalK3": 0.1974849772791223,
+        "nominalK4": 0.1974849772791223,
+        "manualK3": 1.91037631935842e-07,
+        "curveK4": 1.91037631935842e-07
+      }
+    }
+  },
+  "highSide": {
+    "plans": {
+      "before": "dafd48479a5967c10cf13b04af21daededea0fb1350200216336b88f936b660b",
+      "after": "8d2f89f597a7731d8d6816df2fb329a2602d074ab1c829e38d89b9409a042617"
+    },
+    "rounds": 20,
+    "pairs": [
+      {
+        "round": 1,
+        "order": [
+          "before",
+          "after"
+        ],
+        "before": {
+          "runMs": 123.92439998802729,
+          "advanceMs": 3.4989,
+          "initMs": 0.7879
+        },
+        "after": {
+          "runMs": 120.55780002265237,
+          "advanceMs": 2.5205,
+          "initMs": 0.7813
+        }
+      },
+      {
+        "round": 2,
+        "order": [
+          "after",
+          "before"
+        ],
+        "before": {
+          "runMs": 125.03220001235604,
+          "advanceMs": 2.4643,
+          "initMs": 0.7108
+        },
+        "after": {
+          "runMs": 121.14350000047125,
+          "advanceMs": 2.477,
+          "initMs": 0.7739
+        }
+      },
+      {
+        "round": 3,
+        "order": [
+          "before",
+          "after"
+        ],
+        "before": {
+          "runMs": 127.36610000138171,
+          "advanceMs": 2.6065,
+          "initMs": 0.8254
+        },
+        "after": {
+          "runMs": 119.3277999991551,
+          "advanceMs": 2.4795,
+          "initMs": 0.7827
+        }
+      },
+      {
+        "round": 4,
+        "order": [
+          "after",
+          "before"
+        ],
+        "before": {
+          "runMs": 127.03130001318641,
+          "advanceMs": 2.5456,
+          "initMs": 0.7424000000000001
+        },
+        "after": {
+          "runMs": 124.91510002291761,
+          "advanceMs": 2.7179,
+          "initMs": 0.8689
+        }
+      },
+      {
+        "round": 5,
+        "order": [
+          "before",
+          "after"
+        ],
+        "before": {
+          "runMs": 118.13479999545962,
+          "advanceMs": 2.5552,
+          "initMs": 0.7605999999999999
+        },
+        "after": {
+          "runMs": 117.92129999957979,
+          "advanceMs": 2.5709999999999997,
+          "initMs": 0.7903
+        }
+      },
+      {
+        "round": 6,
+        "order": [
+          "after",
+          "before"
+        ],
+        "before": {
+          "runMs": 123.8086000084877,
+          "advanceMs": 2.4979999999999998,
+          "initMs": 0.737
+        },
+        "after": {
+          "runMs": 123.3875000034459,
+          "advanceMs": 2.7306,
+          "initMs": 0.8592
+        }
+      },
+      {
+        "round": 7,
+        "order": [
+          "before",
+          "after"
+        ],
+        "before": {
+          "runMs": 123.38719997205772,
+          "advanceMs": 2.5825,
+          "initMs": 0.7222
+        },
+        "after": {
+          "runMs": 127.29959998978302,
+          "advanceMs": 2.799,
+          "initMs": 0.8813
+        }
+      },
+      {
+        "round": 8,
+        "order": [
+          "after",
+          "before"
+        ],
+        "before": {
+          "runMs": 119.81770000420511,
+          "advanceMs": 2.5541,
+          "initMs": 0.727
+        },
+        "after": {
+          "runMs": 121.09830000554211,
+          "advanceMs": 2.4813,
+          "initMs": 0.8143
+        }
+      },
+      {
+        "round": 9,
+        "order": [
+          "before",
+          "after"
+        ],
+        "before": {
+          "runMs": 118.9377999980934,
+          "advanceMs": 4.226999999999999,
+          "initMs": 0.7332000000000001
+        },
+        "after": {
+          "runMs": 127.7397999947425,
+          "advanceMs": 2.4989,
+          "initMs": 0.7831
+        }
+      },
+      {
+        "round": 10,
+        "order": [
+          "after",
+          "before"
+        ],
+        "before": {
+          "runMs": 120.59690000023693,
+          "advanceMs": 2.5117999999999996,
+          "initMs": 0.7551
+        },
+        "after": {
+          "runMs": 117.52630001865327,
+          "advanceMs": 2.4911999999999996,
+          "initMs": 1.0238999999999998
+        }
+      },
+      {
+        "round": 11,
+        "order": [
+          "before",
+          "after"
+        ],
+        "before": {
+          "runMs": 131.60440002684481,
+          "advanceMs": 2.4952,
+          "initMs": 0.7308
+        },
+        "after": {
+          "runMs": 118.32409998169169,
+          "advanceMs": 2.5132000000000003,
+          "initMs": 0.8039
+        }
+      },
+      {
+        "round": 12,
+        "order": [
+          "after",
+          "before"
+        ],
+        "before": {
+          "runMs": 121.74360000062734,
+          "advanceMs": 2.8803,
+          "initMs": 0.8
+        },
+        "after": {
+          "runMs": 118.22750000283122,
+          "advanceMs": 2.5306,
+          "initMs": 0.7839
+        }
+      },
+      {
+        "round": 13,
+        "order": [
+          "before",
+          "after"
+        ],
+        "before": {
+          "runMs": 124.54980000620708,
+          "advanceMs": 2.5033,
+          "initMs": 0.7389
+        },
+        "after": {
+          "runMs": 121.72029999783263,
+          "advanceMs": 2.6389,
+          "initMs": 0.83
+        }
+      },
+      {
+        "round": 14,
+        "order": [
+          "after",
+          "before"
+        ],
+        "before": {
+          "runMs": 129.00630000513047,
+          "advanceMs": 2.4819,
+          "initMs": 0.726
+        },
+        "after": {
+          "runMs": 128.0486000177916,
+          "advanceMs": 2.509,
+          "initMs": 0.7755000000000001
+        }
+      },
+      {
+        "round": 15,
+        "order": [
+          "before",
+          "after"
+        ],
+        "before": {
+          "runMs": 121.6582000197377,
+          "advanceMs": 2.5168,
+          "initMs": 0.7341
+        },
+        "after": {
+          "runMs": 125.06309998570941,
+          "advanceMs": 2.5724,
+          "initMs": 0.7776000000000001
+        }
+      },
+      {
+        "round": 16,
+        "order": [
+          "after",
+          "before"
+        ],
+        "before": {
+          "runMs": 115.1458999956958,
+          "advanceMs": 2.4972000000000003,
+          "initMs": 0.9747
+        },
+        "after": {
+          "runMs": 130.74430002598092,
+          "advanceMs": 2.5191,
+          "initMs": 0.7958999999999999
+        }
+      },
+      {
+        "round": 17,
+        "order": [
+          "before",
+          "after"
+        ],
+        "before": {
+          "runMs": 118.97109998972155,
+          "advanceMs": 2.5071999999999997,
+          "initMs": 0.7228
+        },
+        "after": {
+          "runMs": 126.82920001680031,
+          "advanceMs": 2.4917,
+          "initMs": 0.777
+        }
+      },
+      {
+        "round": 18,
+        "order": [
+          "after",
+          "before"
+        ],
+        "before": {
+          "runMs": 123.5813999956008,
+          "advanceMs": 2.4136,
+          "initMs": 0.7427999999999999
+        },
+        "after": {
+          "runMs": 126.23090000124648,
+          "advanceMs": 2.4867,
+          "initMs": 0.7776000000000001
+        }
+      },
+      {
+        "round": 19,
+        "order": [
+          "before",
+          "after"
+        ],
+        "before": {
+          "runMs": 126.85959998634644,
+          "advanceMs": 2.7211000000000003,
+          "initMs": 0.7847000000000001
+        },
+        "after": {
+          "runMs": 123.33339999895543,
+          "advanceMs": 2.4633,
+          "initMs": 0.7738
+        }
+      },
+      {
+        "round": 20,
+        "order": [
+          "after",
+          "before"
+        ],
+        "before": {
+          "runMs": 123.5443000041414,
+          "advanceMs": 2.538,
+          "initMs": 0.7515
+        },
+        "after": {
+          "runMs": 115.9703999874182,
+          "advanceMs": 2.5140000000000002,
+          "initMs": 0.7736999999999999
+        }
+      }
+    ],
+    "audit": {
+      "meter": {
+        "edges": 7,
+        "factorizations": 44,
+        "frames": 401,
+        "framesSha256": "e49173d925cd84c8a389375908af3b0fb135560636129d30d74534073cabc111",
+        "hits": 2356,
+        "mode": "normal",
+        "requests": 2400,
+        "retries": 0,
+        "roots": 0,
+        "rows": 10,
+        "steps": 400
+      },
+      "maxAbsErrorA": 5.551115123125783e-16,
+      "frameSha256": "befe5e53b19112d608404543230639304dddf73b2320bbde3c9ec661ba8c940c",
+      "eventsSha256": "0833547e6d21b2df64636117c460bdbffa07736813c74ddba945c6da0c0f86c9"
+    },
+    "cli": {
+      "beforeMs": 123.5628499998711,
+      "afterMs": 122.52684999839403,
+      "reductionPct": 0.8384397102188523,
+      "speedup": 1.008455289607875,
+      "pairedDeltaMs": -1.5369499888038263,
+      "fasterPairs": 13,
+      "p95Ms": {
+        "before": 129.00630000513047,
+        "after": 128.0486000177916
+      }
+    },
+    "init": {
+      "beforeMs": 0.74065,
+      "afterMs": 0.7835000000000001,
+      "reductionPct": -5.785458718693048,
+      "speedup": 0.9453095086151881,
+      "pairedDeltaMs": 0.04970000000000002,
+      "fasterPairs": 5,
+      "p95Ms": {
+        "before": 0.8254,
+        "after": 0.8813
+      }
+    },
+    "advance": {
+      "beforeMs": 2.5274,
+      "afterMs": 2.5136000000000003,
+      "reductionPct": 0.54601566827569,
+      "speedup": 1.0054901336728197,
+      "pairedDeltaMs": 0.014249999999999652,
+      "fasterPairs": 9,
+      "p95Ms": {
+        "before": 3.4989,
+        "after": 2.7306
+      }
+    }
+  },
+  "ok": true
+}

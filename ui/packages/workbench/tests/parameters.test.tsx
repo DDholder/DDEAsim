@@ -2,7 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { createUpdateComponentPropsCommand, computeModelDigest, createEmptyDocument, type ComponentDecl } from '@ddea/canvas';
 import { InspectorPanel } from '../src/components/InspectorPanel.js';
-import { parameterChanges, parameterDraft, parseParameters } from '../src/components/ComponentParameters.js';
+import { ComponentParameters, parameterChanges, parameterDraft, parseParameters } from '../src/components/ComponentParameters.js';
+import { freezeWired, newWiredCircuit, wiredDiagram } from '../src/wiredCircuit.js';
 import { createDemoControlDocument } from './exampleDocuments.js';
 import { instrumentCommand, instrumentDiagram } from '../src/measurements.js';
 import { circuitTarget } from '../src/circuitExperiment.js';
@@ -74,6 +75,111 @@ describe('L1 分级模型与功率用途', () => {
     expect(next.components![0]).toEqual({ ...part, powerRole: 'loss' });
     expect(render(part)).toContain('data-testid="resistor-power-role"');
     expect(changed(next.components![0], { powerRole: 'load' }).apply(next)).toStrictEqual(doc);
+  });
+});
+
+describe('第二版接线的 L1 器件工程参数', () => {
+  const mosfet = { id: 'Q', type: 'MOSFET', p: 'd', n: '0', gate: 'g' };
+  function parse(part: ComponentDecl, changes: Record<string, string>) {
+    const initial = parameterDraft(part, false, true);
+    const draft = { ...initial, ...changes };
+    const result = parseParameters(part, draft, undefined, true);
+    if (result.error !== null) throw new Error(result.error);
+    return parameterChanges(initial, draft, result.patch);
+  }
+  function html(part: ComponentDecl, wiringV2 = true, readOnly = false) {
+    return renderToStaticMarkup(<ComponentParameters component={part} wiringV2={wiringV2}
+      readOnly={readOnly} onExecuteCommand={vi.fn()} />);
+  }
+
+  it.each(['MOSFET', 'Mosfet', 'Switch', 'Diode', 'IGBT'])('%s 在器件绑定面板明确区分 L1 与 L2 温度', type => {
+    const part: ComponentDecl = {
+      id: 'Q', type, modelLevel: 'engineering', temperatureC: 45,
+      temperatureCurve: [{ temperatureC: 0, onResistance: 0.01 }, { temperatureC: 90, onResistance: 0.02 }],
+      l2Config: { tempC: 125 },
+    };
+    const doc = newWiredCircuit({ ...createEmptyDocument('circuit'), components: [part] });
+    const rendered = renderToStaticMarkup(<InspectorPanel document={doc} selectedIds={['Q']}
+      readOnly={false} onExecuteCommand={vi.fn()} onOpenCBlockWizard={vi.fn()} onOpenPeerEditor={vi.fn()} />);
+    expect(rendered).toMatch(/data-testid="inspector-l1-model">[^<]*工程[^<]*固定 45 ℃/);
+    expect(rendered).toContain('value="125"');
+  });
+
+  it.each([
+    ['MOSFET', ['onResistance', 'offConductance', 'forwardVoltage', 'bodyResistance']],
+    ['Mosfet', ['onResistance', 'offConductance', 'forwardVoltage', 'bodyResistance']],
+    ['Switch', ['onResistance', 'offConductance']],
+    ['Diode', ['forwardVoltage', 'onResistance', 'offConductance']],
+  ] as const)('%s 可编辑自身字段，卡片绑定和旧接线不叠加新参数', (type, columns) => {
+    const part = { id: 'D', type };
+    expect(html(part)).toContain('data-testid="component-model-level"');
+    expect(html(part, false)).not.toContain('data-testid="component-model-level"');
+    expect(parameterDraft(part)).not.toHaveProperty('temperatureC');
+    expect(parse(part, {})).toEqual({});
+    const bound = { ...part, model: 'old.json' };
+    expect(html(bound)).toContain('data-testid="component-card-binding"');
+    expect(html(bound)).not.toContain('data-testid="component-model-level"');
+    expect(() => parse(bound, { modelLevel: 'engineering' })).toThrow();
+    expect(() => parse(bound, { onResistance: '0.02' })).toThrow();
+    const preview = html({ ...part, modelLevel: 'engineering' });
+    const fields = Object.fromEntries(columns.map((k, i) => [k, String(i + 1)]));
+    expect(parse(part, { modelLevel: 'engineering', ...fields })).toEqual({
+      modelLevel: 'engineering', ...Object.fromEntries(columns.map((k, i) => [k, i + 1])),
+    });
+    for (const key of columns) {
+      expect(preview).toContain('data-parameter="' + key + '"');
+      expect(() => parse(part, { modelLevel: 'engineering', [key]: '-1' })).toThrow();
+      expect(() => parse(part, { modelLevel: 'engineering', [key]: '1e-320' })).toThrow();
+    }
+  });
+
+  it('温度表多列粘贴、预览、保存、撤销、清空和切回理想模型', () => {
+    const doc = newWiredCircuit({ ...createEmptyDocument('circuit'), components: [mosfet] });
+    const patch = parse(mosfet, { modelLevel: 'engineering', temperatureC: '50', onResistance: '0.02',
+      offConductance: '1e-9', temperatureCurve: '0\t0.01\t-\t0.7\r\n100\t0.03\t-\t0.5\r\n' });
+    expect(patch).toStrictEqual({
+      modelLevel: 'engineering', onResistance: 0.02, offConductance: 1e-9, temperatureC: 50,
+      temperatureCurve: [{ temperatureC: 0, onResistance: 0.01, forwardVoltage: 0.7 },
+        { temperatureC: 100, onResistance: 0.03, forwardVoltage: 0.5 }],
+    });
+    const command = createUpdateComponentPropsCommand(mosfet.id, patch);
+    const next = command.apply(doc);
+    const saved = JSON.parse(JSON.stringify(freezeWired(next)));
+    const actual = wiredDiagram(saved).components!.find(c => c.id === mosfet.id)!;
+    expect(actual).toMatchObject(patch);
+    expect(command.revert(next)).toStrictEqual(doc);
+    expect(parse(actual, { temperatureC: '50.0', temperatureCurve: '0, 1e-2, -, 0.7\n100, 3e-2, -, .5' })).toEqual({});
+    expect(parse(actual, { temperatureC: '', temperatureCurve: '' })).toStrictEqual({
+      temperatureC: undefined, temperatureCurve: undefined,
+    });
+    const rendered = html(actual, true, true);
+    expect(rendered).toContain('data-testid="component-temperature-preview"');
+    expect(rendered).toContain('0.6 V');
+    expect(rendered).toMatch(/<textarea[^>]+disabled/);
+    const reset = createUpdateComponentPropsCommand(actual.id, parse(actual, { modelLevel: 'ideal' }));
+    expect(reset.apply(next).components).toStrictEqual([mosfet]);
+  });
+
+  it.each([
+    ['L', 'dcr'], ['IGBT', 'saturationVoltage'], ['Diode', 'forwardVoltage'],
+    ['MOSFET', 'onResistance'], ['Mosfet', 'onResistance'], ['Switch', 'onResistance'],
+  ])('%s 允许负温和端点，旧入口不显示温度表', (type, key) => {
+    const part: ComponentDecl = { id: 'D', type, modelLevel: 'engineering', ...(type === 'IGBT' && { model: 'old.json' }) };
+    expect(html(part, false)).not.toContain('data-parameter="temperatureC"');
+    expect(html(part)).toContain('data-parameter="temperatureC"');
+    expect(parse(part, { temperatureC: '-273.15', temperatureCurve: '-273.15, 0\n0, 1' })).toStrictEqual({
+      temperatureC: -273.15, temperatureCurve: [{ temperatureC: -273.15, [key]: 0 }, { temperatureC: 0, [key]: 1 }],
+    });
+  });
+
+  it.each([
+    ['', '0, 1\n50, 2'], ['20', ''], ['20', '20, 1'], ['20', '0, 1\n0, 2'], ['20', '30, 1\n0, 2'],
+    ['-274', '-275, 1\n0, 2'], ['20', '-274, 1\n50, 2'], ['20', '0, 1\n15, 2'], ['20', '30, 1\n50, 2'],
+    ['20', '0, 1\n50, -, 2'], ['20', '0, -\n50, -'], ['20', '0, 1\n50, -1'], ['20', '0, 1\n50, 1e999'],
+    ['20', '0, 1\n50, 1e-320'], ['20', '0, 0\n100, 1e-308'], ['20', '0, 1,\n50, 2,'], ['20', '0, 1\n50, 1, 2, 3, 4, 5'],
+    ['20', Array.from({ length: 65 }, (_, i) => i + ', 0').join('\n')],
+  ])('拒绝不完整、越界或有歧义的温度表 %s ℃ %s', (temperatureC, temperatureCurve) => {
+    expect(() => parse(mosfet, { modelLevel: 'engineering', temperatureC, temperatureCurve })).toThrow();
   });
 });
 

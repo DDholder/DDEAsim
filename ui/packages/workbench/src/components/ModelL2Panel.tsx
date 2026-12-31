@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { formatSIValue, OPEN_LOOP_REPLAY_LABEL, OscilloscopeCanvas, type TimeWindowRange } from '@ddea/scope';
 import { isSwitchingDeviceType, type SchematicDocument } from '@ddea/canvas';
+import { deviceModelLabel } from '../engineeringParameters.js';
 import {
   addRulerToState,
   getRulerDeltaInfo,
@@ -396,6 +397,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
     isSwitchingDeviceType(c.type),
   );
   const wired = document.experiment?.wiringVersion === 2;
+  const deviceLabels = new Map(switchingComponents.map(c => [c.id, deviceModelLabel(c, wired)]));
   const [componentId, setComponentId] = useState('');
   const [gateSignalId, setGateSignalId] = useState('');
   const [bus, setBus] = useState('');
@@ -548,7 +550,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                   <th>驱动参考</th>
                   <th>Rg（通/断）</th>
                   <th>Vgs（通/断）</th>
-                  <th>温度</th>
+                  <th>L2 温度</th>
                   <th>寄生策略</th>
                   <th>引脚映射</th>
                   <th>状态</th>
@@ -561,7 +563,7 @@ export const ModelL2Panel: React.FC<ModelL2PanelProps> = ({
                     <td>
                       <code>{item.componentId}</code> ({item.componentType})
                     </td>
-                    <td>{item.l1Model ?? '—'}</td>
+                    <td>{(wired && deviceLabels.get(item.componentId)) || item.l1Model || '—'}</td>
                     <td>
                       {item.l2ModelId ?? '—'}
                       {item.subcktName ? ` / ${item.subcktName}` : ''}

@@ -1,0 +1,193 @@
+{
+  "devices": [
+    {
+      "id": "C1",
+      "limitations": [
+        "漏电支路开路。"
+      ],
+      "parameters": [
+        {
+          "name": "电容",
+          "source": "预检工作点",
+          "unit": "F",
+          "value": 3e-05
+        },
+        {
+          "name": "等效串联电阻",
+          "source": "元件工程参数",
+          "unit": "Ω",
+          "value": 0.1
+        },
+        {
+          "name": "等效串联电感",
+          "source": "理想化缺省值",
+          "unit": "H",
+          "value": 0.0
+        }
+      ],
+      "type": "C"
+    },
+    {
+      "id": "C_10",
+      "limitations": [
+        "漏电支路开路。"
+      ],
+      "parameters": [
+        {
+          "name": "电容",
+          "source": "预检工作点",
+          "unit": "F",
+          "value": 0.00022
+        },
+        {
+          "name": "等效串联电阻",
+          "source": "元件工程参数",
+          "unit": "Ω",
+          "value": 0.1
+        },
+        {
+          "name": "等效串联电感",
+          "source": "理想化缺省值",
+          "unit": "H",
+          "value": 0.0
+        }
+      ],
+      "type": "C"
+    },
+    {
+      "id": "D1",
+      "limitations": [
+        "二极管采用分段线性模型，未计反向恢复和结电容。"
+      ],
+      "parameters": [
+        {
+          "name": "导通电阻",
+          "source": "模型卡 buck-model.json · diode",
+          "unit": "Ω",
+          "value": 0.01
+        },
+        {
+          "name": "截止电导",
+          "source": "模型卡 buck-model.json · diode（此项缺省时取零）",
+          "unit": "S",
+          "value": 0.0
+        },
+        {
+          "name": "正向压降",
+          "source": "模型卡 buck-model.json · diode",
+          "unit": "V",
+          "value": 0.7
+        }
+      ],
+      "type": "Diode"
+    },
+    {
+      "id": "L1",
+      "limitations": [
+        "线性电感，未计磁饱和、磁滞和铁损。"
+      ],
+      "parameters": [
+        {
+          "name": "电感",
+          "source": "预检工作点",
+          "unit": "H",
+          "value": 0.0005
+        },
+        {
+          "name": "绕组直流电阻",
+          "source": "元件工程参数",
+          "unit": "Ω",
+          "value": 0.1
+        }
+      ],
+      "type": "L"
+    },
+    {
+      "id": "PWM_1",
+      "limitations": [
+        "电源内阻为零，未计相应损耗。"
+      ],
+      "parameters": [
+        {
+          "name": "高电平",
+          "source": "PWM 输出",
+          "unit": "V",
+          "value": 15.0
+        },
+        {
+          "name": "低电平",
+          "source": "PWM 输出",
+          "unit": "V",
+          "value": 0.0
+        },
+        {
+          "name": "电源内阻",
+          "source": "理想化缺省值",
+          "unit": "Ω",
+          "value": 0.0
+        }
+      ],
+      "type": "Voltage"
+    },
+    {
+      "id": "Q1",
+      "limitations": [
+        "模型卡 buck-model.json 仅核验引用，IGBT 不采用卡中的开关和二极管参数。",
+        "反向阻断，未计截止漏电、拖尾电流和内部续流支路。",
+        "主通道按理想导通处理，不产生导通损耗。",
+        "未计内部栅电荷、米勒平台和开关过渡损耗。"
+      ],
+      "parameters": [
+        {
+          "name": "导通电阻",
+          "source": "理想化缺省值",
+          "unit": "Ω",
+          "value": 0.0
+        },
+        {
+          "name": "饱和压降截距",
+          "source": "理想化缺省值",
+          "unit": "V",
+          "value": 0.0
+        },
+        {
+          "name": "门极阈值",
+          "source": "元件参数",
+          "unit": "V",
+          "value": 5.0
+        }
+      ],
+      "type": "IGBT"
+    },
+    {
+      "id": "Rload",
+      "limitations": [
+        "实际激励随控制或信号源变化。"
+      ],
+      "parameters": [],
+      "type": "VariableResistor"
+    },
+    {
+      "id": "Vin",
+      "limitations": [],
+      "parameters": [
+        {
+          "name": "电压",
+          "source": "预检工作点",
+          "unit": "V",
+          "value": 24.0
+        },
+        {
+          "name": "电源内阻",
+          "source": "元件工程参数",
+          "unit": "Ω",
+          "value": 1.0
+        }
+      ],
+      "type": "Voltage"
+    }
+  ],
+  "limitations": [
+    "损耗取决于导通状态、激励和测量窗口。记录间隔过大时，显示的波形可能漏掉开关边沿或峰值。"
+  ]
+}

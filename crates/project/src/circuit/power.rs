@@ -4,8 +4,9 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-pub(super) fn validate(item: &Value, pointer: &str) -> Result<()> {
-    let id = &item["id"];
+/// 在展平副本上求值。保留原工程和曲线，行预算与求解器共用同一组工作点参数。
+pub(super) fn resolve(item: &mut Value, pointer: &str) -> Result<()> {
+    let id = item["id"].clone();
     let fail = |key: &str, reason: &str| {
         error(
             "circuit.parameter",
@@ -25,6 +26,18 @@ pub(super) fn validate(item: &Value, pointer: &str) -> Result<()> {
             ("saturationVoltage", "饱和压降"),
             ("onResistance", "导通电阻"),
         ],
+        Some("Mosfet") => &[
+            ("onResistance", "沟道导通电阻"),
+            ("offConductance", "关断电导"),
+            ("forwardVoltage", "体二极管正向压降"),
+            ("bodyResistance", "体二极管导通电阻"),
+        ],
+        Some("Switch") => &[("onResistance", "导通电阻"), ("offConductance", "关断电导")],
+        Some("Diode") => &[
+            ("forwardVoltage", "正向压降"),
+            ("onResistance", "导通电阻"),
+            ("offConductance", "截止电导"),
+        ],
         _ => &[],
     };
     if let Some(level) = item.get("modelLevel")
@@ -34,6 +47,16 @@ pub(super) fn validate(item: &Value, pointer: &str) -> Result<()> {
             "modelLevel",
             "模型级别无效，请选择理想模型或工程模型。",
         ));
+    }
+    if matches!(item["type"].as_str(), Some("Switch" | "Mosfet" | "Diode")) {
+        if item.get("model").is_some() && item.get("modelLevel").is_some() {
+            return Err(fail("modelLevel", "不能同时绑定模型卡和元件模型级别。"));
+        }
+        if item["modelLevel"] != "engineering"
+            && let Some(&(key, _)) = fields.iter().find(|(key, _)| item.get(*key).is_some())
+        {
+            return Err(fail(key, "请先选择工程模型，再设置导通或截止参数。"));
+        }
     }
     if let Some(role) = item.get("powerRole")
         && (!matches!(item["type"].as_str(), Some("R" | "VariableResistor"))
@@ -55,7 +78,78 @@ pub(super) fn validate(item: &Value, pointer: &str) -> Result<()> {
             return Err(fail(key, &format!("{label}须为{range}。")));
         }
     }
+    if item.get("temperatureC").is_none() && item.get("temperatureCurve").is_none() {
+        return Ok(());
+    }
+    if item["modelLevel"] != "engineering"
+        || !matches!(
+            item["type"].as_str(),
+            Some("L" | "IGBT" | "Mosfet" | "Switch" | "Diode")
+        )
+    {
+        return Err(fail("temperatureCurve", "当前器件或模型级别不支持温度表。"));
+    }
+    let temperature = |v: &Value| v.as_f64().filter(|t| t.is_finite() && *t >= -273.15);
+    let t = temperature(&item["temperatureC"])
+        .ok_or_else(|| fail("temperatureC", "请指定不低于 −273.15 ℃ 的有限工作温度。"))?;
+    let table = item["temperatureCurve"]
+        .as_array()
+        .filter(|rows| (2..=64).contains(&rows.len()))
+        .ok_or_else(|| fail("temperatureCurve", "温度表须包含 2 至 64 个点。"))?;
+    let mut temps = Vec::with_capacity(table.len());
+    for (i, row) in table.iter().enumerate() {
+        let path = format!("temperatureCurve/{i}");
+        let at = temperature(&row["temperatureC"])
+            .ok_or_else(|| fail(&path, "温度点须为不低于 −273.15 ℃ 的有限数。"))?;
+        if temps.last().is_some_and(|&last| last >= at) {
+            return Err(fail(&path, "温度点须严格递增。"));
+        }
+        temps.push(at);
+        let data = row.as_object().unwrap();
+        if data.len() < 2
+            || data.len() != table[0].as_object().unwrap().len()
+            || data.keys().any(|key| table[0].get(key).is_none())
+        {
+            return Err(fail(&path, "温度表须至少含一个参数，各行参数列必须一致。"));
+        }
+        for (key, v) in data {
+            if key != "temperatureC"
+                && (!fields.iter().any(|&(k, _)| k == key)
+                    || !v.as_f64().is_some_and(valid_coefficient))
+            {
+                return Err(fail(&path, "温度表只能包含本器件的有限非负工程参数。"));
+            }
+        }
+    }
+    let hi = temps.partition_point(|&x| x < t);
+    if t < temps[0] || hi == temps.len() {
+        return Err(fail("temperatureC", "工作温度超出温度表范围，禁止外推。"));
+    }
+    let mut values = Vec::new();
+    for &(key, _) in fields {
+        let Some(y) = table[hi][key].as_f64() else {
+            continue;
+        };
+        let value = if t == temps[hi] {
+            y
+        } else {
+            let x = table[hi - 1][key].as_f64().unwrap();
+            let ratio = (t - temps[hi - 1]) / (temps[hi] - temps[hi - 1]);
+            x + (y - x) * ratio
+        };
+        if !valid_coefficient(value) {
+            return Err(fail(key, "温度插值结果超出可用范围。"));
+        }
+        values.push((key, value));
+    }
+    for (key, value) in values {
+        item[key] = json!(value);
+    }
     Ok(())
+}
+
+fn valid_coefficient(x: f64) -> bool {
+    x.is_finite() && (x == 0. || x > 0. && x.recip().is_finite())
 }
 
 pub(super) fn additional_rows(item: &Value) -> usize {
@@ -69,6 +163,8 @@ pub(super) fn additional_rows(item: &Value) -> usize {
         Some("L") => enabled("dcr"),
         Some("C") => enabled("esr") + 2 * enabled("esl"),
         Some("IGBT") => 2 * enabled("saturationVoltage") * enabled("onResistance"),
+        Some("Diode") => 2 * enabled("forwardVoltage") * enabled("onResistance"),
+        Some("Mosfet") => 2 * enabled("forwardVoltage") * enabled("bodyResistance"),
         _ => 0,
     }
 }

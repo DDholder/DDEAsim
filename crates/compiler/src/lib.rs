@@ -25,6 +25,7 @@ pub mod feedback;
 pub mod independent;
 mod joint;
 pub mod l1_injection;
+mod model_audit;
 pub mod pfc;
 use anyhow::{Context, ensure};
 use controls::Controls;
@@ -573,6 +574,8 @@ impl Workspace {
 }
 
 fn ready(mut plan: Value, plant: &Transient) -> Value {
+    // 从已装配的工作点生成清单，不参与结构摘要或逐帧运算。
+    plan["modelAudit"] = model_audit::report(&plan, plant.network());
     let rows = plant.plan().rows().iter().map(|r| {
         let unit = if r.quantity == ddea_kernel::Quantity::Voltage {
             "V"

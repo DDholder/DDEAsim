@@ -37,6 +37,12 @@
 .circuit-review { display: grid; gap: 8px; padding: 8px 0; font-size: 13px; overflow-wrap: anywhere; }
 .circuit-review summary { cursor: pointer; color: var(--accent); padding: 4px 0; }
 .circuit-review .btn { margin: 2px; white-space: normal; text-align: left; }
+.model-audit { min-width: 0; line-height: 1.5; }
+.model-audit input { width: 100%; min-width: 0; margin: 6px 0; }
+.model-audit-row { border-top: 1px solid var(--border); padding: 3px 0; }
+.model-audit-row summary span, .model-audit-source { color: var(--muted); font-size: 12px; }
+.model-audit-parameter { padding: 3px 0 3px 10px; font-variant-numeric: tabular-nums; }
+.model-audit-notes { background: var(--panel-alt); padding: 5px 8px; margin: 3px 0; }
 .studio-tool, .library-heading button, .studio-dialog > header button {
   display: inline-flex; border: 1px solid transparent; background: transparent; border-radius: 4px;
   align-items: center; justify-content: center; cursor: pointer; color: inherit;

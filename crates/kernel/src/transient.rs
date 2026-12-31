@@ -216,14 +216,14 @@ impl Transient {
         self.energy
             .ports
             .insert(key.into(), (id.into(), p.into(), n.into()));
-        self.energy.joules.insert(key.into(), 0.);
+        self.energy.joules.insert(key.into(), Default::default());
         Ok(())
     }
     pub fn terminal_energy(&self, id: &str) -> Result<f64> {
         self.energy
             .joules
             .get(id)
-            .copied()
+            .map(crate::power::Joules::total)
             .ok_or_else(|| anyhow!("支路 {id} 未接能量表。"))
     }
     pub fn terminal_power(&self, voltage: f64, current: f64) -> f64 {
@@ -269,6 +269,10 @@ impl Transient {
     }
     pub fn plan(&self) -> &CircuitPlan {
         &self.active.point.plan
+    }
+    /// 返回当前已提交的电路网络，供预检读取实际参与装配的元件和器件参数。
+    pub fn network(&self) -> &Network {
+        &self.net
     }
     /// 在同一个已提交的状态上由 MNA 方程求支路电流。电容只依赖电位导数的差，
     /// 任意公共模导数不影响结果。这里不对记录帧做数值差分。
@@ -602,8 +606,11 @@ impl Transient {
                         let current = amps
                             .get(id)
                             .ok_or_else(|| anyhow!("未找到能量表支路 {id}。"))?;
-                        *total += weight * self.terminal_power(v(p)? - v(n)?, *current);
-                        ensure!(total.is_finite(), "支路 {id} 的累计能量超出数值范围。");
+                        total.add(weight * self.terminal_power(v(p)? - v(n)?, *current));
+                        ensure!(
+                            total.total().is_finite(),
+                            "支路 {id} 的累计能量超出数值范围。"
+                        );
                     }
                 }
             }

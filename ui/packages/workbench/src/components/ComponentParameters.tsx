@@ -15,6 +15,10 @@ import { defaultThresholdVoltage, endpointId, isSignalSource, sampleSignal, sign
 import { resistanceError } from '../resistance.js';
 import { controllerFrequencyIssue } from '../controllerWiring.js';
 import {
+  boundDevice, decimal, engineeringFields, parseTemperature, sameTemperatureTable, temperatureColumns,
+  temperatureDraft, temperaturePreview,
+} from '../engineeringParameters.js';
+import {
   controlModelDraft, modelField, modelFieldVisible, modeOptions, parseControlModel,
 } from '../controlModelParameters.js';
 
@@ -38,16 +42,12 @@ interface ParameterProps {
 type Draft = Record<string, string>;
 type Caption = [name: string, unit?: string];
 
-const engineeringFields: Record<string, string[]> = {
-  L: ['dcr'],
-  C: ['esr', 'esl', 'leakageResistance'],
-  Voltage: ['internalResistance'],
-  IGBT: ['saturationVoltage', 'onResistance'],
-};
 const engineeringCaptions: Record<string, Caption> = {
   dcr: ['直流内阻 DCR', 'Ω'], esr: ['等效串联电阻 ESR', 'Ω'], esl: ['等效串联电感 ESL', 'H'],
   leakageResistance: ['漏电阻', 'Ω'], internalResistance: ['电源内阻', 'Ω'],
   saturationVoltage: ['饱和压降 VCE(sat)', 'V'], onResistance: ['导通电阻', 'Ω'],
+  offConductance: ['关断电导', 'S'], forwardVoltage: ['正向压降', 'V'],
+  bodyResistance: ['体二极管电阻', 'Ω'], temperatureC: ['固定工作温度', '℃'], temperatureCurve: ['温度表'],
 };
 
 const values: Record<string, Caption> = {
@@ -91,6 +91,7 @@ const wiringOptions: Record<string, Record<string, string>> = {
 };
 
 function caption(type: string, key: string): Caption {
+  if (key === 'forwardVoltage' && ['MOSFET', 'Mosfet'].includes(type)) return ['体二极管压降', 'V'];
   if (key === 'phase' && type === 'PWM') return ['载波相位', '周'];
   if (key === 'lowerLimit' && type === 'ADC') return ['量程下限'];
   if (key === 'upperLimit' && type === 'ADC') return ['量程上限'];
@@ -117,10 +118,16 @@ export function parameterDraft(component: ComponentDecl, independentControl = fa
     if (component.type === 'IGBT' || component.type === 'Switch') draft.thresholdVoltage ??= String(defaultThresholdVoltage);
     if (component.type === 'L') draft.initialCurrent ??= '0';
     if (component.type === 'C') draft.initialVoltage ??= '0';
-    if (Object.hasOwn(engineeringFields, component.type)) {
+    const fields = engineeringFields(component, wiringV2);
+    if (fields.length) {
       draft.modelLevel = component.modelLevel ?? 'ideal';
-      for (const key of engineeringFields[component.type]) {
+      for (const key of fields) {
         draft[key] = String(component[key] ?? (key === 'leakageResistance' ? '' : 0));
+      }
+      const columns = temperatureColumns(component, wiringV2);
+      if (columns.length) {
+        draft.temperatureC = String(component.temperatureC ?? '');
+        draft.temperatureCurve = temperatureDraft(component, columns);
       }
     }
     if (!wiringV2 && (component.type === 'R' || component.type === 'VariableResistor')) draft.powerRole = component.powerRole ?? 'load';
@@ -180,12 +187,6 @@ export function parameterDraft(component: ComponentDecl, independentControl = fa
   return independentControl ? { ...draft, ...controlModelDraft(component) } : draft;
 }
 
-// 草稿保留负号、未完成的指数等中间输入；空项和非法系数不能静默变成零或被丢弃。
-function decimal(text: string): number {
-  const token = text.trim();
-  return /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(token) ? Number(token) : NaN;
-}
-
 /** 支持输入逗号分隔的 1/-1（如 "1, -1, 1, -1"）或符号序列（如 "+-+-"、"+, -, +, -"）。 */
 function parseSumSigns(text: string): number[] | null {
   const trimmed = text.trim();
@@ -212,6 +213,11 @@ export function parameterChanges(initial: Draft, draft: Draft, parsed: Record<st
       continue;
     }
     if (draft[key] === initial[key]) continue;
+    if (key === 'temperatureCurve') {
+      if (!sameTemperatureTable(initial[key], draft[key])) patch[key] = parsed[key];
+      continue;
+    }
+    if (key === 'temperatureC' && !initial[key].trim() && !draft[key].trim()) continue;
     if (modelField(key, initial)) {
       if (key === 'prewarpRadS' || key === 'method') patch.method = parsed.method;
       else {
@@ -244,15 +250,23 @@ export function parameterChanges(initial: Draft, draft: Draft, parsed: Record<st
   return patch;
 }
 
-type Parsed = { patch: Record<string, unknown>; error: null } | { error: string; field?: string };
+type Parsed = { patch: Record<string, unknown> & Pick<ComponentDecl, 'temperatureC' | 'temperatureCurve'>; error: null }
+  | { error: string; field?: string };
 
 export function parseParameters(component: ComponentDecl, draft: Draft, period?: number, wiringV2 = false): Parsed {
   const patch: Record<string, number | number[]> = {};
   const options: Record<string, string | boolean | number | undefined> = {};
   const { type } = component;
+  const fields = engineeringFields(component, wiringV2);
+  if (draft.modelLevel !== undefined && (!fields.length || !['ideal', 'engineering'].includes(draft.modelLevel))) {
+    return { field: 'modelLevel', error: '当前元件不支持所选 L1 模型。' };
+  }
+  const temperature = draft.modelLevel === 'ideal' ? { error: null, patch: {} }
+    : parseTemperature(temperatureColumns(component, wiringV2), draft);
+  if (temperature.error !== null) return temperature;
   const continuous = wiringV2 && continuousSource(type) && Number(draft.samplePeriod) === 0;
   for (const [key, text] of Object.entries(draft)) {
-    if (key === 'modelLevel' || key === 'powerRole' || modelField(key, draft)) continue;
+    if (key === 'modelLevel' || key === 'powerRole' || key === 'temperatureC' || key === 'temperatureCurve' || modelField(key, draft)) continue;
     if (continuous && (key === 'samplePeriod' || key === 'samplePhase')) {
       patch[key] = 0;
       continue;
@@ -263,6 +277,7 @@ export function parseParameters(component: ComponentDecl, draft: Draft, period?:
       continue;
     }
     const engineering = Object.hasOwn(engineeringCaptions, key);
+    if (engineering && !fields.includes(key)) return { field: key, error: '当前元件不支持该工程参数。' };
     if (engineering && draft.modelLevel !== 'engineering') continue;
     if (key === 'leakageResistance' && !text.trim()) continue;
     const [name] = caption(type, key);
@@ -291,8 +306,8 @@ export function parseParameters(component: ComponentDecl, draft: Draft, period?:
         return { field: key, error: `${name}不能小于 0。` };
       }
       if (engineering && value < 0) return { field: key, error: `${name}不能小于 0。` };
-      if (engineering && key !== 'saturationVoltage' && key !== 'esl' && value > 0 && !Number.isFinite(1 / value)) {
-        return { field: key, error: `${name}过小，电导超出数值范围。` };
+      if (engineering && value > 0 && !Number.isFinite(1 / value)) {
+        return { field: key, error: `${name}过小，倒数超出数值范围。` };
       }
       const positive = (key === 'value' && ['R', 'L', 'C'].includes(type))
         || key === 'leakageResistance'
@@ -348,6 +363,7 @@ export function parseParameters(component: ComponentDecl, draft: Draft, period?:
     ...patch,
     ...options,
     ...model.patch,
+    ...temperature.patch,
     ...(draft.modelLevel ? { modelLevel: draft.modelLevel } : {}),
     ...(draft.powerRole ? { powerRole: draft.powerRole } : {}),
   } };
@@ -451,7 +467,8 @@ function ParameterForm({ component, connections, taskPeriod, legacyCircuit, wiri
     return !Object.hasOwn(engineeringCaptions, key) || engineering;
   });
   const source = isSignalSource(component.type);
-  if (!keys.length && !source) return null;
+  const bound = wiringV2 && boundDevice(component);
+  if (!keys.length && !source && !bound) return null;
 
   let parsed: Parsed = !wiringV2 && fixedDrive && (Number(draft.value) < 0 || Number(draft.value) > 1)
     ? { field: 'value', error: '占空比须在 0 至 1 之间，例如 0.4 表示 40%。' }
@@ -467,6 +484,9 @@ function ParameterForm({ component, connections, taskPeriod, legacyCircuit, wiri
   const edited = keys.filter(key => draft[key] !== initial[key]);
   const dirty = edited.length > 0;
   const patch = parsed.error === null ? parameterChanges(initial, draft, parsed.patch) : {};
+  const columns = temperatureColumns(component, !!wiringV2);
+  const preview = parsed.error === null && parsed.patch.temperatureCurve && parsed.patch.temperatureC !== undefined
+    ? temperaturePreview(columns, parsed.patch.temperatureCurve, parsed.patch.temperatureC) : [];
   const nextSumCount = component.type === 'Sum' && parsed.error === null
     ? Array.isArray(patch.signs)
       ? patch.signs.length
@@ -505,6 +525,9 @@ function ParameterForm({ component, connections, taskPeriod, legacyCircuit, wiri
           ])
         : updateCmd);
     }}>
+      {bound && <div className="parameter-note" data-testid="component-card-binding">
+        L1 导通参数来自已绑定的模型卡 <code>{component.model}</code>。保留绑定期间不能叠加元件工程参数或温度表。
+      </div>}
       {keys.length > 0 && <div className="parameter-fields">
         {keys.map(key => {
           if (key === 'modelLevel' || key === 'powerRole') {
@@ -533,11 +556,37 @@ function ParameterForm({ component, connections, taskPeriod, legacyCircuit, wiri
             : resistanceDrive && key === 'slope' ? 'Ω/s' : originalUnit;
           const list = listKeys.has(key) || modelField(key, draft);
           const invalid = parsed.error !== null && (parsed.field ? parsed.field === key : edited.includes(key));
+          if (key === 'temperatureCurve') {
+            return <div key={key} className="parameter-list">
+              <label>
+                <span>{name}<small>可选，2～64 行</small></span>
+                <div className="parameter-note">温度（℃）{columns.map(column => {
+                  const [label, u] = caption(component.type, column);
+                  return <span key={column}>，{label}（{u}）</span>;
+                })}</div>
+                <textarea className="a3-input" rows={4} style={{ width: '100%', height: 'auto', resize: 'vertical' }}
+                  data-testid="component-temperature-curve" data-parameter={key} disabled={readOnly}
+                  aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
+                  placeholder={'25, 0.01\n100, 0.016'}
+                  value={draft[key]} onChange={event => setDraft({ ...draft, [key]: event.target.value })} />
+              </label>
+              <div className="parameter-note">按升温顺序粘贴数据，用逗号或制表符分列。不使用的列填 -，末尾可省略。
+                固定工作温度与表格一起填写或清空。表内按温度线性插值，覆盖同名常量，不外推，不计算自热或热反馈。</div>
+              {preview.length > 0 && <div data-testid="component-temperature-preview" aria-live="polite">
+                <strong>{draft.temperatureC} ℃ 下的参数</strong>
+                {preview.map(({ column, value }) => {
+                  const [label, u] = caption(component.type, column);
+                  return <div key={column}>{label} {Number(value.toPrecision(7))} {u}</div>;
+                })}
+              </div>}
+            </div>;
+          }
           return (
             <label key={key} className={list ? 'parameter-list' : undefined}>
               <span>{name}{unit && <small>{unit}</small>}</span>
               <input type="text" className="a3-input" data-parameter={key} disabled={readOnly}
-                placeholder={key === 'leakageResistance' ? '留空表示无穷大' : key === 'initialState' ? '留空表示全零' :
+                placeholder={key === 'temperatureC' ? '可选，不低于 −273.15 ℃' :
+                  key === 'leakageResistance' ? '留空表示无穷大' : key === 'initialState' ? '留空表示全零' :
                   key === 'prewarpRadS' ? '留空表示不预畸变' : undefined}
                 data-testid={key === 'switchFrequency' ? 'simulation-switch-frequency' : key === 'gateVoltage' ? 'pwm-gate-voltage' : undefined}
                 aria-invalid={invalid} aria-describedby={invalid ? errorId : undefined}
@@ -575,9 +624,12 @@ function ParameterForm({ component, connections, taskPeriod, legacyCircuit, wiri
       {engineering && component.type === 'L' && <div className="parameter-note">直流内阻与电感串联。50 mΩ 请填 0.05。</div>}
       {engineering && component.type === 'C' && <div className="parameter-note">10 nH 请填 1e-8。漏电阻留空表示不计漏电。</div>}
       {engineering && component.type === 'Voltage' && <div className="parameter-note">电源内阻与理想电压源串联。</div>}
+      {engineering && ['MOSFET', 'Mosfet'].includes(component.type) && <div className="parameter-note">
+        沟道和体二极管分别设置电阻。体二极管电阻默认 0 Ω，不沿用沟道电阻。
+      </div>}
       {'thresholdVoltage' in draft && <div className="parameter-note">{['MOSFET', 'Mosfet'].includes(component.type)
         ? '按栅极 G 相对源极 S 的电压与阈值判断导通状态。'
-        : '按栅极 G 相对发射极 E 的电压与阈值判断导通状态。'}{engineering && '导通压降等于饱和压降加上电流与导通电阻的乘积。'}{!wiringV2 && component.type === 'Switch' && '修改阈值后按 IGBT 保存。'}</div>}
+        : '按栅极 G 相对发射极 E 的电压与阈值判断导通状态。'}{engineering && component.type === 'IGBT' && '导通压降等于饱和压降加上电流与导通电阻的乘积。'}{!wiringV2 && component.type === 'Switch' && '修改阈值后按 IGBT 保存。'}</div>}
       {('num' in draft || 'den' in draft || 'numerator' in draft) && <div className="parameter-note">按降幂排列，系数之间用逗号分隔。</div>}
       {draft.domain && <div className="parameter-note">初值用 JSON 向量填写，例如 [0, 0]。{component.type === 'StateSpace' &&
         'a 为方阵，例如 [[0,1],[-2,-3]]。b 和 c 为向量，例如 [0,1]。'}</div>}

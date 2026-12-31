@@ -52,6 +52,30 @@ describe('通用电路预检、作业与另存', () => {
     await expect(pending).resolves.toMatchObject(failure);
   });
 
+  it('仅转交当前预检的有效模型清单，兼容不含清单的旧回执', async () => {
+    const { bridge, input, report, reply, last } = setup();
+    const param = { name: '导通电阻', value: 0.01, unit: 'Ω', source: '元件工程参数' };
+    const device = { id: 'Q1', type: 'IGBT', parameters: [param], limitations: [] };
+    const modelAudit = { devices: [device], limitations: ['未计开关损耗'] };
+    const pending = bridge.compileCircuit(input);
+    const requestId = last().payload.requestId;
+    reply({ ...report, modelAudit });
+    await expect(pending).resolves.toMatchObject({ modelAudit });
+    const next = bridge.compileCircuit(input);
+    reply({ ...report, modelAudit, requestId });
+    reply(report);
+    await expect(next).resolves.not.toHaveProperty('modelAudit');
+    for (const changed of [
+      { devices: [null], limitations: [] },
+      { devices: [device], limitations: [1] },
+      { devices: [{ ...device, parameters: [{ ...param, value: null }] }], limitations: [] },
+    ]) {
+      const invalid = bridge.compileCircuit(input);
+      reply({ ...report, modelAudit: changed });
+      await expect(invalid).rejects.toThrow('预检回执');
+    }
+  });
+
   it('另存为仅发送文档，宿主返回路径或取消', async () => {
     const { bridge, input, reply, last } = setup();
     const pending = bridge.saveCircuitAs(input.frozenDocument);

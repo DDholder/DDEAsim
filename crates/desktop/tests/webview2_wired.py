@@ -21,6 +21,35 @@ def channel(kind, *pins):
 
 
 class WebView2Wired(unittest.TestCase):
+    def test_model_audit_temperature(self):
+        """由预检清单定位 IGBT，检查温度插值、保存和实际导通电流。"""
+        with tempfile.TemporaryDirectory() as work:
+            entry = Path(work) / 'high_side_pwm.ddec'
+            shutil.copyfile(ROOT / 'tests/app/fixtures/wired/high_side_pwm.ddec', entry)
+            result = drive(entry, editor='temperature')
+            before, after = result['before'], result['after']
+            self.assertGreater(after['revision'], before['revision'])
+            self.assertNotEqual(after['digest'], before['digest'])
+            self.assertIn((0, 'Ω'), [(p['value'], p['unit']) for p in before['parameters']])
+            table = {(p['value'], p['unit']) for p in after['parameters'] if '温度表' in p['source']}
+            self.assertEqual(table, {(1.5, 'V'), (0.25, 'Ω')})
+            saved = Path(result['path'])
+            self.assertEqual(saved.parent.resolve(), entry.parent.resolve())
+            q = next(c for c in read(saved)['components'] if c['id'] == 'Q1')
+            self.assertEqual((q['modelLevel'], q['temperatureC']), ('engineering', 75))
+            self.assertEqual(q['temperatureCurve'], [
+                {'temperatureC': 25, 'saturationVoltage': 1, 'onResistance': 0.125},
+                {'temperatureC': 125, 'saturationVoltage': 2, 'onResistance': 0.375},
+            ])
+            frames = list(recorded_frames(Path(result['outDir'])))
+            self.assertEqual(len(frames), 401)
+            self.assertEqual(frames[0]['planDigest'], after['digest'])
+            gate, current = channel('G', 'Q1'), channel('I', 'Q1')
+            self.assertEqual({f['values'][gate] for f in frames}, {0, 1})
+            for frame in frames:
+                expected = (12 - 1.5) / (12 + 0.25) if frame['values'][gate] else 0
+                self.assertAlmostEqual(frame['values'][current], expected, delta=1e-10)
+
     def test_divider(self):
         with tempfile.TemporaryDirectory() as work:
             entry = Path(work) / 'divider.ddec'

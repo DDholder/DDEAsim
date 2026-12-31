@@ -56,7 +56,14 @@ fn parasitic(item: &Value, key: &str) -> Result<f64> {
 /// 因此保持原有引用。串联寄生从正端依次接入，漏电阻跨在理想电容两端。
 fn add_linear(net: &mut Network, item: &Value, mut part: Element) -> Result<()> {
     let allowed: &[&str] = match part.kind {
-        Kind::L => &["value", "initialCurrent", "modelLevel", "dcr"],
+        Kind::L => &[
+            "value",
+            "initialCurrent",
+            "modelLevel",
+            "dcr",
+            "temperatureC",
+            "temperatureCurve",
+        ],
         Kind::C => &[
             "value",
             "initialVoltage",
@@ -217,6 +224,13 @@ fn compile_network(
     }
     let mut net = Network::default();
     for item in parts {
+        // 只有通用电路计划会校验温度表并在展平副本上计算工作点参数。
+        if flat.is_none() {
+            ensure!(
+                item.get("temperatureC").is_none() && item.get("temperatureCurve").is_none(),
+                "温度表仅适用于通用 L1 电路。"
+            );
+        }
         let (id, ty, p, n) = (
             text(item, "id")?,
             text(item, "type")?,
@@ -368,6 +382,8 @@ fn compile_network(
                         "modelLevel",
                         "saturationVoltage",
                         "onResistance",
+                        "temperatureC",
+                        "temperatureCurve",
                     ],
                 )?;
                 let drop = parasitic(item, "saturationVoltage")?;
@@ -375,6 +391,25 @@ fn compile_network(
                 if engineering(item)? {
                     d.forward_voltage = drop;
                     d.on_resistance = resistance;
+                }
+            } else if flat.is_some() && item.get("model").is_none() {
+                let common = &[
+                    "drive",
+                    "gate",
+                    "thresholdVoltage",
+                    "modelLevel",
+                    "onResistance",
+                    "offConductance",
+                    "temperatureC",
+                    "temperatureCurve",
+                ];
+                if kind == DeviceKind::Mosfet {
+                    fields(
+                        item,
+                        &[&common[..], &["forwardVoltage", "bodyResistance"]].concat(),
+                    )?;
+                } else {
+                    fields(item, common)?;
                 }
             } else {
                 fields(item, &["model", "drive", "gate", "thresholdVoltage"])?;
@@ -401,8 +436,30 @@ fn compile_network(
                 );
                 d.drive = drive.into();
             }
+        } else if flat.is_some() && item.get("model").is_none() {
+            fields(
+                item,
+                &[
+                    "modelLevel",
+                    "forwardVoltage",
+                    "onResistance",
+                    "offConductance",
+                    "temperatureC",
+                    "temperatureCurve",
+                ],
+            )?;
         } else {
             fields(item, &["model"])?;
+        }
+        if flat.is_some()
+            && kind != DeviceKind::Igbt
+            && item.get("model").is_none()
+            && engineering(item)?
+        {
+            d.on_resistance = parasitic(item, "onResistance")?;
+            d.off_conductance = parasitic(item, "offConductance")?;
+            d.forward_voltage = parasitic(item, "forwardVoltage")?;
+            d.body_resistance = parasitic(item, "bodyResistance")?;
         }
         if kind == DeviceKind::Igbt || (flat.is_some() && item.get("model").is_none()) {
             // 旧卡引用仍须验签，IGBT 导通参数仅取自元件，不能继承 MOS 的特性。

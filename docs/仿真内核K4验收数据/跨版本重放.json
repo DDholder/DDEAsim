@@ -1,0 +1,110 @@
+[
+  {
+    "case": "energy",
+    "writer": "after",
+    "reader": "before",
+    "match": false,
+    "diagnostics": [
+      "replay.difference"
+    ],
+    "differingChannels": [
+      "E[\"input\",\"System\"]",
+      "E[\"load\",\"System\"]",
+      "J[\"A1\",1,\"b\",\"0\"]"
+    ]
+  },
+  {
+    "case": "energy",
+    "writer": "before",
+    "reader": "after",
+    "match": false,
+    "diagnostics": [
+      "replay.difference"
+    ],
+    "differingChannels": [
+      "E[\"input\",\"System\"]",
+      "E[\"load\",\"System\"]",
+      "J[\"A1\",1,\"b\",\"0\"]"
+    ]
+  },
+  {
+    "case": "energy",
+    "writer": "after",
+    "reader": "after",
+    "match": true,
+    "diagnostics": [],
+    "differingChannels": []
+  },
+  {
+    "case": "energy",
+    "writer": "before",
+    "reader": "before",
+    "match": true,
+    "diagnostics": [],
+    "differingChannels": []
+  },
+  {
+    "case": "high_side_pwm",
+    "writer": "after",
+    "reader": "before",
+    "match": true,
+    "diagnostics": [],
+    "differingChannels": []
+  },
+  {
+    "case": "high_side_pwm",
+    "writer": "before",
+    "reader": "after",
+    "match": true,
+    "diagnostics": [],
+    "differingChannels": []
+  },
+  {
+    "case": "high_side_pwm",
+    "writer": "after",
+    "reader": "after",
+    "match": true,
+    "diagnostics": [],
+    "differingChannels": []
+  },
+  {
+    "case": "high_side_pwm",
+    "writer": "before",
+    "reader": "before",
+    "match": true,
+    "diagnostics": [],
+    "differingChannels": []
+  },
+  {
+    "case": "buck",
+    "writer": "after",
+    "reader": "before",
+    "match": true,
+    "diagnostics": [],
+    "differingChannels": []
+  },
+  {
+    "case": "buck",
+    "writer": "before",
+    "reader": "after",
+    "match": true,
+    "diagnostics": [],
+    "differingChannels": []
+  },
+  {
+    "case": "buck",
+    "writer": "after",
+    "reader": "after",
+    "match": true,
+    "diagnostics": [],
+    "differingChannels": []
+  },
+  {
+    "case": "buck",
+    "writer": "before",
+    "reader": "before",
+    "match": true,
+    "diagnostics": [],
+    "differingChannels": []
+  }
+]

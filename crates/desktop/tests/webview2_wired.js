@@ -18,6 +18,8 @@
     if (type === 'run.loaded') {
       replies.push({ type, payload: { runId: payload.runId, complete: payload.isComplete,
         samples: payload.verifiedPrefixD, channels: payload.signals.map(s => s.id) } });
+    } else if (type === 'circuit.compiled.v1' && editor === 'temperature') {
+      replies.push(data);
     } else if (['project.loaded', 'project.saved', 'circuit.saved.v1', 'editorDraft.result.v1', 'job.status'].includes(type)) replies.push(data);
   });
   window.open = (...args) => {
@@ -120,6 +122,58 @@
     return { channels: loaded.channels, samples: loaded.samples, outDir: completed.outDir };
   }
 
+  async function temperature() {
+    async function audit(afterRevision) {
+      const receipt = await reply('circuit.compiled.v1', r => r.ok && r.frozenRevision > afterRevision);
+      await click('run-view-diagnostics');
+      const panel = await wait(() => test('model-audit'), '展开模型生效清单');
+      panel.querySelector('summary').click();
+      set(test('model-audit-filter', panel), 'q1');
+      const row = await wait(() => {
+        const rows = panel.querySelectorAll('[data-testid="model-audit-row"]');
+        return rows.length === 1 && rows[0].dataset.componentId === 'Q1' && rows[0];
+      }, '从清单筛选 Q1');
+      row.querySelector('summary').click();
+      await frame();
+      const device = receipt.modelAudit.devices.find(d => d.id === 'Q1');
+      if (!device?.parameters.length || !device.limitations.length) throw Error('缺少 Q1 参数或模型限制。');
+      for (const p of device.parameters) {
+        if (!row.innerText.includes(p.value + ' ' + p.unit) || !row.innerText.includes(p.source)) {
+          throw Error('Q1 显示与编译回执不符。' + row.innerText);
+        }
+      }
+      if (!device.limitations.every(s => row.innerText.includes(s))) throw Error('未显示 Q1 的模型限制。');
+      return { digest: receipt.planDigest, revision: receipt.frozenRevision, parameters: device.parameters };
+    }
+    const before = await audit(-1);
+    await click('model-audit-locate');
+    await click('dock-tab-inspector');
+    const level = await wait(() => test('component-model-level'), '读取 Q1 模型级别');
+    if (level.value !== 'ideal') throw Error('初始模型应为理想 IGBT。');
+    set(level, 'engineering');
+    const field = await wait(() => test('component-parameters')?.querySelector('[data-parameter="temperatureC"]'),
+      '显示固定工作温度');
+    set(field, '150');
+    await frame();
+    set(test('component-temperature-curve'), '25, 1, 0.125\n125, 2, 0.375');
+    await wait(() => field.getAttribute('aria-invalid') === 'true' && test('parameters-apply').disabled
+      && test('parameters-error') && !test('component-temperature-preview'), '禁止温度表外推');
+    set(field, '75');
+    const preview = await wait(() => !test('parameters-apply').disabled && test('component-temperature-preview'),
+      '预览表内插值');
+    if (!preview.innerText.includes('1.5 V') || !preview.innerText.includes('0.25 Ω')) {
+      throw Error('温度表预览不符。' + preview.innerText);
+    }
+    await click('parameters-apply');
+    await click('dialog-close');
+    const after = await audit(before.revision);
+    await click('dialog-close');
+    await click('save-project-btn');
+    const saved = await wait(() => replies.find(m => ['project.saved', 'circuit.saved.v1'].includes(m.type))?.payload,
+      '保存工程温度表');
+    return { before, after, path: saved.sourcePath ?? saved.path, ...await runCircuit() };
+  }
+
   async function divider(canvas, pin, press) {
     const ready = () => canvas.dataset.wireGaps === '0' && canvas.dataset.wireErrors === '0' &&
       canvas.dataset.measurementCount === '2' && !test('job-run-btn').disabled;
@@ -158,6 +212,7 @@
 
   async function run() {
     await reply('project.loaded');
+    if (editor === 'temperature') return temperature();
     if (blank) {
       await click('new-model-btn');
       await click('new-circuit');

@@ -29,6 +29,31 @@ fn frame(s: u64, time: f64) -> Value {
 }
 
 #[test]
+fn temperature_curve_authorizes_only_bounded_numeric_operating_points() -> Result<()> {
+    let mut project = fixture();
+    let part = &mut project.document["components"][1];
+    *part = json!({"id":"Q","type":"Diode","p":"bus","n":"0","modelLevel":"engineering",
+       "temperatureC":50,"temperatureCurve":[{"temperatureC":25,"forwardVoltage":0.75},
+           {"temperatureC":75,"forwardVoltage":0.65}]});
+    authorize_builtin(&lock_project(&project)?)?;
+    for invalid in [
+        json!({"forwardVoltage":{"path":"a"}}),
+        json!({"gate":1}),
+        json!({"drive":"x"}),
+        json!({"bodyResistance":0.1}),
+        json!({"forwardVoltage":[1]}),
+    ] {
+        let mut fixture = project.clone();
+        fixture.document["components"][1]["temperatureCurve"][0] = invalid;
+        assert!(authorize_builtin(&lock_project(&fixture)?).is_err());
+    }
+    project.document["components"][1]["temperatureCurve"] =
+        json!(vec![json!({"temperatureC":25,"forwardVoltage":0.5}); 65]);
+    assert!(authorize_builtin(&lock_project(&project)?).is_err());
+    Ok(())
+}
+
+#[test]
 fn worker_builds_local_trace_without_trusting_external_metadata() -> Result<()> {
     let snapshot = lock_project(&fixture())?;
     let mut info = circuit_worker(&snapshot)?;

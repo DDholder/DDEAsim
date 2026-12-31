@@ -1297,7 +1297,28 @@ export interface CircuitCompileInput {
   sourcePath?: string | null;
 }
 
+export interface CircuitModelAudit {
+  devices: Array<{
+    id: string;
+    type: string;
+    parameters: Array<{ name: string; value: number; unit: string; source: string }>;
+    limitations: string[];
+  }>;
+  limitations: string[];
+}
+
+function isCircuitModelAudit(value: unknown): value is CircuitModelAudit {
+  const audit = value as Partial<CircuitModelAudit> | null;
+  const strings = (items: unknown) => Array.isArray(items) && items.every(s => typeof s === 'string');
+  return Array.isArray(audit?.devices) && strings(audit.limitations)
+    && audit.devices.every(d => typeof d?.id === 'string' && d.id && typeof d.type === 'string'
+      && strings(d.limitations) && Array.isArray(d.parameters)
+      && d.parameters.every(p => typeof p?.name === 'string' && Number.isFinite(p.value)
+        && typeof p.unit === 'string' && typeof p.source === 'string'));
+}
+
 export interface CircuitCompileReport {
+  modelAudit?: CircuitModelAudit;
   controlInspection?: ControlInspection;
   controlPlan?: ControlInspection['plan'];
   coupling?: unknown;
@@ -1654,6 +1675,7 @@ export class WorkbenchBridge {
           || !Array.isArray(reply.diagnostics)
           || reply.diagnostics.some(d => typeof d?.message !== 'string')
           || (reply.ok && (typeof reply.planDigest !== 'string' || !reply.planDigest
+            || (reply.modelAudit !== undefined && !isCircuitModelAudit(reply.modelAudit))
             || !Array.isArray(reply.channels) || reply.channels.some(c =>
               typeof c?.id !== 'string' || typeof c.unit !== 'string' || typeof c.side !== 'string')))) {
           return reject(new Error('电路预检回执不完整或修订号不匹配。'));

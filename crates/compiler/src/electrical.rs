@@ -4,6 +4,10 @@ use ddea_kernel::{Direction, Monitor, Network, Threshold, ThresholdHit};
 use ddea_project::ControlSource;
 use std::sync::Arc;
 
+pub(super) fn gate_threshold(part: &Value) -> f64 {
+    part["thresholdVoltage"].as_f64().unwrap_or(5.)
+}
+
 struct Sensor {
     device: String,
     quantity: Monitor,
@@ -91,7 +95,7 @@ impl Electrical {
                     result.sensors.push(Sensor {
                         device: id.into(),
                         quantity: Monitor::Voltage { p, n },
-                        threshold: part["thresholdVoltage"].as_f64().unwrap_or(5.),
+                        threshold: gate_threshold(part),
                         root: format!("/gate/{id}"),
                     });
                 }

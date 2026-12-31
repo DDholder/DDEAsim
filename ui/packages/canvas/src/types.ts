@@ -168,6 +168,13 @@ export interface ComponentDecl {
   internalResistance?: number;
   saturationVoltage?: number;
   onResistance?: number;
+  offConductance?: number;
+  forwardVoltage?: number;
+  bodyResistance?: number;
+  /** 固定工作温度（℃）。表列按温度线性插值，覆盖同名工程常量。 */
+  temperatureC?: number;
+  temperatureCurve?: Array<{ temperatureC: number } & Partial<Pick<ComponentDecl,
+    'dcr' | 'saturationVoltage' | 'onResistance' | 'offConductance' | 'forwardVoltage' | 'bodyResistance'>>>;
   /** 普通电阻与可变电阻默认计入输出负载。 */
   powerRole?: 'load' | 'loss';
   l2Model?: string;

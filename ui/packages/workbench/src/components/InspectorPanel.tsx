@@ -21,6 +21,7 @@ import { endpointId, isSignalSource } from '../signals.js';
 import { ScopeInputs } from './ScopeInputs.js';
 import { controllerPwmId } from '../controllerWiring.js';
 import { ComponentParameters } from './ComponentParameters.js';
+import { deviceModelLabel } from '../engineeringParameters.js';
 import { changeResistance, initialResistance } from '../resistance.js';
 import { referenceChoices, referenceIssue } from '../circuitReferences.js';
 import { isCircuitL1 } from '../circuitExperiment.js';
@@ -263,12 +264,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           return (
             <div className="inspector-section" data-testid="inspector-l2-binding">
               <div className="panel-title">L1 / L2 器件模型绑定</div>
-              <div className="empty-hint">以下参数用于差异检查。运行器件仿真请在「仿真设置」中选择 L2，并指定 P4 器件卡。</div>
+              <div className="empty-hint">以下 L2 参数用于差异检查，不改变 L1 的工作温度与导通参数。运行器件仿真请在「仿真设置」中选择 L2，并指定 P4 器件卡。</div>
               <div className="inspector-kv">
                 <span>L1 模型</span>
-                <code>{selectedComp.type === 'IGBT'
-                  ? selectedComp.modelLevel === 'engineering' ? '工程 IGBT（反向阻断）' : '理想 IGBT（反向阻断）'
-                  : selectedComp.model ?? '—'}</code>
+                <code data-testid="inspector-l1-model">{deviceModelLabel(selectedComp, v2)}</code>
               </div>
               <label className="inspector-field">
                 <span>L2 模型卡 / SPICE（.json / .lib）</span>
@@ -376,7 +375,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
               <div className="inline-add-row">
                 <label className="inspector-field" style={{ flex: 1 }}>
-                  <span>温度 (°C)</span>
+                  <span>L2 温度 (°C)</span>
                   <input
                     type="number"
                     step="any"

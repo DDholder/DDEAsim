@@ -453,7 +453,7 @@ impl Flat {
                         format!("{id} 的参数须为有限正数。"),
                     ));
                 }
-                power::validate(&item, &pointer)?;
+                power::resolve(&mut item, &pointer)?;
                 if ty == "StateSpace" {
                     for key in ["a", "b", "c", "d", "initial"] {
                         ensure!(
