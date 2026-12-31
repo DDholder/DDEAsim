@@ -361,6 +361,40 @@ pub fn compile_circuit(project: &Project) -> Result<Value> {
     Ok(report)
 }
 
+/// 扫频仅使用内置执行器。重新冻结并核对预检计划后，所有频点共用同一份输入。
+pub fn circuit_sweep(
+    project: &Project,
+    expected: &Value,
+    config: &Value,
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<Value> {
+    let mut report = Value::Null;
+    let run = lower_run(project, &mut report)?;
+    if run.workload_kind != "circuit-l1"
+        || !expected.is_string()
+        || report["planDigest"] != *expected
+    {
+        return Err(Diagnostic::new(
+            "circuit.stale_plan",
+            "扫频计划已变化，请重新预检。",
+        ));
+    }
+    let result = ddea_compiler::small_signal::run_cancellable(
+        &run.snapshot,
+        &run.project_root,
+        config,
+        cancelled,
+    )
+    .map_err(project_error)?;
+    if result["planDigest"] != *expected {
+        return Err(Diagnostic::new(
+            "circuit.stale_plan",
+            "扫频过程中执行计划已变化，请重新预检。",
+        ));
+    }
+    Ok(result)
+}
+
 fn lower_run(project: &Project, report: &mut Value) -> Result<LoweredRunPayload> {
     let mut resolved = resolve_project_tree(project).map_err(project_error)?;
     let root_dir = resolved

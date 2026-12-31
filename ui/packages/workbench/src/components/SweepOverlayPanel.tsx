@@ -13,6 +13,7 @@ import type {
 } from '../bridge.js';
 
 export interface SweepOverlayPanelProps {
+  smallSignal?: React.ReactNode;
   curves: readonly SweepCurveInput[];
   overlayResult: SweepOverlayResult | null;
   importDiagnostics: readonly DiagnosticItem[];
@@ -211,6 +212,7 @@ function SweepComparisonTable({ pair, unit }: { pair: SweepComparison; unit: 'Hz
 }
 
 export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
+  smallSignal,
   curves,
   overlayResult,
   importDiagnostics,
@@ -394,6 +396,7 @@ export const SweepOverlayPanel: React.FC<SweepOverlayPanelProps> = ({
 
   return (
     <div className="a4-panel" data-testid="sweep-overlay-panel">
+      {smallSignal}
       {/* Import & Controls */}
       <div className="a4-toolbar">
         <div className="toolbar-group">

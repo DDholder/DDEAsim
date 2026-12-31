@@ -143,6 +143,7 @@ import { changeResistance, loadError } from './resistance.js';
 import { circuitAnalysis } from './circuitAnalysis.js';
 import { defaultDevice, deviceRequest, verifiedDeviceResult } from './simulation.js';
 import { SweepOverlayPanel } from './components/SweepOverlayPanel.js';
+import { SmallSignalPanel, useSmallSignal } from './components/SmallSignalPanel.js';
 import { BatchPanel } from './components/BatchPanel.js';
 
 function getInitialMode(): AppMode {
@@ -320,7 +321,7 @@ export const App: React.FC = () => {
   const [deviceError, setDeviceError] = useState('');
   const [deviceResult, setDeviceResult] = useState<L2ShortWindowResult>();
   const [deviceFull, setDeviceFull] = useState(false);
-  const pendingDevice = useRef<DeviceSolveRequest | null>(null);
+  const pendingDevice = useRef<{ request: DeviceSolveRequest; revision: number; solving: boolean } | null>(null);
   const popup = useScopeWindow();
   type Measurement = { model: SchematicDocument; ids: string[]; runId?: string; revision?: number };
   const measurement = useRef<Measurement | null>(null);
@@ -433,12 +434,14 @@ export const App: React.FC = () => {
   const layoutDirty = useMemo(() => isLayoutDirty(wb), [wb.savedLayout, wb.history.present.view]);
   const jobActive = isJobActive(wb.job.status);
   const deviceBusy = devicePhase !== 'idle';
-  const busy = previewing || jobActive || deviceBusy || !!wb.batchSummary?.running;
+  const smallSignal = useSmallSignal(bridgeRef, doc.projectId, wb.sourcePath, wb.history.modelRevision);
+  const jobBusy = previewing || jobActive || deviceBusy || !!wb.batchSummary?.running;
+  const busy = jobBusy || smallSignal.busy;
   const saveAsCopy = hostAvailable && (generic || unified) && (!wb.sourcePath || wb.requiresSaveAs);
   const saveBlocked = deviceBusy || (saveAsCopy && (busy || navigating || !!wb.draftOrigin));
   const editableDuringRun = wb.job.frozenDocument && ((generic && isCircuitL1(wb.job.frozenDocument))
     || (unified && isUnifiedControl(wb.job.frozenDocument)));
-  const modelLocked = navigating || deviceBusy || !!wb.batchSummary?.running || (jobActive && !editableDuringRun);
+  const modelLocked = navigating || deviceBusy || smallSignal.busy || !!wb.batchSummary?.running || (jobActive && !editableDuringRun);
   const draftState = { doc, busy, navigating, digest: wb.savedDigest, isolated: !!wb.draftOrigin };
   const draftContext = useRef(draftState);
   draftContext.current = draftState;
@@ -446,7 +449,7 @@ export const App: React.FC = () => {
   const analysis = useMemo(() => level === 'L0' && !coupled ? circuitAnalysis(doc) : undefined, [level, doc, coupled]);
   const deviceSpec = deviceRequest(device, 'preview', doc);
   const replayOrigin = (deviceResult?.evidence?.replay as { source?: { runId?: string } } | undefined)?.source?.runId;
-  const circuit = generic && level === 'L1';
+  const circuit = generic && (level === 'L1' || (level === 'L2' && wiringV2 && device.kind === 'shortWindow'));
   const preflight = doc.view?.networkTags?.issue || (wb.draftOrigin ? runReadiness.reasons[0] : runPreflight({
     doc, local, level, deviceKind: device.kind, deviceSpec, hostAvailable,
     projectLoaded: wb.projectLoaded, trustGranted: wb.trust.trustGranted, dirty,
@@ -457,7 +460,7 @@ export const App: React.FC = () => {
     try { return { ids: scopeSignalIds(doc), document: withMeasurementPlan(doc) }; }
     catch (e) { return { ids: [], document: doc, error: e instanceof Error ? e.message : '请检查示波器接线。' }; }
   }, [doc, circuit, preflight]);
-  const review = useCircuitReview(bridgeRef, (circuit || (coupled && level === 'L0')) && !preflight && !requested.error && !busy && !navigating,
+  const review = useCircuitReview(bridgeRef, (circuit || (coupled && level === 'L0')) && !preflight && !requested.error && !jobBusy && !navigating,
     requested.document, wb.history.modelRevision, wb.sourcePath, requested.ids);
   const jointPorts = review.report?.controlPlan?.ports ?? wb.controlInspection?.plan?.ports ?? wb.jointPorts;
   const resolvedDiagram = useMemo(() => circuitInterfaces(jointDiagram(diagram, jointPorts), wb.normalizedPlan),
@@ -466,7 +469,7 @@ export const App: React.FC = () => {
   const schematicValidation = useMemo(() => validateSchematic(resolvedDiagram), [resolvedDiagram]);
   const joint = useMemo(() => coupled ? jointAnalysis(doc, review.report) : undefined, [coupled, doc, review.report]);
   const runReason = preflight || requested.error || review.reason || (level === 'L0' ? joint?.error : undefined);
-  const blocked = navigating ? '正在切换工程' : previewing ? '正在采样本地信号' : busy ? (jobActive
+  const blocked = navigating ? '正在切换工程' : smallSignal.busy ? '正在进行 L1 小信号分析' : previewing ? '正在采样本地信号' : busy ? (jobActive
     ? `正在运行第 ${wb.job.frozenRevision} 版，当前编辑第 ${wb.history.modelRevision} 版` : '正在执行其它作业') : runReason;
 
   useEffect(() => {
@@ -790,6 +793,9 @@ export const App: React.FC = () => {
       },
       onJobStatus: (payload) => {
         if (draftContext.current.isolated) return;
+        const pending = pendingDevice.current;
+        if (pending?.request.continuousWindow && (pending.solving || payload.frozenRevision !== pending.revision ||
+            (pending.request.runId && pending.request.runId !== payload.runId))) return;
         if (debugSource.current && !debugSource.current.runId) {
           if (payload.status === 'accepted' || payload.status === 'running') debugSource.current.runId = payload.runId;
           else if (payload.status === 'failed') debugSource.current = undefined;
@@ -821,11 +827,12 @@ export const App: React.FC = () => {
           `作业 ${payload.runId} [${formatJobStatus(payload.status)}] · S=${payload.S} · D=${payload.D} · t=${formatSIValue(payload.timeS, 's')}`,
         );
         if (payload.status === 'accepted' && measurement.current && !measurement.current.runId) measurement.current.runId = payload.runId;
-        const request = pendingDevice.current;
-        if (request?.kind !== 'shortWindow') return;
+        if (!pending || pending.solving || pending.request.kind !== 'shortWindow') return;
+        const { request } = pending;
         if (payload.status === 'accepted' && !request.runId) request.runId = payload.runId;
         if (request.runId && request.runId !== payload.runId) return;
         if (payload.status === 'completed' && payload.isComplete && request.runId) {
+          pending.solving = true;
           setDevicePhase('solving');
           bridge.solveDevice(request);
         } else if (!isJobActive(payload.status)) {
@@ -864,7 +871,7 @@ export const App: React.FC = () => {
       },
       onL2Result: (payload) => {
         if (payload.requestId) {
-          const request = pendingDevice.current;
+          const request = pendingDevice.current?.request;
           if (!request || request.requestId !== payload.requestId) return;
           if (!verifiedDeviceResult(request, payload)) {
             finishDevice(payload.status === 'cancelled' ? '已取消 L2 求解。'
@@ -1433,7 +1440,7 @@ export const App: React.FC = () => {
     if (level === 'L2') {
       const request = deviceRequest(device, crypto.randomUUID(), doc);
       if (typeof request === 'string') return;
-      pendingDevice.current = request;
+      pendingDevice.current = { request, revision: wb.history.modelRevision, solving: request.kind === 'dpt' };
       setDeviceResult(undefined);
       setDeviceFull(false);
       setDeviceError('');
@@ -1466,7 +1473,7 @@ export const App: React.FC = () => {
     }
     const prepared = prepareJobRun(wb);
     const { frozenRevision } = prepared;
-    const frozenDocument = level === 'L1' ? withMeasurementPlan(prepared.frozenDocument) : prepared.frozenDocument;
+    const frozenDocument = level === 'L1' || circuit ? withMeasurementPlan(prepared.frozenDocument) : prepared.frozenDocument;
     const nextWb = { ...prepared.state, job: { ...prepared.state.job, frozenDocument } };
     setWb(level === 'L2' ? applyDockLayoutChange(nextWb, { centerTab: 'l2', bottomOpen: false }) : nextWb);
     if (level === 'L1') revealRunScopes();
@@ -2471,6 +2478,8 @@ export const App: React.FC = () => {
               title={blocked || (local ? '在本地逐拍采样并查看波形' : '运行当前仿真')} onClick={handleRunJob}>
               {local ? '本地预览' : unified ? '运行独立实验' : level === 'L1' ? '运行' : `运行 ${level}`}
             </Tool>
+            {smallSignal.busy && dockLayout.centerTab !== 'sweep' &&
+              <button type="button" className="btn" onClick={smallSignal.cancel}>取消扫频</button>}
             {previewing && <button type="button" className="btn" data-testid="preview-stop" onClick={() => {
               stopPreview();
               setStatusMessage('已停止本地预览，保留已采样的波形。');
@@ -2501,7 +2510,7 @@ export const App: React.FC = () => {
               {devicePhase === 'solving' && <button type="button" className="btn" data-testid="l2-cancel-btn" onClick={() => {
                 if (!pendingDevice.current) return;
                 setDevicePhase('stopping');
-                bridgeRef.current?.cancelDevice(pendingDevice.current.requestId);
+                bridgeRef.current?.cancelDevice(pendingDevice.current.request.requestId);
               }}>取消 L2</button>}
               {deviceResult && <span className="badge badge-complete">L2 · 已收敛 · {deviceResult.kind === 'dpt' ? '双脉冲' : '开环短窗'}</span>}
             </>}
@@ -3153,6 +3162,9 @@ export const App: React.FC = () => {
           }
           centerSweepContent={
             <SweepOverlayPanel
+              smallSignal={generic && wiringV2 && <SmallSignalPanel state={smallSignal} report={review.report}
+                input={{ frozenDocument: requested.document, frozenRevision: wb.history.modelRevision, sourcePath }}
+                reason={level !== 'L1' ? '请在仿真设置中选择 L1 工程实验。' : blocked} />}
               curves={wb.sweepCurves}
               overlayResult={wb.sweepOverlayResult}
               importDiagnostics={wb.sweepImportDiagnostics}

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { SchematicDocument } from '@ddea/canvas';
 import type { TimeWindowRange } from '@ddea/scope';
 import { defaultDevice, deviceRequest, type DeviceSettings, type SimulationLevel } from '../simulation.js';
-import { defaultCircuitTime, isCircuitL1 } from '../circuitExperiment.js';
+import { defaultCircuitTime, isCircuitL1, powerSwitch } from '../circuitExperiment.js';
 import { isUnifiedControl } from '../controlInspection.js';
 import { isCoupled } from '../coupling.js';
 import { CircuitSimulation, circuitSettingsIssue } from './CircuitSimulation.js';
@@ -74,6 +74,9 @@ export function SimulationSettings({ document: doc, local, settings, selection, 
   const [draft, setDraft] = useState(doc);
   const generic = !local && isCircuitL1(doc);
   const circuit = generic && s.level === 'L1';
+  const continuous = generic && doc.experiment?.wiringVersion === 2 &&
+    (!!doc.components?.some(c => powerSwitch(c) && c.gate) || !!doc.instances?.length);
+  const allowReplay = !generic || continuous;
   const restore = () => {
     if (unified) {
       update({ ...s, stop: defaultRun.stop, step: defaultRun.step, breakpoint: '', expand: defaultRun.expand });
@@ -88,7 +91,7 @@ export function SimulationSettings({ document: doc, local, settings, selection, 
     } else if (s.level === 'L1') {
       update({ ...s, breakpoint: '', expand: defaultRun.expand });
     }
-    else update({ ...s, device: generic ? { ...defaultDevice, kind: 'dpt' } : defaultDevice });
+    else update({ ...s, device: allowReplay ? defaultDevice : { ...defaultDevice, kind: 'dpt' } });
   };
   const error = (unified && periods.some(v => !Number.isFinite(Number(v)) || Number(v) <= 0)
     ? '任务周期必须是有限正数。' : undefined)
@@ -109,7 +112,7 @@ export function SimulationSettings({ document: doc, local, settings, selection, 
     } : doc);
   };
   const changeLevel = (level: SimulationLevel) => update({
-    ...s, level, device: generic && level === 'L2' && s.device.kind === 'shortWindow'
+    ...s, level, device: !allowReplay && level === 'L2' && s.device.kind === 'shortWindow'
       ? { ...s.device, kind: 'dpt' } : s.device,
   });
   const field = (key: 'step' | 'stop' | 'lower' | 'upper' | 'points' | 'breakpoint', label: string) => (
@@ -155,7 +158,8 @@ export function SimulationSettings({ document: doc, local, settings, selection, 
           <label>离散化方法<select value={s.method} className="a3-input" onChange={e => update({ ...s, method: e.target.value as RunSettings['method'] })}>
             <option value="zoh">ZOH · 零阶保持</option><option value="tustin">Tustin · 双线性变换</option>
           </select></label>}
-        </div> : s.level === 'L2' ? <DeviceControls allowReplay={!generic} settings={s.device} selection={selection} busy={false} onChange={device => update({ ...s, device })} /> : <>
+        </div> : s.level === 'L2' ? <DeviceControls allowReplay={allowReplay} continuous={continuous}
+          settings={s.device} selection={selection} busy={false} onChange={device => update({ ...s, device })} /> : <>
           <div className="settings-grid">{field('breakpoint', '断点拍数')}{display}</div>
         </>}
         {s.level === settings.level && reason && !error && <span className="empty-hint">{reason}</span>}

@@ -133,6 +133,35 @@ fn replay_import_keeps_l1_time_and_missing_energies_without_local_l1() {
 }
 
 #[test]
+fn continuous_import_preserves_subsample_edges_and_detects_clock_tampering() {
+    let r = json!({"originCommit":1,"startCommit":2,"endCommit":4,
+        "originSeconds":0.,"startSeconds":1e-6,"endSeconds":3e-6,
+        "durationSeconds":3e-6,"preRunSeconds":1e-6,
+        "source":{"engine":"circuit-l1/1","endCommit":4,"S":4,"D":4,"samplePeriod":1e-6,
+            "endSeconds":3e-6,"switchId":"Q","switchType":"Mosfet","inductorId":"L",
+            "capacitorId":"C","loadId":"R","loadOhm":12.},
+        "initial":{"gateLeft":0,"gate":0,"busV":24.,"loadOhm":12.,"inductanceH":1e-4,"capacitanceF":1e-6},
+        "startState":{"gateLeft":1,"gate":0},
+        "gates":[{"eventTime":0.31e-6,"time":0.31e-6,"left":0,"right":1},
+                 {"eventTime":1e-6,"time":1e-6,"left":1,"right":0}]});
+    let windows = json!([{"startS":1e-6,"endS":2e-6,"kind":"off"}]);
+    check_continuous(&r, &windows).unwrap();
+    for (ptr, value) in [
+        ("/source/D", json!(3)),
+        ("/source/samplePeriod", json!(2e-6)),
+        ("/startCommit", json!(3)),
+        ("/gates/0/eventTime", json!(0.3e-6)),
+        ("/gates/1/left", json!(0)),
+        ("/startState/gateLeft", json!(0)),
+        ("/initial/loadOhm", json!(6.)),
+    ] {
+        let mut changed = r.clone();
+        *changed.pointer_mut(ptr).unwrap() = value;
+        assert!(check_continuous(&changed, &windows).is_err(), "{ptr}");
+    }
+}
+
+#[test]
 fn replay_uses_recorded_load_profile_and_source_duration() {
     let (m, _) = fixture(true);
     let mut r = m["replay"].clone();

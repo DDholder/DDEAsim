@@ -126,6 +126,77 @@ fn explicit_library_cannot_supply_its_own_hash_or_bypass_the_worker_grant() {
 }
 
 #[test]
+fn desktop_continuous_window_requires_verified_current_l1_and_matching_clock() {
+    if resolve_worker_executable().is_err() {
+        return;
+    }
+    let tmp = tempfile::tempdir().unwrap();
+    let entry = tmp.path().join("buck.ddec");
+    let mut doc: Value = serde_json::from_str(include_str!(
+        "../../../../tests/app/fixtures/wired/buck_step.ddec"
+    ))
+    .unwrap();
+    doc["experiment"]["endTime"] = json!(25e-6);
+    fs::write(&entry, doc.to_string()).unwrap();
+    let mut ops = ProjectOps::default();
+    assert!(!ops.open_path(&entry).2);
+    assert_eq!(ops.grant_trust("native")["trustGranted"], true);
+    let mut run = json!({"requestId":"l1","sourcePath":entry,"frozenRevision":1,"frozenDocument":ops.root_document});
+    let report = crate::bridge::circuit::compile(&mut ops, &run);
+    assert_eq!(report["ok"], true, "{report}");
+    run["circuitPlanDigest"] = report["planDigest"].clone();
+    let mut jobs = JobRunner::default();
+    let mut devices = DeviceRunner::default();
+    let initial = jobs.start_job(&mut ops, None, &run).initial_job_status;
+    assert_eq!(initial["status"], "accepted", "{initial}");
+    devices.track(&ops, &run, &initial);
+    let JobEvent::Terminal {
+        run_id,
+        out_dir,
+        status,
+        error,
+        ..
+    } = terminal(&jobs)
+    else {
+        panic!("缺少 L1 终态")
+    };
+    assert_eq!(status, "completed", "{error}");
+    devices.completed(&run_id, &load_run_directory(&out_dir));
+    let mut req = request("shortWindow");
+    req["runId"] = json!(run_id);
+    assert_eq!(
+        devices
+            .start(&ops, &req, false, jobs.notifier(None))
+            .unwrap()["diagnostics"][0]["code"],
+        "l2.source_mismatch"
+    );
+    req["continuousWindow"] = json!({"originCommit":1,"startCommit":11,"endCommit":101});
+    assert_eq!(
+        devices
+            .start(&ops, &req, false, jobs.notifier(None))
+            .unwrap()["diagnostics"][0]["code"],
+        "l2.invalid_request"
+    );
+    for k in ["startTick", "endTick", "preRunTicks"] {
+        req[k] = json!(0);
+    }
+    let window = ddea_runtime::window::extract(&out_dir, &req["continuousWindow"]).unwrap();
+    assert_eq!(window["source"]["engine"], "circuit-l1/1");
+    super::l2_record::check_continuous(&window, &json!([])).unwrap();
+    if env::var_os("DDEA_NGSPICE").is_some() && env::var_os("DDEA_NGSPICE_SHA256").is_some() {
+        assert!(
+            devices
+                .start(&ops, &req, false, jobs.notifier(None))
+                .is_none()
+        );
+        let r = result(&mut devices, &jobs);
+        assert_eq!(r["status"], "completed", "{}", r["diagnostics"]);
+        assert_eq!(r["openLoopLabel"], OPEN_LOOP_REPLAY_LABEL);
+        assert_eq!(r["evidence"]["replay"], window);
+    }
+}
+
+#[test]
 fn desktop_replay_uses_frozen_parallel_stage_and_real_step() {
     if resolve_worker_executable().is_err() {
         return;

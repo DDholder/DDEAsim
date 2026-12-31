@@ -24,6 +24,7 @@ const USAGE: &str = concat!(
     "用法：ddea validate <工程> | run <工程> --out <目录> | replay <记录> [--instance <控制实例>] --out <目录> | recover <记录>",
     " | pcb <inspect|preview|run|verify|compare> ...",
     " | compile <工程> --target L1|control [--explain]",
+    " | small-signal <电路工程> --config <小信号配置>",
     " | tune <design.json> | pfc <replay.json> | g3-pfc <闭环配置> | sweep <扫频配置> [--out <L1 记录目录>]",
     " | device-preview <配置> | device <配置> --out <目录> --spice <库> --sha256 <摘要>",
     " | batch <批次> --out <目录> [--spice <库> --sha256 <摘要>]",
@@ -107,6 +108,7 @@ fn dispatch(args: &[OsString]) -> Reply {
                 .ok_or_else(usage)?;
             return replay(input, Path::new(path), Some(id));
         }
+        ("small-signal", [flag, path]) if flag == "--config" && !path.is_empty() => None,
         ("compile", [flag, target])
             if flag == "--target" && (target == "L1" || target == "control") =>
         {
@@ -252,6 +254,17 @@ fn dispatch(args: &[OsString]) -> Reply {
         if command == "validate" {
             return Ok(response);
         }
+    }
+    if command == "small-signal" {
+        let config = Path::new(&args[3]);
+        let spec = read_json(config)
+            .map_err(|e| Failure::from_error(2, config, "circuit.sweep_config", e))?;
+        authorize_builtin(&snapshot)
+            .map_err(|e| Failure::from_error(5, input, "trust.denied", e))?;
+        let mut report = ddea_compiler::small_signal::run(&snapshot, &root, &spec)
+            .map_err(|e| Failure::from_error(2, input, "circuit.small_signal", e))?;
+        report["ok"] = true.into();
+        return Ok(report);
     }
     if command == "compile" {
         if !ddea_record::is_circuit_l1(&snapshot) {

@@ -50,6 +50,10 @@ export function runPreflight(input: RunPreflightInput): string | undefined {
     if (!input.trustGranted) return '确认工程及器件模型可信后，请点击工具栏的「授予原生信任」。';
     if (typeof deviceSpec === 'string') return deviceSpec;
     if (independent) return;
+    if (isCircuitL1(doc)) {
+      if (doc.experiment?.wiringVersion !== 2 || !deviceSpec.continuousWindow) return '通用电路短窗需要 V2 接线和有效的 L1 提交区间。';
+      return couplingIssue(doc) || incompleteWiring(doc) || input.reasons[0];
+    }
   }
   if (!doc.experiment) return '当前模板不含实验，请返回组合工程运行。';
   const reason = input.reasons.join('；') || undefined;

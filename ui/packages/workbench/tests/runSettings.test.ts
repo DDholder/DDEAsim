@@ -38,6 +38,19 @@ describe('各仿真档位独立校验', () => {
     }
   });
 
+  it('V2 电气开关提供真实记录的提交区间和永久开环标签', () => {
+    const document = createBlankWorkspace('circuit').history.present;
+    document.components = [{ id: 'Q', type: 'IGBT', gate: 'g' }];
+    const html = renderToStaticMarkup(createElement(SimulationSettings, {
+      document, settings: { ...defaultRun, level: 'L2' }, local: false, selection: null,
+      onClose: vi.fn(), onApply: vi.fn(),
+    }));
+    for (const text of ['开环重放（不向 L1 反馈）', 'l2-originCommit', 'l2-startCommit', 'l2-endCommit', '正向电感电流']) {
+      expect(html).toContain(text);
+    }
+    expect(html).not.toContain('采用框选区间');
+  });
+
   it('空白工作台没有预设拓扑，停止时间可独立编辑和撤销，冻结快照不跟随撤销变化', () => {
     const before = createBlankWorkspace('circuit');
     const doc = before.history.present;

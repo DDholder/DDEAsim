@@ -1240,6 +1240,11 @@ body,
   gap: 8px;
 }
 
+.small-signal { min-width: 0; flex: none; gap: 10px; overflow-wrap: anywhere; }
+.small-signal fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.small-signal label { display: grid; gap: 4px; min-width: 0; }
+.small-signal .frequency-list { grid-column: span 2; }
+.small-signal output { color: #7dd3fc; padding: 4px 0; }
 .device-controls, .device-result { min-width: 0; flex: none; gap: 9px; margin: 0; }
 .device-controls { border-color: #285375; }
 .device-controls > label { display: flex; align-items: center; gap: 10px; }

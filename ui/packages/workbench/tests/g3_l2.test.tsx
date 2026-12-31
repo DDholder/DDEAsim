@@ -43,6 +43,17 @@ function render(result: L2ShortWindowResult, activeRunId?: string) {
 }
 
 describe('P4 器件记录接入', () => {
+  it('V2 真实记录保留 L1 标识、实际提交窗口和永久开环标签', () => {
+    const base = receive();
+    const result = receive({ requestId: 'test', evidence: { ...base.evidence, replay: {
+      source: { engine: 'circuit-l1/1', runId: 'v2-run-1', digest: 'digest', switchId: 'Q1', loadId: 'R1', loadOhm: 24 },
+      originCommit: 1, startCommit: 11, endCommit: 101, gates: [{}],
+    } } });
+    const html = renderToStaticMarkup(<DeviceResult result={result} full={false} expand={vi.fn()} />);
+    for (const term of [OPEN_LOOP_REPLAY_LABEL, 'l2-v2-source', 'v2-run-1', '开关 Q1', '第 11 至 101 次提交']) {
+      expect(html).toContain(term);
+    }
+  });
   it('电气短窗只列出已记录的器件状态，选择前不能重放', () => {
     const document = createDemoCircuitDocument();
     document.experiment = { ...document.experiment, wiringVersion: 2 };

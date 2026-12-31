@@ -13,6 +13,10 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+#[path = "circuit_sweep.rs"]
+mod sweep;
+pub(super) use sweep::Sweeps;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Receipt {
     source: Option<PathBuf>,

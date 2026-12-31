@@ -1,0 +1,1259 @@
+{
+  "ok": true,
+  "rounds": 5,
+  "binaries": {
+    "before": {
+      "ddea": "1fce2be69e208799100249eb35f6471e7999e8a74ddfd2c0d418324e3d26ce1f",
+      "ddea_spice": "4c9d9edc9ce5193f706758054becbb3a5d5b6f23ecc086a3b4b9e30b0a6d91e4",
+      "ddea_worker": "6af93f3d711077eda1188b46da19ed30ddce9a1dfd945a82534354b5ea1ab045"
+    },
+    "after": {
+      "ddea": "0aa9e6c5673ab70ec39e0392b8a38f36ccc3265c42e4cebb8aaab81f6dda9b4a",
+      "ddea_spice": "0da462787c1031ef5b2f9ca4418051ff69c1efa4f45e82edac730c32486c8c46",
+      "ddea_worker": "ce83b6de1d387578ae8bb6e5bfb3565e980d4c404edb64e775a84e0234798885"
+    }
+  },
+  "dllSha256": "e5ef5b70cfd08a63cdfdb40fa2b610735921f624c53848363f33b20d05169576",
+  "modelSha256": "fa4ef72177bc7691b956ef047985e6fc0a490ae1e12d41295c787e6e51dba170",
+  "sweep": {
+    "divider": {
+      "medianMs": 142.82390000880696,
+      "timesMs": [
+        144.02190002147108,
+        142.82390000880696,
+        143.15290001104586,
+        136.87830002163537,
+        137.2069999924861
+      ],
+      "result": {
+        "amplitude": 0.1,
+        "bias": 12.0,
+        "format": "ddea.small-signal/1",
+        "inputUnit": "V",
+        "linearityTolerance": 0.02,
+        "measureCycles": 3,
+        "method": "L1_injection",
+        "modelDigest": "6095a09bc46a04fb25d3db98050a908d63bd65df9cbb7c9c3a30d8a522905740",
+        "ok": true,
+        "outputId": "V[\"b\",\"0\"]",
+        "outputUnit": "V",
+        "planDigest": "5ecdf4a99f192817f21175c2d0e3674b9f79ee1d616f3c3f95c7945bf3fa9fb3",
+        "points": [
+          {
+            "diagnostics": [],
+            "frequencyHz": 2000.0,
+            "fullAmplitude": {
+              "im": -2.895632952165661e-15,
+              "re": 0.49999999999999917
+            },
+            "gainDb": -6.020599913279638,
+            "halfAmplitude": {
+              "im": -2.786128532744625e-15,
+              "re": 0.5000000000000017
+            },
+            "im": -2.895632952165661e-15,
+            "limited": false,
+            "maxStep": 3.90625e-06,
+            "modeChanged": false,
+            "phaseDeg": -3.318150943561993e-13,
+            "re": 0.49999999999999917,
+            "relativeMismatch": 5.00080163081374e-15,
+            "samplesPerCycle": 64,
+            "settlingError": 6.772238257665548e-15,
+            "steps": 5757,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 5000.0,
+            "fullAmplitude": {
+              "im": 1.5234847527042144e-15,
+              "re": 0.5000000000000004
+            },
+            "gainDb": -6.020599913279616,
+            "halfAmplitude": {
+              "im": 1.470629896795546e-15,
+              "re": 0.5000000000000004
+            },
+            "im": 1.5234847527042144e-15,
+            "limited": false,
+            "maxStep": 1.5625e-06,
+            "modeChanged": false,
+            "phaseDeg": 1.7457849296496666e-13,
+            "re": 0.5000000000000004,
+            "relativeMismatch": 1.0570971181733658e-16,
+            "samplesPerCycle": 64,
+            "settlingError": 5.739584130164155e-15,
+            "steps": 5757,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 10000.0,
+            "fullAmplitude": {
+              "im": 1.5234847527042144e-15,
+              "re": 0.5000000000000004
+            },
+            "gainDb": -6.020599913279616,
+            "halfAmplitude": {
+              "im": 1.470629896795546e-15,
+              "re": 0.5000000000000004
+            },
+            "im": 1.5234847527042144e-15,
+            "limited": false,
+            "maxStep": 7.8125e-07,
+            "modeChanged": false,
+            "phaseDeg": 1.7457849296496666e-13,
+            "re": 0.5000000000000004,
+            "relativeMismatch": 1.0570971181733658e-16,
+            "samplesPerCycle": 64,
+            "settlingError": 5.739584130164155e-15,
+            "steps": 5757,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 20000.0,
+            "fullAmplitude": {
+              "im": 1.5234847527042144e-15,
+              "re": 0.5000000000000004
+            },
+            "gainDb": -6.020599913279616,
+            "halfAmplitude": {
+              "im": 1.470629896795546e-15,
+              "re": 0.5000000000000004
+            },
+            "im": 1.5234847527042144e-15,
+            "limited": false,
+            "maxStep": 3.90625e-07,
+            "modeChanged": false,
+            "phaseDeg": 1.7457849296496666e-13,
+            "re": 0.5000000000000004,
+            "relativeMismatch": 1.0570971181733658e-16,
+            "samplesPerCycle": 64,
+            "settlingError": 5.739584130164155e-15,
+            "steps": 5757,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 40000.0,
+            "fullAmplitude": {
+              "im": 1.5234847527042144e-15,
+              "re": 0.5000000000000004
+            },
+            "gainDb": -6.020599913279616,
+            "halfAmplitude": {
+              "im": 1.470629896795546e-15,
+              "re": 0.5000000000000004
+            },
+            "im": 1.5234847527042144e-15,
+            "limited": false,
+            "maxStep": 1.953125e-07,
+            "modeChanged": false,
+            "phaseDeg": 1.7457849296496666e-13,
+            "re": 0.5000000000000004,
+            "relativeMismatch": 1.0570971181733658e-16,
+            "samplesPerCycle": 64,
+            "settlingError": 5.739584130164155e-15,
+            "steps": 5757,
+            "valid": true
+          }
+        ],
+        "samplesPerCycle": 64,
+        "settlingTolerance": 0.02,
+        "sourceId": "Vin",
+        "warmupCycles": 12
+      },
+      "beforeRejection": "usage",
+      "errors": [
+        {
+          "frequencyHz": 2000.0,
+          "reference": [
+            0.5,
+            0.0
+          ],
+          "relative": 6.0259521981665354e-15,
+          "gainDb": 1.4210854715202004e-14,
+          "phaseDeg": 3.318150943561993e-13,
+          "relativeMismatch": 5.00080163081374e-15
+        },
+        {
+          "frequencyHz": 5000.0,
+          "reference": [
+            0.5,
+            0.0
+          ],
+          "relative": 3.173780722121473e-15,
+          "gainDb": 7.993605777301127e-15,
+          "phaseDeg": 1.7457849296496666e-13,
+          "relativeMismatch": 1.0570971181733658e-16
+        },
+        {
+          "frequencyHz": 10000.0,
+          "reference": [
+            0.5,
+            0.0
+          ],
+          "relative": 3.173780722121473e-15,
+          "gainDb": 7.993605777301127e-15,
+          "phaseDeg": 1.7457849296496666e-13,
+          "relativeMismatch": 1.0570971181733658e-16
+        },
+        {
+          "frequencyHz": 20000.0,
+          "reference": [
+            0.5,
+            0.0
+          ],
+          "relative": 3.173780722121473e-15,
+          "gainDb": 7.993605777301127e-15,
+          "phaseDeg": 1.7457849296496666e-13,
+          "relativeMismatch": 1.0570971181733658e-16
+        },
+        {
+          "frequencyHz": 40000.0,
+          "reference": [
+            0.5,
+            0.0
+          ],
+          "relative": 3.173780722121473e-15,
+          "gainDb": 7.993605777301127e-15,
+          "phaseDeg": 1.7457849296496666e-13,
+          "relativeMismatch": 1.0570971181733658e-16
+        }
+      ],
+      "maxima": {
+        "relative": 6.0259521981665354e-15,
+        "gainDb": 1.4210854715202004e-14,
+        "phaseDeg": 3.318150943561993e-13,
+        "relativeMismatch": 5.00080163081374e-15
+      }
+    },
+    "RC": {
+      "medianMs": 280.91699999640696,
+      "timesMs": [
+        290.05879999022,
+        280.91699999640696,
+        277.4855000025127,
+        270.529399975203,
+        295.50780000863597
+      ],
+      "result": {
+        "amplitude": 0.1,
+        "bias": 12.0,
+        "format": "ddea.small-signal/1",
+        "inputUnit": "V",
+        "linearityTolerance": 0.02,
+        "measureCycles": 3,
+        "method": "L1_injection",
+        "modelDigest": "f67a20f28c812360b7b2a5607f4c50e3a512463fcc93cfe9f2736b13b156c974",
+        "ok": true,
+        "outputId": "V[\"b\",\"0\"]",
+        "outputUnit": "V",
+        "planDigest": "8a3475934023f286588933ff110c3791dde79005123b3ae847a062e5450f10e2",
+        "points": [
+          {
+            "diagnostics": [],
+            "frequencyHz": 2000.0,
+            "fullAmplitude": {
+              "im": -0.23639546770717199,
+              "re": 0.9405873156565661
+            },
+            "gainDb": -0.26600882313290597,
+            "halfAmplitude": {
+              "im": -0.23639546770696948,
+              "re": 0.9405873156565483
+            },
+            "im": -0.23639546770717199,
+            "limited": false,
+            "maxStep": 5e-07,
+            "modeChanged": false,
+            "phaseDeg": -14.107807621777798,
+            "re": 0.9405873156565661,
+            "relativeMismatch": 2.09604202960098e-13,
+            "samplesPerCycle": 64,
+            "settlingError": 1.7006498778482953e-15,
+            "steps": 46035,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 5000.0,
+            "fullAmplitude": {
+              "im": -0.45047770954194877,
+              "re": 0.7169558269907385
+            },
+            "gainDb": -1.4450760263306142,
+            "halfAmplitude": {
+              "im": -0.45047770954182953,
+              "re": 0.7169558269907184
+            },
+            "im": -0.45047770954194877,
+            "limited": false,
+            "maxStep": 5e-07,
+            "modeChanged": false,
+            "phaseDeg": -32.141969385191324,
+            "re": 0.7169558269907385,
+            "relativeMismatch": 1.4280708821424368e-13,
+            "samplesPerCycle": 64,
+            "settlingError": 1.3122237270568513e-13,
+            "steps": 20142,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 10000.0,
+            "fullAmplitude": {
+              "im": -0.48723071623767683,
+              "re": 0.3877225677418845
+            },
+            "gainDb": -4.114789279990222,
+            "halfAmplitude": {
+              "im": -0.48723071623772907,
+              "re": 0.3877225677418076
+            },
+            "im": -0.48723071623767683,
+            "limited": false,
+            "maxStep": 5e-07,
+            "modeChanged": false,
+            "phaseDeg": -51.48835155942824,
+            "re": 0.3877225677418845,
+            "relativeMismatch": 1.4934835445467794e-13,
+            "samplesPerCycle": 64,
+            "settlingError": 2.6637937108600764e-13,
+            "steps": 11511,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 20000.0,
+            "fullAmplitude": {
+              "im": -0.34349941821732927,
+              "re": 0.1366707506721674
+            },
+            "gainDb": -8.643244401013149,
+            "halfAmplitude": {
+              "im": -0.3434994182171419,
+              "re": 0.13667075067213433
+            },
+            "im": -0.34349941821732927,
+            "limited": false,
+            "maxStep": 3.90625e-07,
+            "modeChanged": false,
+            "phaseDeg": -68.30349487079975,
+            "re": 0.1366707506721674,
+            "relativeMismatch": 5.146174553709861e-13,
+            "samplesPerCycle": 64,
+            "settlingError": 4.3319982417839035e-13,
+            "steps": 5757,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 40000.0,
+            "fullAmplitude": {
+              "im": -0.19136523164157523,
+              "re": 0.03806998506939514
+            },
+            "gainDb": -14.194174010290364,
+            "halfAmplitude": {
+              "im": -0.1913652316415789,
+              "re": 0.03806998506928401
+            },
+            "im": -0.19136523164157523,
+            "limited": false,
+            "maxStep": 1.953125e-07,
+            "modeChanged": false,
+            "phaseDeg": -78.7485386998727,
+            "re": 0.03806998506939514,
+            "relativeMismatch": 5.698871713697358e-13,
+            "samplesPerCycle": 64,
+            "settlingError": 1.233830523398929e-07,
+            "steps": 5757,
+            "valid": true
+          }
+        ],
+        "samplesPerCycle": 64,
+        "settlingTolerance": 0.02,
+        "sourceId": "Vin",
+        "warmupCycles": 12
+      },
+      "beforeRejection": "usage",
+      "errors": [
+        {
+          "frequencyHz": 2000.0,
+          "reference": [
+            0.9405873591098883,
+            -0.23639538699512394
+          ],
+          "relative": 9.451656848638372e-08,
+          "gainDb": 2.012361520198347e-07,
+          "phaseDeg": 5.250187671080327e-06,
+          "relativeMismatch": 2.09604202960098e-13
+        },
+        {
+          "frequencyHz": 5000.0,
+          "reference": [
+            0.7169568003248977,
+            -0.45047724336838857
+          ],
+          "relative": 1.2745592131979556e-06,
+          "gainDb": 5.910125327135418e-06,
+          "phaseDeg": 6.174984927080685e-05,
+          "relativeMismatch": 1.4280708821424368e-13
+        },
+        {
+          "frequencyHz": 10000.0,
+          "reference": [
+            0.3877266367391514,
+            -0.4872316614323186
+          ],
+          "relative": 6.708671633063239e-06,
+          "gainDb": 4.56597155125138e-05,
+          "phaseDeg": 0.00023881339480791788,
+          "relativeMismatch": 1.4934835445467794e-13
+        },
+        {
+          "frequencyHz": 20000.0,
+          "reference": [
+            0.13667649849760913,
+            -0.3435055068787721
+          ],
+          "relative": 2.2648574847401065e-05,
+          "gainDb": 0.0001828422097478466,
+          "phaseDeg": 0.0004788423398105008,
+          "relativeMismatch": 5.146174553709861e-13
+        },
+        {
+          "frequencyHz": 40000.0,
+          "reference": [
+            0.03807176084762064,
+            -0.19136954270098003
+          ],
+          "relative": 2.3895411759954655e-05,
+          "gainDb": 0.00020364754889179437,
+          "phaseDeg": 0.0002644248193969235,
+          "relativeMismatch": 5.698871713697358e-13
+        }
+      ],
+      "maxima": {
+        "relative": 2.3895411759954655e-05,
+        "gainDb": 0.00020364754889179437,
+        "phaseDeg": 0.0004788423398105008,
+        "relativeMismatch": 5.698871713697358e-13
+      }
+    },
+    "RLC": {
+      "medianMs": 333.03380000870675,
+      "timesMs": [
+        336.5823999920394,
+        329.9442999996245,
+        340.4739000252448,
+        333.03380000870675,
+        313.8405000208877
+      ],
+      "result": {
+        "amplitude": 0.1,
+        "bias": 12.0,
+        "format": "ddea.small-signal/1",
+        "inputUnit": "V",
+        "linearityTolerance": 0.02,
+        "measureCycles": 3,
+        "method": "L1_injection",
+        "modelDigest": "54d3b180f7637c6ce4496442bb9b65343370ae65967beb7f3d2ea0b86d35b259",
+        "ok": true,
+        "outputId": "V[\"b\",\"0\"]",
+        "outputUnit": "V",
+        "planDigest": "f517ffdf44a1d08740883993fe0e16287e98f58c0e49fb7fa803283aaa408877",
+        "points": [
+          {
+            "diagnostics": [],
+            "frequencyHz": 2000.0,
+            "fullAmplitude": {
+              "im": -0.2435740304520037,
+              "re": 0.9538456843945511
+            },
+            "gainDb": -0.13609045635254483,
+            "halfAmplitude": {
+              "im": -0.24357403045200052,
+              "re": 0.953845684394651
+            },
+            "im": -0.2435740304520037,
+            "limited": false,
+            "maxStep": 5e-07,
+            "modeChanged": false,
+            "phaseDeg": -14.324917111275075,
+            "re": 0.9538456843945511,
+            "relativeMismatch": 1.0154972144368669e-13,
+            "samplesPerCycle": 64,
+            "settlingError": 1.6802135865055971e-15,
+            "steps": 46035,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 5000.0,
+            "fullAmplitude": {
+              "im": -0.5205056070065206,
+              "re": 0.7466473934312736
+            },
+            "gainDb": -0.817554971074929,
+            "halfAmplitude": {
+              "im": -0.5205056070062364,
+              "re": 0.7466473934313858
+            },
+            "im": -0.5205056070065206,
+            "limited": false,
+            "maxStep": 5e-07,
+            "modeChanged": false,
+            "phaseDeg": -34.881267447877335,
+            "re": 0.7466473934312736,
+            "relativeMismatch": 3.3569280080191496e-13,
+            "samplesPerCycle": 64,
+            "settlingError": 1.5902411470604896e-13,
+            "steps": 20142,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 10000.0,
+            "fullAmplitude": {
+              "im": -0.6459447042026226,
+              "re": 0.3110908086010185
+            },
+            "gainDb": -2.8901824891772083,
+            "halfAmplitude": {
+              "im": -0.6459447042024186,
+              "re": 0.31109080860079646
+            },
+            "im": -0.6459447042026226,
+            "limited": false,
+            "maxStep": 5e-07,
+            "modeChanged": false,
+            "phaseDeg": -64.28425741429147,
+            "re": 0.3110908086010185,
+            "relativeMismatch": 4.206257548364926e-13,
+            "samplesPerCycle": 64,
+            "settlingError": 1.9015616332151202e-13,
+            "steps": 11511,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 20000.0,
+            "fullAmplitude": {
+              "im": -0.37781203156967424,
+              "re": -0.08706910267423401
+            },
+            "gainDb": -8.229746816221365,
+            "halfAmplitude": {
+              "im": -0.37781203156954474,
+              "re": -0.08706910267425262
+            },
+            "im": -0.37781203156967424,
+            "limited": false,
+            "maxStep": 3.90625e-07,
+            "modeChanged": false,
+            "phaseDeg": -102.97758389482419,
+            "re": -0.08706910267423401,
+            "relativeMismatch": 3.3745868723448114e-13,
+            "samplesPerCycle": 64,
+            "settlingError": 5.115787962231421e-14,
+            "steps": 5757,
+            "valid": true
+          },
+          {
+            "diagnostics": [],
+            "frequencyHz": 40000.0,
+            "fullAmplitude": {
+              "im": -0.09389265030845273,
+              "re": -0.09931295285379493
+            },
+            "gainDb": -17.286488799634803,
+            "halfAmplitude": {
+              "im": -0.09389265030848402,
+              "re": -0.09931295285406658
+            },
+            "im": -0.09389265030845273,
+            "limited": false,
+            "maxStep": 1.953125e-07,
+            "modeChanged": false,
+            "phaseDeg": -136.6069876668912,
+            "re": -0.09931295285379493,
+            "relativeMismatch": 2.0007244139337973e-12,
+            "samplesPerCycle": 64,
+            "settlingError": 4.039331176884381e-12,
+            "steps": 5757,
+            "valid": true
+          }
+        ],
+        "samplesPerCycle": 64,
+        "settlingTolerance": 0.02,
+        "sourceId": "Vin",
+        "warmupCycles": 12
+      },
+      "beforeRejection": "usage",
+      "errors": [
+        {
+          "frequencyHz": 2000.0,
+          "reference": [
+            0.9538457193416776,
+            -0.2435739418814043
+          ],
+          "relative": 9.671940986910943e-08,
+          "gainDb": 1.0540361430888545e-07,
+          "phaseDeg": 5.4978234344494986e-06,
+          "relativeMismatch": 1.0154972144368669e-13
+        },
+        {
+          "frequencyHz": 5000.0,
+          "reference": [
+            0.7466484290758191,
+            -0.5205048095067506
+          ],
+          "relative": 1.4361287554030902e-06,
+          "gainDb": 3.755307884989456e-06,
+          "phaseDeg": 7.846685359248323e-05,
+          "relativeMismatch": 3.3569280080191496e-13
+        },
+        {
+          "frequencyHz": 10000.0,
+          "reference": [
+            0.31109730673933295,
+            -0.6459454460491605
+          ],
+          "relative": 9.122372390397552e-06,
+          "gainDb": 4.22567666364948e-05,
+          "phaseDeg": 0.00044214360735854826,
+          "relativeMismatch": 4.206257548364926e-13
+        },
+        {
+          "frequencyHz": 20000.0,
+          "reference": [
+            -0.08706274706504366,
+            -0.3778253867999636
+          ],
+          "relative": 3.814646456456511e-05,
+          "gainDb": 0.00025957567194367925,
+          "phaseDeg": 0.0013584027573398725,
+          "relativeMismatch": 3.3745868723448114e-13
+        },
+        {
+          "frequencyHz": 40000.0,
+          "reference": [
+            -0.0993155680144752,
+            -0.09389825978967388
+          ],
+          "relative": 4.528306814590116e-05,
+          "gainDb": 0.00036568202799713845,
+          "phaseDeg": 0.0009556099712987067,
+          "relativeMismatch": 2.0007244139337973e-12
+        }
+      ],
+      "maxima": {
+        "relative": 4.528306814590116e-05,
+        "gainDb": 0.00036568202799713845,
+        "phaseDeg": 0.0013584027573398725,
+        "relativeMismatch": 2.0007244139337973e-12
+      }
+    }
+  },
+  "buck": {
+    "cli": {
+      "beforeMs": 139.75780000328086,
+      "afterMs": 138.88130002305843,
+      "reductionPct": 0.6271563949932335,
+      "speedup": 1.0063111446975,
+      "pairedDeltaMs": -4.4034000020474195,
+      "fasterPairs": 3,
+      "p95Ms": {
+        "before": 151.98510000482202,
+        "after": 144.89070000126958
+      }
+    },
+    "pairs": [
+      {
+        "before": {
+          "cli": 151.98510000482202
+        },
+        "after": {
+          "cli": 140.23409999208525
+        }
+      },
+      {
+        "after": {
+          "cli": 138.88130002305843
+        },
+        "before": {
+          "cli": 132.70089999423362
+        }
+      },
+      {
+        "before": {
+          "cli": 138.92450000275858
+        },
+        "after": {
+          "cli": 134.52110000071116
+        }
+      },
+      {
+        "after": {
+          "cli": 134.26330001675524
+        },
+        "before": {
+          "cli": 139.75780000328086
+        }
+      },
+      {
+        "before": {
+          "cli": 141.3289999763947
+        },
+        "after": {
+          "cli": 144.89070000126958
+        }
+      }
+    ],
+    "result": {
+      "frames": 126,
+      "waveSha256": "130140439fdd7adf7cef689e2ac51d5e511d65673a83d7bb70eb9e95ac63b29d",
+      "gateSeconds": [
+        4.054560879583561e-08,
+        5.109858452605952e-06,
+        1.004054560879584e-05,
+        1.5109858452605971e-05,
+        2.004054560879584e-05
+      ],
+      "analyticSeconds": [
+        4.0546510810816434e-08,
+        5.1098612288668115e-06,
+        1.0040546510810817e-05,
+        1.5109861228866812e-05,
+        2.0040546510810817e-05
+      ],
+      "maxTimeErrorS": 2.77626085979526e-12
+    }
+  },
+  "beforeWindow": "window.invalid",
+  "normal": {
+    "medianMs": 518.1864000041969,
+    "timesMs": [
+      518.1864000041969,
+      517.0045999984723,
+      522.0627000089735,
+      512.4825999955647,
+      532.3911999876145
+    ],
+    "result": {
+      "samples": 22643,
+      "waveSha256": "199490c4a850bfcf87a2ff517302acf48f818c2c33c103a0543847d36b3c3968",
+      "metrics": {
+        "convention": {
+          "energy": "signed trapezoids of Vds*Ids; interpolate Vds and Ids at window boundaries",
+          "ids": "D->S",
+          "peaks": "maximum Vds and absolute segment slopes; full trace and each window",
+          "vds": "V(D)-V(S)",
+          "vgs": "V(G)-V(S)"
+        },
+        "eOffJ": 2.1472962825675092e-07,
+        "eOnJ": 2.6521660007640114e-07,
+        "maxAbsDiDtAPerS": 5198231927.686241,
+        "maxAbsDvDtVPerS": 7968876329.3821945,
+        "units": {
+          "diDt": "A/s",
+          "dvDt": "V/s",
+          "energy": "J",
+          "ids": "A",
+          "time": "s",
+          "vds": "V",
+          "vgs": "V"
+        },
+        "vdsPeakV": 24.690412881579164,
+        "windows": [
+          {
+            "endS": 6.1098584526059515e-06,
+            "energyJ": 1.0736154840340775e-07,
+            "kind": "off",
+            "maxAbsDiDtAPerS": 11552964.164176011,
+            "maxAbsDvDtVPerS": 237766360.85119054,
+            "startS": 4.909858452605952e-06,
+            "vdsPeakV": 24.689814836838433
+          },
+          {
+            "endS": 1.104054560879584e-05,
+            "energyJ": 2.6521660007640114e-07,
+            "kind": "on",
+            "maxAbsDiDtAPerS": 5198231927.686241,
+            "maxAbsDvDtVPerS": 7968876329.3821945,
+            "startS": 9.84054560879584e-06,
+            "vdsPeakV": 24.658050479342506
+          },
+          {
+            "endS": 1.6109858452605972e-05,
+            "energyJ": 1.0736807985334318e-07,
+            "kind": "off",
+            "maxAbsDiDtAPerS": 11913765.54861886,
+            "maxAbsDvDtVPerS": 241560099.01414838,
+            "startS": 1.4909858452605971e-05,
+            "vdsPeakV": 24.690412881579164
+          }
+        ]
+      },
+      "vgsRange": [
+        -8.328785820910234e-06,
+        10.000001854999475
+      ],
+      "drive": {
+        "edges": [
+          {
+            "eventTime": 4.054560879583561e-08,
+            "left": 0,
+            "right": 1,
+            "time": 4.054560879583561e-08
+          },
+          {
+            "eventTime": 5.109858452605952e-06,
+            "left": 1,
+            "right": 0,
+            "time": 5.109858452605952e-06
+          },
+          {
+            "eventTime": 1.004054560879584e-05,
+            "left": 0,
+            "right": 1,
+            "time": 1.004054560879584e-05
+          },
+          {
+            "eventTime": 1.5109858452605971e-05,
+            "left": 1,
+            "right": 0,
+            "time": 1.5109858452605971e-05
+          }
+        ],
+        "pwlMaxTimeErrorS": 0,
+        "crossing": [
+          {
+            "edgeS": 5.109858452605952e-06,
+            "vgs5S": 5.144993517582664e-06,
+            "delayS": 3.513506497671202e-08
+          },
+          {
+            "edgeS": 1.004054560879584e-05,
+            "vgs5S": 1.008181615216118e-05,
+            "delayS": 4.127054336533919e-08
+          },
+          {
+            "edgeS": 1.5109858452605971e-05,
+            "vgs5S": 1.5144993577187328e-05,
+            "delayS": 3.5135124581356646e-08
+          }
+        ],
+        "initial": {
+          "busV": 24.0,
+          "capacitanceF": 0.00022,
+          "gate": 0,
+          "gateLeft": 0,
+          "iL": 0.050000000000000044,
+          "inductanceH": 0.0005,
+          "loadOhm": 240.0,
+          "vout": 12.0
+        },
+        "startState": {
+          "gate": 1,
+          "gateLeft": 1,
+          "iL": 0.0960535545440958,
+          "vout": 12.000200665545334
+        },
+        "initialization": {
+          "currentErrorA": 0.0011295762839429874,
+          "method": "pre-run",
+          "preRunVerified": true,
+          "voltageErrorV": 9.993174653999404e-06
+        },
+        "beforeEdges": [
+          {
+            "commit": 26,
+            "timeS": 4.9999999999999996e-06,
+            "edgeS": 5.109858452605952e-06,
+            "vgsV": 10.000001854743324,
+            "deltaCurrentA": -0.0011400975499595012,
+            "deltaVoltageV": -2.5460785650466278e-05
+          },
+          {
+            "commit": 51,
+            "timeS": 9.999999999999999e-06,
+            "edgeS": 1.004054560879584e-05,
+            "vgsV": -8.171357659180198e-06,
+            "deltaCurrentA": -0.000496820678603474,
+            "deltaVoltageV": 3.313199208498929e-05
+          },
+          {
+            "commit": 76,
+            "timeS": 1.4999999999999999e-05,
+            "edgeS": 1.5109858452605971e-05,
+            "vgsV": 10.000001854326882,
+            "deltaCurrentA": -0.0016376366834384981,
+            "deltaVoltageV": -3.6318889531372633e-06
+          }
+        ]
+      }
+    }
+  },
+  "fine": {
+    "medianMs": 767.3624999879394,
+    "timesMs": [
+      732.2527000214905,
+      749.0101000003051,
+      864.3898000009358,
+      771.0119999828748,
+      767.3624999879394
+    ],
+    "result": {
+      "samples": 39922,
+      "waveSha256": "368238af3b69cfdf86be488def54b19fc625fdea0664a3261e1f90b4d1f6a7ba",
+      "metrics": {
+        "convention": {
+          "energy": "signed trapezoids of Vds*Ids; interpolate Vds and Ids at window boundaries",
+          "ids": "D->S",
+          "peaks": "maximum Vds and absolute segment slopes; full trace and each window",
+          "vds": "V(D)-V(S)",
+          "vgs": "V(G)-V(S)"
+        },
+        "eOffJ": 2.147298437154303e-07,
+        "eOnJ": 2.6512944938002684e-07,
+        "maxAbsDiDtAPerS": 5200018364.667495,
+        "maxAbsDvDtVPerS": 8067472647.762152,
+        "units": {
+          "diDt": "A/s",
+          "dvDt": "V/s",
+          "energy": "J",
+          "ids": "A",
+          "time": "s",
+          "vds": "V",
+          "vgs": "V"
+        },
+        "vdsPeakV": 24.690413635048486,
+        "windows": [
+          {
+            "endS": 6.1098584526059515e-06,
+            "energyJ": 1.0736206521183061e-07,
+            "kind": "off",
+            "maxAbsDiDtAPerS": 11552784.677540602,
+            "maxAbsDvDtVPerS": 237769970.61607304,
+            "startS": 4.909858452605952e-06,
+            "vdsPeakV": 24.689819539787216
+          },
+          {
+            "endS": 1.104054560879584e-05,
+            "energyJ": 2.6512944938002684e-07,
+            "kind": "on",
+            "maxAbsDiDtAPerS": 5200018364.667495,
+            "maxAbsDvDtVPerS": 8067472647.762152,
+            "startS": 9.84054560879584e-06,
+            "vdsPeakV": 24.658050485664145
+          },
+          {
+            "endS": 1.6109858452605972e-05,
+            "energyJ": 1.0736777850359968e-07,
+            "kind": "off",
+            "maxAbsDiDtAPerS": 11899136.011063166,
+            "maxAbsDvDtVPerS": 241528096.37316018,
+            "startS": 1.4909858452605971e-05,
+            "vdsPeakV": 24.690413635048486
+          }
+        ]
+      },
+      "vgsRange": [
+        -8.328877055374662e-06,
+        10.00000185502249
+      ],
+      "drive": {
+        "edges": [
+          {
+            "eventTime": 4.054560879583561e-08,
+            "left": 0,
+            "right": 1,
+            "time": 4.054560879583561e-08
+          },
+          {
+            "eventTime": 5.109858452605952e-06,
+            "left": 1,
+            "right": 0,
+            "time": 5.109858452605952e-06
+          },
+          {
+            "eventTime": 1.004054560879584e-05,
+            "left": 0,
+            "right": 1,
+            "time": 1.004054560879584e-05
+          },
+          {
+            "eventTime": 1.5109858452605971e-05,
+            "left": 1,
+            "right": 0,
+            "time": 1.5109858452605971e-05
+          }
+        ],
+        "pwlMaxTimeErrorS": 0,
+        "crossing": [
+          {
+            "edgeS": 5.109858452605952e-06,
+            "vgs5S": 5.1449935872999255e-06,
+            "delayS": 3.5135134693973736e-08
+          },
+          {
+            "edgeS": 1.004054560879584e-05,
+            "vgs5S": 1.008180821820519e-05,
+            "delayS": 4.126260940934998e-08
+          },
+          {
+            "edgeS": 1.5109858452605971e-05,
+            "vgs5S": 1.514499353739517e-05,
+            "delayS": 3.5135084789198904e-08
+          }
+        ],
+        "initial": {
+          "busV": 24.0,
+          "capacitanceF": 0.00022,
+          "gate": 0,
+          "gateLeft": 0,
+          "iL": 0.050000000000000044,
+          "inductanceH": 0.0005,
+          "loadOhm": 240.0,
+          "vout": 12.0
+        },
+        "startState": {
+          "gate": 1,
+          "gateLeft": 1,
+          "iL": 0.0960535545440958,
+          "vout": 12.000200665545334
+        },
+        "initialization": {
+          "currentErrorA": 0.0011296186957142768,
+          "method": "pre-run",
+          "preRunVerified": true,
+          "voltageErrorV": 9.993550493803127e-06
+        },
+        "beforeEdges": [
+          {
+            "commit": 26,
+            "timeS": 4.9999999999999996e-06,
+            "edgeS": 5.109858452605952e-06,
+            "vgsV": 10.00000185475698,
+            "deltaCurrentA": -0.0011401399542704527,
+            "deltaVoltageV": -2.546172895101506e-05
+          },
+          {
+            "commit": 51,
+            "timeS": 9.999999999999999e-06,
+            "edgeS": 1.004054560879584e-05,
+            "vgsV": -8.171354612362644e-06,
+            "deltaCurrentA": -0.0004968163314232957,
+            "deltaVoltageV": 3.3131149413279104e-05
+          },
+          {
+            "commit": 76,
+            "timeS": 1.4999999999999999e-05,
+            "edgeS": 1.5109858452605971e-05,
+            "vgsV": 10.0000018543137,
+            "deltaCurrentA": -0.0016375201692995223,
+            "deltaVoltageV": -3.630117388908616e-06
+          }
+        ]
+      }
+    }
+  },
+  "relativeStepDifference": {
+    "eOnJ": 0.0003287099813999994,
+    "eOffJ": 1.003394198173524e-06,
+    "vdsPeakV": 3.051667474274211e-08
+  },
+  "dpt": {
+    "cli": {
+      "beforeMs": 473.9949999784585,
+      "afterMs": 473.186799994437,
+      "reductionPct": 0.17050812435958074,
+      "speedup": 1.0017079935112962,
+      "pairedDeltaMs": -6.97679998120293,
+      "fasterPairs": 3,
+      "p95Ms": {
+        "before": 582.2678999975324,
+        "after": 501.76149999606423
+      }
+    },
+    "pairs": [
+      {
+        "before": {
+          "cli": 460.0211000069976
+        },
+        "after": {
+          "cli": 501.76149999606423
+        }
+      },
+      {
+        "after": {
+          "cli": 457.67969998996705
+        },
+        "before": {
+          "cli": 520.0864000071306
+        }
+      },
+      {
+        "before": {
+          "cli": 582.2678999975324
+        },
+        "after": {
+          "cli": 473.186799994437
+        }
+      },
+      {
+        "after": {
+          "cli": 475.08589999051765
+        },
+        "before": {
+          "cli": 464.12509999936447
+        }
+      },
+      {
+        "before": {
+          "cli": 473.9949999784585
+        },
+        "after": {
+          "cli": 467.0181999972556
+        }
+      }
+    ],
+    "result": {
+      "samples": 23657,
+      "waveSha256": "24e688d7139dbf573c7e7e93e36383b3472089de156ce9deab028cbcd58be12b",
+      "metrics": {
+        "convention": {
+          "energy": "signed trapezoids of Vds*Ids; interpolate Vds and Ids at window boundaries",
+          "ids": "D->S",
+          "peaks": "maximum Vds and absolute segment slopes; full trace and each window",
+          "vds": "V(D)-V(S)",
+          "vgs": "V(G)-V(S)"
+        },
+        "eOffJ": 2.9568657548260505e-07,
+        "eOnJ": 5.432309414932134e-07,
+        "maxAbsDiDtAPerS": 8320158847.10625,
+        "maxAbsDvDtVPerS": 21015522165.746845,
+        "units": {
+          "diDt": "A/s",
+          "dvDt": "V/s",
+          "energy": "J",
+          "ids": "A",
+          "time": "s",
+          "vds": "V",
+          "vgs": "V"
+        },
+        "vdsPeakV": 25.201008628314256,
+        "windows": [
+          {
+            "endS": 1e-05,
+            "energyJ": 2.9568657548260505e-07,
+            "kind": "off",
+            "maxAbsDiDtAPerS": 335397406.04240066,
+            "maxAbsDvDtVPerS": 1589674459.6245346,
+            "startS": 8.8e-06,
+            "vdsPeakV": 25.041507151535082
+          },
+          {
+            "endS": 1.3000000000000001e-05,
+            "energyJ": 5.432309414932134e-07,
+            "kind": "on",
+            "maxAbsDiDtAPerS": 8320158847.10625,
+            "maxAbsDvDtVPerS": 21015522165.746845,
+            "startS": 1.18e-05,
+            "vdsPeakV": 24.757220632948282
+          }
+        ]
+      },
+      "vgsRange": [
+        -7.99103336024006e-08,
+        10.000018550819933
+      ]
+    }
+  },
+  "oldSweep": {
+    "cli": {
+      "beforeMs": 5009.876900003292,
+      "afterMs": 5027.873000013642,
+      "reductionPct": -0.3592124191781787,
+      "speedup": 0.9964207329798701,
+      "pairedDeltaMs": 40.44159999466501,
+      "fasterPairs": 2,
+      "p95Ms": {
+        "before": 5109.336599998642,
+        "after": 5447.008300019661
+      }
+    },
+    "pairs": [
+      {
+        "before": {
+          "cli": 5065.5793999903835
+        },
+        "after": {
+          "cli": 5027.873000013642
+        }
+      },
+      {
+        "after": {
+          "cli": 5205.45010000933
+        },
+        "before": {
+          "cli": 5009.876900003292
+        }
+      },
+      {
+        "before": {
+          "cli": 4960.723099997267
+        },
+        "after": {
+          "cli": 5447.008300019661
+        }
+      },
+      {
+        "after": {
+          "cli": 4933.358200010844
+        },
+        "before": {
+          "cli": 5109.336599998642
+        }
+      },
+      {
+        "before": {
+          "cli": 4975.695200002519
+        },
+        "after": {
+          "cli": 5016.136799997184
+        }
+      }
+    ],
+    "result": {
+      "frames": 35506,
+      "framesSha256": "5efe16625a9106f6700ecce4a7c6cc8d9501a1f403d29d33288292e8738a478f",
+      "snapshotSha256": "2dfcf92470420494870d58c81615a230c6d09ae1f9c2f4ce4fda4873c40445b3",
+      "points": [
+        {
+          "frequency": 500.0,
+          "gain": -9.576848301764269,
+          "gap": null,
+          "phase": -20.899306015426184
+        },
+        {
+          "frequency": 1000.0,
+          "gain": 4.600289668477771,
+          "gap": null,
+          "phase": -37.3943791901598
+        },
+        {
+          "frequency": 2000.0,
+          "gain": null,
+          "gap": "未达到稳态",
+          "phase": null
+        }
+      ]
+    }
+  }
+}

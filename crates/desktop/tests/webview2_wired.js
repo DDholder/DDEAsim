@@ -18,9 +18,10 @@
     if (type === 'run.loaded') {
       replies.push({ type, payload: { runId: payload.runId, complete: payload.isComplete,
         samples: payload.verifiedPrefixD, channels: payload.signals.map(s => s.id) } });
-    } else if (type === 'circuit.compiled.v1' && editor === 'temperature') {
+    } else if ((type === 'circuit.compiled.v1' && ['temperature', 'small-signal'].includes(editor))
+        || type === 'circuit.sweepResult.v1') {
       replies.push(data);
-    } else if (['project.loaded', 'project.saved', 'circuit.saved.v1', 'editorDraft.result.v1', 'job.status'].includes(type)) replies.push(data);
+    } else if (['project.loaded', 'project.saved', 'circuit.saved.v1', 'editorDraft.result.v1', 'job.status', 'trust.status', 'l2.result'].includes(type)) replies.push(data);
   });
   window.open = (...args) => {
     const target = open(...args);
@@ -211,7 +212,39 @@
   }
 
   async function run() {
-    await reply('project.loaded');
+    const loadedProject = await reply('project.loaded');
+    if (editor === 'continuous') {
+      await click('simulation-settings-btn');
+      set(await wait(() => test('simulation-level'), '选择仿真档位'), 'L2');
+      await frame();
+      set(await wait(() => test('l2-kind'), '选择短窗'), 'shortWindow');
+      await frame();
+      await wait(() => test('l2-originCommit'), '按提交号选窗');
+      set(test('l2-card-path'), loadedProject.sourcePath.replace(/[^/\\]+$/, 'double.json'));
+      await frame();
+      await click('simulation-apply');
+      if (!test('job-run-btn').disabled) throw Error('短窗缺少信任拦截');
+      await click('grant-trust-btn');
+      await reply('trust.status', p => p.trustGranted);
+      await click('job-run-btn');
+      const l1 = await reply('job.status', p => p.status === 'completed');
+      const l2 = await reply('l2.result');
+      if (!l2.ok) throw Error(JSON.stringify(l2.diagnostics));
+      await wait(() => test('l2-v2-source'), '显示连续短窗来源');
+      return { runId: l1.runId, replay: l2.evidence.replay, label: l2.openLoopLabel };
+    }
+    if (editor === 'small-signal') {
+      const plan = await reply('circuit.compiled.v1', p => p.ok);
+      await click('tab-sweep');
+      const field = await wait(() => test('small-signal-frequencies'), '加载小信号设置');
+      set(field, '100, 1000, 5000');
+      await frame();
+      await click('small-signal-run');
+      const result = await reply('circuit.sweepResult.v1');
+      if (result.error) throw Error(result.error);
+      await wait(() => test('small-signal-result'), '显示扫频结果');
+      return { plan: plan.planDigest, result: result.result };
+    }
     if (editor === 'temperature') return temperature();
     if (blank) {
       await click('new-model-btn');

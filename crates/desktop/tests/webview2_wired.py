@@ -21,6 +21,38 @@ def channel(kind, *pins):
 
 
 class WebView2Wired(unittest.TestCase):
+    @unittest.skipUnless(os.getenv('DDEA_NGSPICE') and os.getenv('DDEA_NGSPICE_SHA256'), '未配置已授权的 ngspice')
+    def test_continuous_window(self):
+        """从已保存的临时工程验证授信、自动准备 L1 以及 L2 来源。"""
+        with tempfile.TemporaryDirectory() as work:
+            entry = Path(work) / 'buck_step.ddec'
+            shutil.copyfile(ROOT / 'tests/app/fixtures/wired/buck_step.ddec', entry)
+            for name in ('double.json', 'demo.lib'):
+                shutil.copyfile(ROOT / 'tests/platform/p4' / name, entry.parent / name)
+            reply = drive(entry, editor='continuous')
+            replay = reply['replay']
+            self.assertEqual(reply['label'], '开环重放（不向 L1 反馈）')
+            self.assertEqual(replay['source']['runId'], reply['runId'])
+            self.assertEqual(replay['source']['engine'], 'circuit-l1/1')
+            self.assertEqual([replay[k+'Commit'] for k in ('origin', 'start', 'end')], [1, 11, 101])
+            self.assertAlmostEqual(replay['gates'][0]['eventTime'], 5e-6, delta=1e-15)
+
+    def test_small_signal(self):
+        """工作台提交冻结电路，校验实际双幅注入测得的分压比。"""
+        with tempfile.TemporaryDirectory() as work:
+            entry = Path(work) / 'divider.ddec'
+            shutil.copyfile(ROOT / 'tests/app/fixtures/wired/divider.ddec', entry)
+            reply = drive(entry, editor='small-signal')
+            result = reply['result']
+            self.assertEqual(result['planDigest'], reply['plan'])
+            self.assertEqual(result['sourceId'], 'Vin')
+            self.assertEqual([p['frequencyHz'] for p in result['points']], [100, 1000, 5000])
+            for point in result['points']:
+                self.assertTrue(point['valid'], point)
+                self.assertAlmostEqual(point['re'], 0.5, delta=1e-9)
+                self.assertAlmostEqual(point['im'], 0, delta=1e-9)
+            self.assertFalse((entry.parent / '.ddea_runs').exists())
+
     def test_model_audit_temperature(self):
         """由预检清单定位 IGBT，检查温度插值、保存和实际导通电流。"""
         with tempfile.TemporaryDirectory() as work:

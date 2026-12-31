@@ -18,6 +18,15 @@ function check(doc: SchematicDocument, options: Partial<RunPreflightInput> = {})
 }
 
 describe('按运行目标预检', () => {
+  it('V2 联合短窗仍需保存、授权和有效的原始记录选择，不接受旧时钟换算', () => {
+    const doc = createEmptyDocument('circuit', 'test');
+    doc.experiment = { wiringVersion: 2, workload: { kind: 'circuit-l1' } };
+    const level = 'L2' as const;
+    expect(check(doc, { level, dirty: true })).toContain('先保存模型');
+    expect(check(doc, { level, trustGranted: false })).toContain('授予原生信任');
+    expect(check(doc, { level, deviceSpec: deviceRequest(defaultDevice, 'old') })).toContain('提交区间');
+    expect(check(doc, { level, reasons: ['作业冲突'] })).toBe('作业冲突');
+  });
   it('本地信号无需宿主，工程模板和未加载的工程仍需满足运行条件', () => {
     const control = createEmptyDocument('control', 'test');
     expect(check(control, { local: true, hostAvailable: false, projectLoaded: false })).toBeUndefined();

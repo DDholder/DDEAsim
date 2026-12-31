@@ -79,8 +79,9 @@ struct Buck {
     open_loop: bool,
     initial: Initial,
     gates: Vec<Edge>,
-    tick_seconds: f64,
-    pre_run_ticks: u64,
+    tick_seconds: Option<f64>,
+    pre_run_ticks: Option<u64>,
+    pre_run_seconds: Option<f64>,
     duration_seconds: f64,
 }
 
@@ -307,16 +308,26 @@ fn compile(config: &Value, base: &Path, window: Option<&Value>) -> Result<Value>
         net.push_str(".model fly D (is=1e-12 rs=0.01 n=1 cjo=5e-11 tt=2e-9)\n");
     }
     let (bus, port, source, gate, i_d, v_s, start, stop, edges) = if let Some(w) = window {
-        let w: Buck = serde_json::from_value(w.clone()).context("invalid Buck window")?;
+        let committed = w["source"]["engine"] == "circuit-l1/1";
+        let w: Buck = serde_json::from_value(w.clone()).context("Buck 短窗格式无效")?;
         let x = w.initial;
         ensure!(
-            card.component_id == "Q1" && w.open_loop && w.tick_seconds > 0.,
-            "expected open-loop Buck Q1"
+            card.component_id == "Q1" && w.open_loop,
+            "仅支持将 Buck 高侧开关映射至 Q1 的开环重放（不向 L1 反馈）"
         );
-        ensure!(
-            w.pre_run_ticks > 0,
-            "Buck preRunTicks must be positive to verify the estimated internal device state"
-        );
+        let pre_run = if committed {
+            ensure!(
+                w.tick_seconds.is_none() && w.pre_run_ticks.is_none(),
+                "通用 L1 短窗不能混用固定刻度"
+            );
+            w.pre_run_seconds.context("通用 L1 缺少预运行时长")?
+        } else {
+            let ticks = w.pre_run_ticks.context("缺少 preRunTicks")?;
+            let tick = w.tick_seconds.context("缺少 tickSeconds")?;
+            ensure!(ticks > 0, "Buck 的 preRunTicks 须为正");
+            ticks as f64 * tick
+        };
+        ensure!(pre_run > 0., "Buck 预运行时长须为正，以核对器件初态");
         ensure!(
             x.bus_v > 0. && x.load_ohm > 0. && x.inductance_h > 0. && x.capacitance_f > 0.,
             "invalid Buck bus, load or storage"
@@ -348,7 +359,7 @@ fn compile(config: &Value, base: &Path, window: Option<&Value>) -> Result<Value>
             x.gate,
             i_d,
             v_s,
-            w.pre_run_ticks as f64 * w.tick_seconds,
+            pre_run,
             w.duration_seconds,
             w.gates,
         )

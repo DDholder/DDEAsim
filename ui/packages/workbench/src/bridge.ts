@@ -17,6 +17,7 @@ import {
 import type { CBlockSpec, PortDtype, SchematicDocument } from '@ddea/canvas';
 import { getBuiltinFixture, type BuiltinFixtureId } from './fixtures.js';
 import { powerChannel } from './powerAnalysis.js';
+import { isSmallSignalResult, type SmallSignalConfig, type SmallSignalResult } from './smallSignal.js';
 
 export const PROTOCOL_VERSION = '1.0' as const;
 
@@ -713,6 +714,7 @@ export interface DeviceSolveRequest {
   startTick: number;
   endTick: number;
   preRunTicks: number;
+  continuousWindow?: { originCommit: number; startCommit: number; endCommit: number };
   cardPath?: string;
   fastDrive?: boolean;
   spicePath?: string;
@@ -726,7 +728,13 @@ export interface P4Evidence extends Record<string, unknown> {
   model?: { subcircuit: string; sha256: string; origin?: string; adapter?: string };
   diff?: { componentId: string; pins: { D: string; G: string; S: string }; busV?: number;
     parasitics?: { drainL?: { policy: string; valueH: number } } };
-  replay?: { source: { runId: string; digest: string }; gates: unknown[] };
+  replay?: {
+    source: { runId: string; digest: string; engine?: string; switchId?: string; loadId?: string; loadOhm?: number };
+    originCommit?: number;
+    startCommit?: number;
+    endCommit?: number;
+    gates: unknown[];
+  };
   initialization?: { currentErrorA: number; voltageErrorV: number };
   metrics?: { windows: { kind: string; startS: number; endS: number; energyJ: number }[] };
 }
@@ -1326,7 +1334,7 @@ export interface CircuitCompileReport {
   frozenRevision: number;
   ok: boolean;
   planDigest?: string;
-  channels?: Array<{ id: string; unit: string; side: string }>;
+  channels?: Array<{ id: string; unit: string; side: string; kind?: string }>;
   samples?: number;
   samplePeriod?: number;
   endTime?: number;
@@ -1361,6 +1369,7 @@ export function decodeUpgrade(reply: Record<string, unknown>, sourcePath: string
 
 export class WorkbenchBridge {
   private circuitRequest?: { id: string; finish: (reply: Record<string, unknown>) => void };
+  private sweepRequest?: { id: string; finish: (reply: Record<string, unknown>) => void };
   private fileRequest?: {
     id: string;
     replyType: 'editorDraft.result.v1' | 'circuit.saved.v1' | 'control.saved.v1' | 'circuit.templateExported.v1' | 'control.templateExported.v1' | 'project.upgraded.v1';
@@ -1403,6 +1412,7 @@ export class WorkbenchBridge {
 
   public disconnect(): void {
     this.circuitRequest?.finish({ error: '宿主连接已断开，电路预检未完成。' });
+    this.sweepRequest?.finish({ error: '宿主连接已断开，小信号分析未完成。' });
     this.fileRequest?.finish({ error: '宿主连接已断开，文件操作未确认。' });
     const webview = typeof window !== 'undefined' ? window.chrome?.webview : undefined;
     if (webview && this.listener) {
@@ -1654,6 +1664,40 @@ export class WorkbenchBridge {
     });
   }
 
+  public cancelCircuitSweep(message = '已取消小信号分析。'): void {
+    const pending = this.sweepRequest;
+    if (!pending) return;
+    pending.finish({ error: message });
+    this.send('circuit.sweepCancel.v1', { requestId: pending.id });
+  }
+
+  public sweepCircuit(input: CircuitCompileInput & { planDigest: string; config: SmallSignalConfig }): Promise<SmallSignalResult> {
+    return new Promise((resolve, reject) => {
+      if (!isWebViewHostAvailable()) throw new Error('小信号分析需要桌面宿主。');
+      this.cancelCircuitSweep();
+      const { frozenRevision, frozenDocument, sourcePath, planDigest, config } = input;
+      const id = createMessageId();
+      const finish = (reply: Record<string, unknown>) => {
+        clearTimeout(timeout);
+        this.sweepRequest = undefined;
+        if (typeof reply.error === 'string') return reject(new Error(reply.error));
+        if (reply.frozenRevision !== frozenRevision || reply.planDigest !== planDigest ||
+            !isSmallSignalResult(reply.result, planDigest, config)) {
+          return reject(new Error('小信号回执不完整或与当前修订、计划、频点不匹配。'));
+        }
+        resolve(reply.result);
+      };
+      const timeout = setTimeout(() => this.cancelCircuitSweep('小信号分析超时，请减少频点或周期数。'), 300_000);
+      this.sweepRequest = { id, finish };
+      try {
+        this.send('circuit.sweep.v1', { requestId: id, frozenDocument, frozenRevision, planDigest, config,
+          ...(sourcePath && { sourcePath }) });
+      } catch {
+        finish({ error: '无法向桌面宿主发送小信号请求。' });
+      }
+    });
+  }
+
   public cancelCircuitCompile(): void {
     const pending = this.circuitRequest;
     if (!pending) return;
@@ -1664,6 +1708,7 @@ export class WorkbenchBridge {
   public compileCircuit(input: CircuitCompileInput): Promise<CircuitCompileReport> {
     return new Promise((resolve, reject) => {
       if (!isWebViewHostAvailable()) throw new Error('电路预检需要桌面宿主。');
+      this.cancelCircuitSweep('电路已重新预检，请按新计划重新扫频。');
       this.circuitRequest?.finish({ error: '已切换到新版电路预检。' });
       const id = createMessageId();
       const revision = input.frozenRevision;
@@ -2205,6 +2250,11 @@ export class WorkbenchBridge {
       case 'pcb.result.v1':
         this.callbacks.onPcbMessage?.(envelope.type, envelope.payload);
         return;
+      case 'circuit.sweepResult.v1': {
+        const reply = envelope.payload as Record<string, unknown> | undefined;
+        if (this.sweepRequest && reply?.requestId === this.sweepRequest.id) this.sweepRequest.finish(reply);
+        return;
+      }
       case 'circuit.compiled.v1': {
         const reply = envelope.payload as Record<string, unknown> | undefined;
         if (this.circuitRequest && reply?.requestId === this.circuitRequest.id) this.circuitRequest.finish(reply);

@@ -295,7 +295,11 @@ fn check_replay(m: &Value, wave: &Value, start: f64, end: f64) -> Result<()> {
         init["method"] == "pre-run" && init["preRunVerified"] == true,
         "P4 预运行初态未校验"
     );
-    check_gate_clock(r, &m["metrics"]["windows"])?;
+    if r["source"]["engine"] == "circuit-l1/1" {
+        check_continuous(r, &m["metrics"]["windows"])?;
+    } else {
+        check_gate_clock(r, &m["metrics"]["windows"])?;
+    }
     for (key, target, error) in [
         ("iLA", "iL", "currentErrorA"),
         ("voutV", "vout", "voltageErrorV"),
@@ -362,7 +366,115 @@ fn check_gate_clock(r: &Value, windows: &Value) -> Result<()> {
             "P4 短窗的源开关、停止时间或等效负载与记录不符"
         );
     }
-    let mut gate = tick(&r["initial"]["gate"])?;
+    check_edges(
+        r,
+        windows,
+        seconds(origin),
+        seconds(start),
+        seconds(end),
+        |edge| {
+            let t = tick(&edge["tick"])?;
+            ensure!(
+                t > origin && (number(&edge["time"])? - seconds(t - origin)).abs() < 1e-15,
+                "P4 门极沿刻度与相对时间不符"
+            );
+            Ok(seconds(t))
+        },
+    )
+}
+
+// 连续门极事件可能落在提交点之间。只允许两种时间计算顺序造成的末位差。
+pub(super) fn check_continuous(r: &Value, windows: &Value) -> Result<()> {
+    let source = &r["source"];
+    let initial = &r["initial"];
+    let count = source["endCommit"].as_u64().context("缺少 L1 总提交数")?;
+    let period = number(&source["samplePeriod"])?;
+    let stop = number(&source["endSeconds"])?;
+    let same = |a: f64, b: f64| (a - b).abs() <= 32. * f64::EPSILON * a.abs().max(b.abs());
+    ensure!(
+        (3..=(1u64 << 53)).contains(&count)
+            && source["S"] == count
+            && source["D"] == count
+            && period > 0.
+            && stop > (count - 2) as f64 * period
+            && (stop <= (count - 1) as f64 * period || same(stop, (count - 1) as f64 * period))
+            && [
+                "switchId",
+                "inductorId",
+                "capacitorId",
+                "loadId",
+                "switchType"
+            ]
+            .iter()
+            .all(|&k| text(&source[k]).is_some())
+            && ["busV", "inductanceH", "capacitanceF", "loadOhm"]
+                .iter()
+                .all(|&k| initial[k].as_f64().is_some_and(|x| x > 0.))
+            && initial["loadOhm"] == source["loadOhm"]
+            && initial["gateLeft"].as_u64().is_some_and(|v| v <= 1)
+            && [
+                "originTick",
+                "startTick",
+                "endTick",
+                "tickSeconds",
+                "preRunTicks"
+            ]
+            .iter()
+            .all(|&k| r.get(k).is_none()),
+        "通用 L1 的提交计数、器件或时钟与短窗不符"
+    );
+    let boundary = |key: &str| -> Result<f64> {
+        let seq = r[format!("{key}Commit")]
+            .as_u64()
+            .filter(|&n| n > 0 && n <= count)
+            .context("无效的短窗提交号")?;
+        let t = number(&r[format!("{key}Seconds")])?;
+        let expected = if seq == count {
+            stop
+        } else {
+            (seq - 1) as f64 * period
+        };
+        ensure!(same(t, expected), "短窗边界与 L1 提交时刻不符");
+        Ok(t)
+    };
+    let (origin, start, end) = (boundary("origin")?, boundary("start")?, boundary("end")?);
+    ensure!(
+        origin < start
+            && start < end
+            && start - origin == number(&r["preRunSeconds"])?
+            && end - origin == number(&r["durationSeconds"])?,
+        "通用 L1 的预运行或观察时长错误"
+    );
+    check_edges(r, windows, origin, start, end, |edge| {
+        let t = number(&edge["eventTime"])?;
+        let relative = if same(t, end) {
+            end - origin
+        } else {
+            t - origin
+        };
+        ensure!(
+            edge.get("tick").is_none() && number(&edge["time"])? == relative,
+            "连续门极事件的相对时间错误"
+        );
+        Ok(if same(t, start) {
+            start
+        } else if same(t, end) {
+            end
+        } else {
+            t
+        })
+    })
+}
+
+fn check_edges(
+    r: &Value,
+    windows: &Value,
+    origin: f64,
+    start: f64,
+    end: f64,
+    event_time: impl Fn(&Value) -> Result<f64>,
+) -> Result<()> {
+    let mut gate = r["initial"]["gate"].as_u64().context("缺少初始门极状态")?;
     ensure!(gate <= 1, "P4 预运行起点门极不是二值电平");
     let mut sides = (gate, gate);
     let mut last = origin;
@@ -373,13 +485,9 @@ fn check_gate_clock(r: &Value, windows: &Value) -> Result<()> {
         .iter()
         .peekable();
     for edge in edges {
-        let t = tick(&edge["tick"])?;
+        let t = event_time(edge)?;
         ensure!(
-            t > last
-                && t <= end
-                && edge["left"] == gate
-                && edge["right"] == 1 - gate
-                && (number(&edge["time"])? - seconds(t - origin)).abs() < 1e-15,
+            t > last && t <= end && edge["left"] == gate && edge["right"] == 1 - gate,
             "P4 门极沿时间戳或左右极限错误"
         );
         last = t;
@@ -390,8 +498,8 @@ fn check_gate_clock(r: &Value, windows: &Value) -> Result<()> {
             sides = (1 - gate, gate);
         }
         if let Some(w) = windows.peek()
-            && number(&w["startS"])? <= seconds(t)
-            && seconds(t) < number(&w["endS"])?
+            && number(&w["startS"])? <= t
+            && t < number(&w["endS"])?
         {
             ensure!(
                 w["kind"] == if gate == 1 { "on" } else { "off" },

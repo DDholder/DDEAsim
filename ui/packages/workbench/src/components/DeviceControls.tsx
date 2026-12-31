@@ -1,11 +1,12 @@
 import { OPEN_LOOP_REPLAY_LABEL, type TimeWindowRange } from '@ddea/scope';
 import { defaultDevice, type DeviceSettings } from '../simulation.js';
 
-export function DeviceControls({ settings, onChange, busy, reason, selection, allowReplay = true }: {
+export function DeviceControls({ settings, onChange, busy, reason, selection, allowReplay = true, continuous }: {
   settings: DeviceSettings;
   onChange: (next: DeviceSettings) => void;
   busy: boolean;
   allowReplay?: boolean;
+  continuous?: boolean;
   reason?: string;
   selection: TimeWindowRange | null;
 }) {
@@ -17,12 +18,21 @@ export function DeviceControls({ settings, onChange, busy, reason, selection, al
         <strong>L2 · ngspice 器件瞬态</strong>
         <select className="a3-input" aria-label="器件实验" value={settings.kind} data-testid="l2-kind"
           onChange={e => change({ kind: e.target.value as DeviceSettings['kind'] })}>
-          {allowReplay && <option value="shortWindow">开环短窗</option>}
+          {allowReplay && <option value="shortWindow">{continuous ? 'V2 联合仿真 · 开环短窗' : '开环短窗'}</option>}
           <option value="dpt">独立双脉冲 (DPT)</option>
         </select>
         {replay && <span className="badge badge-incomplete">{OPEN_LOOP_REPLAY_LABEL}</span>}
       </div>
-      {replay ? <>
+      {replay && continuous ? <>
+        <span className="empty-hint">适用于单高侧开关、二极管续流的 Buck。请将开关器件的开关状态、正向电感电流、输出对地电压接到示波器。运行时先生成 L1 完整记录，再从中提取门极沿和初态调用 ngspice。</span>
+        <div className="toolbar-group">
+          {([['originCommit', '预运行起点'], ['startCommit', '短窗起点'], ['endCommit', '短窗终点']] as const).map(([key, label]) => (
+            <label key={key}>{label} <input type="number" className="a3-input" min="1" step="1" data-testid={`l2-${key}`}
+              value={settings[key]} onChange={e => change({ [key]: e.target.value })} /></label>
+          ))}
+        </div>
+        <span className="empty-hint">提交序号从 1 开始，时间取自实际记录。预运行至终点负载须恒定，观察段应包含开关沿。L2 驱动由器件卡指定，默认 MOSFET 卡不能代表 IGBT 特性。</span>
+      </> : replay ? <>
         <span className="empty-hint">先运行 L1，再用实际开通指令、初态和等效负载计算短窗。默认 MOSFET 卡只重放通断沿，不代表 IGBT 的器件特性。预运行至短窗终点之间不能发生负载变化。</span>
         <div className="toolbar-group">
           {([['startUs', '起点'], ['endUs', '终点'], ['preRunUs', '预运行']] as const).map(([key, label]) => (

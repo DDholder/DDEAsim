@@ -126,6 +126,7 @@ pub enum JobEvent {
         reply: Value,
         receipt: Option<circuit::Receipt>,
     },
+    CircuitSweep(Value),
     DeviceTerminal(Value),
     Running {
         run_id: String,

@@ -1,4 +1,5 @@
-//! 只读提取 G1 Buck 的 L2 开环激励。源记录使用绝对时间，SPICE 从预运行起点计时。
+//! 从 G1 或通用 L1 完整记录只读提取 Buck 的 L2 开环激励。SPICE 从预运行起点计时。
+mod circuit;
 use anyhow::{Context, Result, ensure};
 use ddea_project::{BuckLoad, BuckPlant, BuckTiming, local_root, read_json, verify_snapshot};
 use ddea_record::verify_record;
@@ -251,14 +252,15 @@ fn signals(
 /// 只从已校验的完整 L1 记录提取。initial 取预运行起点右极限，startState 用于
 /// 在预运行后核对 L2 状态。此处不判定收敛。
 pub fn extract(run: &Path, request: &Value) -> Result<Value> {
-    ensure!(request.is_object(), "短窗须为刻度区间对象");
-    let request: Request = Request::deserialize(request).context("短窗刻度选择无效")?;
-    let origin = request.origin()?;
+    ensure!(request.is_object(), "短窗须为区间对象");
     let manifest = read_json(run.join("manifest.json"))?;
     ensure!(
         manifest["runId"].as_str().is_some_and(|id| !id.is_empty())
-            && manifest["engine"] == "buck-g1/1",
-        "P4 计数短窗仅支持 G1 Buck 固定时基。通用 L1 请从器件逻辑状态提取实际边沿。"
+            && matches!(
+                manifest["engine"].as_str(),
+                Some("buck-g1/1" | "circuit-l1/1")
+            ),
+        "短窗需要具有运行标识的 G1 Buck 或通用 L1 记录。"
     );
     let root = Path::new(
         manifest["projectRoot"]
@@ -269,6 +271,11 @@ pub fn extract(run: &Path, request: &Value) -> Result<Value> {
     let frozen = read_json(run.join("snapshot/input.json"))?;
     ensure!(frozen["digest"] == manifest["digest"], "短窗快照摘要不符");
     let snapshot = verify_snapshot(&frozen, root)?;
+    if manifest["engine"] == "circuit-l1/1" {
+        return circuit::extract(run, request, &manifest, &snapshot);
+    }
+    let request: Request = Request::deserialize(request).context("短窗刻度选择无效")?;
+    let origin = request.origin()?;
     let circuit = circuit(&snapshot["model"], origin, request.end_tick)?;
     let frames = verify_record(run, &manifest, &snapshot)?;
     let (initial, start_state, gates) = signals(&frames, origin, &request, &circuit)?;

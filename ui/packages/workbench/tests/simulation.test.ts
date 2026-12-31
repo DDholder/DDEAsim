@@ -3,6 +3,19 @@ import { WorkbenchBridge, type DeviceSolveRequest, type L2ShortWindowResult } fr
 import { defaultDevice, deviceRequest, verifiedDeviceResult } from '../src/simulation.js';
 
 describe('桌面 L2 求解请求', () => {
+  it('V2 按提交序号取窗，既不下发推算时标也不让区间混入独立测试', () => {
+    const model = { experiment: { wiringVersion: 2, endTime: 2.35e-5, samplePeriod: 1e-6 } };
+    const settings = { ...defaultDevice, startCommit: '3', endCommit: '25', startUs: '0.005' };
+    expect(deviceRequest(settings, 'v2', model)).toEqual({
+      requestId: 'v2', kind: 'shortWindow', startTick: 0, endTick: 0, preRunTicks: 0,
+      continuousWindow: { originCommit: 1, startCommit: 3, endCommit: 25 },
+    });
+    for (const patch of [{ originCommit: '0' }, { startCommit: '1' }, { endCommit: '3' }, { endCommit: '3.1' }]) {
+      expect(deviceRequest({ ...settings, ...patch }, 'bad', model)).toContain('提交序号');
+    }
+    expect(deviceRequest({ ...settings, kind: 'dpt' }, 'test', model)).not.toHaveProperty('continuousWindow');
+  });
+
   it('将微秒换成原始门极拍，不从前端指定求解器授权摘要或记录目录', () => {
     expect(deviceRequest(defaultDevice, 'one')).toEqual({
       requestId: 'one', kind: 'shortWindow', startTick: 99990, endTick: 100085, preRunTicks: 20,
@@ -77,6 +90,14 @@ describe('桌面 L2 求解请求', () => {
     } as L2ShortWindowResult;
     expect(verifiedDeviceResult(request, result)).toBe(true);
     expect(verifiedDeviceResult({ ...request, runId: 'old' }, result)).toBe(false);
+    const continuousWindow = { originCommit: 1, startCommit: 3, endCommit: 25 };
+    const v2 = { ...request, continuousWindow };
+    const replay = { ...continuousWindow, gates: [{}], source: { runId: 'l1', digest: 'abc', engine: 'circuit-l1/1' } };
+    const observed = { ...result, evidence: { ...result.evidence, replay } };
+    expect(verifiedDeviceResult(v2, result)).toBe(false);
+    expect(verifiedDeviceResult(request, observed)).toBe(false);
+    expect(verifiedDeviceResult(v2, observed)).toBe(true);
+    expect(verifiedDeviceResult({ ...v2, continuousWindow: { ...continuousWindow, startCommit: 4 } }, observed)).toBe(false);
     const changes: Partial<L2ShortWindowResult>[] = [
       { requestId: 'old' }, { kind: 'dpt' }, { source: 'sample' }, { source: 'approximation' },
       { status: 'cancelled' }, { status: 'failed' }, { openLoopReplay: false },

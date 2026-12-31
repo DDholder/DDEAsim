@@ -30,6 +30,14 @@ use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 const WIN46: &str = "e5ef5b70cfd08a63cdfdb40fa2b610735921f624c53848363f33b20d05169576";
 const BUSY: &str = "当前已有仿真或批量任务，请先停止或等待完成";
 
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct ContinuousWindow {
+    origin_commit: u64,
+    start_commit: u64,
+    end_commit: u64,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Request {
@@ -39,6 +47,7 @@ struct Request {
     start_tick: u64,
     end_tick: u64,
     pre_run_ticks: u64,
+    continuous_window: Option<ContinuousWindow>,
     card_path: Option<PathBuf>,
     #[serde(default)]
     fast_drive: bool,
@@ -50,6 +59,7 @@ struct L1 {
     id: String,
     dir: PathBuf,
     digest: String,
+    engine: String,
 }
 
 struct Active {
@@ -101,13 +111,14 @@ impl DeviceRunner {
             && result.is_complete
             && result.simulated
             && m.status == "completed"
-            && m.engine_version == "buck-g1/1"
+            && matches!(m.engine_version.as_str(), "buck-g1/1" | "circuit-l1/1")
         {
             self.pending = None;
             self.latest = Some(L1 {
                 id: id.to_owned(),
                 dir: result.run_dir.clone(),
                 digest: m.digest.clone(),
+                engine: m.engine_version.clone(),
             });
         }
     }
@@ -141,17 +152,19 @@ impl DeviceRunner {
                 "请指定请求标识和有效的器件求解类型",
             ));
         }
+        if let Some(w) = &req.continuous_window
+            && (req.kind != "shortWindow"
+                || [req.start_tick, req.end_tick, req.pre_run_ticks] != [0; 3]
+                || !(0 < w.origin_commit
+                    && w.origin_commit < w.start_commit
+                    && w.start_commit < w.end_commit))
+        {
+            return Some(fail(
+                "l2.invalid_request",
+                "连续短窗仅接受严格递增的三个提交号，从 1 开始，不能混用时钟刻度。",
+            ));
+        }
         let source = if req.kind == "shortWindow" {
-            if ops
-                .root_document
-                .as_ref()
-                .is_some_and(|d| d["experiment"]["wiringVersion"] == 2)
-            {
-                return Some(fail(
-                    "l2.source_mismatch",
-                    "P4 刻度短窗只支持固定时钟的 G1 Buck 记录，不能把电气栅极的连续过零取整。请用 L1 器件逻辑状态的开环短窗。",
-                ));
-            }
             let Some(l1) = self
                 .latest
                 .as_ref()
@@ -162,6 +175,12 @@ impl DeviceRunner {
                     "请先完成当前工程的 L1 仿真，并使用最新运行标识",
                 ));
             };
+            if (l1.engine == "circuit-l1/1") != req.continuous_window.is_some() {
+                return Some(fail(
+                    "l2.source_mismatch",
+                    "通用 L1 须按提交号选窗，固定时钟 Buck 须按刻度选窗。",
+                ));
+            }
             Some(l1.clone())
         } else {
             None
@@ -252,7 +271,8 @@ fn verify_source(project: &Project, l1: &L1) -> Result<()> {
     ensure!(
         manifest["runId"] == l1.id
             && manifest["digest"] == l1.digest
-            && manifest["engine"] == "buck-g1/1"
+            && manifest["engine"] == l1.engine
+            && (frozen.workload_kind == "circuit-l1") == (l1.engine == "circuit-l1/1")
             && manifest["status"] == "completed"
             && manifest["recordComplete"] == true
             && manifest["simulated"] == true
@@ -294,6 +314,18 @@ fn library(explicit: Option<&Path>, exe: &Path) -> Result<(PathBuf, String)> {
 }
 
 fn solve(req: &Request, dir: &Path, l1: Option<&L1>, cancel: &AtomicBool) -> Result<Value> {
+    let selection = match &req.continuous_window {
+        Some(window) => json!(window),
+        None => {
+            json!({"startTick":req.start_tick,"endTick":req.end_tick,"preRunTicks":req.pre_run_ticks})
+        }
+    };
+    // 先给出具体的接线、测点和阶跃诊断。结束后核对本次求解消费的确为这份记录。
+    let expected = if let Some(source) = l1.filter(|_| req.continuous_window.is_some()) {
+        Some(ddea_runtime::window::extract(&source.dir, &selection)?)
+    } else {
+        None
+    };
     let exe = env::current_exe().context("无法定位工作台安装目录")?;
     let cli = resolve_sibling_executable("ddea.exe")?;
     let (dll, grant) = library(req.spice_path.as_deref(), &exe)?;
@@ -346,8 +378,6 @@ fn solve(req: &Request, dir: &Path, l1: Option<&L1>, cancel: &AtomicBool) -> Res
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    let selection =
-        json!({"startTick":req.start_tick,"endTick":req.end_tick,"preRunTicks":req.pre_run_ticks});
     let _window = if let Some(source) = l1 {
         let file = tempfile::NamedTempFile::new().context("无法创建短窗参数文件")?;
         serde_json::to_writer(file.as_file(), &selection).context("无法保存短窗参数")?;
@@ -415,10 +445,14 @@ fn solve(req: &Request, dir: &Path, l1: Option<&L1>, cancel: &AtomicBool) -> Res
             ensure!(
                 replay["source"]["runId"] == source.id
                     && replay["source"]["digest"] == source.digest
-                    && replay["source"]["loads"].is_array()
-                    && ["startTick", "endTick", "preRunTicks"]
-                        .iter()
-                        .all(|&k| replay[k] == selection[k]),
+                    && (if let Some(expected) = expected {
+                        replay["source"]["engine"] == source.engine && *replay == expected
+                    } else {
+                        replay["source"]["loads"].is_array()
+                            && ["startTick", "endTick", "preRunTicks"]
+                                .iter()
+                                .all(|&k| replay[k] == selection[k])
+                    }),
                 "P4 缺少冻结负载记录，或重放来源、窗口与本次请求不一致"
             );
         }

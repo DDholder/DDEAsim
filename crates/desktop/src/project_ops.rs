@@ -707,7 +707,9 @@ impl ProjectOps {
 
     pub fn restore_editor_numbers(&self, kind: &str, payload: &mut Value) {
         let (path_key, doc_key) = match kind {
-            "job.run" | "circuit.compile.v1" => ("sourcePath", "frozenDocument"),
+            "job.run" | "circuit.compile.v1" | "circuit.sweep.v1" => {
+                ("sourcePath", "frozenDocument")
+            }
             "cblock.compile" | "cblock.debugRun" | "circuit.saveAs.v1" | "project.upgrade.v1" => {
                 ("sourcePath", "document")
             }

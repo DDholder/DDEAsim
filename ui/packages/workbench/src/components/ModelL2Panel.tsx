@@ -242,6 +242,12 @@ const ResultSource: React.FC<{ result: L2ShortWindowResult; testId: string }> = 
             <strong>P4 真实求解记录 · {evidence?.solver} · 已收敛</strong>
             <div data-testid={`${testId}-model`}>{modelLabel(model)} · 未经实物校准</div>
             <div>观察段：{evidence?.samples} 点 · {replay ? 'L1 时标' : '瞬态时标'} · {result.requestId ? '本次运行' : '仅导入记录，不重新求解'}</div>
+            {replay?.source?.engine === 'circuit-l1/1' && <div data-testid="l2-v2-source">
+              V2 · 开关 {replay.source.switchId} · 负载 {replay.source.loadId}
+              {replay.source.loadOhm !== undefined && `（${formatSIValue(replay.source.loadOhm, 'Ω')}）`}
+              {' · '}预运行自第 {replay.originCommit} 次提交 · 观察第 {replay.startCommit} 至 {replay.endCommit} 次提交
+              （{formatSIValue(result.windowStart, 's')} 至 {formatSIValue(result.windowEnd, 's')}）
+            </div>}
             <details>
               <summary>器件、初态与能量窗</summary>
               {diff && <div>{diff.componentId} · D→{diff.pins.D}、G→{diff.pins.G}、S→{diff.pins.S} · 驱动参考 S</div>}
@@ -361,6 +367,7 @@ export function DeviceResult({ result, full, expand, overlay }: {
     <section ref={target} className="a4-section device-result" data-testid="l2-direct-result">
       <div className="panel-title-row">
         <strong>L2 · {replay ? 'Buck 器件短窗' : '双脉冲测试'}</strong>
+        {replay && <span className="badge badge-incomplete">{OPEN_LOOP_REPLAY_LABEL}</span>}
         {overlay && <button type="button" className="btn" data-testid="l2-direct-overlay" onClick={overlay}
           title="虚线按各自幅值缩放，仅比较时序">与 L1 对齐时标</button>}
         <button type="button" className="btn" onClick={expand}>{full ? '恢复高度' : '放大查看'}</button>

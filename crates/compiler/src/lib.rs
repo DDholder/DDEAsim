@@ -27,6 +27,7 @@ mod joint;
 pub mod l1_injection;
 mod model_audit;
 pub mod pfc;
+pub mod small_signal;
 use anyhow::{Context, ensure};
 use controls::Controls;
 use ddea_kernel::{Gates, Kind, Sample, Storage, SwitchOptions, Transient, circuit_network};
@@ -149,7 +150,10 @@ struct Structure {
 
 impl Structure {
     fn new(snapshot: &Value) -> Result<Self> {
-        let plan = circuit_plan(snapshot)?;
+        Self::from_plan(snapshot, circuit_plan(snapshot)?)
+    }
+
+    fn from_plan(snapshot: &Value, plan: Value) -> Result<Self> {
         let end = plan["endTime"].as_f64().unwrap();
         let period = plan["samplePeriod"].as_f64().unwrap();
         let joint = Joint::compile(&plan)?;
@@ -240,8 +244,18 @@ impl Workspace {
     fn prepare(
         snapshot: &Value,
         root: &Path,
+        structure: Structure,
+        study: Option<CacheStudy>,
+    ) -> Result<Self> {
+        Self::prepare_network(snapshot, root, structure, study, |_| Ok(()))
+    }
+
+    fn prepare_network(
+        snapshot: &Value,
+        root: &Path,
         mut structure: Structure,
         study: Option<CacheStudy>,
+        excite: impl FnOnce(&mut ddea_kernel::Network) -> Result<()>,
     ) -> Result<Self> {
         let plan = &structure.plan;
         let exp = &snapshot["model"]["experiment"];
@@ -261,6 +275,7 @@ impl Workspace {
             ..Default::default()
         };
         let mut net = circuit_network(snapshot, root).map_err(numerical)?;
+        excite(&mut net)?;
         let parts = plan["components"].as_array().unwrap();
         let mut loads = circuit_loads(exp, parts)?;
         let mut changes = Vec::new();

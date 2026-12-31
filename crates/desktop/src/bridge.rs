@@ -47,6 +47,7 @@ pub struct Bridge {
     project_ops: ProjectOps,
     job_runner: JobRunner,
     reviews: circuit::Reviews,
+    sweeps: circuit::Sweeps,
     verified_circuit: Option<PathBuf>,
     circuit_origin: Option<(Option<PathBuf>, String)>,
     devices: DeviceRunner,
@@ -116,6 +117,7 @@ impl Input {
 
 impl Bridge {
     pub fn shutdown(&mut self) {
+        self.sweeps.cancel(None);
         self.pcb.finish();
         self.devices.revoke();
         self.job_runner.shutdown();
@@ -155,6 +157,15 @@ impl Bridge {
                         host.send("circuit.compiled.v1", reply)?;
                     }
                     self.reviews.start(
+                        &self.project_ops,
+                        self.job_runner.notifier(Some(host.hwnd())),
+                    )?;
+                }
+                JobEvent::CircuitSweep(reply) => {
+                    if self.sweeps.finish() {
+                        host.send("circuit.sweepResult.v1", reply)?;
+                    }
+                    self.sweeps.start(
                         &self.project_ops,
                         self.job_runner.notifier(Some(host.hwnd())),
                     )?;
@@ -657,6 +668,7 @@ impl Bridge {
             let opened = self.project_ops.open_path(path);
             if !opened.2 {
                 self.reviews.cancel(None);
+                self.sweeps.cancel(None);
                 self.verified_circuit = None;
                 self.devices.reset_source();
             }
@@ -825,11 +837,26 @@ impl Bridge {
                 return self.open_project_path(host, config, report, Path::new(path));
             }
             "circuit.compile.v1" => {
+                self.sweeps.cancel(None);
                 self.reviews.submit(&mut self.project_ops, p);
                 self.reviews.start(
                     &self.project_ops,
                     self.job_runner.notifier(Some(host.hwnd())),
                 )?;
+                return Ok(false);
+            }
+            "circuit.sweep.v1" => {
+                self.sweeps.submit(p);
+                self.sweeps.start(
+                    &self.project_ops,
+                    self.job_runner.notifier(Some(host.hwnd())),
+                )?;
+                return Ok(false);
+            }
+            "circuit.sweepCancel.v1" => {
+                if let Some(id) = field(p, "requestId") {
+                    self.sweeps.cancel(Some(id));
+                }
                 return Ok(false);
             }
             "circuit.cancel.v1" => {
