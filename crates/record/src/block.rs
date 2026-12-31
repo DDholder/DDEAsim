@@ -2,16 +2,22 @@
 //! and event bytes from the frames, never trusting offsets from the disk.
 use anyhow::{Context, Result, ensure};
 use ddea_project::canonical_json;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-pub(crate) fn validate(frame: &Value, previous: u64) -> Result<()> {
+fn check_commit(frame: &Value, previous: u64) -> Result<()> {
     ensure!(
         previous != u64::MAX && frame["s"].as_u64() == Some(previous + 1),
         "recorder: non-contiguous commit"
     );
+    Ok(())
+}
+
+pub(crate) fn validate(frame: &Value, previous: u64) -> Result<()> {
+    check_commit(frame, previous)?;
     // serde_json::Value cannot hold NaN or infinity: conversion from an
     // invalid float yields null. Do not record that as a valid signal.
     ensure!(
@@ -72,32 +78,41 @@ struct Wave<'a> {
     block: u64,
     dictionary_version: u32,
     frames: &'a [Value],
-    signals: Map<String, Value>,
+    signals: BTreeMap<&'a str, Option<&'a Value>>,
     time_unit: &'static str,
     version: u32,
 }
 
-fn encode(frames: &[Value], start: Cursor) -> Result<Encoded> {
+fn encode(
+    frames: &[Value],
+    start: Cursor,
+    check: impl Fn(&Value, u64) -> Result<()>,
+) -> Result<Encoded> {
     ensure!(!frames.is_empty(), "recorder: empty block");
-    let mut signals = Map::new();
+    let mut signals = BTreeMap::new();
     let mut events = String::new();
     let mut last = start.last;
     let mut count = 0_u64;
     for frame in frames {
-        validate(frame, last)?;
+        check(frame, last)?;
         last += 1;
+        let units = &frame["units"];
         for name in frame["values"].as_object().unwrap().keys() {
-            // Unknown units are represented explicitly, not inferred.
-            if let Some(unit) = frame["units"].get(name) {
-                signals.insert(name.clone(), unit.clone());
-            } else if !signals.contains_key(name) {
-                signals.insert(name.clone(), Value::Null);
+            // 借用帧内的名称和单位。显式单位覆盖旧值，缺失时沿用，首次缺失记为 null。
+            if let Some(unit) = units.get(name) {
+                signals.insert(name.as_str(), Some(unit));
+            } else {
+                signals.entry(name.as_str()).or_default();
             }
         }
         for (ordinal, event) in frame["events"].as_array().unwrap().iter().enumerate() {
-            let mut event = event.clone();
+            // 事件可能携带大块控制状态。保留原字段的排序，只覆盖记录层的关联字段。
+            let mut row = BTreeMap::new();
+            for (key, value) in event.as_object().unwrap() {
+                row.insert(key.as_str(), value);
+            }
             for key in ["s", "time"] {
-                event[key] = frame[key].clone();
+                row.insert(key, &frame[key]);
             }
             // 统一控制任务带独立微步，不能用承载事件的采样帧微步覆盖。
             if !(event["microstep"].is_u64()
@@ -107,10 +122,11 @@ fn encode(frames: &[Value], start: Cursor) -> Result<Encoded> {
                 && event["inputs"].is_object()
                 && event["state"].is_object())
             {
-                event["microstep"] = frame["microstep"].clone();
+                row.insert("microstep", &frame["microstep"]);
             }
-            event["eventIndex"] = ordinal.into();
-            events.push_str(&canonical_json(&event));
+            let index = Value::from(ordinal);
+            row.insert("eventIndex", &index);
+            events.push_str(&canonical_json(&row));
             events.push('\n');
             count += 1;
         }
@@ -215,7 +231,12 @@ fn verify_bytes(path: &Path, expected: &[u8], offset: u64, allow_suffix: bool) -
         "recorder: incorrect size"
     );
     let mut file = File::open(path)?;
-    file.seek(SeekFrom::Start(offset))?;
+    if expected.is_empty() {
+        return Ok(());
+    }
+    if offset != 0 {
+        file.seek(SeekFrom::Start(offset))?;
+    }
     let mut buf = [0_u8; 16384];
     for part in expected.chunks(buf.len()) {
         file.read_exact(&mut buf[..part.len()])?;
@@ -229,24 +250,37 @@ fn verify_bytes(path: &Path, expected: &[u8], offset: u64, allow_suffix: bool) -
 
 pub(crate) fn publish(dir: &Path, start: Cursor, frames: Vec<Value>) -> Result<Cursor> {
     let paths = Paths::new(dir, start.block);
-    let data = encode(&frames, start)?;
+    // Recorder::admit 已完整校验，值移交写线程后不再修改。仍核对块间序号。
+    let data = encode(&frames, start, check_commit)?;
     ensure!(
         regular_len(&paths.events)? == start.event_offset,
         "recorder: event log changed"
     );
     write_new(&paths.wave, data.wave.as_bytes())?;
-    {
+    if !data.events.is_empty() {
         let mut log = OpenOptions::new().append(true).open(&paths.events)?;
         log.write_all(data.events.as_bytes())?;
         log.flush()?;
     }
     verify_bytes(&paths.wave, data.wave.as_bytes(), 0, false)?;
-    verify_bytes(
-        &paths.events,
-        data.events.as_bytes(),
-        start.event_offset,
-        false,
-    )?;
+    if data.events.is_empty() {
+        // 空块没有事件字节可比。仍需确认日志长度未变且可读可追加，不能吞掉写入故障。
+        ensure!(
+            regular_len(&paths.events)? == start.event_offset,
+            "recorder: event log changed"
+        );
+        OpenOptions::new()
+            .read(true)
+            .append(true)
+            .open(&paths.events)?;
+    } else {
+        verify_bytes(
+            &paths.events,
+            data.events.as_bytes(),
+            start.event_offset,
+            false,
+        )?;
+    }
     // Unindexed crash debris is deliberately invisible to prefix readers.
     publish_file(&paths.index, data.index.as_bytes())?;
     Ok(data.next)
@@ -254,7 +288,13 @@ pub(crate) fn publish(dir: &Path, start: Cursor, frames: Vec<Value>) -> Result<C
 
 fn read_block(dir: &Path, start: Cursor) -> Result<(Cursor, Vec<Value>)> {
     let paths = Paths::new(dir, start.block);
-    regular_len(&paths.index)?;
+    // 先读索引，避免触碰未发布的波形。v1 索引只有固定键、版本号和 11 个
+    // 至多 20 位的非负整数，512 字节能容纳所有合法取值，不按磁盘声明分配。
+    let mut index = [0_u8; 512];
+    let len = regular_len(&paths.index)?;
+    ensure!(len <= index.len() as u64, "recorder: incorrect size");
+    let index = &mut index[..len as usize];
+    File::open(&paths.index)?.read_exact(index)?;
     regular_len(&paths.wave)?;
     let bytes = fs::read(&paths.wave)?;
     let mut wave: Value = serde_json::from_slice(&bytes)?;
@@ -262,8 +302,11 @@ fn read_block(dir: &Path, start: Cursor) -> Result<(Cursor, Vec<Value>)> {
         .get_mut("frames")
         .and_then(Value::as_array_mut)
         .context("recorder: missing frames")?;
-    let data = encode(frames, start)?;
-    verify_bytes(&paths.index, data.index.as_bytes(), 0, false)?;
+    let data = encode(frames, start, validate)?;
+    ensure!(
+        index == data.index.as_bytes(),
+        "recorder: data verification failed"
+    );
     ensure!(bytes == data.wave.as_bytes(), "recorder: noncanonical wave");
     verify_bytes(
         &paths.events,

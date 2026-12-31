@@ -13,7 +13,8 @@ use std::time::Duration;
 #[derive(Default)]
 struct State {
     queue: VecDeque<Vec<Value>>,
-    in_flight: bool,
+    in_flight: usize,
+    merge_size: Option<usize>,
     published: u64,
     error: Option<String>,
     closing: bool,
@@ -32,7 +33,24 @@ impl State {
     }
 
     fn full(&self, capacity: usize) -> bool {
-        self.queue.len() + usize::from(self.in_flight) >= capacity
+        self.queue.len() + self.in_flight >= capacity
+    }
+
+    fn take_block(&mut self) -> Option<Vec<Value>> {
+        let mut frames = self.queue.pop_front()?;
+        self.in_flight = 1;
+        // 首块和短尾独立提交。只合并此刻已在队列中的完整块，不等待凑满。
+        // 合并期间仍按原来的块数占用槽位，至少为下一块留出一个生产槽。
+        if let Some(size) = self.merge_size
+            && self.published > 0
+            && frames.len() == size
+        {
+            while self.in_flight < 3 && self.queue.front().is_some_and(|b| b.len() == size) {
+                frames.append(&mut self.queue.pop_front().unwrap());
+                self.in_flight += 1;
+            }
+        }
+        Some(frames)
     }
 }
 
@@ -67,15 +85,14 @@ impl Shared {
             while state.queue.is_empty() && !state.closing {
                 state = self.wait(state, false);
             }
-            let Some(frames) = state.queue.pop_front() else {
+            let Some(frames) = state.take_block() else {
                 return Ok(());
             };
-            state.in_flight = true;
             drop(state);
             cursor = block::publish(dir, cursor, frames)?;
             let mut state = self.lock();
             state.published = cursor.last;
-            state.in_flight = false;
+            state.in_flight = 0;
             self.changed.notify_all();
         }
     }
@@ -132,6 +149,13 @@ impl Recorder {
 
     pub fn durable(&self) -> u64 {
         self.shared.lock().published
+    }
+
+    /// 常规电路允许合并已经排队的波形，保留首块、刷新边界及原队列容量。
+    pub fn coalesce_pending(&mut self) {
+        if self.block_size == 64 && self.capacity == 4 {
+            self.shared.lock().merge_size = Some(self.block_size);
+        }
     }
 
     pub fn backpressure_count(&self) -> u64 {
@@ -215,5 +239,38 @@ impl Drop for Recorder {
         if let Some(writer) = self.writer.take() {
             let _ = writer.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coalescing_preserves_prefix_tail_order_and_backpressure() {
+        let mut state = State {
+            merge_size: Some(2),
+            queue: (1..=8)
+                .map(Value::from)
+                .collect::<Vec<_>>()
+                .chunks(2)
+                .map(<[Value]>::to_vec)
+                .collect(),
+            ..State::default()
+        };
+        assert_eq!(state.take_block().unwrap(), [1, 2]);
+        assert_eq!(state.in_flight, 1);
+        assert!(state.full(4));
+        state.published = 2;
+        state.in_flight = 0;
+        state.queue.push_back(vec![9.into()]);
+        assert_eq!(state.take_block().unwrap(), [3, 4, 5, 6, 7, 8]);
+        assert!(state.full(4));
+        assert_eq!(state.in_flight, 3);
+        assert_eq!(state.queue.len(), 1);
+        state.in_flight = 0;
+        state.published = 8;
+        assert_eq!(state.take_block().unwrap(), [9]);
+        assert!(!state.full(4));
     }
 }

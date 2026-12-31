@@ -33,6 +33,12 @@ fn worker() -> i32 {
         calls += 1;
         if command == "start" && payload.get("session").is_some() {
             mode = Some(payload["session"].clone());
+            if payload["window"] == true {
+                return Ok(json!({"steps":35, "workload":"circuit-l1"}));
+            }
+            if payload["publish"] == true {
+                return Ok(json!({"steps":5, "workload":"stimulus"}));
+            }
             return Ok(json!({"steps":if mode == Some(json!("empty")) {0} else {3}}));
         }
         if let Some(mode) = mode.as_ref() {
@@ -45,6 +51,10 @@ fn worker() -> i32 {
                     hang();
                 }
                 commit += if mode == "gap" { 2 } else { 1 };
+                if mode == "invalid" {
+                    return Ok(json!({"s":commit, "time":0.0, "microstep":0,
+                        "values":{"y":null}, "events":[]}));
+                }
                 return Ok(
                     json!({"s":commit, "time":commit as f64 * 1e-6, "microstep":0,
                     "values":{"y":commit}, "events":[]}),
@@ -298,6 +308,84 @@ fn sessions(exe: &Path) -> Result<()> {
     Ok(())
 }
 
+fn step_windows(exe: &Path) -> Result<()> {
+    // 提交序号连续但波形非法。长标识回退到逐条交换，故障时没有后续在途请求。
+    for (id, known) in [("window".to_string(), false), ("long".repeat(128), true)] {
+        let dir = tempdir()?;
+        let mut run = RunSession::new(exe, &id, dir.path(), WAIT, 4)?;
+        run.start(&json!({"session":"invalid","window":true}))?;
+        run.step_window(16)?;
+        unique(&mut run, "failed")?;
+        assert_eq!(run.result().last_seen, 1);
+        assert_eq!(run.result().durable, 0);
+        assert_eq!(run.result().final_commit_known, known);
+    }
+    for (mode, id) in [
+        ("normal", "window".to_string()),
+        ("normal", "long".repeat(128)),
+        ("gap", "missing".to_string()),
+        ("crash", "prefix".to_string()),
+    ] {
+        let dir = tempdir()?;
+        let mut run = RunSession::new(exe, &id, dir.path(), WAIT, 4)?;
+        run.start(&json!({"session":mode,"window":true}))?;
+        assert!(run.step_window(0).is_err());
+        assert!(run.step_window(17).is_err());
+        run.step_window(16)?;
+        if mode != "normal" {
+            unique(&mut run, "failed")?;
+            let prefix = if mode == "gap" { 0 } else { 2 };
+            assert_eq!(run.result().durable, prefix);
+            assert_eq!(Recorder::recover(dir.path()), prefix);
+            assert!(!run.result().final_commit_known);
+            continue;
+        }
+        run.pause()?;
+        assert_eq!(run.result().durable, 16);
+        assert!(run.step_window(16).is_err());
+        run.resume()?;
+        run.step()?;
+        run.step_window(16)?;
+        run.step_window(16)?;
+        assert_eq!(run.result().last_seen, 35);
+        assert!(run.step_window(1).is_err());
+        run.finish()?;
+        unique(&mut run, "completed")?;
+        assert_eq!(Recorder::recover(dir.path()), 35);
+    }
+    Ok(())
+}
+
+fn finish_publication(exe: &Path) -> Result<()> {
+    let snapshot = ddea_project::prepare_project(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tests/platform/fixtures/buck.ddec"
+    ))?;
+    for damage in [false, true] {
+        let dir = tempdir()?;
+        let mut run = RunSession::new(exe, "publish", dir.path(), WAIT, 2)?;
+        run.start(&json!({"session":"normal","publish":true}))?;
+        for _ in 0..4 {
+            run.step()?;
+        }
+        run.pause()?;
+        assert_eq!(run.result().durable, 4);
+        // 在已经确认的前缀内破坏一个块，最终发布仍必须独立发现损坏。
+        if damage {
+            fs::write(dir.path().join("waves/2.json"), b"{}")?;
+        }
+        run.resume()?;
+        run.step()?;
+        let manifest = run.finish_and_publish("publish", "root", &snapshot)?;
+        unique(&mut run, if damage { "failed" } else { "completed" })?;
+        assert_eq!(manifest["recordComplete"], !damage);
+        assert_eq!(manifest["S"], 5);
+        assert_eq!(manifest["D"], if damage { 2 } else { 5 });
+        assert_eq!(Recorder::recover(dir.path()), run.result().durable);
+    }
+    Ok(())
+}
+
 fn rendezvous(path: PathBuf) -> bool {
     let deadline = Instant::now() + WAIT;
     while !path.exists() && Instant::now() < deadline {
@@ -345,6 +433,8 @@ fn main() -> Result<()> {
     controls(&exe)?;
     faults(&exe)?;
     sessions(&exe)?;
+    step_windows(&exe)?;
+    finish_publication(&exe)?;
     interrupt(&exe)?;
     println!("Process, faults, deadlines, session recording and interruption passed");
     #[cfg(all(target_env = "msvc", target_pointer_width = "64"))]

@@ -98,6 +98,61 @@ fn canonical_wire_bytes_and_independent_fnv() -> Result<()> {
 }
 
 #[test]
+fn signal_dictionary_and_event_overrides_keep_canonical_order() -> Result<()> {
+    let temp = tempdir()?;
+    let dir = temp.path();
+    let mut recorder = Recorder::new(dir, 3, 1)?;
+    let mut frames = [frame(1), frame(2), frame(3)];
+    frames[0]["values"] = json!({"y":1.0,"a":0.0,"z":1.0});
+    frames[0]["units"] = json!({"y":"V","z":"A","unrecorded":"J"});
+    frames[1]["values"] = json!({"y":2.0,"b":0.0,"z":2.0});
+    frames[1]["units"] = json!({"y":"mV","z":null});
+    frames[2]["units"] = json!({});
+    frames[2]["events"] = json!([
+        {"source":"gate","left":1,"right":0,"s":9,"time":99,"eventIndex":8,"microstep":9},
+        {"source":"task","left":0,"right":1,"tick":3,"sequence":7,"clockId":"clk",
+         "microstep":5,"inputs":{"a":1},"state":{"v":[1,2]}}
+    ]);
+    for item in &frames {
+        recorder.push(item.clone())?;
+    }
+    recorder.flush()?;
+    let expected = json!({
+        "block":1,"dictionaryVersion":1,"frames":frames,"signals":{"a":null,"b":null,"y":"mV","z":null},
+        "timeUnit":"s","version":1
+    });
+    assert_eq!(
+        fs::read_to_string(dir.join("waves/1.json"))?,
+        canonical_json(&expected)
+    );
+    let events = [
+        json!({"source":"gate","left":1,"right":0,"s":3,"time":1e-6,"eventIndex":0,"microstep":0}),
+        json!({"source":"task","left":0,"right":1,"s":3,"time":1e-6,"eventIndex":1,
+               "tick":3,"sequence":7,"clockId":"clk","microstep":5,"inputs":{"a":1},"state":{"v":[1,2]}}),
+    ];
+    let expected = events.map(|row| canonical_json(&row) + "\n").concat();
+    assert_eq!(fs::read_to_string(dir.join("events.jsonl"))?, expected);
+    prefix(dir, &frames);
+    Ok(())
+}
+
+#[test]
+fn empty_event_block_rejects_a_changed_log() -> Result<()> {
+    let temp = tempdir()?;
+    let dir = temp.path();
+    let mut recorder = Recorder::new(dir, 1, 1)?;
+    recorder.push(frame(1))?;
+    recorder.flush()?;
+    fs::write(dir.join("events.jsonl"), b"unexpected")?;
+    recorder.push(frame(2))?;
+    assert!(recorder.flush().is_err());
+    assert_eq!(recorder.durable(), 1);
+    assert!(!dir.join("waves/2.index.json").exists());
+    prefix(dir, &[frame(1)]);
+    Ok(())
+}
+
+#[test]
 fn backpressure_and_retry_after_cancellation() -> Result<()> {
     let temp = tempdir()?;
     let mut recorder = Recorder::new(temp.path(), 2, 1)?;

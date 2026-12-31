@@ -75,17 +75,27 @@ impl Child {
         }
     }
 
-    pub fn exchange(&self, mut request: &[u8], deadline: Instant) -> Result<Vec<u8>> {
+    pub fn write_request(&self, mut request: &[u8], deadline: Instant) -> Result<()> {
         let mut socket = &self.socket;
         while !request.is_empty() {
             socket.set_write_timeout(Some(remaining(deadline)?))?;
             request = &request[transfer(socket.write(request))?..];
         }
+        Ok(())
+    }
+
+    pub fn read_response(&self, buf: &mut [u8], deadline: Instant) -> Result<usize> {
+        let mut socket = &self.socket;
+        socket.set_read_timeout(Some(remaining(deadline)?))?;
+        transfer(socket.read(buf))
+    }
+
+    pub fn exchange(&self, request: &[u8], deadline: Instant) -> Result<Vec<u8>> {
+        self.write_request(request, deadline)?;
         let mut response = Vec::new();
         let mut buf = [0; 16384];
         while response.len() <= MAX_LINE + 1 {
-            socket.set_read_timeout(Some(remaining(deadline)?))?;
-            let n = transfer(socket.read(&mut buf))?;
+            let n = self.read_response(&mut buf, deadline)?;
             response.extend_from_slice(&buf[..n]);
             if let Some(end) = buf[..n].iter().position(|b| *b == b'\n') {
                 ensure!(

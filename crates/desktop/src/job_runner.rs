@@ -1220,15 +1220,6 @@ fn drive_session(
         .flatten();
     let circuit = ddea_record::is_circuit_l1(snapshot);
     let control = ddea_project::control_inspection::is_unified(&snapshot["model"]);
-    // 控制事件带逐拍状态，暂停和终态由作业线程解码，避免窗口线程重复处理长事件表。
-    let background_snapshot = control
-        || long_buck(timing)
-        || (circuit
-            && ddea_project::circuit_plan(snapshot).is_ok_and(|report| {
-                report["samples"].as_u64().unwrap_or(0)
-                    * report["channels"].as_array().map_or(0, |c| c.len() as u64)
-                    > 200_000
-            }));
     let mut period_s = snapshot["model"]["clocks"][0]["period"]
         .as_f64()
         .filter(|&p| p > 0.0)
@@ -1282,7 +1273,20 @@ fn drive_session(
 
     *interrupt_slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(session.interrupt_handle());
 
-    let mut run_error: Option<String> = None;
+    let mut run_error = session
+        .start(worker_payload)
+        .err()
+        .map(|e| format!("{e:#}"));
+    // 只用于选择波形解码线程，沿用启动答复中的规模，不再为此编译一次电路。
+    let started = session.started();
+    let background_snapshot = control
+        || long_buck(timing)
+        || (circuit
+            && started["steps"]
+                .as_u64()
+                .unwrap_or(0)
+                .saturating_mul(started["channels"].as_array().map_or(0, |c| c.len() as u64))
+                > 200_000);
     let mut paused = false;
     let mut fired_breakpoints = HashSet::new();
     let mut last_reported_d = 0u64;
@@ -1320,10 +1324,6 @@ fn drive_session(
             frozen_revision: frozen_revision.clone(),
         });
     };
-
-    if let Err(e) = session.start(worker_payload) {
-        run_error = Some(format!("{e:#}"));
-    }
 
     let end = if circuit || control {
         period_s = session.started()["samplePeriod"]
@@ -1419,12 +1419,10 @@ fn drive_session(
             }
 
             if session.result().last_seen >= total_steps {
-                if let Err(e) = session.finish() {
-                    run_error = Some(format!("{e:#}"));
-                }
                 break 'driver;
             }
 
+            // 桌面端每个提交边界都可能收到暂停、单步或取消，不能预发后续帧。
             if let Err(e) = session.step() {
                 run_error = Some(format!("{e:#}"));
                 break 'driver;
@@ -1495,24 +1493,27 @@ fn drive_session(
         }
     }
 
-    let mut terminal = session.result().clone();
-    let started = session.started().clone();
-    let mut transitions = session.transitions().to_vec();
-    if terminal.status.is_empty() {
+    let (mut terminal, publication) = if run_error.is_some() && session.result().status.is_empty() {
+        let mut terminal = session.result().clone();
+        let mut transitions = session.transitions().to_vec();
         terminal.status = "failed".into();
         terminal.error = run_error.unwrap_or_else(|| "运行会话未返回终态即终止".into());
         transitions.push("failed".into());
-    }
-
-    if let Err(error) = publish_record(
-        out_dir,
-        run_id,
-        project_root_str,
-        snapshot,
-        &terminal,
-        &started,
-        &transitions,
-    ) {
+        let publication = publish_record(
+            out_dir,
+            run_id,
+            project_root_str,
+            snapshot,
+            &terminal,
+            session.started(),
+            &transitions,
+        );
+        (terminal, publication)
+    } else {
+        let publication = session.finish_and_publish(run_id, project_root_str, snapshot);
+        (session.result().clone(), publication)
+    };
+    if let Err(error) = publication {
         terminal.complete = false;
         terminal.status = "failed".into();
         terminal.error = format!("无法发布运行记录：{error:#}。{}", terminal.error);

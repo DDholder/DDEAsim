@@ -484,24 +484,29 @@ fn run_worker(
     out: &Path,
     payload: &Value,
     cancel: Option<&dyn Fn() -> bool>,
-) -> Result<(RunResult, Value, Vec<String>)> {
+) -> Result<RunSession> {
     let worker = std::env::current_exe()?.with_file_name("ddea_worker.exe");
     let block_size = ddea_record::control::block_size(&payload["snapshot"]);
     let mut session = RunSession::new(&worker, id, out, Duration::from_secs(10), block_size)?;
     session.start(payload)?;
-    let info = session.started().clone();
     if session.result().status.is_empty() {
-        let steps = info["steps"].as_u64().context("Missing sample count")?;
+        let steps = session.started()["steps"]
+            .as_u64()
+            .context("Missing sample count")?;
+        let continuous = cancel.is_none() && payload["format"] == CIRCUIT_START;
         while session.result().status.is_empty() && session.result().last_seen < steps {
             if cancel.is_some_and(|requested| requested()) {
                 session.cancel()?;
                 break;
             }
-            session.step()?;
+            if continuous {
+                session.step_window(16)?;
+            } else {
+                session.step()?;
+            }
         }
     }
-    let terminal = session.finish()?.clone();
-    Ok((terminal, info, session.transitions().to_vec()))
+    Ok(session)
 }
 
 fn execute(
@@ -590,16 +595,36 @@ fn execute(
     } else {
         model
     };
-    let (terminal, info, transitions) = run_worker(&id, out, payload, cancel).unwrap_or_else(|e| {
-        let result = RunResult {
-            status: "failed".into(),
-            error: format!("{e:#}"),
-            ..Default::default()
-        };
-        (result, Value::Null, vec!["failed".into()])
-    });
-    let manifest =
-        publish_record(out, &id, &root, snapshot, &terminal, &info, &transitions).map_err(io)?;
+    let (terminal, info, manifest) = match run_worker(&id, out, payload, cancel) {
+        Ok(mut session) => {
+            let manifest = session
+                .finish_and_publish(&id, &root, snapshot)
+                .map_err(io)?;
+            (
+                session.result().clone(),
+                session.started().clone(),
+                manifest,
+            )
+        }
+        Err(e) => {
+            let result = RunResult {
+                status: "failed".into(),
+                error: format!("{e:#}"),
+                ..Default::default()
+            };
+            let manifest = publish_record(
+                out,
+                &id,
+                &root,
+                snapshot,
+                &result,
+                &Value::Null,
+                &["failed".into()],
+            )
+            .map_err(io)?;
+            (result, Value::Null, manifest)
+        }
+    };
     if terminal.status != "completed" {
         return Err(Failure::new(6, out, "run.failed", "", &terminal.error));
     }

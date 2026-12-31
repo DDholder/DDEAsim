@@ -1,0 +1,2201 @@
+{
+  "ok": true,
+  "rounds": 20,
+  "firstBlockPath": "waves/1.index.json",
+  "binaries": {
+    "before": {
+      "ddea.exe": "86dd09b5e031e1f3f694e7c5af8e66eac93d51d868dcb96fea63b5bcd3168a8d",
+      "ddea_worker.exe": "b07ba09c9e656a356f9a06ed58862f85fd8559403ed14cbe68efc0802653f649"
+    },
+    "after": {
+      "ddea.exe": "71607c883fdd568e7d38062d5f9074a5283d9839d4e98560e08b49845796456b",
+      "ddea_worker.exe": "1210dc99d8028bdd6c59e85381ab9f81b6caeabb554787cc8d4bb20d4a64cf1e"
+    }
+  },
+  "cases": {
+    "divider": {
+      "planDigest": "5ecdf4a99f192817f21175c2d0e3674b9f79ee1d616f3c3f95c7945bf3fa9fb3",
+      "frames": 101,
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 132.82930001150817,
+          "afterMs": 137.6105999952415,
+          "beforeFirstBlockMs": 121.8974000075832,
+          "afterFirstBlockMs": 127.97220000356901,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 11.0398,
+          "afterTailMs": 13.7389
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 132.87590000254568,
+          "afterMs": 130.1893000054406,
+          "beforeFirstBlockMs": 122.67060000158381,
+          "afterFirstBlockMs": 120.8316999982344,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 2.5656,
+          "afterTailMs": 5.8432
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 132.12629999907222,
+          "afterMs": 135.84489999630023,
+          "beforeFirstBlockMs": 121.65810000442434,
+          "afterFirstBlockMs": 125.2600000007078,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.0,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 4,
+          "first": "after",
+          "beforeMs": 154.35009999782778,
+          "afterMs": 140.92669999809004,
+          "beforeFirstBlockMs": 142.2675999929197,
+          "afterFirstBlockMs": 131.39009999576956,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 17.3432,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 5,
+          "first": "before",
+          "beforeMs": 163.8987000042107,
+          "afterMs": 132.7817999990657,
+          "beforeFirstBlockMs": 153.2232000026852,
+          "afterFirstBlockMs": 124.0931000065757,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 7.4583,
+          "afterTailMs": 4.2392
+        },
+        {
+          "round": 6,
+          "first": "after",
+          "beforeMs": 134.48320000316016,
+          "afterMs": 125.92839999706484,
+          "beforeFirstBlockMs": 123.52419999660924,
+          "afterFirstBlockMs": 117.99689999315888,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 7.9878,
+          "afterTailMs": 7.9123
+        },
+        {
+          "round": 7,
+          "first": "before",
+          "beforeMs": 137.44079999742098,
+          "afterMs": 128.7822000012966,
+          "beforeFirstBlockMs": 124.74159999692347,
+          "afterFirstBlockMs": 120.30400001094677,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 16.0995,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 8,
+          "first": "after",
+          "beforeMs": 135.28760000190232,
+          "afterMs": 130.3978000069037,
+          "beforeFirstBlockMs": 120.87240000255406,
+          "afterFirstBlockMs": 122.31669999891892,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 6.8162,
+          "afterTailMs": 3.6545
+        },
+        {
+          "round": 9,
+          "first": "before",
+          "beforeMs": 133.52740000118501,
+          "afterMs": 128.67589999223128,
+          "beforeFirstBlockMs": 122.71730000793468,
+          "afterFirstBlockMs": 120.58989999059122,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 3.9495,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 10,
+          "first": "after",
+          "beforeMs": 135.90069999918342,
+          "afterMs": 142.41349999792874,
+          "beforeFirstBlockMs": 124.79479999456089,
+          "afterFirstBlockMs": 133.75680000171997,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.0,
+          "afterTailMs": 14.3331
+        },
+        {
+          "round": 11,
+          "first": "before",
+          "beforeMs": 132.8555999934906,
+          "afterMs": 128.43849998898804,
+          "beforeFirstBlockMs": 122.3137999913888,
+          "afterFirstBlockMs": 119.252399992547,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 4.0173,
+          "afterTailMs": 2.5868
+        },
+        {
+          "round": 12,
+          "first": "after",
+          "beforeMs": 134.83379999524914,
+          "afterMs": 129.5828000002075,
+          "beforeFirstBlockMs": 124.11390000488609,
+          "afterFirstBlockMs": 120.20409999240655,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 6.9598,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 13,
+          "first": "before",
+          "beforeMs": 132.1509999979753,
+          "afterMs": 131.33530000050087,
+          "beforeFirstBlockMs": 120.86700000509154,
+          "afterFirstBlockMs": 122.80960001226049,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.0,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 14,
+          "first": "after",
+          "beforeMs": 136.86539999616798,
+          "afterMs": 134.20360001327936,
+          "beforeFirstBlockMs": 125.11210000957362,
+          "afterFirstBlockMs": 124.84770000446588,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.0,
+          "afterTailMs": 10.9522
+        },
+        {
+          "round": 15,
+          "first": "before",
+          "beforeMs": 140.28419999522157,
+          "afterMs": 130.02899999264628,
+          "beforeFirstBlockMs": 128.61139999586158,
+          "afterFirstBlockMs": 121.34030000015628,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 4.3342,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 16,
+          "first": "after",
+          "beforeMs": 133.9533999998821,
+          "afterMs": 128.66200000280514,
+          "beforeFirstBlockMs": 122.36809999740217,
+          "afterFirstBlockMs": 119.47070001042448,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.0,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 17,
+          "first": "before",
+          "beforeMs": 132.1957000036491,
+          "afterMs": 131.73660000029486,
+          "beforeFirstBlockMs": 120.07590000575874,
+          "afterFirstBlockMs": 122.42970000079367,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.0,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 18,
+          "first": "after",
+          "beforeMs": 130.4180000006454,
+          "afterMs": 128.55819999822415,
+          "beforeFirstBlockMs": 120.17860000196379,
+          "afterFirstBlockMs": 119.69249999674503,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 2.4684,
+          "afterTailMs": 14.3066
+        },
+        {
+          "round": 19,
+          "first": "before",
+          "beforeMs": 132.41250001010485,
+          "afterMs": 130.25690001086332,
+          "beforeFirstBlockMs": 121.96420000691433,
+          "afterFirstBlockMs": 120.97100001119543,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 7.6582,
+          "afterTailMs": 4.2222
+        },
+        {
+          "round": 20,
+          "first": "after",
+          "beforeMs": 132.70899999770336,
+          "afterMs": 136.68029999826103,
+          "beforeFirstBlockMs": 121.3110999960918,
+          "afterFirstBlockMs": 127.13400000939146,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.0,
+          "afterTailMs": 4.2555
+        }
+      ],
+      "raw": {
+        "frameBytesSha256": "411ab9d7f6e97fb7ad55f5816d9500ccaa46377fb2d1704d3d931245bfbe4c18",
+        "eventBytesSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "metricsSha256": "690799daca024fdaa9db3853faf8a5f10c77127d1e661aba7ad45d070f9ab223"
+      },
+      "waveSha256": "06a8479a985e4a428b7862d9799bddbc998236a3724501018e6166ea0e6c1303",
+      "eventsSha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "events": 0,
+      "crossReplay": {
+        "before": {
+          "source": "1-after",
+          "match": true,
+          "sourceBlocks": 2,
+          "replayBlocks": 2
+        },
+        "after": {
+          "source": "1-before",
+          "match": true,
+          "sourceBlocks": 2,
+          "replayBlocks": 2
+        }
+      },
+      "cli": {
+        "beforeMs": 133.74040000053355,
+        "afterMs": 130.3273500088835,
+        "reductionPct": 2.5519962491785786,
+        "speedup": 1.026188286583111,
+        "pairedDeltaMs": -3.5518500008038245,
+        "fasterPairs": 16,
+        "p95Ms": {
+          "before": 154.35009999782778,
+          "after": 140.92669999809004
+        }
+      },
+      "firstBlock": {
+        "beforeMs": 122.51934999949299,
+        "afterMs": 121.8284999995376,
+        "reductionPct": 0.5638701151762904,
+        "speedup": 1.0056706764013184,
+        "pairedDeltaMs": -1.4160499995341524,
+        "fasterPairs": 13,
+        "p95Ms": {
+          "before": 142.2675999929197,
+          "after": 131.39009999576956
+        }
+      },
+      "recordBytes": {
+        "before": 21248.0,
+        "after": 21248.0
+      },
+      "blocks": {
+        "before": 2.0,
+        "after": 2.0
+      },
+      "tailMs": {
+        "before": 3.9833999999999996,
+        "after": 3.1206500000000004
+      },
+      "cliPeakBytes": {
+        "before": 8986624,
+        "after": 8855552
+      },
+      "upperBoundCount": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    "period": {
+      "planDigest": "04e42c754af677ab143806064b5371ec2b3a2776c4bffd6c24eca35cddab59a8",
+      "frames": 101,
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 174.13820000365376,
+          "afterMs": 166.3879999978235,
+          "beforeFirstBlockMs": 152.2504000022309,
+          "afterFirstBlockMs": 148.7048999988474,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.5046,
+          "afterTailMs": 4.126
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 175.700699997833,
+          "afterMs": 168.06379999616183,
+          "beforeFirstBlockMs": 150.2586999995401,
+          "afterFirstBlockMs": 147.62699999846518,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 10.863,
+          "afterTailMs": 11.8298
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 173.8441000052262,
+          "afterMs": 170.54879998613615,
+          "beforeFirstBlockMs": 151.3623000064399,
+          "afterFirstBlockMs": 149.7425999987172,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.0,
+          "afterTailMs": 5.7957
+        },
+        {
+          "round": 4,
+          "first": "after",
+          "beforeMs": 170.14660000859294,
+          "afterMs": 163.22570000193082,
+          "beforeFirstBlockMs": 151.0232000000542,
+          "afterFirstBlockMs": 144.5018000085838,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 14.3073,
+          "afterTailMs": 4.4553
+        },
+        {
+          "round": 5,
+          "first": "before",
+          "beforeMs": 172.84869999275543,
+          "afterMs": 174.01679999602493,
+          "beforeFirstBlockMs": 150.57359999627806,
+          "afterFirstBlockMs": 154.12089999881573,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 6.3818,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 6,
+          "first": "after",
+          "beforeMs": 174.44570000225212,
+          "afterMs": 166.66949998761993,
+          "beforeFirstBlockMs": 153.52849999908358,
+          "afterFirstBlockMs": 147.81339999171905,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 7.4077,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 7,
+          "first": "before",
+          "beforeMs": 172.92000001179986,
+          "afterMs": 168.62769999715965,
+          "beforeFirstBlockMs": 150.65890000551008,
+          "afterFirstBlockMs": 147.81950000906363,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 16.0872,
+          "afterTailMs": 8.2293
+        },
+        {
+          "round": 8,
+          "first": "after",
+          "beforeMs": 176.74570000963286,
+          "afterMs": 177.83300000883173,
+          "beforeFirstBlockMs": 153.05649999936577,
+          "afterFirstBlockMs": 158.0407000001287,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 9.3322,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 9,
+          "first": "before",
+          "beforeMs": 172.2211000014795,
+          "afterMs": 166.47129999182653,
+          "beforeFirstBlockMs": 149.62159999413416,
+          "afterFirstBlockMs": 146.9823999941582,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 9.734,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 10,
+          "first": "after",
+          "beforeMs": 171.26800000551157,
+          "afterMs": 177.94490000233054,
+          "beforeFirstBlockMs": 150.98060001037084,
+          "afterFirstBlockMs": 156.97379999619443,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 16.1103,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 11,
+          "first": "before",
+          "beforeMs": 195.73920000402723,
+          "afterMs": 194.61589999264106,
+          "beforeFirstBlockMs": 172.16410000401083,
+          "afterFirstBlockMs": 174.7577999922214,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 11.0113,
+          "afterTailMs": 4.6596
+        },
+        {
+          "round": 12,
+          "first": "after",
+          "beforeMs": 188.91890000668354,
+          "afterMs": 208.12670000304934,
+          "beforeFirstBlockMs": 168.3443000074476,
+          "afterFirstBlockMs": 188.33360000280663,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 17.955,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 13,
+          "first": "before",
+          "beforeMs": 183.95849999797065,
+          "afterMs": 205.0539000047138,
+          "beforeFirstBlockMs": 161.47409999393858,
+          "afterFirstBlockMs": 183.68100000952836,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 7.5016,
+          "afterTailMs": 9.7193
+        },
+        {
+          "round": 14,
+          "first": "after",
+          "beforeMs": 208.8147000031313,
+          "afterMs": 207.4313000048278,
+          "beforeFirstBlockMs": 183.1343000085326,
+          "afterFirstBlockMs": 186.90250000508968,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 15.3683,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 15,
+          "first": "before",
+          "beforeMs": 170.74060000595637,
+          "afterMs": 173.88170000049286,
+          "beforeFirstBlockMs": 150.60439999797381,
+          "afterFirstBlockMs": 150.86130000418052,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 7.3535,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 16,
+          "first": "after",
+          "beforeMs": 169.58899999735877,
+          "afterMs": 171.33920000924263,
+          "beforeFirstBlockMs": 148.5331000003498,
+          "afterFirstBlockMs": 152.1850999997696,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.0,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 17,
+          "first": "before",
+          "beforeMs": 172.4382000102196,
+          "afterMs": 171.30139999790117,
+          "beforeFirstBlockMs": 148.48840000922792,
+          "afterFirstBlockMs": 151.0715999902459,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 0.0,
+          "afterTailMs": 6.0049
+        },
+        {
+          "round": 18,
+          "first": "after",
+          "beforeMs": 177.26009999751113,
+          "afterMs": 168.95609999482986,
+          "beforeFirstBlockMs": 153.9063999953214,
+          "afterFirstBlockMs": 147.67829999618698,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 6.6178,
+          "afterTailMs": 5.5589
+        },
+        {
+          "round": 19,
+          "first": "before",
+          "beforeMs": 171.06570000760257,
+          "afterMs": 177.08379999385215,
+          "beforeFirstBlockMs": 149.7842000098899,
+          "afterFirstBlockMs": 156.46199999901,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 6.9151,
+          "afterTailMs": 13.1072
+        },
+        {
+          "round": 20,
+          "first": "after",
+          "beforeMs": 173.67089999606833,
+          "afterMs": 168.13050000928342,
+          "beforeFirstBlockMs": 151.3416999951005,
+          "afterFirstBlockMs": 146.26000000862405,
+          "beforeBlocks": 2,
+          "afterBlocks": 2,
+          "beforeTailMs": 14.7924,
+          "afterTailMs": 5.3318
+        }
+      ],
+      "raw": {
+        "frameBytesSha256": "c0cc50b7cee9286afe9e7b79b29013407565eb3dfa0709f2004d761c4e4168de",
+        "eventBytesSha256": "e4e908acabb07e5355576fb582e0e6c46dbfbc416eb3ecd295e211d2ea7f994b",
+        "metricsSha256": "3f6b9ec2ae33bc89475653c246d9918a11cf658cadb83e3be557dad76608a56e"
+      },
+      "waveSha256": "176515d0799585a9fe6fafe9775e8587d438ad743c192057f5f7e7aec83e3acd",
+      "eventsSha256": "0d8406755bf603a00018d3529b94afb39699d296f23e120119ebb5683b6ce6f5",
+      "events": 412,
+      "crossReplay": {
+        "before": {
+          "source": "1-after",
+          "match": true,
+          "sourceBlocks": 2,
+          "replayBlocks": 2
+        },
+        "after": {
+          "source": "1-before",
+          "match": true,
+          "sourceBlocks": 2,
+          "replayBlocks": 2
+        }
+      },
+      "cli": {
+        "beforeMs": 173.75750000064727,
+        "afterMs": 171.3203000035719,
+        "reductionPct": 1.4026444884775002,
+        "speedup": 1.014225984877592,
+        "pairedDeltaMs": -1.2601000053109601,
+        "fasterPairs": 12,
+        "p95Ms": {
+          "before": 195.73920000402723,
+          "after": 207.4313000048278
+        }
+      },
+      "firstBlock": {
+        "beforeMs": 151.18244999757735,
+        "afterMs": 150.9664499972132,
+        "reductionPct": 0.14287372665783282,
+        "speedup": 1.0014307814773953,
+        "pairedDeltaMs": 1.4200499936123379,
+        "fasterPairs": 9,
+        "p95Ms": {
+          "before": 172.16410000401083,
+          "after": 186.90250000508968
+        }
+      },
+      "recordBytes": {
+        "before": 133034.0,
+        "after": 133034.0
+      },
+      "blocks": {
+        "before": 2.0,
+        "after": 2.0
+      },
+      "tailMs": {
+        "before": 8.4169,
+        "after": 4.29065
+      },
+      "cliPeakBytes": {
+        "before": 9519104,
+        "after": 9494528
+      },
+      "upperBoundCount": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    "sparse": {
+      "planDigest": "780a04f7a403acebc7d575370c672d3545a387d43f1075297035d7d9b9ba91ee",
+      "frames": 1001,
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 226.47140000481158,
+          "afterMs": 209.66520000365563,
+          "beforeFirstBlockMs": 126.0348000068916,
+          "afterFirstBlockMs": 138.96749999548774,
+          "beforeBlocks": 16,
+          "afterBlocks": 15,
+          "beforeTailMs": 23.8068,
+          "afterTailMs": 8.5567
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 228.7715999991633,
+          "afterMs": 213.76769999915268,
+          "beforeFirstBlockMs": 131.73409999581054,
+          "afterFirstBlockMs": 142.02349999686703,
+          "beforeBlocks": 16,
+          "afterBlocks": 15,
+          "beforeTailMs": 28.6468,
+          "afterTailMs": 9.232
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 237.1558000013465,
+          "afterMs": 226.90049999800976,
+          "beforeFirstBlockMs": 130.90340000053402,
+          "afterFirstBlockMs": 153.1124000030104,
+          "beforeBlocks": 16,
+          "afterBlocks": 14,
+          "beforeTailMs": 44.7534,
+          "afterTailMs": 16.4474
+        },
+        {
+          "round": 4,
+          "first": "after",
+          "beforeMs": 266.65749998937827,
+          "afterMs": 225.54670000681654,
+          "beforeFirstBlockMs": 150.88749999995343,
+          "afterFirstBlockMs": 156.29460000491235,
+          "beforeBlocks": 16,
+          "afterBlocks": 14,
+          "beforeTailMs": 51.8369,
+          "afterTailMs": 14.3531
+        },
+        {
+          "round": 5,
+          "first": "before",
+          "beforeMs": 267.2718999965582,
+          "afterMs": 214.85619999293704,
+          "beforeFirstBlockMs": 152.60469999338966,
+          "afterFirstBlockMs": 131.5613999904599,
+          "beforeBlocks": 16,
+          "afterBlocks": 16,
+          "beforeTailMs": 50.2614,
+          "afterTailMs": 19.0919
+        },
+        {
+          "round": 6,
+          "first": "after",
+          "beforeMs": 272.1156999905361,
+          "afterMs": 211.77239999815356,
+          "beforeFirstBlockMs": 155.0130999967223,
+          "afterFirstBlockMs": 136.60779999918304,
+          "beforeBlocks": 16,
+          "afterBlocks": 15,
+          "beforeTailMs": 44.5324,
+          "afterTailMs": 17.6698
+        },
+        {
+          "round": 7,
+          "first": "before",
+          "beforeMs": 257.7176999911899,
+          "afterMs": 229.77169998921454,
+          "beforeFirstBlockMs": 145.51219998975284,
+          "afterFirstBlockMs": 152.456899988465,
+          "beforeBlocks": 16,
+          "afterBlocks": 15,
+          "beforeTailMs": 42.6708,
+          "afterTailMs": 14.032
+        },
+        {
+          "round": 8,
+          "first": "after",
+          "beforeMs": 267.97220000298694,
+          "afterMs": 242.49689999851398,
+          "beforeFirstBlockMs": 157.77150000212714,
+          "afterFirstBlockMs": 153.67100000730716,
+          "beforeBlocks": 16,
+          "afterBlocks": 15,
+          "beforeTailMs": 40.5525,
+          "afterTailMs": 24.0427
+        },
+        {
+          "round": 9,
+          "first": "before",
+          "beforeMs": 257.37930000468623,
+          "afterMs": 214.81619999394752,
+          "beforeFirstBlockMs": 142.75460000499152,
+          "afterFirstBlockMs": 138.3633999939775,
+          "beforeBlocks": 16,
+          "afterBlocks": 16,
+          "beforeTailMs": 44.26,
+          "afterTailMs": 21.8282
+        },
+        {
+          "round": 10,
+          "first": "after",
+          "beforeMs": 265.9947999927681,
+          "afterMs": 222.89469999668654,
+          "beforeFirstBlockMs": 154.22090000356548,
+          "afterFirstBlockMs": 150.01529999426566,
+          "beforeBlocks": 16,
+          "afterBlocks": 15,
+          "beforeTailMs": 30.3714,
+          "afterTailMs": 14.7843
+        },
+        {
+          "round": 11,
+          "first": "before",
+          "beforeMs": 250.7839000027161,
+          "afterMs": 212.95400000235531,
+          "beforeFirstBlockMs": 145.77740000095218,
+          "afterFirstBlockMs": 144.39120001043193,
+          "beforeBlocks": 16,
+          "afterBlocks": 14,
+          "beforeTailMs": 52.4945,
+          "afterTailMs": 11.2123
+        },
+        {
+          "round": 12,
+          "first": "after",
+          "beforeMs": 249.9690999975428,
+          "afterMs": 212.81899999303278,
+          "beforeFirstBlockMs": 146.18110000446904,
+          "afterFirstBlockMs": 142.31300000392366,
+          "beforeBlocks": 16,
+          "afterBlocks": 16,
+          "beforeTailMs": 35.473,
+          "afterTailMs": 15.7928
+        },
+        {
+          "round": 13,
+          "first": "before",
+          "beforeMs": 258.72710000840016,
+          "afterMs": 240.22940000577364,
+          "beforeFirstBlockMs": 147.24380000552628,
+          "afterFirstBlockMs": 162.43730000860523,
+          "beforeBlocks": 16,
+          "afterBlocks": 16,
+          "beforeTailMs": 46.1572,
+          "afterTailMs": 9.4014
+        },
+        {
+          "round": 14,
+          "first": "after",
+          "beforeMs": 255.0238999974681,
+          "afterMs": 219.50170000491198,
+          "beforeFirstBlockMs": 149.29650000703987,
+          "afterFirstBlockMs": 148.24890000454616,
+          "beforeBlocks": 16,
+          "afterBlocks": 14,
+          "beforeTailMs": 31.6236,
+          "afterTailMs": 16.0676
+        },
+        {
+          "round": 15,
+          "first": "before",
+          "beforeMs": 243.47830000624526,
+          "afterMs": 222.42239999468438,
+          "beforeFirstBlockMs": 140.38019999861717,
+          "afterFirstBlockMs": 149.15290000499226,
+          "beforeBlocks": 16,
+          "afterBlocks": 15,
+          "beforeTailMs": 47.6209,
+          "afterTailMs": 11.2137
+        },
+        {
+          "round": 16,
+          "first": "after",
+          "beforeMs": 269.6927999932086,
+          "afterMs": 234.8690000071656,
+          "beforeFirstBlockMs": 158.85369999159593,
+          "afterFirstBlockMs": 151.96820000710431,
+          "beforeBlocks": 16,
+          "afterBlocks": 16,
+          "beforeTailMs": 28.2527,
+          "afterTailMs": 15.5278
+        },
+        {
+          "round": 17,
+          "first": "before",
+          "beforeMs": 258.1244000029983,
+          "afterMs": 210.1849000027869,
+          "beforeFirstBlockMs": 151.934399997117,
+          "afterFirstBlockMs": 135.94429999648128,
+          "beforeBlocks": 16,
+          "afterBlocks": 14,
+          "beforeTailMs": 47.7288,
+          "afterTailMs": 17.7864
+        },
+        {
+          "round": 18,
+          "first": "after",
+          "beforeMs": 270.7427999994252,
+          "afterMs": 229.8857000132557,
+          "beforeFirstBlockMs": 158.6479999969015,
+          "afterFirstBlockMs": 153.20460000657476,
+          "beforeBlocks": 16,
+          "afterBlocks": 14,
+          "beforeTailMs": 41.2451,
+          "afterTailMs": 2.5968
+        },
+        {
+          "round": 19,
+          "first": "before",
+          "beforeMs": 266.491300004418,
+          "afterMs": 214.68580000509974,
+          "beforeFirstBlockMs": 153.1274000008125,
+          "afterFirstBlockMs": 152.57239999482408,
+          "beforeBlocks": 16,
+          "afterBlocks": 13,
+          "beforeTailMs": 43.7929,
+          "afterTailMs": 11.7441
+        },
+        {
+          "round": 20,
+          "first": "after",
+          "beforeMs": 259.7179000003962,
+          "afterMs": 231.90990000148304,
+          "beforeFirstBlockMs": 151.86339999490883,
+          "afterFirstBlockMs": 151.38300000398885,
+          "beforeBlocks": 16,
+          "afterBlocks": 16,
+          "beforeTailMs": 50.1056,
+          "afterTailMs": 4.1361
+        }
+      ],
+      "raw": {
+        "frameBytesSha256": "faa2918e768c8b02712662610ec564388ff007e219cca68c0f47effa0a96f315",
+        "eventBytesSha256": "26925b05f1fc83d41a3f189921f584ec3776fd28538b0982b9e7d5f91ef65734",
+        "metricsSha256": "33be7414622eb600974069bda70c6859f236465b4338805c6892c272cf35e862"
+      },
+      "waveSha256": "a1a6613374b3c87e2e0b71b65f49498a6b29552d9f8dac3f0913e60aeae6b48b",
+      "eventsSha256": "923324ff48af02b8ad620d2ab4e9035f8833d20c5a86c9cf9506bb2cf2a5988b",
+      "events": 412,
+      "crossReplay": {
+        "before": {
+          "source": "19-after",
+          "match": true,
+          "sourceBlocks": 13,
+          "replayBlocks": 16
+        },
+        "after": {
+          "source": "1-before",
+          "match": true,
+          "sourceBlocks": 16,
+          "replayBlocks": 15
+        }
+      },
+      "cli": {
+        "beforeMs": 258.42575000569923,
+        "afterMs": 220.96204999979818,
+        "reductionPct": 14.496891275375933,
+        "speedup": 1.1695481192627208,
+        "pairedDeltaMs": -36.336149998533074,
+        "fasterPairs": 20,
+        "p95Ms": {
+          "before": 270.7427999994252,
+          "after": 240.22940000577364
+        }
+      },
+      "firstBlock": {
+        "beforeMs": 150.09200000349665,
+        "afterMs": 149.58409999962896,
+        "reductionPct": 0.3383924551980444,
+        "speedup": 1.0033954143780586,
+        "pairedDeltaMs": -1.2168999965069816,
+        "fasterPairs": 13,
+        "p95Ms": {
+          "before": 158.6479999969015,
+          "after": 156.29460000491235
+        }
+      },
+      "recordBytes": {
+        "before": 463553.0,
+        "after": 463150.0
+      },
+      "blocks": {
+        "before": 16.0,
+        "after": 15.0
+      },
+      "tailMs": {
+        "before": 44.02645,
+        "after": 14.5687
+      },
+      "cliPeakBytes": {
+        "before": 9744384,
+        "after": 9809920
+      },
+      "upperBoundCount": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    "buck": {
+      "planDigest": "bd1a85fc737c5f28443bef0541ab3b2021939802cd071c60d03b92e0a4492428",
+      "frames": 5001,
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 638.5073999990709,
+          "afterMs": 391.4041999960318,
+          "beforeFirstBlockMs": 139.23179999983404,
+          "afterFirstBlockMs": 153.62240000104066,
+          "beforeBlocks": 79,
+          "afterBlocks": 43,
+          "beforeTailMs": 216.0936,
+          "afterTailMs": 73.627
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 617.1921000059228,
+          "afterMs": 381.2916999886511,
+          "beforeFirstBlockMs": 144.04600000125356,
+          "afterFirstBlockMs": 149.70109998830594,
+          "beforeBlocks": 79,
+          "afterBlocks": 44,
+          "beforeTailMs": 205.5751,
+          "afterTailMs": 86.3315
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 624.9444999994012,
+          "afterMs": 383.78309999825433,
+          "beforeFirstBlockMs": 150.39409999735653,
+          "afterFirstBlockMs": 152.10839999781456,
+          "beforeBlocks": 79,
+          "afterBlocks": 43,
+          "beforeTailMs": 199.3642,
+          "afterTailMs": 79.6009
+        },
+        {
+          "round": 4,
+          "first": "after",
+          "beforeMs": 599.809000006644,
+          "afterMs": 388.39339998958167,
+          "beforeFirstBlockMs": 134.1275000013411,
+          "afterFirstBlockMs": 146.82739999261685,
+          "beforeBlocks": 79,
+          "afterBlocks": 44,
+          "beforeTailMs": 202.2026,
+          "afterTailMs": 79.2335
+        },
+        {
+          "round": 5,
+          "first": "before",
+          "beforeMs": 626.654799998505,
+          "afterMs": 402.3384000029182,
+          "beforeFirstBlockMs": 149.70970001013484,
+          "afterFirstBlockMs": 154.74699999322183,
+          "beforeBlocks": 79,
+          "afterBlocks": 44,
+          "beforeTailMs": 196.1336,
+          "afterTailMs": 87.9522
+        },
+        {
+          "round": 6,
+          "first": "after",
+          "beforeMs": 607.1433000033721,
+          "afterMs": 372.1201999869663,
+          "beforeFirstBlockMs": 136.59559999359772,
+          "afterFirstBlockMs": 158.46329998748843,
+          "beforeBlocks": 79,
+          "afterBlocks": 43,
+          "beforeTailMs": 222.4045,
+          "afterTailMs": 46.9112
+        },
+        {
+          "round": 7,
+          "first": "before",
+          "beforeMs": 649.8474000109127,
+          "afterMs": 389.97289999679197,
+          "beforeFirstBlockMs": 151.3433000072837,
+          "afterFirstBlockMs": 147.1428999939235,
+          "beforeBlocks": 79,
+          "afterBlocks": 44,
+          "beforeTailMs": 209.3897,
+          "afterTailMs": 70.8556
+        },
+        {
+          "round": 8,
+          "first": "after",
+          "beforeMs": 654.1617000038968,
+          "afterMs": 367.2839000064414,
+          "beforeFirstBlockMs": 153.60989999317098,
+          "afterFirstBlockMs": 147.08999999857042,
+          "beforeBlocks": 79,
+          "afterBlocks": 44,
+          "beforeTailMs": 221.7976,
+          "afterTailMs": 59.8355
+        },
+        {
+          "round": 9,
+          "first": "before",
+          "beforeMs": 616.1840999993728,
+          "afterMs": 378.1936000013957,
+          "beforeFirstBlockMs": 153.2703999982914,
+          "afterFirstBlockMs": 150.5410999961896,
+          "beforeBlocks": 79,
+          "afterBlocks": 43,
+          "beforeTailMs": 196.47,
+          "afterTailMs": 65.3818
+        },
+        {
+          "round": 10,
+          "first": "after",
+          "beforeMs": 614.8623000044608,
+          "afterMs": 368.86950000189245,
+          "beforeFirstBlockMs": 144.48310001171194,
+          "afterFirstBlockMs": 142.2251000039978,
+          "beforeBlocks": 79,
+          "afterBlocks": 44,
+          "beforeTailMs": 198.045,
+          "afterTailMs": 73.0928
+        },
+        {
+          "round": 11,
+          "first": "before",
+          "beforeMs": 626.561800003401,
+          "afterMs": 395.3271000063978,
+          "beforeFirstBlockMs": 139.39309999113902,
+          "afterFirstBlockMs": 155.8608000050299,
+          "beforeBlocks": 79,
+          "afterBlocks": 42,
+          "beforeTailMs": 213.4425,
+          "afterTailMs": 77.9249
+        },
+        {
+          "round": 12,
+          "first": "after",
+          "beforeMs": 637.3168999998597,
+          "afterMs": 372.638899993035,
+          "beforeFirstBlockMs": 146.9434999889927,
+          "afterFirstBlockMs": 147.01079999213107,
+          "beforeBlocks": 79,
+          "afterBlocks": 44,
+          "beforeTailMs": 213.7306,
+          "afterTailMs": 76.3944
+        },
+        {
+          "round": 13,
+          "first": "before",
+          "beforeMs": 647.1114000014495,
+          "afterMs": 379.73860000784043,
+          "beforeFirstBlockMs": 155.04739999596495,
+          "afterFirstBlockMs": 153.37420000287239,
+          "beforeBlocks": 79,
+          "afterBlocks": 43,
+          "beforeTailMs": 205.512,
+          "afterTailMs": 78.8207
+        },
+        {
+          "round": 14,
+          "first": "after",
+          "beforeMs": 638.9907000120729,
+          "afterMs": 380.293399997754,
+          "beforeFirstBlockMs": 148.6468000075547,
+          "afterFirstBlockMs": 144.80429999821354,
+          "beforeBlocks": 79,
+          "afterBlocks": 42,
+          "beforeTailMs": 205.2841,
+          "afterTailMs": 73.7727
+        },
+        {
+          "round": 15,
+          "first": "before",
+          "beforeMs": 623.9037000050303,
+          "afterMs": 393.3714000013424,
+          "beforeFirstBlockMs": 139.97509999899194,
+          "afterFirstBlockMs": 154.11770000355318,
+          "beforeBlocks": 79,
+          "afterBlocks": 44,
+          "beforeTailMs": 223.391,
+          "afterTailMs": 80.6468
+        },
+        {
+          "round": 16,
+          "first": "after",
+          "beforeMs": 605.4113999998663,
+          "afterMs": 380.16059999063145,
+          "beforeFirstBlockMs": 148.56600000348408,
+          "afterFirstBlockMs": 140.0518999871565,
+          "beforeBlocks": 79,
+          "afterBlocks": 43,
+          "beforeTailMs": 196.1512,
+          "afterTailMs": 64.7487
+        },
+        {
+          "round": 17,
+          "first": "before",
+          "beforeMs": 651.863000006415,
+          "afterMs": 381.1952999967616,
+          "beforeFirstBlockMs": 148.35490001132712,
+          "afterFirstBlockMs": 152.53779999329709,
+          "beforeBlocks": 79,
+          "afterBlocks": 42,
+          "beforeTailMs": 224.6334,
+          "afterTailMs": 65.9712
+        },
+        {
+          "round": 18,
+          "first": "after",
+          "beforeMs": 644.4133000040893,
+          "afterMs": 374.15400000463706,
+          "beforeFirstBlockMs": 143.04860000265762,
+          "afterFirstBlockMs": 142.12820000830106,
+          "beforeBlocks": 79,
+          "afterBlocks": 43,
+          "beforeTailMs": 223.0362,
+          "afterTailMs": 81.1739
+        },
+        {
+          "round": 19,
+          "first": "before",
+          "beforeMs": 621.9191999989562,
+          "afterMs": 387.8390999889234,
+          "beforeFirstBlockMs": 146.12980000674725,
+          "afterFirstBlockMs": 147.90319999156054,
+          "beforeBlocks": 79,
+          "afterBlocks": 43,
+          "beforeTailMs": 199.6756,
+          "afterTailMs": 77.3174
+        },
+        {
+          "round": 20,
+          "first": "after",
+          "beforeMs": 636.1486000096193,
+          "afterMs": 377.79800000134856,
+          "beforeFirstBlockMs": 157.05069999967236,
+          "afterFirstBlockMs": 142.02679999289103,
+          "beforeBlocks": 79,
+          "afterBlocks": 43,
+          "beforeTailMs": 198.0094,
+          "afterTailMs": 77.5665
+        }
+      ],
+      "raw": {
+        "frameBytesSha256": "e0e1d5549af113a565c1e7237affffd58361ca223eb361756b17297ec7122f6e",
+        "eventBytesSha256": "338647f47479e7b13610c8a94e13b8fdcc95f7d8584d76a269236d1ebfe6e331",
+        "metricsSha256": "8b9c80010cc8bdb060d18eff22068fe3a1beb3571e55e7b47f7c12480feabaa5"
+      },
+      "waveSha256": "c9d159079c7e501efbfa381daabf5ad0e7818b253bcdc50def32e2dc701a7908",
+      "eventsSha256": "964065f460a15ec58c8728d91ff018d40712fc7b17ae55b2df90b29cc0097507",
+      "events": 412,
+      "crossReplay": {
+        "before": {
+          "source": "11-after",
+          "match": true,
+          "sourceBlocks": 42,
+          "replayBlocks": 79
+        },
+        "after": {
+          "source": "1-before",
+          "match": true,
+          "sourceBlocks": 79,
+          "replayBlocks": 44
+        }
+      },
+      "cli": {
+        "beforeMs": 626.608300000953,
+        "afterMs": 380.7443499972578,
+        "reductionPct": 39.237263535022,
+        "speedup": 1.6457454982732271,
+        "pairedDeltaMs": -243.57710000185762,
+        "fasterPairs": 20,
+        "p95Ms": {
+          "before": 651.863000006415,
+          "after": 395.3271000063978
+        }
+      },
+      "firstBlock": {
+        "beforeMs": 147.6492000001599,
+        "afterMs": 148.80214998993324,
+        "reductionPct": -0.7808711390052236,
+        "speedup": 0.9922517921290026,
+        "pairedDeltaMs": 0.8908000017981976,
+        "fasterPairs": 9,
+        "p95Ms": {
+          "before": 155.04739999596495,
+          "after": 155.8608000050299
+        }
+      },
+      "recordBytes": {
+        "before": 1952055.0,
+        "after": 1937699.5
+      },
+      "blocks": {
+        "before": 79.0,
+        "after": 43.0
+      },
+      "tailMs": {
+        "before": 205.54354999999998,
+        "after": 76.8559
+      },
+      "cliPeakBytes": {
+        "before": 10465280,
+        "after": 10248192
+      },
+      "upperBoundCount": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    "dense": {
+      "planDigest": "dab7aacd6be5ee5c7201bef434e2cdf642472abaab2d5e636bd39b9ba84539ec",
+      "frames": 20001,
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 2170.721100002993,
+          "afterMs": 1135.9464999986812,
+          "beforeFirstBlockMs": 157.96820000105072,
+          "afterFirstBlockMs": 159.72719999263063,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 890.4285,
+          "afterTailMs": 301.4287
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 1968.3494000055362,
+          "afterMs": 960.3526999999303,
+          "beforeFirstBlockMs": 143.4843000024557,
+          "afterFirstBlockMs": 134.9049999989802,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 781.2162,
+          "afterTailMs": 254.4616
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 1949.3649999931222,
+          "afterMs": 988.7471999973059,
+          "beforeFirstBlockMs": 143.78830000350717,
+          "afterFirstBlockMs": 149.15270000346936,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 740.5911,
+          "afterTailMs": 263.8768
+        },
+        {
+          "round": 4,
+          "first": "after",
+          "beforeMs": 2022.6789000007557,
+          "afterMs": 992.3396999947727,
+          "beforeFirstBlockMs": 142.02970000042114,
+          "afterFirstBlockMs": 147.5460999936331,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 814.6165,
+          "afterTailMs": 264.534
+        },
+        {
+          "round": 5,
+          "first": "before",
+          "beforeMs": 1941.287599998759,
+          "afterMs": 1021.6493000043556,
+          "beforeFirstBlockMs": 137.871200000518,
+          "afterFirstBlockMs": 159.16130000550766,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 750.1896,
+          "afterTailMs": 285.1556
+        },
+        {
+          "round": 6,
+          "first": "after",
+          "beforeMs": 2095.081500010565,
+          "afterMs": 1103.7806999956956,
+          "beforeFirstBlockMs": 159.75890000117943,
+          "afterFirstBlockMs": 152.5104000029387,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 818.4757,
+          "afterTailMs": 289.1449
+        },
+        {
+          "round": 7,
+          "first": "before",
+          "beforeMs": 1969.1915000003064,
+          "afterMs": 981.0986999946181,
+          "beforeFirstBlockMs": 162.22769999876618,
+          "afterFirstBlockMs": 147.41989999311045,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 822.8346,
+          "afterTailMs": 268.9091
+        },
+        {
+          "round": 8,
+          "first": "after",
+          "beforeMs": 2124.3873000057647,
+          "afterMs": 949.117500000284,
+          "beforeFirstBlockMs": 142.53899999312125,
+          "afterFirstBlockMs": 155.84629999648314,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 854.7868,
+          "afterTailMs": 224.279
+        },
+        {
+          "round": 9,
+          "first": "before",
+          "beforeMs": 2045.367400001851,
+          "afterMs": 988.9489999914076,
+          "beforeFirstBlockMs": 146.2654999922961,
+          "afterFirstBlockMs": 134.1107999905944,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 859.6173,
+          "afterTailMs": 278.1323
+        },
+        {
+          "round": 10,
+          "first": "after",
+          "beforeMs": 2065.5503000016324,
+          "afterMs": 969.1771999932826,
+          "beforeFirstBlockMs": 145.10929999232758,
+          "afterFirstBlockMs": 140.9748000005493,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 775.8948,
+          "afterTailMs": 259.0822
+        },
+        {
+          "round": 11,
+          "first": "before",
+          "beforeMs": 2045.9278000053018,
+          "afterMs": 997.5295000040205,
+          "beforeFirstBlockMs": 150.4270000004908,
+          "afterFirstBlockMs": 140.14609999139793,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 865.9658,
+          "afterTailMs": 270.0086
+        },
+        {
+          "round": 12,
+          "first": "after",
+          "beforeMs": 2038.2606000057422,
+          "afterMs": 993.404200009536,
+          "beforeFirstBlockMs": 154.04920000582933,
+          "afterFirstBlockMs": 144.7702000004938,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 729.9523,
+          "afterTailMs": 291.1399
+        },
+        {
+          "round": 13,
+          "first": "before",
+          "beforeMs": 2021.3669999939157,
+          "afterMs": 988.6879999976372,
+          "beforeFirstBlockMs": 147.4914999998873,
+          "afterFirstBlockMs": 149.82659999805037,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 831.6904,
+          "afterTailMs": 288.9585
+        },
+        {
+          "round": 14,
+          "first": "after",
+          "beforeMs": 2046.8476999958511,
+          "afterMs": 994.9028999981238,
+          "beforeFirstBlockMs": 153.52199999324512,
+          "afterFirstBlockMs": 152.0254999923054,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 773.0218,
+          "afterTailMs": 273.08
+        },
+        {
+          "round": 15,
+          "first": "before",
+          "beforeMs": 2051.042299994151,
+          "afterMs": 1160.8572999975877,
+          "beforeFirstBlockMs": 146.96379999804776,
+          "afterFirstBlockMs": 170.27689999667928,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 857.8222,
+          "afterTailMs": 275.8026
+        },
+        {
+          "round": 16,
+          "first": "after",
+          "beforeMs": 2013.604400010081,
+          "afterMs": 946.0227999952622,
+          "beforeFirstBlockMs": 156.63080000376794,
+          "afterFirstBlockMs": 145.20990000164602,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 717.3487,
+          "afterTailMs": 233.9074
+        },
+        {
+          "round": 17,
+          "first": "before",
+          "beforeMs": 2059.0961999987485,
+          "afterMs": 1027.9956000013044,
+          "beforeFirstBlockMs": 133.73149999824818,
+          "afterFirstBlockMs": 145.4105000011623,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 887.5323,
+          "afterTailMs": 301.0186
+        },
+        {
+          "round": 18,
+          "first": "after",
+          "beforeMs": 1994.1736000037054,
+          "afterMs": 951.3698999944609,
+          "beforeFirstBlockMs": 141.37630000186618,
+          "afterFirstBlockMs": 140.79649999621324,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 752.0449,
+          "afterTailMs": 229.9567
+        },
+        {
+          "round": 19,
+          "first": "before",
+          "beforeMs": 2097.6239000010537,
+          "afterMs": 1011.0340999963228,
+          "beforeFirstBlockMs": 150.64570000686217,
+          "afterFirstBlockMs": 143.31440000387374,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 843.7911,
+          "afterTailMs": 282.1083
+        },
+        {
+          "round": 20,
+          "first": "after",
+          "beforeMs": 2064.0560000028927,
+          "afterMs": 982.9289999906905,
+          "beforeFirstBlockMs": 154.86419999797363,
+          "afterFirstBlockMs": 145.52099999855272,
+          "beforeBlocks": 313,
+          "afterBlocks": 158,
+          "beforeTailMs": 766.0556,
+          "afterTailMs": 273.2157
+        }
+      ],
+      "raw": {
+        "frameBytesSha256": "aa309efd9fabe86c58cedd27f84ed55603a3c807217b84232cf68de4c56a0e55",
+        "eventBytesSha256": "7acea8d0971508ed4093f82a5f2bd167e19a7b545886f878a4d585f6cc20ee84",
+        "metricsSha256": "1e3dfd259597d616fec0edfe75bebb1edd49d07a52fe56b3b5289823e74c17ee"
+      },
+      "waveSha256": "face2a17170396f856949b0bd97339314a7624422e83119ce23d6a8088445f33",
+      "eventsSha256": "8df6d31f322a8806d57f0f30aed39991d7832d1ee36a4ea469fa29271d446e8b",
+      "events": 412,
+      "crossReplay": {
+        "before": {
+          "source": "1-after",
+          "match": true,
+          "sourceBlocks": 158,
+          "replayBlocks": 313
+        },
+        "after": {
+          "source": "1-before",
+          "match": true,
+          "sourceBlocks": 313,
+          "replayBlocks": 158
+        }
+      },
+      "cli": {
+        "beforeMs": 2045.6476000035764,
+        "afterMs": 990.6443499930901,
+        "reductionPct": 51.57306908622198,
+        "speedup": 2.064966705778764,
+        "pairedDeltaMs": -1038.789150006778,
+        "fasterPairs": 20,
+        "p95Ms": {
+          "before": 2124.3873000057647,
+          "after": 1135.9464999986812
+        }
+      },
+      "firstBlock": {
+        "beforeMs": 147.22764999896754,
+        "afterMs": 146.4704499958316,
+        "reductionPct": 0.5143055690566722,
+        "speedup": 1.0051696434547548,
+        "pairedDeltaMs": -2.8154999963589944,
+        "fasterPairs": 12,
+        "p95Ms": {
+          "before": 159.75890000117943,
+          "after": 159.72719999263063
+        }
+      },
+      "recordBytes": {
+        "before": 7551047.0,
+        "after": 7488388.5
+      },
+      "blocks": {
+        "before": 313.0,
+        "after": 158.0
+      },
+      "tailMs": {
+        "before": 816.5461,
+        "after": 273.14785
+      },
+      "cliPeakBytes": {
+        "before": 10342400,
+        "after": 10133504
+      },
+      "upperBoundCount": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    "eka-buck-2phase": {
+      "planDigest": "2c5e716e18ba778dbd4053975d0d78606f4f0c25fa9d85592bd81e2b4062788d",
+      "frames": 801,
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 276.6762999963248,
+          "afterMs": 248.92889999318868,
+          "beforeFirstBlockMs": 161.83379999711178,
+          "afterFirstBlockMs": 158.8861999916844,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 47.7984,
+          "afterTailMs": 16.0501
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 232.31970000779256,
+          "afterMs": 235.8420000091428,
+          "beforeFirstBlockMs": 134.5071999967331,
+          "afterFirstBlockMs": 157.19379999791272,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 31.5267,
+          "afterTailMs": 9.7619
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 252.3974000068847,
+          "afterMs": 246.44160000025295,
+          "beforeFirstBlockMs": 150.49899999576155,
+          "afterFirstBlockMs": 161.56530000444036,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 31.8718,
+          "afterTailMs": 14.0424
+        },
+        {
+          "round": 4,
+          "first": "after",
+          "beforeMs": 264.66159999836236,
+          "afterMs": 245.26940000941977,
+          "beforeFirstBlockMs": 152.25460000510793,
+          "afterFirstBlockMs": 160.23490000225138,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 33.3373,
+          "afterTailMs": 14.3199
+        },
+        {
+          "round": 5,
+          "first": "before",
+          "beforeMs": 273.5408999869833,
+          "afterMs": 238.95359999733046,
+          "beforeFirstBlockMs": 159.25519999291282,
+          "afterFirstBlockMs": 151.4848999941023,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 39.9958,
+          "afterTailMs": 13.0684
+        },
+        {
+          "round": 6,
+          "first": "after",
+          "beforeMs": 271.3411000004271,
+          "afterMs": 229.32070000388194,
+          "beforeFirstBlockMs": 159.78139999788254,
+          "afterFirstBlockMs": 145.20910001010634,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 28.7485,
+          "afterTailMs": 8.6281
+        },
+        {
+          "round": 7,
+          "first": "before",
+          "beforeMs": 272.2364000073867,
+          "afterMs": 250.60510000912473,
+          "beforeFirstBlockMs": 163.7656000093557,
+          "afterFirstBlockMs": 158.740900005796,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 31.5133,
+          "afterTailMs": 14.8437
+        },
+        {
+          "round": 8,
+          "first": "after",
+          "beforeMs": 281.6766000032658,
+          "afterMs": 255.24790000054054,
+          "beforeFirstBlockMs": 163.30139999627136,
+          "afterFirstBlockMs": 168.87019999558106,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 38.2376,
+          "afterTailMs": 13.0753
+        },
+        {
+          "round": 9,
+          "first": "before",
+          "beforeMs": 268.5787999944296,
+          "afterMs": 247.79199999466073,
+          "beforeFirstBlockMs": 155.44869999575894,
+          "afterFirstBlockMs": 161.65519999049138,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 38.655,
+          "afterTailMs": 15.6521
+        },
+        {
+          "round": 10,
+          "first": "after",
+          "beforeMs": 269.1042000078596,
+          "afterMs": 247.39649999537505,
+          "beforeFirstBlockMs": 158.34239999821875,
+          "afterFirstBlockMs": 156.59389999927953,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 34.7932,
+          "afterTailMs": 12.744
+        },
+        {
+          "round": 11,
+          "first": "before",
+          "beforeMs": 276.2302000046475,
+          "afterMs": 248.52259999897797,
+          "beforeFirstBlockMs": 158.85700000217184,
+          "afterFirstBlockMs": 158.17720000632107,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 29.5853,
+          "afterTailMs": 12.9995
+        },
+        {
+          "round": 12,
+          "first": "after",
+          "beforeMs": 251.73180000274442,
+          "afterMs": 245.1835999963805,
+          "beforeFirstBlockMs": 149.23450000060257,
+          "afterFirstBlockMs": 163.17939999862574,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 28.788,
+          "afterTailMs": 14.0229
+        },
+        {
+          "round": 13,
+          "first": "before",
+          "beforeMs": 257.4778999987757,
+          "afterMs": 255.26859999808948,
+          "beforeFirstBlockMs": 152.0877000002656,
+          "afterFirstBlockMs": 167.72679999121465,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 25.5576,
+          "afterTailMs": 19.4287
+        },
+        {
+          "round": 14,
+          "first": "after",
+          "beforeMs": 266.257700001006,
+          "afterMs": 241.16160000266973,
+          "beforeFirstBlockMs": 154.229599997052,
+          "afterFirstBlockMs": 155.91860000859015,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 46.9114,
+          "afterTailMs": 13.0035
+        },
+        {
+          "round": 15,
+          "first": "before",
+          "beforeMs": 257.35749999876134,
+          "afterMs": 236.0336000128882,
+          "beforeFirstBlockMs": 150.3586000035284,
+          "afterFirstBlockMs": 151.05270000640303,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 32.0369,
+          "afterTailMs": 6.5786
+        },
+        {
+          "round": 16,
+          "first": "after",
+          "beforeMs": 265.4341999877943,
+          "afterMs": 237.82850000134204,
+          "beforeFirstBlockMs": 145.5495999980485,
+          "afterFirstBlockMs": 156.8705000099726,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 40.4903,
+          "afterTailMs": 18.885
+        },
+        {
+          "round": 17,
+          "first": "before",
+          "beforeMs": 281.6969999985304,
+          "afterMs": 237.0132000069134,
+          "beforeFirstBlockMs": 170.21280000335537,
+          "afterFirstBlockMs": 153.77610000723507,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 46.6968,
+          "afterTailMs": 15.7765
+        },
+        {
+          "round": 18,
+          "first": "after",
+          "beforeMs": 252.28689999494236,
+          "afterMs": 235.3509000095073,
+          "beforeFirstBlockMs": 151.38429999933578,
+          "afterFirstBlockMs": 154.73029999702703,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 30.7892,
+          "afterTailMs": 13.5902
+        },
+        {
+          "round": 19,
+          "first": "before",
+          "beforeMs": 272.3236000019824,
+          "afterMs": 226.79170001356397,
+          "beforeFirstBlockMs": 156.82659999583848,
+          "afterFirstBlockMs": 145.2795000077458,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 42.5882,
+          "afterTailMs": 19.0041
+        },
+        {
+          "round": 20,
+          "first": "after",
+          "beforeMs": 270.0226000015391,
+          "afterMs": 237.6805000094464,
+          "beforeFirstBlockMs": 158.0934000085108,
+          "afterFirstBlockMs": 153.05710000393447,
+          "beforeBlocks": 13,
+          "afterBlocks": 13,
+          "beforeTailMs": 41.1003,
+          "afterTailMs": 31.1611
+        }
+      ],
+      "raw": {
+        "frameBytesSha256": "63ebf8ae18b5808e680d4bc68625cf222cfb4a125ea5164eeda26d01cb2d2134",
+        "eventBytesSha256": "20f4f664e35ce270b7c078faa34b05c33702a2be79d1eb8e98745d58a52679f3",
+        "metricsSha256": "c01b8b19e138bfc4491e04802e93e9189695dd7c0841cf8fa6085db4119b2e3b"
+      },
+      "waveSha256": "2fb7d7c001ae44c288e3f9c499ea0f81b3da36be00c86af0af27882e7eb8224a",
+      "eventsSha256": "c724c058039a71f4f530cff4dec1541d71db08b3095e2ce2849eac8ce620a853",
+      "events": 316,
+      "crossReplay": {
+        "before": {
+          "source": "1-after",
+          "match": true,
+          "sourceBlocks": 13,
+          "replayBlocks": 13
+        },
+        "after": {
+          "source": "1-before",
+          "match": true,
+          "sourceBlocks": 13,
+          "replayBlocks": 13
+        }
+      },
+      "cli": {
+        "beforeMs": 268.8415000011446,
+        "afterMs": 243.17259999952512,
+        "reductionPct": 9.547967855227036,
+        "speedup": 1.1055583564993325,
+        "pairedDeltaMs": -23.401900005410425,
+        "fasterPairs": 19,
+        "p95Ms": {
+          "before": 281.6766000032658,
+          "after": 255.24790000054054
+        }
+      },
+      "firstBlock": {
+        "beforeMs": 156.1376499957987,
+        "afterMs": 157.03215000394266,
+        "reductionPct": -0.5728919374462293,
+        "speedup": 0.9943037141876903,
+        "pairedDeltaMs": 1.1915500072063878,
+        "fasterPairs": 9,
+        "p95Ms": {
+          "before": 163.7656000093557,
+          "after": 167.72679999121465
+        }
+      },
+      "recordBytes": {
+        "before": 379898.0,
+        "after": 379898.0
+      },
+      "blocks": {
+        "before": 13.0,
+        "after": 13.0
+      },
+      "tailMs": {
+        "before": 34.06525,
+        "after": 14.03265
+      },
+      "cliPeakBytes": {
+        "before": 9576448,
+        "after": 9494528
+      },
+      "upperBoundCount": {
+        "before": 0,
+        "after": 0
+      }
+    },
+    "gate_rc": {
+      "planDigest": "732460a1a7458c842513b7adf1f8768a4a116e87023f7f28da64ff0739148694",
+      "frames": 1001,
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 240.05620001116768,
+          "afterMs": 189.0374999929918,
+          "beforeFirstBlockMs": 151.55640000011772,
+          "afterFirstBlockMs": 147.69679999153595,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 30.6959,
+          "afterTailMs": 18.0389
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 243.27659999835305,
+          "afterMs": 188.90129998908378,
+          "beforeFirstBlockMs": 147.91100000729784,
+          "afterFirstBlockMs": 145.42789998813532,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 40.8048,
+          "afterTailMs": 15.6677
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 238.5418999911053,
+          "afterMs": 184.60429999686312,
+          "beforeFirstBlockMs": 146.93509999779053,
+          "afterFirstBlockMs": 138.00089999858756,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 37.7005,
+          "afterTailMs": 13.8557
+        },
+        {
+          "round": 4,
+          "first": "after",
+          "beforeMs": 230.42459999851417,
+          "afterMs": 180.82330000470392,
+          "beforeFirstBlockMs": 146.09539999219123,
+          "afterFirstBlockMs": 140.07609999680426,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 40.4241,
+          "afterTailMs": 14.0402
+        },
+        {
+          "round": 5,
+          "first": "before",
+          "beforeMs": 233.27299999073148,
+          "afterMs": 187.62829998740926,
+          "beforeFirstBlockMs": 138.65709998935927,
+          "afterFirstBlockMs": 143.4704999992391,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 41.7467,
+          "afterTailMs": 23.511
+        },
+        {
+          "round": 6,
+          "first": "after",
+          "beforeMs": 240.101199990022,
+          "afterMs": 191.2881999887759,
+          "beforeFirstBlockMs": 150.67829999316018,
+          "afterFirstBlockMs": 149.11189999838825,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 23.7391,
+          "afterTailMs": 6.1708
+        },
+        {
+          "round": 7,
+          "first": "before",
+          "beforeMs": 242.16619999788236,
+          "afterMs": 184.24319999758154,
+          "beforeFirstBlockMs": 147.26909999444615,
+          "afterFirstBlockMs": 144.51319999352563,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 49.5446,
+          "afterTailMs": 8.5974
+        },
+        {
+          "round": 8,
+          "first": "after",
+          "beforeMs": 228.74289999890607,
+          "afterMs": 178.3166999957757,
+          "beforeFirstBlockMs": 141.48500000010245,
+          "afterFirstBlockMs": 134.27889999002218,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 30.2191,
+          "afterTailMs": 15.7729
+        },
+        {
+          "round": 9,
+          "first": "before",
+          "beforeMs": 248.39860000065528,
+          "afterMs": 201.81509999383707,
+          "beforeFirstBlockMs": 145.91419999487698,
+          "afterFirstBlockMs": 158.8876000023447,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 50.4523,
+          "afterTailMs": 16.0632
+        },
+        {
+          "round": 10,
+          "first": "after",
+          "beforeMs": 221.0514000034891,
+          "afterMs": 206.96480000333395,
+          "beforeFirstBlockMs": 134.9116000055801,
+          "afterFirstBlockMs": 162.6343999960227,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 27.4203,
+          "afterTailMs": 13.9832
+        },
+        {
+          "round": 11,
+          "first": "before",
+          "beforeMs": 248.47500000032596,
+          "afterMs": 198.17620000685565,
+          "beforeFirstBlockMs": 153.8492999970913,
+          "afterFirstBlockMs": 155.88280001247767,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 33.9128,
+          "afterTailMs": 10.2753
+        },
+        {
+          "round": 12,
+          "first": "after",
+          "beforeMs": 231.71829999773763,
+          "afterMs": 195.46070000797044,
+          "beforeFirstBlockMs": 139.44650000485126,
+          "afterFirstBlockMs": 151.7290000047069,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 38.2375,
+          "afterTailMs": 15.7797
+        },
+        {
+          "round": 13,
+          "first": "before",
+          "beforeMs": 256.43310000305064,
+          "afterMs": 196.11770000483375,
+          "beforeFirstBlockMs": 152.18710000044666,
+          "afterFirstBlockMs": 151.31680000922643,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 50.3461,
+          "afterTailMs": 12.6366
+        },
+        {
+          "round": 14,
+          "first": "after",
+          "beforeMs": 243.00409998977557,
+          "afterMs": 194.06720000552014,
+          "beforeFirstBlockMs": 151.05899999616668,
+          "afterFirstBlockMs": 148.26880001055542,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 37.1492,
+          "afterTailMs": 27.4158
+        },
+        {
+          "round": 15,
+          "first": "before",
+          "beforeMs": 228.36580000875983,
+          "afterMs": 179.3518999911612,
+          "beforeFirstBlockMs": 140.1864000072237,
+          "afterFirstBlockMs": 140.07179999316577,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 26.5802,
+          "afterTailMs": 15.2455
+        },
+        {
+          "round": 16,
+          "first": "after",
+          "beforeMs": 248.40140000742394,
+          "afterMs": 188.75890001072548,
+          "beforeFirstBlockMs": 156.35679999832064,
+          "afterFirstBlockMs": 144.43300000857562,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 33.4241,
+          "afterTailMs": 5.2695
+        },
+        {
+          "round": 17,
+          "first": "before",
+          "beforeMs": 248.49129999347497,
+          "afterMs": 195.33050000609364,
+          "beforeFirstBlockMs": 153.7045000004582,
+          "afterFirstBlockMs": 152.80860000348184,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 47.9175,
+          "afterTailMs": 19.3533
+        },
+        {
+          "round": 18,
+          "first": "after",
+          "beforeMs": 234.4306000013603,
+          "afterMs": 191.57140000606887,
+          "beforeFirstBlockMs": 145.44810001098085,
+          "afterFirstBlockMs": 146.17829999770038,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 32.1109,
+          "afterTailMs": 0.0
+        },
+        {
+          "round": 19,
+          "first": "before",
+          "beforeMs": 240.07470000651665,
+          "afterMs": 185.85389999498148,
+          "beforeFirstBlockMs": 143.2492000021739,
+          "afterFirstBlockMs": 141.74359999014996,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 49.4138,
+          "afterTailMs": 14.5629
+        },
+        {
+          "round": 20,
+          "first": "after",
+          "beforeMs": 249.23440000566188,
+          "afterMs": 181.4751000056276,
+          "beforeFirstBlockMs": 150.40870000666473,
+          "afterFirstBlockMs": 138.99659999879077,
+          "beforeBlocks": 16,
+          "afterBlocks": 9,
+          "beforeTailMs": 34.132,
+          "afterTailMs": 5.6631
+        }
+      ],
+      "raw": {
+        "frameBytesSha256": "2ce7a9d4f86d985078d31eff8a9a288a6d96206eb4a7f540fb7c336bcead11fa",
+        "eventBytesSha256": "2a1d4644355e28e8b02be8a3254e6fb39e63b04d97861ae6d36872e42b2b1932",
+        "metricsSha256": "087d314aab46ac85415075ffb47659e1d481c2518fa558e0998010d71dd6741d"
+      },
+      "waveSha256": "29e32bd6e00e844ebcfbea2a727d4ec25df272183820d535e39e42d09f2a05e4",
+      "eventsSha256": "ec2cda22d630d676411902d5f7a5305d4b8877e9afafada0c09f14894fd1bdb3",
+      "events": 3,
+      "crossReplay": {
+        "before": {
+          "source": "1-after",
+          "match": true,
+          "sourceBlocks": 9,
+          "replayBlocks": 16
+        },
+        "after": {
+          "source": "1-before",
+          "match": true,
+          "sourceBlocks": 16,
+          "replayBlocks": 9
+        }
+      },
+      "cli": {
+        "beforeMs": 240.08794999826932,
+        "afterMs": 188.9693999910378,
+        "reductionPct": 21.291593354685247,
+        "speedup": 1.2705123158016902,
+        "pairedDeltaMs": -50.362499998300336,
+        "fasterPairs": 20,
+        "p95Ms": {
+          "before": 249.23440000566188,
+          "after": 201.81509999383707
+        }
+      },
+      "firstBlock": {
+        "beforeMs": 147.10209999611834,
+        "afterMs": 145.80309999291785,
+        "reductionPct": 0.8830601352630363,
+        "speedup": 1.0089092756139175,
+        "pairedDeltaMs": -1.5360000033979304,
+        "fasterPairs": 14,
+        "p95Ms": {
+          "before": 153.8492999970913,
+          "after": 158.8876000023447
+        }
+      },
+      "recordBytes": {
+        "before": 353267.0,
+        "after": 350527.0
+      },
+      "blocks": {
+        "before": 16.0,
+        "after": 9.0
+      },
+      "tailMs": {
+        "before": 37.42485,
+        "after": 14.30155
+      },
+      "cliPeakBytes": {
+        "before": 9924608,
+        "after": 9826304
+      },
+      "upperBoundCount": {
+        "before": 0,
+        "after": 0
+      }
+    }
+  }
+}

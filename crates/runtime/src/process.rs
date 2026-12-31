@@ -11,6 +11,9 @@ use crate::portable::Child;
 #[cfg(windows)]
 use crate::windows::Child;
 
+#[path = "step_pipe.rs"]
+mod step_pipe;
+
 pub(crate) const MAX_LINE: usize = 64 * 1024 * 1024;
 
 fn envelope(run: &str, seq: u64, command: &str) -> Value {
@@ -26,6 +29,33 @@ fn valid_header(msg: &Value) -> bool {
 
 fn terminal(command: &str) -> bool {
     matches!(command, "finish" | "cancel")
+}
+
+fn response(run: &str, seq: u64, command: &str, bytes: &[u8]) -> Result<Value> {
+    let msg: Value = serde_json::from_slice(bytes).context("工作进程响应格式错误。")?;
+    ensure!(
+        valid_header(&msg)
+            && msg["runId"] == run
+            && msg["seq"] == seq
+            && msg["command"] == command
+            && msg["ok"].is_boolean(),
+        "工作进程响应封装（envelope）字段不匹配。"
+    );
+    if msg["ok"] == true {
+        ensure!(msg.get("result").is_some(), "工作进程未返回结果。");
+    } else {
+        let message = msg["error"].as_str().context("工作进程错误信息无效。")?;
+        ensure!(msg["fatal"] == false, "工作进程执行失败，{message}");
+    }
+    Ok(msg)
+}
+
+fn unpack(mut msg: Value) -> Result<Value> {
+    // 常规请求可以纠正状态或序号后重试，此类错误不消耗序号。
+    if msg["ok"] == false {
+        bail!("工作进程拒绝请求，{}", msg["error"].as_str().unwrap());
+    }
+    Ok(msg["result"].take())
 }
 
 /// A serialized v1 command stream. Only `terminate` bypasses the request lock.
@@ -60,6 +90,16 @@ impl WorkerProcess {
 
     pub fn request(&self, seq: u64, command: &str, payload: &Value) -> Result<Value> {
         let mut cached = self.final_reply.lock().unwrap_or_else(|e| e.into_inner());
+        self.request_locked(&mut cached, seq, command, payload)
+    }
+
+    fn request_locked(
+        &self,
+        cached: &mut Option<(Vec<u8>, Value)>,
+        seq: u64,
+        command: &str,
+        payload: &Value,
+    ) -> Result<Value> {
         let mut request = envelope(&self.run, seq, command);
         request["payload"] = payload.clone();
         let mut line = serde_json::to_vec(&request)?;
@@ -73,36 +113,13 @@ impl WorkerProcess {
         let deadline = Instant::now() + self.timeout;
         let mut exchange = || -> Result<Value> {
             let bytes = self.child.exchange(&mut line, deadline)?;
-            let msg: Value =
-                serde_json::from_slice(&bytes).context("Invalid worker response framing")?;
-            ensure!(
-                valid_header(&msg)
-                    && msg["runId"] == self.run
-                    && msg["seq"] == seq
-                    && msg["command"] == command
-                    && msg["ok"].is_boolean(),
-                "Invalid worker response envelope"
-            );
-            if msg["ok"] == true {
-                ensure!(msg.get("result").is_some(), "Missing worker result");
-                if terminal(command) {
-                    self.child.wait_success(deadline)?;
-                }
-            } else {
-                let message = msg["error"].as_str().context("Invalid worker error")?;
-                ensure!(msg["fatal"] == false, "Worker failure: {message}");
+            let msg = response(&self.run, seq, command, &bytes)?;
+            if msg["ok"] == true && terminal(command) {
+                self.child.wait_success(deadline)?;
             }
             Ok(msg)
         };
-        let mut msg = exchange().inspect_err(|_| self.terminate())?;
-        // Recoverable state/sequence errors do not consume the sequence number.
-        if msg["ok"] == false {
-            bail!(
-                "Worker rejected request: {}",
-                msg["error"].as_str().unwrap()
-            );
-        }
-        let result = msg["result"].take();
+        let result = unpack(exchange().inspect_err(|_| self.terminate())?)?;
         if terminal(command) {
             *cached = Some((line, result.clone()));
         }

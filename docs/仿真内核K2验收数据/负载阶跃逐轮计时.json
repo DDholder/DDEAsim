@@ -1,0 +1,125 @@
+{
+  "ok": true,
+  "rounds": 3,
+  "firstBlockPath": "waves/1.index.json",
+  "binaries": {
+    "before": {
+      "ddea.exe": "86dd09b5e031e1f3f694e7c5af8e66eac93d51d868dcb96fea63b5bcd3168a8d",
+      "ddea_worker.exe": "b07ba09c9e656a356f9a06ed58862f85fd8559403ed14cbe68efc0802653f649"
+    },
+    "after": {
+      "ddea.exe": "71607c883fdd568e7d38062d5f9074a5283d9839d4e98560e08b49845796456b",
+      "ddea_worker.exe": "1210dc99d8028bdd6c59e85381ab9f81b6caeabb554787cc8d4bb20d4a64cf1e"
+    }
+  },
+  "cases": {
+    "real": {
+      "planDigest": "6efcbc4ea7968f6b3c1e056cc9379ddecfcfba46e085081c5dc681f181258f09",
+      "frames": 10001,
+      "pairs": [
+        {
+          "round": 1,
+          "first": "before",
+          "beforeMs": 13148.744599995553,
+          "afterMs": 13771.131000001333,
+          "beforeFirstBlockMs": 230.14689999399707,
+          "afterFirstBlockMs": 256.49269999121316,
+          "beforeBlocks": 157,
+          "afterBlocks": 157,
+          "beforeTailMs": 798.2692,
+          "afterTailMs": 262.6308
+        },
+        {
+          "round": 2,
+          "first": "after",
+          "beforeMs": 11555.021599997417,
+          "afterMs": 11128.413400001591,
+          "beforeFirstBlockMs": 193.8473000045633,
+          "afterFirstBlockMs": 192.2054000024218,
+          "beforeBlocks": 157,
+          "afterBlocks": 157,
+          "beforeTailMs": 576.3594,
+          "afterTailMs": 274.377
+        },
+        {
+          "round": 3,
+          "first": "before",
+          "beforeMs": 11619.974800007185,
+          "afterMs": 11109.899599992787,
+          "beforeFirstBlockMs": 196.1781999998493,
+          "afterFirstBlockMs": 196.13219999882858,
+          "beforeBlocks": 157,
+          "afterBlocks": 157,
+          "beforeTailMs": 592.0866,
+          "afterTailMs": 270.3266
+        }
+      ],
+      "raw": {
+        "frameBytesSha256": "b2ecd30bc3c9d74c7f786160f4151e8dba59ef016772da0a761e95da90a53ffb",
+        "eventBytesSha256": "fe14043d5ff1db995639a34728bfe31a4328a06c7475fbe149ac0f70a09d30e7",
+        "metricsSha256": "f18a7e13373295f92aca60dcea4ddb61f240c1197eddb7db8f22231aff3d2c8c"
+      },
+      "waveSha256": "2e3464db49cca50fc1480bcca92737c65333ac2eb3ff447e737a9ac88ecfa70e",
+      "eventsSha256": "0992c604a40814bd1ea3ee937b63b2f6bb0054c7d42e196b2a6a3795cd0e3f64",
+      "events": 54970,
+      "crossReplay": {
+        "before": {
+          "source": "1-after",
+          "match": true,
+          "sourceBlocks": 157,
+          "replayBlocks": 157
+        },
+        "after": {
+          "source": "1-before",
+          "match": true,
+          "sourceBlocks": 157,
+          "replayBlocks": 157
+        }
+      },
+      "cli": {
+        "beforeMs": 11619.974800007185,
+        "afterMs": 11128.413400001591,
+        "reductionPct": 4.230313821380149,
+        "speedup": 1.0441717414996035,
+        "pairedDeltaMs": -426.608199995826,
+        "fasterPairs": 2,
+        "p95Ms": {
+          "before": 13148.744599995553,
+          "after": 13771.131000001333
+        }
+      },
+      "firstBlock": {
+        "beforeMs": 196.1781999998493,
+        "afterMs": 196.13219999882858,
+        "reductionPct": 0.023448069673781546,
+        "speedup": 1.00023453569083,
+        "pairedDeltaMs": -0.04600000102072954,
+        "fasterPairs": 2,
+        "p95Ms": {
+          "before": 230.14689999399707,
+          "after": 256.49269999121316
+        }
+      },
+      "recordBytes": {
+        "before": 14400652,
+        "after": 14400652
+      },
+      "blocks": {
+        "before": 157,
+        "after": 157
+      },
+      "tailMs": {
+        "before": 592.0866,
+        "after": 270.3266
+      },
+      "cliPeakBytes": {
+        "before": 10780672,
+        "after": 10670080
+      },
+      "upperBoundCount": {
+        "before": 0,
+        "after": 0
+      }
+    }
+  }
+}

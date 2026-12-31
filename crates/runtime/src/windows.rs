@@ -263,15 +263,24 @@ impl Child {
         Ok(count as usize)
     }
 
-    pub fn exchange(&self, mut request: &mut [u8], deadline: Instant) -> Result<Vec<u8>> {
+    pub fn write_request(&self, mut request: &mut [u8], deadline: Instant) -> Result<()> {
         while !request.is_empty() {
             let n = self.transfer(true, request, deadline)?;
             request = &mut request[n..];
         }
+        Ok(())
+    }
+
+    pub fn read_response(&self, buf: &mut [u8], deadline: Instant) -> Result<usize> {
+        self.transfer(false, buf, deadline)
+    }
+
+    pub fn exchange(&self, request: &mut [u8], deadline: Instant) -> Result<Vec<u8>> {
+        self.write_request(request, deadline)?;
         let mut response = Vec::new();
         let mut buf = [0; 16384];
         while response.len() <= MAX_LINE + 1 {
-            let n = self.transfer(false, &mut buf, deadline)?;
+            let n = self.read_response(&mut buf, deadline)?;
             response.extend_from_slice(&buf[..n]);
             if let Some(end) = buf[..n].iter().position(|b| *b == b'\n') {
                 ensure!(
